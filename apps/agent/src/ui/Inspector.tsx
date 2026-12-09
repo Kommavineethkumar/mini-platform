@@ -503,6 +503,17 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
   </div>)}</section>;
 }
 
+/** The section tabs. A row that is wider than the panel scrolls; the open tab is kept in view so it never sits cut off at the edge. */
+function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; label: string }[]; tab: InspectorTab; onChange: (t: InspectorTab) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }); }, [tab]);
+  return (
+    <div ref={ref} class="ag-insp-tabs" style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
+      <Tabs label="Inspector sections" items={tabs} value={tab} onChange={onChange} />
+    </div>
+  );
+}
+
 /** The inspector: a column beside the thread, or (`sheet`) a panel over it on a narrow screen. */
 export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: boolean }) {
   if (!s.inspectorOpen) return null;
@@ -516,9 +527,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={() => c.toggleInspector(false)} />}
       <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); c.toggleInspector(false); } }}>
         <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
-          <div style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
-            <Tabs label="Inspector sections" items={tabs} value={tab} onChange={(t) => c.toggleInspector(true, t)} />
-          </div>
+          <InspectorTabs tabs={tabs} tab={tab} onChange={(t) => c.toggleInspector(true, t)} />
           <IconButton icon="x" size={13} label="Close inspector" onClick={() => c.toggleInspector(false)} />
         </div>
         <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>

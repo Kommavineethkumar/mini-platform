@@ -399,7 +399,7 @@ export function StepRow({ step, compact, c, trace }: { step: Step; compact?: boo
     <>
       <button type="button" class={`step ${step.status}`} data-family={family} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={step.status} />
-        <span class="t">{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
+        <span class="t" title={`${title}${!compact && step.summary && step.status === "ok" ? ` · ${step.summary}` : ""}`}>{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
         {!compact && step.status === "running" && <span class="muted"><LiveDur from={step.startedAt} live /></span>}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
@@ -448,7 +448,7 @@ export function StepList({ steps, groups, c, compact, trace }: { steps: Step[]; 
   );
 }
 
-const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", border: 0, background: "transparent", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
+const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", padding: 0, font: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
 
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
   // Open from the start: reads fold into their own batches, so what is left on show is what matters (edits, commands,

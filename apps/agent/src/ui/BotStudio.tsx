@@ -318,7 +318,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
           <IdentityFields {...fields} editing />
           <div>
             <div class="lbl">Tone preset</div>
-            <Segmented label="Tone preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} />
+            <div class="ag-seg-fit"><Segmented label="Tone preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} /></div>
             <div class="hint">{cfg.persona === "custom" || !cfg.persona ? "Custom: the tone lives in the instructions above." : personaPrompt(cfg.persona)}</div>
             {cfg.persona && <div class="bs-row"><Button size="sm" kind="ghost" icon="plus" disabled={hasSnippet || !snippet} onClick={insert}>{hasSnippet ? "Tone is in the instructions" : "Insert tone snippet"}</Button></div>}
           </div>
@@ -1087,7 +1087,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
                 <li key={b.id}>
                   <button type="button" class="bs-bot" aria-current={b.id === botId ? "true" : undefined} onClick={() => onSelect(b.id)}>
                     <BotFace s={s} bot={b} size="md" />
-                    <span class="bs-bot-text"><b>{b.title}</b><span>{b.botRole || "Assistant"}</span></span>
+                    <span class="bs-bot-text"><b title={b.title}>{b.title}</b><span>{b.botRole || "Assistant"}</span></span>
                     <span class={`bs-dot ${t.tone}`} role="img" aria-label={t.label} title={t.label} />
                   </button>
                 </li>

@@ -349,7 +349,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
       ) : (
         <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", padding: "0 0 0 var(--sp-2)", textAlign: "left" }}>
           {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
-          <span class="t">{cv.title}</span>
+          <span class="t" title={cv.title}>{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={10} />{branchCount}</span>}
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${cv.worktree.path} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
@@ -546,7 +546,7 @@ export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Con
     <div class="ag-branch-bar" role="group" aria-label="Branches of this chat" data-mini-region="branch-bar" data-mini-region-label="Branches">
       {origin && (
         <button type="button" class="ag-fork-badge" title={`Open the chat this was forked from: ${origin.title}`} disabled={!s.convs.some((x) => x.id === origin.conversationId)} onClick={() => void c.open(origin.conversationId)}>
-          <Icon name="split" size={11} />Forked from {origin.title}{conv.worktree && " · shares worktree"}
+          <Icon name="split" size={11} />Forked from <span class="ag-fork-name">{origin.title}</span>{conv.worktree && " · shares worktree"}
         </button>
       )}
       {branches.length > 1 && <Icon name="branch" size={12} color="var(--muted)" />}

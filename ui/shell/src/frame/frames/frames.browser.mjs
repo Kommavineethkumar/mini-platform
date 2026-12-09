@@ -603,6 +603,68 @@ async function assertLeafClose(page, narrow) {
   return problems;
 }
 
+/** Pencil: a menu that has closed leaves an inert, hidden copy of itself in the page for its exit fade (kit exit.ts: the component is gone at
+ *  once, a ghost fades), and the ghost still has role="menu". A menu that is open is the one that is not inert. */
+const LIVE_MENU = '[role="menu"]:not([inert])';
+
+/** A menu is ready for the keyboard once its focus scope has mounted and taken focus (kit useFocusScope's effect, which also attaches its
+ *  Escape listener); the node being in the page is not enough, and an Escape sent before that reaches the page behind it. */
+async function menuTakesFocus(page) {
+  return page.waitForFunction((sel) => { const m = document.querySelector(sel); return !!m && m.contains(document.activeElement); }, LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
+}
+
+/** The open menu is gone (its ghost does not count). */
+async function menuGone(page) {
+  return page.waitForFunction((sel) => !document.querySelector(sel), LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
+}
+
+/** Pencil: every control in the leaf and the pane heads, held by the keyboard, draws its ring inside the window and inside whatever scrolls or clips it. */
+async function leafFocusRingsFit(page, sel = '.leaf button, .leaf-head button') {
+  const n = await page.locator(sel).count();
+  const bad = [];
+  for (let i = 0; i < n; i++) {
+    const loc = page.locator(sel).nth(i);
+    if (!(await loc.isVisible().catch(() => false))) continue;
+    await loc.evaluate((e) => { e.scrollIntoView({ block: 'nearest' }); e.focus({ focusVisible: true }); });
+    const r = await page.evaluate(() => {
+      const el = document.activeElement; if (!el || el === document.body) return null;
+      const cs = getComputedStyle(el); const b = el.getBoundingClientRect();
+      const ow = cs.outlineStyle !== 'none' ? parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset) : 0;
+      const ring = { l: b.left - ow, t: b.top - ow, r: b.right + ow, b: b.bottom + ow };
+      let clipBy = null;
+      for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const pc = getComputedStyle(p); if (pc.overflowX === 'visible' && pc.overflowY === 'visible') continue;
+        const pb = p.getBoundingClientRect(); const ex = pc.overflowX !== 'visible'; const ey = pc.overflowY !== 'visible';
+        if ((ex && (ring.l < pb.left - 0.5 || ring.r > pb.right + 0.5)) || (ey && (ring.t < pb.top - 0.5 || ring.b > pb.bottom + 0.5))) { clipBy = (p.className || p.tagName).toString().slice(0, 24); break; }
+      }
+      const inside = ring.l >= -0.5 && ring.t >= -0.5 && ring.r <= innerWidth + 0.5 && ring.b <= innerHeight + 0.5;
+      return { id: (el.getAttribute('aria-label') || el.className || el.tagName).toString().slice(0, 40), clipBy, inside, ring: el.matches(':focus-visible') };
+    });
+    if (!r) continue;
+    if (r.clipBy) bad.push(`"${r.id}": its focus ring is clipped by ${r.clipBy}`);
+    else if (!r.inside) bad.push(`"${r.id}": its focus ring runs past the window edge`);
+  }
+  return bad;
+}
+
+/** Pencil: an app's row opens its context menu from the keyboard (the menu key or Shift+F10), and Escape puts focus back on the row. */
+async function leafRowMenuFromKeyboard(page) {
+  const row = page.locator('.leaf-sec[data-kind="app"] .leaf-hit').first();
+  await row.focus();
+  await page.keyboard.press('Shift+F10');
+  const menu = await page.waitForSelector(LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
+  if (!menu) return 'Shift+F10 on an app row did not open its menu';
+  if (!(await menuTakesFocus(page))) return "an app row's menu did not take focus";
+  const inView = await page.evaluate((sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; }, LIVE_MENU);
+  await page.keyboard.press('Escape');
+  await menuGone(page);
+  const back = await page.evaluate((sel) => ({ menu: !!document.querySelector(sel), row: document.activeElement?.classList.contains('leaf-hit') ?? false }), LIVE_MENU);
+  if (!inView) return "an app row's menu runs past the window edge";
+  if (back.menu) return "Escape did not close an app row's menu";
+  if (!back.row) return "focus is not back on the app row after its menu closes";
+  return null;
+}
+
 CASES.leaf = async (page, width) => {
   const problems = [];
   const coarse = await isCoarse(page);
@@ -627,11 +689,95 @@ CASES.leaf = async (page, width) => {
   } else if (!near(line.width, 1.5, 0.01) || !near(line.left, LEAF.width - 1, 0.5)) {
     problems.push(`the margin line is ${line.width}px wide from ${line.left}px, not 1.5px from ${LEAF.width - 1}px`);
   }
+  // ── Pencil ── Under each sidebar colour's wash the leaf's faint text (the shortcut, the workspace) holds 4.5:1, and the pencil colour
+  // holds 3:1 where it is drawn and 4.5:1 where it is read (a working chat's note), whatever accent the person chose.
+  {
+    const bad = await page.evaluate(() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+      const rgba = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+      const over = (f, b) => [0, 1, 2].map((i) => f[i] * f[3] + b[i] * (1 - f[3])).concat(1);
+      const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+      const lum = (p) => 0.2126 * f(p[0]) + 0.7152 * f(p[1]) + 0.0722 * f(p[2]);
+      const ratio = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const shell = document.querySelector('.shell'); const leaf = document.querySelector('.leaf');
+      const probe = (v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; leaf.appendChild(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+      const out = [];
+      const was = shell.getAttribute('data-tint');
+      for (const tint of ['orange', 'green', 'blue']) {
+        shell.setAttribute('data-tint', tint);
+        const cs = getComputedStyle(leaf); let bg = over(rgba(cs.backgroundColor), [255, 255, 255, 1]);
+        const wash = cs.backgroundImage.match(/linear-gradient\(((?:rgba?|color)\([^)]*\))/); if (wash) bg = over(rgba(wash[1]), bg);
+        for (const sel of ['.leaf-key kbd', '.leaf-ctx']) {
+          const el = leaf.querySelector(sel); if (!el) continue;
+          const r = ratio(over(rgba(getComputedStyle(el).color), bg), bg);
+          if (r < 4.5) out.push(`${sel} is ${r.toFixed(2)}:1 under the ${tint} wash`);
+        }
+        const mark = ratio(over(rgba(probe('--leaf-mark')), bg), bg); if (mark < 3) out.push(`the pencil colour is ${mark.toFixed(2)}:1 under the ${tint} wash`);
+        const text = ratio(over(rgba(probe('--leaf-accent-text')), bg), bg); if (text < 4.5) out.push(`the pencil as text is ${text.toFixed(2)}:1 under the ${tint} wash`);
+      }
+      if (was === null) shell.removeAttribute('data-tint'); else shell.setAttribute('data-tint', was);
+      return out;
+    });
+    for (const b of bad) problems.push(b);
+  }
+  // ── Pencil ── A list taller than the leaf scrolls without a scrollbar, so its cut edge fades: at the end while more lies below, at
+  // the start once scrolled, both between, and not at all when it fits.
+  {
+    const fade = await page.evaluate(async () => {
+      const box = document.querySelector('.leaf-run'); if (!box) return { none: true };
+      const tick = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const read = () => ({ fade: box.dataset.fade ?? null, mask: getComputedStyle(box).maskImage });
+      const fits = read();
+      box.style.maxHeight = '120px'; await tick();
+      const cut = read();
+      box.scrollTop = 40; await tick(); const mid = read();
+      box.scrollTop = box.scrollHeight; await tick(); const end = read();
+      box.style.maxHeight = ''; box.scrollTop = 0; await tick();
+      return { fits, cut, mid, end };
+    });
+    if (fade.none) problems.push('no .leaf-run');
+    else {
+      const masked = (x) => !!x.mask && x.mask !== 'none';
+      if (fade.cut.fade !== 'end' || !masked(fade.cut)) problems.push(`a cut list does not fade at its end: ${JSON.stringify(fade.cut)}`);
+      if (fade.mid.fade !== 'both' || !masked(fade.mid)) problems.push(`a list scrolled part-way does not fade at both edges: ${JSON.stringify(fade.mid)}`);
+      if (fade.end.fade !== 'start' || !masked(fade.end)) problems.push(`a list scrolled to its end does not fade at its start: ${JSON.stringify(fade.end)}`);
+      if (fade.fits.fade !== null && masked(fade.fits) && fade.fits.fade !== 'end') problems.push(`a list that fits fades: ${JSON.stringify(fade.fits)}`);
+    }
+  }
+  // ── Pencil ── The page is flat: the panes' group and its empty slots have square corners and no ring (the Classic look's rounded cards
+  // would show as a rounded box around an empty stage), and an empty slot is the page's ground.
+  {
+    const flat = await page.evaluate(() => {
+      const root = getComputedStyle(document.querySelector('.shell')); const out = [];
+      for (const v of ['--pane-r', '--slot-r', '--slot-ring-w']) if (parseFloat(root.getPropertyValue(v)) !== 0) out.push(`${v} is ${root.getPropertyValue(v).trim() || 'unset'}, not 0`);
+      const panes = document.querySelector('.panes'); if (panes && parseFloat(getComputedStyle(panes).borderTopLeftRadius) > 0) out.push(`the panes' group has ${getComputedStyle(panes).borderTopLeftRadius} corners`);
+      const probe = document.createElement('div'); probe.className = 'slot-empty'; probe.style.cssText = 'position:absolute;visibility:hidden;width:10px;height:10px';
+      (panes ?? document.body).appendChild(probe); const cs = getComputedStyle(probe);
+      if (parseFloat(cs.borderTopLeftRadius) > 0) out.push(`an empty slot has ${cs.borderTopLeftRadius} corners`);
+      if (cs.boxShadow !== 'none' && !/0px 0px 0px 0px/.test(cs.boxShadow.split(/,(?![^(]*\))/)[0] ?? '')) { const ring = cs.boxShadow.split(/,(?![^(]*\))/).some((part) => /inset/.test(part) && !/ 0px 0px 0px 0px/.test(part) && /\d/.test(part.replace(/rgba?\([^)]*\)/g, '').replace(/ 0px/g, ''))); if (ring) out.push(`an empty slot has a ring: ${cs.boxShadow.slice(0, 80)}`); }
+      probe.remove(); return out;
+    });
+    for (const f of flat) problems.push(f);
+  }
+  // ── Pencil ── A small control held by the keyboard reads apart from one under the pointer (the mock draws one ring for both; here the
+  // keyboard's is doubled), and both read apart from the control at rest.
+  {
+    const ring = await page.evaluate(() => {
+      const el = document.querySelector('.leaf-head .leaf-ib'); if (!el) return { none: true };
+      const shadow = () => getComputedStyle(el, '::after').boxShadow;
+      const rest = shadow(); el.focus({ focusVisible: true }); const focus = shadow(); el.blur();
+      return { rest, focus, doubled: (focus.match(/inset/g) ?? []).length };
+    });
+    if (ring.none) problems.push('no small control in a pane head');
+    else if (ring.focus === ring.rest || ring.focus === 'none') problems.push(`a pane head's control shows no ring under the keyboard: ${ring.focus}`);
+    else if (ring.doubled < 3) problems.push(`the keyboard's ring is not doubled (${ring.doubled} inset layers): ${ring.focus}`);
+  }
   const cover = await boxOf(page, '.leaf-cover');
   if (narrow) {
     if (!cover || !near(cover.width, 44) || !near(cover.height, 44)) problems.push(`the strip button is ${cover ? `${cover.width}x${cover.height}` : 'missing'}, not 44x44`);
     const shut = await page.evaluate(() => { const n = document.querySelector('.leaf'); return !!n && n.hasAttribute('inert') && getComputedStyle(n).visibility === 'hidden'; });
     if (!shut) problems.push('the closed drawer is not inert and hidden');
+    { const shut2 = await page.evaluate(() => getComputedStyle(document.querySelector('.leaf')).boxShadow); if (shut2 && shut2 !== 'none') problems.push(`the closed drawer has an edge shadow: ${shut2}`); }
     await page.locator('.leaf-cover').click();
     await page.waitForFunction(() => { const n = document.querySelector('.leaf'); return !!n && n.hasAttribute('data-open') && n.getAnimations().every((a) => a.playState !== 'running'); }, null, { timeout: 3000 }).catch(() => {});
     const open = await page.evaluate(() => {
@@ -639,10 +785,30 @@ CASES.leaf = async (page, width) => {
       return { open: !!n?.hasAttribute('data-open') && !n.hasAttribute('inert'), expanded: b?.getAttribute('aria-expanded') };
     });
     if (!open.open || open.expanded !== 'true') problems.push('the strip button did not open the drawer');
+    { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
+    for (const e of await leafFocusRingsFit(page, '.leaf button')) problems.push(e);
+    // ── Pencil ── The open drawer lies over the page and says so with a soft edge shadow to its right, dark in both schemes: the page
+    // behind it must not read as a second column, and a shadow drawn in the ink would be a pale glow on the dark ground.
+    {
+      const sh = await page.evaluate(() => {
+        const num = (c) => (c.match(/-?\d*\.?\d+/g) ?? []).map(Number);
+        const lum = ([r, g, b]) => { const f = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const cs = getComputedStyle(document.querySelector('.leaf'));
+        const shadow = cs.boxShadow; if (!shadow || shadow === 'none') return { none: true };
+        const color = shadow.match(/(rgba?\([^)]*\)|color\([^)]*\))/)?.[0] ?? '';
+        const rest = shadow.replace(color, '').trim().split(/\s+/).map((x) => parseFloat(x));
+        const c = num(color.replace(/^color\(srgb/, '(')); const g = num(cs.backgroundColor);
+        const scaled = color.startsWith('color(') ? c.slice(0, 3).map((x) => x * 255) : c.slice(0, 3);
+        return { shade: lum(scaled.map((x) => x / 255)), ground: lum(g.slice(0, 3).map((x) => x / 255)), alpha: c.length > 3 ? c[3] : 1, x: rest[0], blur: rest[2] };
+      });
+      if (sh.none) problems.push('the open drawer has no edge shadow');
+      else if (!(sh.x > 0 && sh.blur > 0) || !(sh.shade < sh.ground) || !(sh.alpha >= 0.3)) problems.push(`the open drawer's edge shadow is wrong: ${JSON.stringify(sh)} (wants an offset to the right, a blur, a colour darker than the drawer's ground, at least 30% opaque)`);
+    }
     { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
     const main2 = await boxOf(page, '.shell .main');
     if (main2 && !near(main2.left, LEAF.strip)) problems.push(`the open drawer moved the stage to ${main2.left}px`);
     await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).catch(() => {});
     const back = await page.evaluate(() => ({
       shut: !document.querySelector('.leaf')?.hasAttribute('data-open'),
       focus: document.activeElement?.classList.contains('leaf-cover') ?? false,
@@ -655,16 +821,19 @@ CASES.leaf = async (page, width) => {
     // Opened from the keyboard: what is under test is Escape inside it, and a coarse-pointer tap here races the drawer's slide.
     await page.locator('.leaf-me').focus();
     await page.keyboard.press('Enter');
-    const menu = await page.waitForSelector('[role="menu"]', { timeout: 3000 }).then(() => true).catch(() => false);
+    const menu = await page.waitForSelector(LIVE_MENU, { timeout: 3000 }).then(() => true).catch(() => false);
     if (!menu) problems.push('the account menu did not open from the drawer');
     else {
+      if (!(await menuTakesFocus(page))) problems.push('the account menu did not take focus');
       await page.keyboard.press('Escape');
-      const after = await page.evaluate(() => ({ menu: !!document.querySelector('[role="menu"]'), open: !!document.querySelector('.leaf')?.hasAttribute('data-open') }));
+      await menuGone(page);
+      const after = await page.evaluate((sel) => ({ menu: !!document.querySelector(sel), open: !!document.querySelector('.leaf')?.hasAttribute('data-open') }), LIVE_MENU);
       if (after.menu) problems.push('Escape did not close the account menu');
       if (!after.open) problems.push('Escape in the account menu closed the drawer too');
       else {
         // With the menu gone, a second Escape closes the drawer and puts focus on the strip button.
         await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).catch(() => {});
         const second = await page.evaluate(() => ({ shut: !document.querySelector('.leaf')?.hasAttribute('data-open'), focus: document.activeElement?.classList.contains('leaf-cover') ?? false }));
         if (!second.shut) problems.push('a second Escape did not close the drawer');
         if (!second.focus) problems.push('focus is not on the strip button after the second Escape');
@@ -685,9 +854,25 @@ CASES.leaf = async (page, width) => {
     tabbed.shut = await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).then(() => true).catch(() => false);
     if (!tabbed.to) problems.push(`could not move focus from "${tabbed.from}" to the pane head`);
     else if (!tabbed.shut) problems.push(`focus leaving the drawer ("${tabbed.from}") for the pane head did not close it`);
+    for (const e of await leafFocusRingsFit(page, '.leaf-head button')) problems.push(e);
   } else {
     const leaf = await boxOf(page, '.leaf');
     if (!leaf || !near(leaf.width, LEAF.width)) problems.push(`the leaf is ${leaf?.width}px wide, not ${LEAF.width}`);
+    // ── Pencil ── At the largest text size the leaf grows (12px for each tenth past 1) so the search key's words are not cut.
+    {
+      const big = await page.evaluate(async () => {
+        const root = document.documentElement; root.style.setProperty('--text-scale', '1.3');
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const key = document.querySelector('.leaf-key > span');
+        const out = { width: document.querySelector('.leaf').getBoundingClientRect().width, cut: key ? key.scrollWidth - key.clientWidth : null };
+        root.style.removeProperty('--text-scale'); return out;
+      });
+      if (big.cut === null) problems.push('no search key label');
+      else if (big.cut > 0) problems.push(`at text size 1.3 the search key's label is cut by ${big.cut}px (the leaf is ${big.width}px wide)`);
+      if (!near(big.width, LEAF.width + 36, 1)) problems.push(`at text size 1.3 the leaf is ${big.width}px wide, not ${LEAF.width + 36}`);
+    }
+    { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
+    for (const e of await leafFocusRingsFit(page)) problems.push(e);
     if (cover && cover.width > 0) problems.push('the strip button shows at a wide width');
     { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
     const rowH = coarse ? 44 : 32;

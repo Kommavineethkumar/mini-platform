@@ -415,7 +415,7 @@ export function Panes() {
     if (lm === "shell") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
-      if (dragging.value !== null || editable(e.target) || document.querySelector("[role='dialog'], [role='menu'], .mini-menu")) return;
+      if (dragging.value !== null || editable(e.target) || document.querySelector("[role='dialog']:not([inert]), [role='menu']:not([inert]), .mini-menu:not([inert])")) return;
       e.preventDefault();
       setLayoutMode("shell");
     };
