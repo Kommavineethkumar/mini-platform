@@ -65,7 +65,19 @@ export const PACK_NARROWS = ["drawer", "sheet", "strip"] as const;
 export type PackNarrow = (typeof PACK_NARROWS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
 export type PackDensity = (typeof PACK_DENSITIES)[number];
-export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; light: PackPalette; dark: PackPalette }
+/**
+ * How a pack arrives when the Theme wipe lab sweeps it in (state/themeWipe.ts), all optional: which side the new look
+ * comes from (`point` opens a circle from where you clicked, or the middle), the line's colour as one of the pack's own
+ * tokens, and the handle on the line. Only words and token names, never a colour or CSS, so it cannot carry anything in.
+ */
+export const WIPE_FROMS = ["right", "left", "top", "bottom", "point"] as const;
+export type WipeFrom = (typeof WIPE_FROMS)[number];
+export const WIPE_HANDLES = ["square", "round", "none"] as const;
+export type WipeHandle = (typeof WIPE_HANDLES)[number];
+/** Tokens every pack has, that a wipe's line can be drawn in; a pack's own `x-` tokens are allowed when both modes give them. */
+export const WIPE_LINE_TOKENS = ["ink", "muted", "faint", "accent"] as const;
+export interface PackWipe { from?: WipeFrom; line?: string; handle?: WipeHandle }
+export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; light: PackPalette; dark: PackPalette }
 export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
 
 export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -154,7 +166,7 @@ export function parseThemePack(raw: unknown): PackResult {
   const errors: string[] = [];
   if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
   const t = raw.theme;
-  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
   const layout = readLayout(t.layout, errors);
   let frame: PackFrame = "classic";
   let options: FrameOptions = {};
@@ -181,8 +193,27 @@ export function parseThemePack(raw: unknown): PackResult {
   const dark = readPalette(tokens.dark, "dark", errors);
   if (light) checkContrast(light, "light", errors);
   if (dark) checkContrast(dark, "dark", errors);
+  const wipe = readWipe(t.wipe, light, dark, errors);
   if (errors.length || !id || !light || !dark) return { ok: false, errors };
-  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, frame, options, style: style as string, backdrop, light, dark } };
+  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), frame, options, style: style as string, backdrop, light, dark } };
+}
+
+function readWipe(raw: unknown, light: PackPalette | null, dark: PackPalette | null, errors: string[]): PackWipe | null {
+  if (raw === undefined) return null;
+  if (!isObj(raw)) { errors.push("theme.wipe must be an object"); return null; }
+  const out: PackWipe = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === "from") { if ((WIPE_FROMS as readonly unknown[]).includes(v)) out.from = v as WipeFrom; else errors.push(`wipe.from must be one of ${WIPE_FROMS.join(", ")}`); }
+    else if (k === "handle") { if ((WIPE_HANDLES as readonly unknown[]).includes(v)) out.handle = v as WipeHandle; else errors.push(`wipe.handle must be one of ${WIPE_HANDLES.join(", ")}`); }
+    else if (k === "line") {
+      const own = typeof v === "string" && PACK_OWN.test(v);
+      if ((WIPE_LINE_TOKENS as readonly unknown[]).includes(v)) out.line = v as string;
+      else if (own && (!light || v in light.x) && (!dark || v in dark.x)) out.line = v;
+      else errors.push(own ? `wipe.line ${v} must be one of the pack's own tokens in both light and dark` : `wipe.line must be ${WIPE_LINE_TOKENS.join(", ")} or one of the pack's own x- tokens`);
+    }
+    else errors.push(`wipe.${k} is not part of a wipe`);
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 function readLayout(raw: unknown, errors: string[]): PackLayout {
@@ -344,7 +375,7 @@ export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string,
     ...(p.find && p.onFind ? { find: p.find, "on-find": p.onFind } : {}),
     ...p.x,
   });
-  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
 }
 
 /** Kept on this device only for now: the host has no core setting for it yet. */

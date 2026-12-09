@@ -221,3 +221,24 @@ someone hosts) and be installed, updated and removed like any other package.
 
 `apps/theme-dusk` is the worked example (`dev.mini.theme-dusk`, in the bundled catalogue). A package from another
 publisher must use its own id prefix: the host turns off a `dev.mini.*` package that did not come from Mini.
+
+### Added: `wipe`, how a pack arrives
+
+With the Theme wipe lab on (`labs.wipe`), choosing a pack sweeps it across the window behind a line. A pack can say how,
+in an optional block. Every key is optional; a pack with no `wipe` arrives Mini's way (from the right, an `ink` line,
+a square knob).
+
+```json
+"wipe": { "from": "left", "line": "x-rule", "handle": "none" }
+```
+
+| Field | What it does |
+|---|---|
+| `from` | `right`, `left`, `top`, `bottom`: the side the new look comes in from. `point`: a circle that opens from where the person clicked, or from the middle. |
+| `line` | The line's colour, as a token: `ink`, `muted`, `faint`, `accent`, or one of the pack's own `x-` tokens that both modes give. Never a colour or CSS. |
+| `handle` | `square`, `round` or `none` (the line alone). |
+
+Anything else in the block is an error, as everywhere in the file. The incoming pack's `wipe` is used; switching light and
+dark uses the `wipe` of the pack in use. `packFile` writes it back, so Export and a person's saved packs keep it, and a mod
+made with `extends` inherits it unless it gives its own. Pencil, Poster and Shapes ship with one
+(`state/themeWipe.ts`, `state/themePack.ts`).

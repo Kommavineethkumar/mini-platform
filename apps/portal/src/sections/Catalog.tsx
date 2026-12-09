@@ -94,7 +94,7 @@ function useCatalogMutation(account: string, refresh: () => unknown) {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef<AbortController>();
   useLayoutEffect(() => () => { inFlight.current?.abort(); }, []);
-  const mutate = async (done: string, apply: () => Promise<unknown>, review?: Parameters<typeof confirmDialog>[0]) => {
+  const mutate = async (done: string, apply: () => Promise<unknown>, review?: Parameters<typeof confirmDialog>[0], after?: () => void) => {
     if (inFlight.current || api.getAccount() !== account) return;
     const scope = new AbortController();
     inFlight.current = scope;
@@ -105,6 +105,7 @@ function useCatalogMutation(account: string, refresh: () => unknown) {
       if (!current()) return;
       await apply();
       if (!current()) return;
+      after?.();
       toast(done);
       try { await refresh(); } catch { /* A failed refresh is shown by its own resource. */ }
     } catch (e) {
@@ -271,7 +272,7 @@ function Templates() {
         <div class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 220 }}>Apps installed for members when they join, or when they are added to a workspace. Required apps cannot be removed by members; suggested ones are offered.</div>
       </div>
       <Async res={tpls} rows={3}>
-        {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor key={target + (existing?.id ?? "new") + (existing?.updatedAt ?? "")} target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} />}</Async>}
+        {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} />}</Async>}
       </Async>
     </div>
   );
@@ -282,23 +283,52 @@ type TemplateEditorProps = { target: string; targetName: string; existing?: Temp
 export function TemplateEditor(props: TemplateEditorProps) {
   const s = useSession();
   const account = api.getAccount(), org = bare(s.org.id);
-  return <ScopedTemplateEditor key={JSON.stringify([account, org, props.target, props.existing?.id, props.existing?.updatedAt])}
+  return <ScopedTemplateEditor key={JSON.stringify([account, org, props.target])}
     {...props} account={account} org={org} />;
 }
 
-function ScopedTemplateEditor({ target, targetName, existing, catalog, onSaved, account, org }: TemplateEditorProps & { account: string; org: string }) {
-  const [items, setItems] = useState<TemplateItem[]>(existing?.items ?? []);
+function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog, onSaved, account, org }: TemplateEditorProps & { account: string; org: string }) {
+  const [existing, setReviewed] = useState(incoming);
+  const [cleanItems, setCleanItems] = useState<TemplateItem[]>(incoming?.items ?? []);
+  const [items, setItems] = useState<TemplateItem[]>(incoming?.items ?? []);
   const [add, setAdd] = useState("");
   const { busy, mutate, editingLocked } = useCatalogMutation(account, onSaved);
   const stamp = existing?.updatedAt;
   const revision = typeof stamp === "number" && Number.isSafeInteger(stamp) && stamp > 0 ? stamp : undefined;
   const nameOf = (id: string) => catalog.find((c) => c.id === id)?.name ?? id;
-  const dirty = JSON.stringify(items.map(({ packageId, required }) => ({ packageId, required }))) !== JSON.stringify((existing?.items ?? []).map(({ packageId, required }) => ({ packageId, required })));
+  const itemSignature = (list: TemplateItem[]) => JSON.stringify(list.map(({ packageId, version, required }) => [packageId, version, required]));
+  const dirty = itemSignature(items) !== itemSignature(cleanItems);
+  const identity = (t?: Template) => JSON.stringify([t?.id, t?.orgId, t?.scopeKind, t?.scopeId]);
+  const changed = identity(incoming) !== identity(existing) || incoming?.updatedAt !== existing?.updatedAt;
+  const canReviewLatest = !!existing && !!incoming && identity(incoming) === identity(existing) &&
+    typeof incoming.updatedAt === "number" && Number.isSafeInteger(incoming.updatedAt) && incoming.updatedAt > 0;
+  const latestChanged = useRef(changed);
+  latestChanged.current = changed;
+  useLayoutEffect(() => {
+    if (!changed || dirty || busy) return;
+    setReviewed(incoming);
+    setCleanItems(incoming?.items ?? []);
+    setItems(incoming?.items ?? []);
+    setAdd("");
+  }, [incoming, changed, dirty, busy]);
+  const exact = (apply: () => Promise<unknown>) => () => {
+    if (latestChanged.current) throw new Error("This template changed. Review the current Portal template first.");
+    return apply();
+  };
   const addable = catalog.filter((c) => !items.some((i) => i.packageId === c.id));
   const body = { scopeKind: target === "org" ? "org" : "workspace", scopeId: target === "org" ? org : target, name: existing?.name ?? `${targetName.replace(/ \(everyone\)$/, "")} defaults`, items: items.map((i) => ({ packageId: i.packageId, version: i.version, required: i.required })) };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      {changed && <Section title="Current Portal template" sub="Your unsaved draft is below. No change has been sent.">
+        {incoming ? <ul aria-label="Current Portal template">
+          {incoming.items.map(item => <li key={item.packageId}>{item.packageId}{item.version ? ` ${item.version}` : ""} · {item.required ? "Required" : "Suggested"}</li>)}
+          {incoming.items.length === 0 && <li>No default apps.</li>}
+        </ul> : <Note>The reviewed template is no longer listed for this target.</Note>}
+        {canReviewLatest
+          ? <Button disabled={busy} onClick={() => { if (!editingLocked()) setReviewed(incoming); }}>Keep my draft against this revision</Button>
+          : <Note>This is not the same reviewed template. Reopen this target to edit the current template.</Note>}
+      </Section>}
       {items.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
         <Table rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b></span> },
@@ -319,16 +349,17 @@ function ScopedTemplateEditor({ target, targetName, existing, catalog, onSaved, 
         <Select label="Add an app" width={260} value={add} disabled={busy || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editingLocked()) setAdd(value); }} />
         <Button disabled={busy || !add} onClick={() => { if (editingLocked()) return; setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
         <span style={{ flex: 1 }} />
-        {existing && <Button kind="danger" disabled={busy || revision === undefined} onClick={() => {
-          if (revision === undefined) return;
-          return mutate("Template deleted", () => api.deleteReviewedTemplate(account, existing.id, revision), {
+        {existing && <Button kind="danger" disabled={busy || changed || revision === undefined} onClick={() => {
+          if (changed || revision === undefined) return;
+          return mutate("Template deleted", exact(() => api.deleteReviewedTemplate(account, existing.id, revision)), {
             title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template",
-          });
+          }, () => setCleanItems(items));
         }}>Delete</Button>}
-        <Button kind="primary" disabled={busy || !dirty || (!!existing && revision === undefined)} onClick={() => {
-          if (existing && revision === undefined) return;
+        <Button kind="primary" disabled={busy || changed || !dirty || (!!existing && revision === undefined)} onClick={() => {
+          if (changed || (existing && revision === undefined)) return;
           return mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
-            () => existing && revision !== undefined ? api.putReviewedTemplate(account, existing.id, revision, body) : api.createTemplate(org, body));
+            exact(() => existing && revision !== undefined ? api.putReviewedTemplate(account, existing.id, revision, body) : api.createTemplate(org, body)),
+            undefined, () => setCleanItems(items));
         }}>Save template</Button>
       </div>
       {existing && revision === undefined && <Note>This Portal does not expose a review revision for this template. Existing templates cannot be saved or deleted safely.</Note>}

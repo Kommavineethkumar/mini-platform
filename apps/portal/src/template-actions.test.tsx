@@ -19,8 +19,8 @@ const root = document.createElement("div");
 document.body.append(root);
 afterEach(async () => { await act(() => render(null, root)); vi.resetAllMocks(); });
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
-const paint = (target = "org", updatedAt: number | null = 17) => {
-  const existing = { id: `template-${target}`, updatedAt: updatedAt ?? undefined, items: [{ packageId: "dev.fixture.notes", required: true }] } as Template;
+const paint = (target = "org", updatedAt: number | null = 17, savedRequired = true) => {
+  const existing = { id: `template-${target}`, updatedAt: updatedAt ?? undefined, items: [{ packageId: "dev.fixture.notes", required: savedRequired }] } as Template;
   return act(() => render(h(TemplateEditor, {
     target, targetName: target === "org" ? "Fixture (everyone)" : "Pilot",
     existing, catalog: [{ id: "dev.fixture.notes", name: "Notes" }], onSaved: async () => {},
@@ -95,4 +95,37 @@ it.each(["conflict", "not_found"] as const)("keeps an edited template and never 
   expect(world.guardedSave).toHaveBeenCalledTimes(1);
   expect(world.save).not.toHaveBeenCalled();
   expect(world.remove).not.toHaveBeenCalled();
+});
+
+
+it("keeps the draft through a newer Catalog revision and requires a fresh review", async () => {
+  await paint();
+  await act(() => button("Remove").click());
+  await paint("org", 18, false);
+  expect(root.textContent).toContain("This template has no apps.");
+  expect(button("Save template").disabled).toBe(true);
+  expect(button("Delete").disabled).toBe(true);
+  const latest = root.querySelector('[aria-label="Current Portal template"]');
+  expect(latest?.textContent).toContain("dev.fixture.notes");
+  expect(latest?.textContent).toContain("Suggested");
+  await act(() => button("Keep my draft against this revision").click());
+  expect(world.guardedSave).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("This template has no apps.");
+  expect(button("Save template").disabled).toBe(false);
+  await act(async () => { button("Save template").click(); });
+  expect(world.guardedSave).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 18, expect.objectContaining({ items: [] }));
+});
+
+it("does not submit a Delete held across a newer revision arriving in the same target", async () => {
+  let answer!: (ok: boolean) => void;
+  const review = new Promise<boolean>(resolve => { answer = resolve; });
+  world.confirm.mockReturnValueOnce(review);
+  try {
+    await paint();
+    await act(() => button("Delete").click());
+    await paint("org", 18, false);
+    await act(async () => { answer(true); await review; });
+    expect(world.guardedRemove).not.toHaveBeenCalled();
+    expect(world.remove).not.toHaveBeenCalled();
+  } finally { answer(false); }
 });
