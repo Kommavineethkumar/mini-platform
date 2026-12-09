@@ -10,7 +10,7 @@ import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFi
 import type { Listing } from "./types";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[] }));
+const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, loseWithdrawal: false }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -20,9 +20,9 @@ vi.mock("./host", async (orig) => ({
     portal: {
       async request(_: string, method: string, path: string) {
         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
-        if (path === "/orgs/acme/workspace-access") return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [] };
+        if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [] }; }
         if (path === "/me/devices") return { devices: state.devices };
-        if (method === "POST") { state.posts.push(path); state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
+        if (method === "POST") { state.posts.push(path); if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
         return {};
       },
     },
@@ -73,9 +73,11 @@ beforeEach(() => {
   state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
   state.listings = [listing({})];
   state.posts.length = 0;
+  state.reads = 0;
+  state.loseWithdrawal = false;
   document.body.append(root);
 });
-afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
+afterEach(() => { press("Cancel"); press("Dismiss"); act(() => render(null, root)); root.remove(); });
 
 describe("All requests", () => {
   it("mixes workspace access, listings and devices in one list", async () => {
@@ -123,4 +125,26 @@ it("dismisses a withdrawal confirmation when the workspace request is decided by
   act(() => oldConfirm.click());
   expect(state.posts).toHaveLength(0);
   expect(root.querySelector('[aria-label="My requests"]')?.textContent).toContain("Access to Platform");
+});
+
+it.each(["approved", "absent"] as const)("checks the exact workspace request read-only after a lost reply (%s)", async (outcome) => {
+  state.loseWithdrawal = true;
+  act(() => render(h(Harness, {}), root));
+  await findText("Access to Platform");
+  press("Access to Platform");
+  await findText("Priya Nair");
+  press("Withdraw");
+  await findText("It leaves the queue");
+  press("Withdraw");
+  await findText("Portal did not confirm the withdrawal.");
+  const from = state.reads;
+  expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(false);
+  const sameName = { ...state.mine[0], id: "different-request", status: "approved" };
+  state.mine = outcome === "approved" ? [{ ...state.mine[0], status: "approved" }, sameName] : [sameName];
+  press("Check request status");
+  await findText(outcome === "approved" ? "This workspace request was approved." : "Portal did not return this request. Withdrawal is still unconfirmed.");
+  expect(state.reads).toBe(from + 1);
+  expect(state.posts).toHaveLength(1);
+  expect(root.textContent).not.toContain("Request withdrawn");
 });
