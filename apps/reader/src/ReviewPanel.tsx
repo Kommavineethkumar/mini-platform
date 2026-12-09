@@ -437,7 +437,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
         {passage && <blockquote class="note-quote">“{passage.quote}”</blockquote>}
         {!draft && !passage && p.selection() && <p class="note-status">The selection is not on page {p.page}'s text, so this comment applies to the whole page.</p>}
         {!p.mayDraft && <p class="note-status">Finish an open draft before starting another.</p>}
-        <textarea id="note-body" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
+        <textarea id="note-body" class="inp" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
         <button type="submit" class="open-primary" disabled={p.busy || away || !draft?.body.trim()}>Add comment</button>
         {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
@@ -556,7 +556,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   return (
     <form class="share" onSubmit={(e) => { e.preventDefault(); if (canShare) void send(); }}>
       <label for="share-project">Project</label>
-      <select id="share-project" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
+      <select id="share-project" class="inp" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
       </select>
       {projectsFailed ? <div>
@@ -568,7 +568,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
       </div> : projects === null ? <p role="status">Checking projects…</p>
         : projects.length === 0 ? <p role="status">No projects available for sharing.</p> : null}
       <label for="share-target">Share as</label>
-      <select id="share-target" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => { destinationRevision.current++; setTarget(e.currentTarget.value); }}>
+      <select id="share-target" class="inp" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => { destinationRevision.current++; setTarget(e.currentTarget.value); }}>
         <option value="new">A new review</option>
         {reviews.map((r) => <option key={r.id} value={r.id}>Revision {r.latestRevision + 1} of “{r.title}”</option>)}
       </select>

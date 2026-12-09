@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { Banner, Button, Chip, ChipGroup, EmptyPanel, Icon, IconSwapButton, ProgressRing, inShell } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, EmptyPanel, Icon, IconSwapButton, ProgressRing, Range, inShell } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -100,7 +100,7 @@ function TotpCard({ itemId, waitingOn, onCopy, onMessage }: {
         <span>{liveCode.secondsRemaining}s remaining</span>
         <IconSwapButton icon="copy" activeIcon="check" label="Copy 2FA code" activeLabel="Copied" kind="ghost" onClick={() => onCopy(liveCode.code)}>Copy code</IconSwapButton>
       </div>
-    </> : <button type="button" class="secondary-button" onClick={() => void showCode()}>Show 2FA code</button>}
+    </> : <Button size="sm" onClick={() => void showCode()}>Show 2FA code</Button>}
   </div>;
 }
 
@@ -191,11 +191,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
 
     <div class="studio-controls">
       <div class="control">
-        <div class="control-head">
-          <label for="length">{mode === "password" ? "Password length" : "Words"}</label>
-          <output for="length">{mode === "password" ? length : count}</output>
-        </div>
-        <input id="length" type="range" min={mode === "password" ? 8 : 3} max={mode === "password" ? 64 : 10} value={mode === "password" ? length : count} onInput={e => mode === "password" ? setLength(Number(e.currentTarget.value)) : setCount(Number(e.currentTarget.value))} />
+        <Range label={mode === "password" ? "Password length" : "Words"} min={mode === "password" ? 8 : 3} max={mode === "password" ? 64 : 10} value={mode === "password" ? length : count} onInput={v => mode === "password" ? setLength(v) : setCount(v)} />
       </div>
 
       {mode === "password" && <fieldset class="char-sets">
@@ -362,8 +358,8 @@ export function App() {
           <h2 id="library-title">Items <span class="count">{vault.status === "unlocked" ? vault.items.length : "—"}</span></h2>
           <div class="heading-actions">
             {embedded && status}
-            <button type="button" class="ghost-button" onClick={() => void refresh()}><Icon name="refresh" size={13} /> Refresh</button>
-            <button type="button" class="primary-button" onClick={startCreate} disabled={vault.status !== "unlocked"}><Icon name="plus" size={13} /> New item</button>
+            <Button kind="ghost" icon="refresh" onClick={() => void refresh()}>Refresh</Button>
+            <Button kind="primary" icon="plus" class="new-item" onClick={startCreate} disabled={vault.status !== "unlocked"}>New item</Button>
           </div>
         </div>
 
@@ -419,8 +415,8 @@ export function App() {
             {newKind === "note" && <label class="field">Secure note<textarea required value={form.text} onInput={e => setForm(current => ({ ...current, text: e.currentTarget.value }))} rows={4} /></label>}
             {formError && <p class="error" role="alert">{formError}</p>}
             <div class="form-actions">
-              <button type="button" class="ghost-button" onClick={() => { setFormOpen(false); setForm(blankForm()); }}>Cancel</button>
-              <button class="primary-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save item"}</button>
+              <Button kind="ghost" onClick={() => { setFormOpen(false); setForm(blankForm()); }}>Cancel</Button>
+              <Button kind="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save item"}</Button>
             </div>
           </form>
         </section>}
@@ -473,8 +469,8 @@ export function App() {
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
             <div class="delete-area">
               {deleteId === detail.id
-                ? <><span>Delete this item permanently?</span><button type="button" class="danger-button" onClick={() => void removeItem()}>Confirm delete</button><button type="button" class="ghost-button" onClick={() => setDeleteId("")}>Cancel</button></>
-                : <button type="button" class="ghost-button danger-text" onClick={() => setDeleteId(detail.id)}><Icon name="trash" size={13} /> Delete</button>}
+                ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => void removeItem()}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
+                : <Button size="sm" kind="ghost" icon="trash" class="danger-text" onClick={() => setDeleteId(detail.id)}>Delete</Button>}
             </div>
           </section>}
         </div>

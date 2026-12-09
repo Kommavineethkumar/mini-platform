@@ -121,7 +121,7 @@ export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi;
     try {
       await api.putConfig(targetOf(board, defaultLevel(board, can, board.sources?.onboarded)), { onboarded: true });
       onDone();
-    } catch (e) { mini.ui.toast(explain(e)); }
+    } catch (e) { mini.ui.toastError(explain(e)); }
   };
   if (choices.length === 0) return null;
   return (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Field, Pill, TextArea } from "@mini/kit";
+import { Button, Field, NumberField, Pill, TextArea } from "@mini/kit";
 import { agentServices, getAccount, type ManagedAgentService, type ServiceListingDraft, type ServiceStewardship, type ServiceTransfer, type StewardshipAction } from "../portal";
 import { PrepareRehearsalShare } from "./PrepareRehearsalShare";
 import { mini, toPortalError } from "../host";
@@ -305,7 +305,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
       <Field label="Service name" value={draft.name} disabled={busy || needsReload} onInput={v => set("name", v)} />
       <TextArea label="Required inputs" rows={2} value={draft.requiredInputs} disabled={busy || needsReload} onInput={v => set("requiredInputs", v)} />
       <TextArea label="Expected output" rows={2} value={draft.output} disabled={busy || needsReload} onInput={v => set("output", v)} />
-      <Field label="Lead time in days" type="number" value={draft.leadTime} disabled={busy || needsReload} onInput={v => set("leadTime", v)} />
+      <NumberField label="Lead time in days" value={draft.leadTime === "" || draft.leadTime == null ? null : Number(draft.leadTime)} disabled={busy || needsReload} onInput={v => set("leadTime", v === null ? "" : String(v))} />
       <TextArea label="What this service does not take" rows={2} value={draft.excludes} disabled={busy || needsReload} onInput={v => set("excludes", v)} />
       <fieldset disabled={busy || needsReload}>
         <legend>Teams allowed to request this service</legend>

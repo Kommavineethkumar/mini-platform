@@ -8,6 +8,12 @@ import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "../src/ui/effort";
 import { Markdown } from "../src/ui/markdown";
 import { Composer, NoModels, RunBody } from "../src/ui/parts";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 const root = document.createElement("div");
 document.body.append(root);
 afterEach(() => render(null, root));
@@ -100,7 +106,14 @@ const composerState = (over: Record<string, unknown> = {}) => ({ conv: undefined
 
 describe("composer model + effort selector", () => {
   const show = async (c: unknown, s: unknown) => { await act(async () => { render(<Composer c={c as never} s={s as never} />, root); }); };
-  const trigger = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Model:"]')!;
+  const trigger = () => present(root.querySelector<HTMLButtonElement>('button[aria-label^="Model:"]'));
+
+  it("keeps a long model name readable on hover when the composer bar shrinks it to an ellipsis", async () => {
+    const long = [{ id: "default", provider: "cc", name: "default · Claude Code · vineeth", default: true }];
+    await show(composerCtl(), composerState({ models: long, model: "cc::default" }));
+    expect(present(trigger().querySelector(".pick-label")).textContent).toBe("default · Claude Code · vineeth");
+    expect(trigger().title).toBe("default · Claude Code · vineeth · effort Medium");
+  });
 
   it("names the model and effort on the trigger, and opens a dialog with the kit selector", async () => {
     const c = composerCtl();
@@ -108,12 +121,12 @@ describe("composer model + effort selector", () => {
     expect(trigger().getAttribute("aria-label")).toMatch(/^Model: .*, effort Medium$/);
     expect(trigger().getAttribute("aria-haspopup")).toBe("dialog");
     await act(() => { trigger().click(); });
-    const dlg = root.querySelector('[role="dialog"][aria-label="Model and effort"]')!;
+    const dlg = present(root.querySelector('[role="dialog"][aria-label="Model and effort"]'));
     expect(dlg).toBeTruthy();
     expect(trigger().getAttribute("aria-expanded")).toBe("true");
     const radios = dlg.querySelectorAll('[role="radio"]');
     expect([...radios].map((r) => r.textContent)).toEqual([expect.stringContaining("Model One"), expect.stringContaining("Model Two")]);
-    const slider = dlg.querySelector<HTMLElement>('[role="slider"]')!;
+    const slider = present(dlg.querySelector<HTMLElement>('[role="slider"]'));
     expect(slider.getAttribute("aria-valuetext")).toBe("Medium");
   });
 
@@ -121,10 +134,10 @@ describe("composer model + effort selector", () => {
     const c = composerCtl();
     await show(c, composerState());
     await act(() => { trigger().click(); });
-    const dlg = root.querySelector('[role="dialog"]')!;
+    const dlg = present(root.querySelector('[role="dialog"]'));
     await act(() => { (dlg.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1]).click(); });
     expect(c.setModel).toHaveBeenCalledTimes(1);
-    const slider = dlg.querySelector<HTMLElement>('[role="slider"]')!;
+    const slider = present(dlg.querySelector<HTMLElement>('[role="slider"]'));
     await act(() => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     expect(c.setEffort).toHaveBeenLastCalledWith("high");
     await act(() => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
@@ -138,8 +151,8 @@ describe("composer model + effort selector", () => {
   it("closes on a press outside, but not on a press inside", async () => {
     await show(composerCtl(), composerState());
     await act(() => { trigger().click(); });
-    const dlg = root.querySelector('[role="dialog"]')!;
-    await act(() => { dlg.querySelector('[role="slider"]')!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    const dlg = present(root.querySelector('[role="dialog"]'));
+    await act(() => { present(dlg.querySelector('[role="slider"]')).dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(root.querySelector('[role="dialog"]')).toBeTruthy();
     await act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(root.querySelector('[role="dialog"]')).toBeNull();
@@ -155,15 +168,15 @@ describe("composer model + effort selector", () => {
     await show(c, composerState({ models: [], model: "" }));
     expect(trigger().getAttribute("aria-label")).toBe("Model: none, effort Medium");
     expect(trigger().textContent).toContain("No model");
-    expect(root.querySelector("textarea")!.disabled).toBe(true);
-    expect(root.querySelector("textarea")!.placeholder).toContain("Settings › Models");
+    expect(present(root.querySelector("textarea")).disabled).toBe(true);
+    expect(present(root.querySelector("textarea")).placeholder).toContain("Settings › Models");
     await act(() => { trigger().click(); });
-    const dlg = root.querySelector('[role="dialog"]')!;
+    const dlg = present(root.querySelector('[role="dialog"]'));
     expect(dlg.querySelectorAll('[role="radio"]').length).toBe(0);
     expect(dlg.textContent).toContain("No models yet");
-    await act(() => { dlg.querySelector<HTMLElement>('[role="slider"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+    await act(() => { present(dlg.querySelector<HTMLElement>('[role="slider"]')).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
     expect(c.setEffort).toHaveBeenLastCalledWith("low");
-    const settings = [...dlg.querySelectorAll("button")].find((b) => b.textContent?.includes("Model settings"))!;
+    const settings = present([...dlg.querySelectorAll("button")].find((b) => b.textContent?.includes("Model settings")));
     await act(() => { settings.click(); });
     expect(c.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings" }));
     // the empty state for a new chat still offers Settings › Models
@@ -185,7 +198,7 @@ describe("copy buttons", () => {
 
   it("copies a finished reply (text only, no reasoning) and swaps to Copied", async () => {
     await act(async () => { render(<RunBody run={run() as never} c={{} as never} />, root); });
-    const btn = root.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]')!;
+    const btn = present(root.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]'));
     expect(btn.classList.contains("mk-swap")).toBe(true);
     expect(btn.dataset.state).toBe("idle");
     await act(async () => { btn.click(); await flush(); });
@@ -203,14 +216,14 @@ describe("copy buttons", () => {
     writeText.mockRejectedValue(new Error("blocked"));
     (document as any).execCommand = () => false;
     await act(async () => { render(<RunBody run={run() as never} c={{} as never} />, root); });
-    const btn = root.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]')!;
+    const btn = present(root.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]'));
     await act(async () => { btn.click(); await flush(); });
     expect(btn.dataset.state).toBe("idle");
   });
 
   it("copies a code block's text", async () => {
     await act(async () => { render(<Markdown text={"Run this:\n```sh\nls -la\necho hi\n```"} />, root); });
-    const btn = root.querySelector<HTMLButtonElement>('button[aria-label="Copy sh code"]')!;
+    const btn = present(root.querySelector<HTMLButtonElement>('button[aria-label="Copy sh code"]'));
     expect(btn).toBeTruthy();
     await act(async () => { btn.click(); await flush(); });
     expect(writeText).toHaveBeenCalledWith("ls -la\necho hi");

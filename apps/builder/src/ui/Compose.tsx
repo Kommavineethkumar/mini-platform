@@ -1,5 +1,5 @@
 import { useRef } from "preact/hooks";
-import { Banner, Button, Field, Icon, Pill, TextArea, Toggle } from "@mini/kit";
+import { Banner, Button, Field, Icon, Pill, Select, TextArea, Toggle } from "@mini/kit";
 import { BLUEPRINTS, blueprint } from "../core/blueprints";
 import { AUTO_GRANTED, CAPABILITY_IDS, COMMON, LEAST_PRIVILEGE, review, takesFolders, takesHosts, usedCapabilities } from "../core/capabilities";
 import { parseHosts, patchCapability, toggleCapability, toggleSurface } from "../core/edit";
@@ -34,7 +34,7 @@ export function BlueprintPicker({ current, onPick }: { current: string; onPick: 
       {BLUEPRINTS.map((b) => (
         <button key={b.id} type="button" role="radio" aria-checked={b.id === current} tabIndex={b.id === current ? 0 : -1} class="bp" onClick={() => onPick(b.id)}>
           <span class="bp-tile"><Icon name={b.icon} size={16} /></span>
-          <span class="bp-text"><b class="ell">{b.title}</b><span class="muted ell">{b.tagline}</span></span>
+          <span class="bp-text"><b class="ell">{b.title}</b><span class="muted bp-tag">{b.tagline}</span></span>
         </button>
       ))}
     </div>
@@ -97,7 +97,7 @@ export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
     const r = review(c ?? { id });
     const on = !!c;
     return (
-      <li key={id} class={`cap ${on ? "on" : ""}`}>
+      <li key={id} class={`bd-cap${on ? " on" : ""}`}>
         <div class="cap-h">
           <span class="txt">
             <b class="mono">{id}</b>
@@ -114,13 +114,7 @@ export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
             {takesFolders(id) && (
               <div class="two">
                 <Field label="Folder" mono value={(c.roots ?? []).join(", ")} placeholder="${workspace}" onInput={(v) => set(patchCapability(draft, id, { roots: v.split(",").map((x) => x.trim()).filter(Boolean) }))} />
-                <label class="seg-l">
-                  <span class="lbl">Access</span>
-                  <select class="inp" value={c.mode ?? "r"} onChange={(e) => set(patchCapability(draft, id, { mode: (e.target as HTMLSelectElement).value as "r" | "rw" }))}>
-                    <option value="r">Read only</option>
-                    <option value="rw">Read and change</option>
-                  </select>
-                </label>
+                <Select label="Access" value={c.mode ?? "r"} options={[{ value: "r", label: "Read only" }, { value: "rw", label: "Read and change" }]} onChange={(mode) => set(patchCapability(draft, id, { mode }))} />
               </div>
             )}
             <p class="hint-row">

@@ -75,7 +75,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
       <header class="sw-h">
         <button type="button" class="sw-title" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
           <span class="sw-icon"><AppIcon src={api.iconUrl(w.app)} size={18} fallback="box" /></span>
-          <span class="sw-text"><span class="t">{title}</span>{subtitle && <span class="sw-subtitle">{subtitle}</span>}</span>
+          <span class="sw-text"><span class="t" data-cut-tip="">{title}</span>{subtitle && <span class="sw-subtitle" data-cut-tip="">{subtitle}</span>}</span>
           <Icon name={expanded ? "up" : "down"} size={12} />
         </button>
         <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>

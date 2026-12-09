@@ -12,13 +12,13 @@ import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFi
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
 import { lazyModule } from "./lazy";
-import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath } from "./paths";
+import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
 import { type FileSpot, OpenedFrom, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
-import { DirState, Tree } from "./Tree";
+import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { FileRefs, placeSeams, seamTarget } from "./seams";
 
@@ -202,7 +202,7 @@ export function App() {
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
     const seq = contextSeq.current;
-    const st = core.EditorState.create({ doc, extensions: core.baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }, { wrap: wrapLinesOn() }) });
+    const st = core.EditorState.create({ doc, extensions: core.baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }, { wrap: wrapLinesOn() || wrapsLines(path) }) });
     void loadLang(lang).then((ext) => {
       if (!ext || !live(seq)) return;
       const eff = core.langCompartment.reconfigure(ext);
@@ -218,8 +218,10 @@ export function App() {
   useEffect(() => mini.on("settings", (next) => {
     const core = loadedEditorCore();
     if (!core) return;
-    const eff = core.wrapCompartment.reconfigure(core.wrapExtension(wrapLinesOn(next)));
+    const on = wrapLinesOn(next);
     for (const [path, st] of states.current) {
+      // Prose files wrap whatever the setting says; it only adds wrapping to the rest.
+      const eff = core.wrapCompartment.reconfigure(core.wrapExtension(on || wrapsLines(path)));
       if (activeRef.current === path && view.current) view.current.dispatch({ effects: eff });
       else states.current.set(path, st.update({ effects: eff }).state);
     }
@@ -227,6 +229,11 @@ export function App() {
 
   // The view is made with the first buffer (activate), not at mount: an Editor with no file open never loads CodeMirror.
   // On the way out the front buffer goes back to `states` first, so the draft flush that follows still reads the latest text.
+  // A tab opened or picked from outside the strip (Quick Open, the tree) must not hide off its edge.
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>(".ed .tabs .tab[aria-selected=\"true\"]");
+    el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [active, tabs.length]);
   useEffect(() => () => { mounted.current = false; stash(); view.current?.destroy(); view.current = null; }, []);
 
   /** `late`: the result of something begun earlier (a restore, an open that was overtaken) rather than what was asked for just now, so it does not count as a newer wish. */
@@ -894,7 +901,7 @@ export function App() {
   };
 
   // ------------------------------------------------------------------ ask agent
-  const openLink = (url: string) => { void mini.intents.send({ intent: "open.url", data: { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); };
+  const openLink = (url: string) => { void mini.intents.send({ intent: "open.url", data: { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); };
 
   /** Without an app that takes `ask.agent`: run the agent directly and show its answer here. */
   const askDirect = async (kind: AskKind, s: CodeSelection, why: string) => {
@@ -920,7 +927,7 @@ export function App() {
     if (!s) { mini.ui.toast("Select the code to ask about first."); return; }
     try {
       const r = await mini.intents.send(askIntent(kind, s));
-      if (r.ok || r.status !== "error") { if (r.status === "denied" && r.error) mini.ui.toast(r.error.message); return; }
+      if (r.ok || r.status !== "error") { if (r.status === "denied" && r.error) mini.ui.toastError(r.error.message); return; }
       await askDirect(kind, s, r.error?.message ?? "No app took the request.");
     } catch (e) { await askDirect(kind, s, explain(e)); }
   };
@@ -1129,7 +1136,7 @@ export function App() {
           <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} class="tab" role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
-                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} />{t.name}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
@@ -1172,7 +1179,7 @@ export function App() {
           )}
 
           {tab && shown === "preview" && (
-            <div class="pane">
+            <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
                 {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} onLink={openLink} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
               </div>
@@ -1180,7 +1187,7 @@ export function App() {
           )}
 
           {tab && shown === "diff" && (
-            <div class="pane">
+            <div class="ed-pane">
               <div class="pane-bar">
                 <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }]} value={diffBase} onChange={setDiffBase} />
                 <span class="what">{diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
@@ -1241,9 +1248,13 @@ export function App() {
         <Dialog title="Compare disk version and draft" sub={diskReview.path} width={760} onClose={() => setDiskReview(null)}
           footer={<Button onClick={() => setDiskReview(null)}>Back to draft</Button>}>
           <p>These are the two versions as read for this comparison. Nothing has been changed.</p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-3)" }}>
-            <section aria-label="Disk version"><h3>On disk</h3><pre style={{ overflow: "auto", maxHeight: "42vh" }}>{diskReview.disk}</pre></section>
-            <section aria-label="Your draft"><h3>Your draft</h3><pre style={{ overflow: "auto", maxHeight: "42vh" }}>{diskReview.draft}</pre></section>
+          <div class="ed-cmp">
+            <section aria-label="Disk version"><h3>On disk</h3>
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
+              <pre tabIndex={0}>{diskReview.disk}</pre></section>
+            <section aria-label="Your draft"><h3>Your draft</h3>
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
+              <pre tabIndex={0}>{diskReview.draft}</pre></section>
           </div>
         </Dialog>
       )}

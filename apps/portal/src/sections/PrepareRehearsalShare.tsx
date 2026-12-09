@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, FilePicker } from "@mini/kit";
 import { layoutBundle } from "@mini/types";
 import { mini, toPortalError } from "../host";
 import { agentRehearsals, getAccount, type ManagedAgentService, type RehearsalPreview,
@@ -291,9 +291,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
     {!validScope ? <p>The service listing changed. Reopen the current listing.</p> : !pending && !published && <>
       <p>Opening a file stays on this device. Preview sends only the synthetic comparison to Portal to check, and does not share it with a teammate.</p>
       <div style={{ display: "grid", gap: "var(--sp-2)" }}>
-        <label>Rehearsal JSON file <input type="file" disabled={shareBusy} accept=".json,application/json" onChange={e => {
-          const file = e.currentTarget.files?.item(0); e.currentTarget.value = ""; void read(file ?? undefined);
-        }} /></label>
+        <FilePicker label="Rehearsal JSON file" disabled={shareBusy} accept=".json,application/json" onFiles={fs => void read(fs[0])} />
         {comparison && <p role="status">Offline rehearsal loaded. Nothing shared.</p>}
         {fileError && <p role="alert">{fileError}</p>}
         {followUp ? <p>Same receiving team and reviewer: {followUp.receiver.name} · {followUp.reviewer.name}.</p> : <>

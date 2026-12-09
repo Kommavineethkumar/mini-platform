@@ -18,6 +18,7 @@ describe("names and sizes", () => {
     expect(engineTitle(system(), "linux")).toBe("Built-in · WebKit (GTK)");
     expect(engineTitle(system({ family: "chromium" }), "windows")).toBe("Built-in · WebView2 (Microsoft Edge's engine)");
     expect(engineTitle(system({ label: "WebKitGTK 2.52" }), "linux")).toBe("Built-in · WebKitGTK 2.52");
+    expect(engineTitle(system({ label: "WebKit (built in)" }), "mac")).toBe("Built-in · WebKit");
     expect(engineTitle(system({ label: "Built-in · Custom" }), "mac")).toBe("Built-in · Custom");
   });
   it("names the packs", () => {

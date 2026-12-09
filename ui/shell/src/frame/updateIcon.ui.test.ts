@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../api/client";
-import { UpdateButton } from "./UpdateButton";
+import { UpdateButton, tipCentre } from "./UpdateButton";
 import { UpdateReview } from "./UpdateReview";
 import { Screenshots } from "../pages/library/Screenshots";
 import { updateFailures, updateOffers, updateReview, updatingApps, UPDATE_TIP } from "../state/updates";
 import type { UpdateOffer } from "../state/updatesModel";
+import { must } from "../testSupport";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); updateFailures.value = {}; updateReview.value = null; updatingApps.value = new Set(); updateOffers.value = {}; });
@@ -21,16 +22,27 @@ const btn = () => root.querySelector<HTMLButtonElement>(".upd-btn");
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 describe("update icon", () => {
+  it("keeps its tip inside the window when the icon sits at the window's edge", () => {
+    expect(tipCentre(700, 180, 1440)).toBe(700);          // room on both sides: centred on the icon
+    expect(tipCentre(30, 180, 1440)).toBe(98);            // first sidebar column: 8 px in from the left edge
+    expect(tipCentre(1430, 180, 1440)).toBe(1342);        // and from the right
+    expect(tipCentre(30, 400, 390)).toBe(195);            // wider than the window: centred in it
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(180);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 20, width: 20, bottom: 40 } as DOMRect);
+    mount(offer());
+    act(() => { must(btn()).dispatchEvent(new MouseEvent("mouseenter")); });
+    expect(root.querySelector<HTMLElement>(".upd-tip")!.style.left).toBe("98px");
+  });
   it("is a real button, reachable by keyboard, named with the tip and the app", () => {
     mount(offer());
-    const b = btn()!;
+    const b = must(btn());
     expect(b.tagName).toBe("BUTTON");
     expect(b.tabIndex).toBe(0);
     expect(b.getAttribute("aria-label")).toBe(`${UPDATE_TIP}: Alpha`);
   });
   it("shows the tip on hover and on keyboard focus, and hides it after", () => {
     mount(offer());
-    const b = btn()!;
+    const b = must(btn());
     act(() => { b.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); b.dispatchEvent(new MouseEvent("mouseenter")); });
     expect(root.querySelector('[role="tooltip"]')?.textContent).toBe("Update available - click to update");
     act(() => { b.dispatchEvent(new MouseEvent("mouseleave")); });
@@ -51,7 +63,7 @@ describe("update icon", () => {
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     const outer = vi.fn();
     act(() => { render(h("div", { onClick: outer }, h(UpdateButton, { appId: "a", offer: offer() })), root); });
-    act(() => { btn()!.click(); });
+    act(() => { must(btn()).click(); });
     await flush();
     expect(spy).toHaveBeenCalledWith("a", { version: "1.1.0" });
     expect(outer).not.toHaveBeenCalled();
@@ -61,7 +73,7 @@ describe("update icon", () => {
     vi.spyOn(api, "updateApp").mockResolvedValue({ status: "review", review });
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     mount(offer({ added: review.update.added }));
-    act(() => { btn()!.click(); });
+    act(() => { must(btn()).click(); });
     await flush();
     expect(updateReview.value?.review.reviewId).toBe("r1");
   });
@@ -76,7 +88,7 @@ describe("update icon", () => {
       .mockRejectedValueOnce(new HostError(409, { code: "conflict", message: "Offer changed.", detail: { reason: "update_review_offer_changed" } }));
     act(() => render(h("div", {}, h(UpdateButton, { appId: "a", offer: offer() }), h(UpdateReview, {})), root));
     const action = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name)!;
-    act(() => { btn()!.focus(); btn()!.click(); });
+    act(() => { must(btn()).focus(); must(btn()).click(); });
     await flush();
     act(() => action("Update without new permission").click());
     await flush();
@@ -103,11 +115,11 @@ describe("update icon", () => {
     vi.spyOn(api, "updateApp").mockRejectedValue(new Error("It could not start."));
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     mount(offer());
-    act(() => { btn()!.click(); });
+    act(() => { must(btn()).click(); });
     await flush();
     mount(offer());
-    expect(btn()!.dataset.state).toBe("error");
-    act(() => { btn()!.dispatchEvent(new FocusEvent("focus")); });
+    expect(must(btn()).dataset.state).toBe("error");
+    act(() => { must(btn()).dispatchEvent(new FocusEvent("focus")); });
     expect(root.querySelector('[role="tooltip"]')?.textContent).toMatch(/^Update to 1\.1\.0 failed\./);
   });
 });

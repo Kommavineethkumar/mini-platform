@@ -68,5 +68,7 @@ it("keeps the one-line note with the lab off", async () => {
   await act(async () => { render(h(AppFrame, { item, app }), root); });
   await flush();
   expect(root.querySelector(".mini-error-card")).toBeNull();
-  expect(root.querySelector(".frame-note[role=alert]")?.textContent).toContain("Notes could not start. You do not have permission to do that.");
+  const note = root.querySelector(".frame-note[role=alert]")?.textContent ?? "";
+  expect(note).toContain("Notes could not start");
+  expect(note).toContain("You do not have permission to do that.");
 });

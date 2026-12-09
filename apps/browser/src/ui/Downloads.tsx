@@ -2,8 +2,7 @@ import { useEffect } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
 import { cancelDownload, openDownloadInReader, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
-import { copyText } from "../tabActions";
-import { mini } from "../mini";
+import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 
@@ -28,7 +27,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             {canOpenInReader(d) && <Button size="sm" kind="ghost" onClick={() => void openDownloadInReader(d)}>Open in Reader</Button>}
             {d.state === "started" && <div class="dl-bar" aria-hidden="true"><span /></div>}
           </div>
-          {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={async () => mini.ui.toast((await copyText(d.path!)) ? "Location copied" : "Couldn't copy the location")} />}
+          {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={async () => await copyAndToast(d.path!, "Location copied", "Couldn't copy the location")} />}
           {d.state === "started" && <Button size="sm" kind="ghost" onClick={() => void cancelDownload(d.id)}>Cancel</Button>}
           <IconButton icon="x" label={`Remove ${d.name} from the list`} size={13} onClick={() => removeDownload(d.id)} />
         </div>

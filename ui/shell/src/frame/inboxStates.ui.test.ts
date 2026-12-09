@@ -1,0 +1,72 @@
+// @vitest-environment happy-dom
+// The inbox panel's states are the kit's (Empty, StatePanel), so each theme draws them like every other empty, loading
+// and error state; its header stays while the rows scroll, and a row's cut text is readable as a tooltip.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { OrgNotification } from "@mini/types";
+import { inboxError, inboxItems, inboxLoading, inboxOpen } from "../state/inbox";
+import { toItems } from "../state/inboxLogic";
+import { contexts } from "../state/store";
+import { FrameInbox } from "./Inbox";
+import { must } from "../testSupport";
+
+vi.mock("../state/inbox", async (orig) => ({ ...(await orig<typeof import("../state/inbox")>()), wireInbox: vi.fn(), refreshInbox: vi.fn(async () => {}) }));
+
+const LONG_ORG = "Quarterly Planning and Roadmap Review for the Entire Extended Leadership Team";
+const team = () => { contexts.value = { local: [], accounts: [{ id: "acct_1", portalUrl: "https://p.example", user: { id: "u", email: "u@example.com", name: "U" }, orgs: [{ id: "org_1", name: LONG_ORG, role: "member", workspaces: [{ id: "acct_1/ws_1", name: "Design", role: "member", projects: [] }] }] }], active: { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" } } as never; };
+const note = (i: number): OrgNotification => ({ id: `n${i}`, kind: "message", conversationId: `c${i}`, messageId: `m${i}`, body: "hello", title: "A conversation with a very long title that will not fit on one line of the panel", sender: "Asha", workspaceId: "acct_1/ws_1", projectId: null, createdAt: Date.now() - i * 60_000, readAt: null });
+
+let root: HTMLElement;
+const open = () => { act(() => render(h(FrameInbox, {}), root)); act(() => { inboxOpen.value = true; }); return must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Inbox"]')); };
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); inboxOpen.value = false; inboxItems.value = []; inboxError.value = null; inboxLoading.value = false; contexts.value = null; });
+afterEach(() => { act(() => { inboxOpen.value = false; render(null, root); }); root.remove(); contexts.value = null; inboxItems.value = []; inboxError.value = null; inboxLoading.value = false; });
+
+it("without a team, shows the kit's empty state with one way forward", () => {
+  const panel = open();
+  expect(panel.querySelector(".mini-empty .et")?.textContent).toBe("Not connected to a team");
+  expect(panel.querySelector(".mini-empty .ea button.primary")?.textContent).toBe("Connect to a team");
+});
+
+it("while the first read is under way, shows a loading panel, not the last error or a bare sentence", () => {
+  team(); inboxError.value = "The portal did not answer."; inboxLoading.value = true;
+  const panel = open();
+  expect(panel.querySelector('.flow-state[data-kind="loading"]')?.getAttribute("aria-busy")).toBe("true");
+  expect(panel.textContent).not.toContain("The portal did not answer.");
+});
+
+it("a failed read says why and offers Try again", () => {
+  team(); inboxError.value = "The portal did not answer.";
+  const panel = open();
+  const err = must(panel.querySelector('.flow-state[data-kind="error"]'));
+  expect(err.getAttribute("role")).toBe("alert");
+  expect(err.textContent).toContain("The portal did not answer.");
+  expect(err.querySelector("button")?.textContent).toBe("Try again");
+});
+
+it("an empty inbox says so with the kit's empty state", () => {
+  team();
+  expect(open().querySelector(".mini-empty .et")?.textContent).toBe("Nothing yet");
+});
+
+it("keeps the header outside the scrolling rows, and names what a cut line says", () => {
+  team(); inboxItems.value = toItems("acct_1", "org_1", LONG_ORG, Array.from({ length: 30 }, (_, i) => note(i)));
+  const panel = open();
+  const body = must(panel.querySelector<HTMLElement>(".inbox-body"));
+  expect(body.classList.contains("mini-scroll-fade")).toBe(true);
+  expect(body.contains(panel.querySelector(".inbox-head"))).toBe(false);
+  expect(body.querySelectorAll("[data-inbox-row]").length).toBe(30);
+  expect(panel.querySelector(".inbox-org")?.getAttribute("title")).toBe(LONG_ORG);
+  const line = must(body.querySelector<HTMLElement>(".inbox-line"));
+  expect(line.getAttribute("title")).toContain("A conversation with a very long title");
+  expect(body.querySelector(".inbox-meta")?.getAttribute("title")).toBeTruthy();
+});
+
+it("the organisation's name and the where-and-when line are cut with an ellipsis, not wrapped without limit", () => {
+  const css = readFileSync("src/frame/inbox.css", "utf8");
+  expect(css).toMatch(/\.inbox-org \{[^}]*text-overflow: ellipsis/);
+  expect(css).toMatch(/\.inbox-meta \{[^}]*-webkit-line-clamp: 2/);
+  expect(css).toMatch(/\.inbox-body \{[^}]*overflow-y: auto/);
+  expect(css).toMatch(/\.inbox-head \{[^}]*gap:/);
+});

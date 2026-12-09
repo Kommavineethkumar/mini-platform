@@ -7,7 +7,7 @@
 // selector (../model.ts); the current row scrolls into view through ../indicator.ts and is optimistic through ../useCurrent.ts.
 // The lens math and the open/close state are pure (./lens.ts).
 import { useEffect, useId, useReducer, useRef } from "preact/hooks";
-import { AppIcon, Icon } from "@mini/kit";
+import { AppIcon, Icon, longTip } from "@mini/kit";
 import { api } from "../../../api/client";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { categoryIcon, openApp } from "../../../state/launcher";
@@ -66,7 +66,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
     <li class="ruler-row" data-st={rowState(e)}>
       <button type="button" class="ruler-hit" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="ruler-mark" aria-hidden="true" />
-        <span class="ruler-lb">{e.title}</span>
+        <span class="ruler-lb"><span>{e.title}</span></span>
       </button>
       {e.kind === "tab" && (
         <button type="button" class="frame-hit ruler-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
@@ -90,7 +90,7 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
         data-open={open && !current ? "" : undefined} {...props}
         onClick={() => { click?.(); onPick(); }}>
         <i class="ruler-mark" aria-hidden="true" />
-        <span class="ruler-lb"><AppIcon src={api.iconUrl(app.id)} size={14} fallback={categoryIcon(app)} />{app.manifest.name}</span>
+        <span class="ruler-lb"><AppIcon src={api.iconUrl(app.id)} size={14} fallback={categoryIcon(app)} /><span>{app.manifest.name}</span></span>
       </button>
       <UpdateButton appId={app.id} class="ruler-upd" />
       {menu}
@@ -104,7 +104,7 @@ function CoreRow({ page, label, icon, onPick }: { page: "library" | "settings"; 
     <li class="ruler-row">
       <button type="button" class="ruler-hit" aria-label={label} title={label} onClick={() => { openCore(page); onPick(); }}>
         <i class="ruler-mark" aria-hidden="true" />
-        <span class="ruler-lb"><Icon name={icon} size={14} stroke={1.6} />{label}</span>
+        <span class="ruler-lb"><Icon name={icon} size={14} stroke={1.6} /><span>{label}</span></span>
       </button>
     </li>
   );
@@ -156,12 +156,21 @@ function Ruler() {
 
   useIndicator(run, noMark, '.ruler-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
-  // While open: a press outside closes it.
+  // While open: a press outside closes it, and so does focus landing outside it, except in a menu its own keys opened
+  // (the Layout and account menus are drawn in the overlay layer, not inside the ruler: the ruler stays open under them).
   useEffect(() => {
     if (!open) return;
-    const down = (e: PointerEvent) => { if (nav.current && !nav.current.contains(e.target as Node)) send({ type: "close" }); };
+    const outside = (t: EventTarget | null) => !!nav.current && !nav.current.contains(t as Node) && !inMenu(t);
+    const down = (e: PointerEvent) => { if (outside(e.target)) send({ type: "close" }); };
+    const focus = (e: FocusEvent) => { if (outside(e.target)) { send({ type: "blur" }); if (!pointerOver.current) lens(null); } };
+    // The pointer that went from the ruler into one of its menus leaves when it reaches anything else.
+    const over = (e: PointerEvent) => { if (pointerOver.current && outside(e.target)) onPointerLeave(); };
     document.addEventListener("pointerdown", down, true);
-    return () => document.removeEventListener("pointerdown", down, true);
+    document.addEventListener("focusin", focus, true);
+    document.addEventListener("pointerover", over, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true); document.removeEventListener("focusin", focus, true); document.removeEventListener("pointerover", over, true);
+    };
   }, [open]);
   // Crossing the narrow width (the shell's breakpoint, ../narrow.ts) closes an open ruler.
   useNarrow(() => send({ type: "close" }));
@@ -174,8 +183,8 @@ function Ruler() {
     pointerOver.current = true;
     send({ type: "hover", on: true });
   };
-  const onPointerLeave = () => {
-    if (!pointerOver.current) return;
+  const onPointerLeave = (e?: PointerEvent) => {
+    if (!pointerOver.current || inMenu(e?.relatedTarget ?? null)) return;
     pointerOver.current = false;
     send({ type: "hover", on: false });
     lens(null);
@@ -191,7 +200,7 @@ function Ruler() {
     }
   };
   const onFocusOut = (e: FocusEvent) => {
-    if (nav.current?.contains(e.relatedTarget as Node | null)) return;
+    if (nav.current?.contains(e.relatedTarget as Node | null) || inMenu(e.relatedTarget)) return;
     send({ type: "blur" });
     if (!pointerOver.current) lens(null);
   };
@@ -226,14 +235,14 @@ function Ruler() {
       <div class="ruler-foot">
         <AccountMenuButton class="frame-hit ruler-me" label={`${name}. Account and organisation`} title={name}>
           <i class="ruler-av" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</i>
-          <span class="ruler-lb">{name}</span>
+          <span class="ruler-lb"><span>{name}</span></span>
         </AccountMenuButton>
         <button type="button" class="frame-hit ruler-key" aria-label="Search everything" title="Search everything" onClick={openPalette}>
           <Icon name="search" size={14} stroke={1.8} />
-          <span class="ruler-lb">Search</span>
+          <span class="ruler-lb"><span>Search</span></span>
         </button>
         <FrameMenuButton class="frame-hit ruler-key" omit={["library", "settings"]}>
-          <span class="ruler-lb">Layout</span>
+          <span class="ruler-lb"><span>Layout</span></span>
         </FrameMenuButton>
       </div>
     </nav>
@@ -262,6 +271,11 @@ function WorkingStatus({ item }: { item: PaneHeadProps["item"] }) {
   );
 }
 
+/** In an open menu or on its click-catching backdrop (overlay layer): it belongs to the ruler key that opened it. */
+function inMenu(t: EventTarget | null): boolean {
+  return t instanceof Element && !!t.closest(".mini-menu, .mini-menu-backdrop");
+}
+
 export function RulerPaneHead({ item, focusedPane, onPointerDown }: PaneHeadProps) {
   const app = itemTitle(item).app;
   const title = viewTitle(item);
@@ -271,8 +285,8 @@ export function RulerPaneHead({ item, focusedPane, onPointerDown }: PaneHeadProp
     <div class="ruler-head" data-app={kind} onPointerDown={onPointerDown} title="Drag to move this view"
       data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
       <h2 class="ruler-ttl">
-        <span data-crumb="">{app}</span>
-        {title && title !== app && <><span class="ruler-sl" aria-hidden="true">/</span><span data-ttl="">{title}</span></>}
+        <span data-crumb="" title={longTip(app)}>{app}</span>
+        {title && title !== app && <><span class="ruler-sl" aria-hidden="true">/</span><span data-ttl="" title={longTip(title)}>{title}</span></>}
       </h2>
       {kind !== "agent" && <FrameField item={item} class="ruler-field" variant="bare" />}
       <div class="ruler-tools">

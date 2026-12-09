@@ -2,7 +2,7 @@
 // it was saved; also the Locked screen (passphrase, recovery key, retry) and the passphrase setup used when this
 // computer has no keychain. Shared by the onboarding step and Settings, Privacy and data.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Icon, Spinner, textPx } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, Spinner, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
@@ -70,7 +70,7 @@ export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?:
       <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use a keychain on this computer (${why}). ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
       <Field label="Passphrase" type={shown ? "text" : "password"} value={p} onInput={setP} autoFocus />
       <Field label="Repeat passphrase" type={shown ? "text" : "password"} value={p2} onInput={setP2} onEnter={() => void go()} error={problem && p2 ? problem : undefined} />
-      <label style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: textPx(12.5) }}><input type="checkbox" checked={shown} onChange={(e) => setShown((e.target as HTMLInputElement).checked)} />Show passphrase</label>
+      <Checkbox checked={shown} onChange={setShown} label="Show passphrase" />
       <ErrorNote error={act.error} />
       <div><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!passphraseProblem(p, p2)}>{act.busy ? "Working..." : cta}</Button></div>
     </div>
@@ -161,9 +161,7 @@ export function RecoveryBody({ toast, onReady }: { toast: (m: string) => void; o
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       {doc && <RecoveryKeyBox doc={doc} onCopied={toast} />}
       <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}>Keep it somewhere safe, like a password manager or a printed sheet. Anyone with this key and a copy of your Mini data can read it, and Mini cannot show it again. If this computer's keychain ever stops working, this key is the way back in.</div>
-      <label style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>
-        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed((e.target as HTMLInputElement).checked)} />I saved my recovery key
-      </label>
+      <Checkbox checked={confirmed} onChange={setConfirmed} label={<b>I saved my recovery key</b>} />
       <ErrorNote error={act.error} />
       {st?.protection && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Protection on this computer: {st.protection}.</div>}
     </div>

@@ -37,6 +37,28 @@ export function toastDuration(t: Pick<StackToast, "duration" | "actions">, undoW
 
 const GAP = 8;
 
+/** Menus, popovers and the command palette (`.mini-menu`, `.collab-pop`, `.palette`) are what a person is using right now; a toast stack that has grown up over
+ * one of them, as it does on a narrow window over the last rows of a tall panel, steps aside until they close. */
+const OPEN_SURFACES = ".mini-menu, .collab-pop, .palette";
+function yieldsToOpenSurface(stack: HTMLElement): boolean {
+  const cards = [...stack.querySelectorAll<HTMLElement>(".mini-toast:not(.hidden)")].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+  if (!cards.length) return false;
+  const left = Math.min(...cards.map((r) => r.left)), right = Math.max(...cards.map((r) => r.right));
+  const top = Math.min(...cards.map((r) => r.top)), bottom = Math.max(...cards.map((r) => r.bottom));
+  for (const m of document.querySelectorAll<HTMLElement>(OPEN_SURFACES)) {
+    const r = m.getBoundingClientRect();
+    if (Math.min(right, r.right) - Math.max(left, r.left) > 2 && Math.min(bottom, r.bottom) - Math.max(top, r.top) > 2) return true;
+  }
+  return false;
+}
+
+/** The whole message as a tooltip: a toast shows two or three lines, and a long one is otherwise unreadable past the ellipsis. */
+export function clampedTitle(t: Pick<StackToast, "text" | "sub">): string | undefined {
+  const parts = [t.text, t.sub].filter((p): p is string | number => typeof p === "string" || typeof p === "number").map(String);
+  const all = parts.join("\n");
+  return all.length > 60 ? all : undefined;
+}
+
 export function ToastStack({ items, onDismiss, max = 3, label = "Notifications", center, pauseOnHover, pauseWhenHidden, countdown, undoWindowMs }: {
   items: StackToast[]; onDismiss: (id: StackToast["id"], reason: DismissReason) => void; max?: number; label?: string; center?: boolean;
   /** Timed toasts wait while the pointer is over the stack or focus is inside it, and resume with the time they had left. */
@@ -92,10 +114,32 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   useLayoutEffect(() => {
     if (focused && !regionRef.current?.contains(document.activeElement)) setFocused(false);
   }, [ids, focused]);
+  // A toast removed from under the pointer sends no mouseleave: when the set of toasts changes, a stack that neither the
+  // pointer nor the focus is in folds back, instead of staying fanned out over the page.
+  useLayoutEffect(() => {
+    const el = regionRef.current;
+    if (open && el && !el.matches(":hover") && !el.contains(document.activeElement)) setOpen(false);
+  }, [ids]);
   const pageHidden = usePageHidden(!!pauseWhenHidden);
   const paused = (!!pauseOnHover && (hovered || focused)) || pageHidden;
   // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
   // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
+  // The stack steps aside while a menu, popover or the palette is open over it.
+  useEffect(() => {
+    const el = regionRef.current;
+    if (!el || !ids) return;
+    let frame = 0;
+    const check = () => { frame = 0; el.toggleAttribute("data-yield", yieldsToOpenSurface(el)); };
+    const soon = () => { if (!frame) frame = requestAnimationFrame(check); };
+    soon();
+    // Menus come and go as children of the page: look again when the set of them changes or the window is resized.
+    const mo = new MutationObserver((records) => {
+      for (const r of records) for (const n of [...r.addedNodes, ...r.removedNodes]) if (n instanceof Element && (n.matches(OPEN_SURFACES) || n.querySelector(OPEN_SURFACES))) return soon();
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    addEventListener("resize", soon);
+    return () => { cancelAnimationFrame(frame); mo.disconnect(); removeEventListener("resize", soon); el.removeAttribute("data-yield"); };
+  }, [ids, open]);
   if (!order.length) {
     if (open) setOpen(false);
     if (hovered) setHovered(false);
@@ -209,7 +253,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
       onFocusIn={tellLeft} onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setLeftText(""); }}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); leave(); } }}>
       <span class={`ti${t.attention ? " mini-attn" : ""}`} style={t.attention ? { borderRadius: 999 } : undefined}><Icon name={icon} size={15} /></span>
-      <span class="tt">{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
+      <span class="tt" title={clampedTitle(t)}>{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
       {t.actions && t.actions.length > 0 && (
         <span class="ta">
           {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null} describedBy={described} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}

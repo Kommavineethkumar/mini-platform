@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, Pill, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Checkbox, Icon, IconButton, Kbd, Pill, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api } from "../api/client";
@@ -37,6 +37,7 @@ import { lassoSelection } from "../state/lasso";
 import { attachStage, shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
+import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
@@ -68,6 +69,9 @@ import "./palette/preview.css";
 import "./palette/reel.css";
 
 type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
+/** The field's placeholder, longest first: the longest that fits the field is shown (paletteFit.ts). */
+const PLACEHOLDERS = ["Search apps, actions, clipboard, or ask", "Search apps, actions, or ask", "Search or ask"] as const;
+
 const SCOPES: { value: PaletteScope; label: string }[] = [
   { value: "all", label: "All" },
   { value: "actions", label: "Actions" },
@@ -221,10 +225,7 @@ function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field
     <div>
       <label class="lbl" for={id}>{f.label}{f.required && <span aria-hidden="true" style={{ color: "var(--danger-ink)" }}> *</span>}</label>
       {f.type === "boolean" ? (
-        <label style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}>
-          <input id={id} ref={inputRef as any} type="checkbox" checked={value === true} onChange={(e) => onChange((e.target as HTMLInputElement).checked)} />
-          <span class="muted">{f.description ?? "Yes"}</span>
-        </label>
+        <Checkbox id={id} inputRef={inputRef} checked={value === true} onChange={onChange} label={<span class="muted">{f.description ?? "Yes"}</span>} />
       ) : f.type === "enum" ? (
         <select id={id} ref={inputRef as any} class="inp" value={String(value)} onChange={(e) => onChange((e.target as HTMLSelectElement).value)} aria-invalid={!!error}>
           {!f.required && <option value="">—</option>}
@@ -321,6 +322,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [errors, setErrors] = useState<Record<string, string>>({});
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const scopesRef = useRef<HTMLDivElement>(null);
+  const placeholder = useFittingPlaceholder(input, PLACEHOLDERS);
+  useScrollCue(scopesRef, 'button[aria-selected="true"]', scope);
+  const listRef = useRef<HTMLDivElement>(null);
+  useVScrollCue(listRef);
   const firstField = useRef<HTMLElement | null>(null);
 
   const session = paletteSession.value;
@@ -349,6 +355,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
   // by the time its effect runs, the field already has focus.
   useFocusScope(root, { onEscape: () => escape.current(), trap: true, autofocus: false, restore: false });
+  // Closing leaves a fading copy behind (kit exit.ts; motion.css says how far it travels). The palette itself is gone at once.
+  const scrim = useRef<HTMLDivElement>(null);
+  useExit(root);
+  useExit(scrim);
   // Native pages are drawn above the shell: swap them for pictures while the inline palette is open.
   useEffect(() => (standalone ? undefined : occlude("palette")), [standalone]);
   // openWorkspaceSearch(query) while the palette is already open: search that, in the "All" scope.
@@ -448,7 +458,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useLayoutEffect(() => {
     const opener = standalone ? null : focusOrigin();
     input.current?.focus();
-    return () => { if (tabbed.current) focusFrontView(); else returnFocus(opener); };
+    // Once Tab has moved the bar to another pane, that pane has the keyboard: closing puts it there.
+    // A pop-up that replaced the palette (D-30: the two never share the screen) has the keyboard now: leave it there.
+    // The pop-up was opened from the palette, whose field it recorded as its opener: it gives focus back to where the person was.
+    return () => {
+      if (tabbed.current) { focusFrontView(); return; }
+      const m = popups();
+      if (m?.count) m.adoptTrigger(opener, (t) => !!root.current?.contains(t as unknown as Node));
+      else returnFocus(opener);
+    };
   }, []);
   // The whole-window request lasts while this bar is open.
   useEffect(() => (standalone ? undefined : () => { barWholeWindow.value = false; }), [standalone]);
@@ -456,11 +474,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const fullList = useRef<Promise<ActionInfo[]> | null>(null);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
-  useEffect(() => {
+  // When the host cannot be asked for the full list, the palette goes on with what the shell already knows and says so (a quiet
+  // line in its footer, with Retry): the results may be missing the actions' details, and the other apps' things.
+  const [incomplete, setIncomplete] = useState(false);
+  const loadFull = () => {
     const p = api.actions();
     fullList.current = p;
-    p.then(setFetched, () => {});
-  }, [catalogVersion.value, actionKey]);
+    p.then((list) => { if (fullList.current === p && mounted.current) { setFetched(list); setIncomplete(false); } }, () => { if (fullList.current === p && mounted.current) setIncomplete(true); });
+  };
+  useEffect(loadFull, [catalogVersion.value, actionKey]);
 
   const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value]);
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
@@ -1191,7 +1213,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   return (
     <>
-      {!standalone && <div class={`pal-scrim${anchoredTo ? " lens" : ""}`} aria-hidden="true" onClick={close}>
+      {!standalone && <div ref={scrim} class={`pal-scrim${anchoredTo ? " lens" : ""}`} aria-hidden="true" onClick={close}>
         {dims.map((b) => <div key={b.id} class="pal-dim" data-dim-pane={b.id} style={{ left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` }} />)}
         {preview && (
           <div key={`${cur?.id}`} class="pal-ghost-layer" data-preview={preview.command}>
@@ -1224,7 +1246,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               <button type="button" class="pal-seed-x" aria-label="Remove the selected text" onClick={() => { setSeedSel(null); setSaid("Removed the selected text."); input.current?.focus(); }}><Icon name="x" size={11} /></button>
             </span>
           )}
-          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={place ? `Do something in ${anchor}, or search everything` : "Search apps, actions, clipboard, or ask"} aria-label="Search, open or ask"
+          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={place ? `Do something in ${anchor}, or search everything` : placeholder} aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby={seedSel ? "pal-seed pal-hints" : "pal-hints"} autocomplete="off" spellcheck={false} />
           {/* Say it, see it (labs.sayit): speak the command instead; the bar shows what Mini understood before anything runs. */}
           {!standalone && !locked && labSayIt.value && voiceAvailable() && <IconButton icon="mic" label="Say a command" onClick={() => { close(); openSayIt(); }} />}
@@ -1234,7 +1256,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {pillText}
             </span>
           )}
-          <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
+          <div class="scopes" ref={scopesRef}><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
         {locked && (
           <Banner layout="bleed" icon="lock" role="status" action={<Button size="sm" onClick={() => { close(); sendMenubarAction("open"); }}>Unlock Mini</Button>}>
@@ -1265,7 +1287,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             if (standalone) dispatchPalettePayload({ kind: "command", command: `${RECALL_PREFIX}${id}` });
             else runCommand(`${RECALL_PREFIX}${id}`);
           }} /> : <>
-          <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
+          <div class="pal-list" id="pal-list" ref={listRef} role="listbox" aria-label="Results">
             {"noMatch" in ranked && ranked.noMatch && <div class="pal-empty pal-nomatch" role="status">Nothing in Mini matches "{q.trim()}".</div>}
             {groups.map((g) => (
               <div key={g.key ?? g.kind} role="group" aria-label={g.title} data-group={g.key}>
@@ -1288,7 +1310,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       {themeRow
                         ? <span class={`pal-reel-swatch${swatch ? "" : " mini"}`} aria-hidden="true">{(swatch ?? []).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
                         : <ItemMark it={it} size={28} />}
-                      <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}
+                      <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a" title={longTip(it.title)}>{it.title}</span>{it.sub && <span class="b" title={longTip(it.sub, 40)}>{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
                         {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}. Nothing runs until you press Return.</span>}
@@ -1312,7 +1334,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           {detail}
           </>}
         </div>
-        <div class="pal-foot" id="pal-hints">
+        <div class="pal-foot" id="pal-hints" data-incomplete={incomplete ? "" : undefined}>
+          {incomplete && (
+            <div class="pal-foot-note" role="status">
+              <Icon name="warn" size={13} />
+              <span class="pal-foot-text" title="Mini could not reach everything it needs, so some results may be missing.">Results may be incomplete</span>
+              <button type="button" class="pal-retry" onClick={loadFull}>Retry</button>
+            </div>
+          )}
           <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span>{barOn && <span><Kbd>{`${modKey()}1–9`}</Kbd> pick</span>}{tabTo?.next && !q ? <span><Kbd>⇥</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span> : <span><Kbd>⇥</Kbd> edit fields</span>}
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           {reelOn && <span><Kbd>⌥↑↓</Kbd> where to look</span>}

@@ -1,7 +1,7 @@
 // One project in a sheet: overview (progress, open tasks, members), check-ins and milestones, plus the header editor
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, EmptyState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
@@ -158,7 +158,7 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
         <Select<ProjectHealth | ""> label="Health" value={health} onChange={setHealth}
           hint={health ? "Shown instead of the check-ins and tasks until you set it back to automatic." : "From the latest check-in, or worked out from the tasks."}
           options={[{ value: AUTO, label: "Automatic" }, ...HEALTH.map((h) => ({ value: h, label: HEALTH_LABEL[h] }))]} />
-        <Field label="Target date" type="date" value={targetDate} onInput={setTargetDate} />
+        <DateField label="Target date" value={targetDate} onInput={setTargetDate} />
         <Select label="Lead" value={lead} onChange={setLead} options={[{ value: "", label: "No lead" }, ...people.map((p) => ({ value: p.userId, label: p.name || p.email }))]} />
       </div>
     </Dialog>
@@ -410,7 +410,7 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
       <Field label="Name" value={title} autoFocus onInput={setTitle} onEnter={save} placeholder="Beta" error={show ? errors.title : undefined} />
-      <Field label="Due date" type="date" value={dueDate} onInput={setDueDate} error={show ? errors.dueDate : undefined} hint="Optional. Shown on the roadmap." />
+      <DateField label="Due date" value={dueDate} onInput={setDueDate} error={show ? errors.dueDate : undefined} hint="Optional. Shown on the roadmap." />
       <TextArea label="Description" rows={3} value={description} onInput={setDescription} placeholder="Optional: what is done when this is done" />
     </Dialog>
   );

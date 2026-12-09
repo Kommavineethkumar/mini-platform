@@ -4,7 +4,7 @@
 // state/sharedLayouts.ts): the team layout of the workspace or project, layouts people shared with me, proposals to managers,
 // and Share… / Make team layout… / Propose on each saved layout.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Chip, Icon, Popover } from "@mini/kit";
+import { Chip, Icon, Popover, Checkbox } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import { PART_LABEL, partsOf } from "@mini/types/layoutBundle";
@@ -235,12 +235,8 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
             <input class="lp-input" type="text" aria-label="Layout name" placeholder={placeholder} value={name} maxLength={60} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
           </div>
           <div class="lp-save-row">
-            <label class={`lp-check${hasViews ? "" : " off"}`}>
-              <input type="checkbox" checked={includeApps && hasViews} disabled={!hasViews} onChange={(e) => setIncludeApps((e.currentTarget as HTMLInputElement).checked)} />Include open apps
-            </label>
-            <label class="lp-check">
-              <input type="checkbox" checked={pin} onChange={(e) => setPin((e.currentTarget as HTMLInputElement).checked)} />Pin to sidebar
-            </label>
+            <Checkbox checked={includeApps && hasViews} disabled={!hasViews} onChange={setIncludeApps} label="Include open apps" />
+            <Checkbox checked={pin} onChange={setPin} label="Pin to sidebar" />
             <span class="grow" />
             <button type="button" class="lp-savebtn ghost" disabled={!hasViews} title="Save the apps and their arrangement, without their content, to start a new workspace from" onClick={() => save(true)}>Save as recipe</button>
             <button type="submit" class="lp-savebtn">Save layout</button>

@@ -1,6 +1,8 @@
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { receiveFullScreen } from "./state/fullScreen";
 import { render } from "preact";
+import { installAssetRecovery } from "./state/assetRecovery";
+installAssetRecovery(); // before any lazy import can fail: a gone chunk or a missing main stylesheet reloads onto the current build
 import "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
@@ -15,6 +17,7 @@ import "./frame/frames/island/island.css";
 import "./frame/frames/dial/dial.css";
 import "./frame/frames/sheet/sheet.css";
 import "./frame/frames/tint/tint.css";
+import "./motion.css";
 import { App, preloadWindow } from "./App";
 import { previewPackId } from "./state/packPreview";
 import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams } from "./state/store";
@@ -135,8 +138,27 @@ function bootShell() {
   void init();
 
   render(<App />, root);
+  keepBootShellUntilUp(root);
+}
+
+/**
+ * index.html puts a stand-in for the shell's page (`#boot-shell`) on screen so the first frame has the pack's colours and stage.
+ * The "Connecting to Mini…" panel would otherwise cover it for the moments the host takes to answer, in the pack's flat ground
+ * and not in the shell's; so the stand-in stays, over that panel, until the real shell is mounted. It goes at once for the
+ * panel that says the host cannot be reached (that one must be readable), and after 3 s at the latest.
+ */
+function keepBootShellUntilUp(host: HTMLElement) {
+  const stand = document.getElementById("boot-shell");
+  if (!stand) return;
+  let timer = 0;
+  const done = () => { clearTimeout(timer); observer.disconnect(); stand.remove(); };
+  const check = () => { if (host.querySelector(".shell, .boot[role=\"alert\"]")) done(); };
+  const observer = new MutationObserver(check);
+  observer.observe(host, { childList: true, subtree: true });
+  timer = window.setTimeout(done, 3000);
+  check();
 }
 
 // The preview draws the frames' chrome, so its module reaches the frame: a chunk of its own, never part of a window's entry.
-if (previewId) void import("./preview/PackPreview").then((m) => { m.mountPreview(previewId, root); });
+if (previewId) void import("./preview/PackPreview").then((m) => { m.mountPreview(previewId, root); document.getElementById("boot-shell")?.remove(); });
 else bootShell();

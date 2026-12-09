@@ -83,7 +83,7 @@ describe("passing paper in the pane menu", () => {
     expect(findPeople).toHaveBeenCalled();
     const hand = byText("button", "Hand across") as HTMLButtonElement;
     expect(hand.disabled).toBe(true);
-    click(must([...dlg.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Priya Nair")).querySelector("input"));
+    click(must([...dlg.querySelectorAll<HTMLLabelElement>(".mini-radio, .mini-check")].find((l) => l.textContent === "Priya Nair")).querySelector("input"));
     click(dlg.querySelector('[role="switch"][aria-label="Can edit"]'));
     expect(hand.disabled).toBe(false);
     click(hand);
@@ -115,7 +115,7 @@ describe("passing paper in the pane menu", () => {
     const dlg = must($('[role="dialog"]'));
     expect(dlg.textContent).toContain("Lent to Sam now");
     await flush();
-    click(must([...dlg.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Priya Nair")).querySelector("input"));
+    click(must([...dlg.querySelectorAll<HTMLLabelElement>(".mini-radio, .mini-check")].find((l) => l.textContent === "Priya Nair")).querySelector("input"));
     expect((byText("button", "Hand across") as HTMLButtonElement).disabled).toBe(true);
     click(byText('[role="tab"]', "Copy"));
     expect((byText("button", "Hand across") as HTMLButtonElement).disabled).toBe(false);
@@ -131,7 +131,7 @@ describe("passing paper in the pane menu", () => {
     const input = $('[aria-label="Find a person"]') as HTMLInputElement;
     act(() => { input.value = "Ana"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await flush();
-    const opt = must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent?.startsWith("Ana")));
+    const opt = must([...document.querySelectorAll<HTMLLabelElement>(".mini-radio, .mini-check")].find((l) => l.textContent?.startsWith("Ana")));
     expect(opt.textContent).toContain("just a name, for this preview");
     click(byText('[role="tab"]', "Copy"));
     click(opt.querySelector("input"));

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, Pill, Segmented } from "@mini/kit";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
@@ -10,6 +10,14 @@ import { blockedByServer } from "./triage";
 
 /** Below this width the schedule is a dated list instead of a grid. */
 export const NARROW_PX = 640;
+
+/** The week labels that the Today tag doesn't cover. A label is about two days wide from its week's start and the tag is
+ * centred on today's day, so a week whose first three days hold today loses its label ("Dec 7" read as "De" under the
+ * tag); the tag marks the place, the weeks either side give the dates, and the grid's label still names the range. */
+export function weeksClearOfToday<W extends { offset: number }>(weeks: W[], todayOffset: number | null | undefined): W[] {
+  if (todayOffset == null || todayOffset < 0) return weeks;
+  return weeks.filter((w) => !(todayOffset >= w.offset - 1 && todayOffset < w.offset + 3));
+}
 
 function useNarrow(force: boolean | undefined): boolean {
   const query = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`) : null);
@@ -114,13 +122,29 @@ function Grid({ tl, group, milestones, tasks, doneColumn, today, selected, onOpe
     if (drag.days !== 0 && isDay(t.due)) onReschedule?.(t, addDays(t.due!, drag.days));
     window.setTimeout(() => setDrag(null), 0); // after the click that ends the press, so a drag does not also open the task
   };
+  // The schedule scrolls sideways; the edge that hides more days fades (CSS), as the board's columns do.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const cue = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  };
+  useEffect(() => {
+    cue();
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(cue);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [tl.days]);
   return (
-    <div class="tl-scroll">
+    <div class="tl-scroll" ref={scrollRef} onScroll={cue}>
       <div class="tl-grid" style={{ "--days": tl.days } as never} role="group" aria-label={`Schedule from ${shortDay(tl.start)} to ${shortDay(tl.end)}`}>
         <div class="tl-row tl-head-row">
           <div class="tl-label tl-corner" />
           <div class="tl-track tl-head">
-            {tl.weeks.map((w) => <span key={w.date} class="tl-wk num" style={{ left: `calc(${w.offset} * var(--day))` }}>{w.label}</span>)}
+            {weeksClearOfToday(tl.weeks, tl.todayOffset).map((w) => <span key={w.date} class="tl-wk num" style={{ left: `calc(${w.offset} * var(--day))` }}>{w.label}</span>)}
             <span class="tl-today-tag" style={{ left: `calc(${tl.todayOffset} * var(--day) + var(--day) / 2)` }}>Today</span>
           </div>
         </div>

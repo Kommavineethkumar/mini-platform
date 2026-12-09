@@ -499,7 +499,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     const hdr0 = await hdrOn();
     await page.click('button[aria-label="Appearance"]');
     await until('D8: the Appearance popover to open', () => !!document.querySelector('[role="dialog"][aria-label="Appearance"]'));
-    await page.click('[role="dialog"][aria-label="Appearance"] input[role="switch"]');
+    await page.click('[role="dialog"][aria-label="Appearance"] button[role="switch"]');
     await until('D8: the Appearance switch to flip HDR', (was) => (document.querySelector('.reader').dataset.hdr === 'on') !== was, hdr0);
     await page.keyboard.press('Escape');
     await until('D8: the Appearance popover to close on Escape', () => !document.querySelector('[role="dialog"][aria-label="Appearance"]'));
