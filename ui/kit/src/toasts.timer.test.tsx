@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { ToastStack, UNDO_WINDOW_MS, toastDuration, type StackToast } from "./toasts";
+import { ToastStack, UNDO_WINDOW_MS, toastDuration, type DismissReason, type StackToast } from "./toasts";
 
 let root: HTMLElement;
 let dismissed: StackToast["id"][] = [];
@@ -15,6 +15,7 @@ const LEAVE = 150; // the exit animation before onDismiss
 beforeEach(() => {
   vi.useFakeTimers();
   dismissed = [];
+  reasons = [];
   root = document.createElement("div");
   document.body.appendChild(root);
 });
@@ -24,9 +25,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-type Props = { pauseOnHover?: boolean; countdown?: boolean; undoWindowMs?: number };
+type Props = { pauseOnHover?: boolean; pauseWhenHidden?: boolean; countdown?: boolean; undoWindowMs?: number };
+let reasons: [StackToast["id"], DismissReason][] = [];
 const show = (items: StackToast[], p: Props = {}) => act(() => {
-  render(<ToastStack items={items} onDismiss={(id) => { dismissed.push(id); }} {...p} />, root);
+  render(<ToastStack items={items} onDismiss={(id, reason) => { dismissed.push(id); reasons.push([id, reason]); }} {...p} />, root);
 });
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const section = () => root.querySelector<HTMLElement>("section.mini-toasts")!;
@@ -153,5 +155,55 @@ describe("ToastStack timer (opt-in)", () => {
     act(() => { card().querySelector<HTMLButtonElement>("button.tx")!.click(); });
     wait(5000);
     expect(dismissed).toEqual([1]);
+  });
+});
+
+describe("ToastStack: hidden window and why a toast left (Tide's second step)", () => {
+  let state: DocumentVisibilityState = "visible";
+  beforeEach(() => {
+    state = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  });
+  afterEach(() => { delete (document as { visibilityState?: unknown }).visibilityState; });
+  const setVisibility = (v: DocumentVisibilityState) => act(() => { state = v; document.dispatchEvent(new Event("visibilitychange")); });
+
+  it("with pauseWhenHidden, waits while the window is hidden and resumes with the time that was left", () => {
+    show([{ id: 1, text: "Saved", duration: 5000 }], { pauseWhenHidden: true, countdown: true });
+    wait(2000);
+    setVisibility("hidden");
+    expect(card().classList.contains("paused")).toBe(true);
+    wait(60_000);
+    expect(dismissed).toEqual([]);
+    setVisibility("visible");
+    wait(2999);
+    expect(dismissed).toEqual([]);
+    wait(1 + LEAVE);
+    expect(reasons).toEqual([[1, "timeout"]]);
+  });
+
+  it("starts paused when the window is already hidden", () => {
+    state = "hidden";
+    show([{ id: 1, text: "Saved", duration: 1000 }], { pauseWhenHidden: true });
+    wait(10_000);
+    expect(dismissed).toEqual([]);
+    setVisibility("visible");
+    wait(1000 + LEAVE);
+    expect(dismissed).toEqual([1]);
+  });
+
+  it("without pauseWhenHidden a hidden window does not hold the timer", () => {
+    show([{ id: 1, text: "Saved", duration: 1000 }], { pauseOnHover: true });
+    setVisibility("hidden");
+    wait(1000 + LEAVE);
+    expect(dismissed).toEqual([1]);
+  });
+
+  it("tells the owner whether the timer ran out or the person closed it", () => {
+    show([{ id: "t", text: "Timed", duration: 1000 }, { id: "c", text: "Closed", duration: 60_000 }, { id: "e", text: "Esc", duration: 60_000 }]);
+    act(() => { root.querySelectorAll<HTMLButtonElement>("button.tx")[1]!.click(); }); // order is newest first: "e", "c", "t"
+    act(() => { card(0).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    wait(1000 + LEAVE);
+    expect(reasons).toEqual(expect.arrayContaining([["c", "closed"], ["e", "closed"], ["t", "timeout"]]));
+    expect(reasons).toHaveLength(3);
   });
 });

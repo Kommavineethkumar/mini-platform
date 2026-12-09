@@ -25,6 +25,7 @@ import { wipeToTarget } from "../state/themeWipe";
 import { shellThemeHooks } from "../state/themeWipeShell";
 import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, themePackPref, userPacks } from "../state/themePack";
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
+import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
@@ -253,6 +254,11 @@ function ReelWord({ stops, source, dir, onRoll }: { stops: readonly ReelStop[]; 
       </span>
     </button>
   );
+}
+
+/** An app preview's sentence: what was typed stands out; a placeholder with nothing typed yet reads as its key, muted. */
+function PreviewText({ p }: { p: AppPreview }) {
+  return <>{p.filled.parts.map((part, i) => ("text" in part ? part.text : part.value !== null ? <b key={i} class="pal-app-preview-val">{part.value}</b> : <span key={i} class="pal-app-preview-gap">‹{part.key}›</span>))}</>;
 }
 
 export function Palette({ standalone = false }: import("preact").RenderableProps<{ standalone?: boolean }>) {
@@ -556,6 +562,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
+
+  // App previews (lab on): an app action that declares `preview` gets its sentence filled from what was typed for the row
+  // (its form, or the bar's text for a quick verb), shown in the detail and, with the bar anchored to that app's pane, as
+  // a ghost line over the pane. Drawn by the shell from the catalog; nothing runs until Return.
+  const appPreview = useMemo<AppPreview | null>(() => (barOn && !locked ? rowAppPreview(cur, values) : null), [barOn, locked, cur, values]);
+  const ghostLine = useMemo(() => {
+    if (!appPreview || !place || !anchoredTo || appPreview.appId !== barApp) return null;
+    const box = paneAnchorRect(anchoredTo);
+    return box ? ghostLineBox(box) : null;
+  }, [appPreview, place, anchoredTo, barApp, wW, wH, lay]);
   useEffect(() => { setSel(0); setClue(false); }, [q, scope, source]);
   const roll = (dir: 1 | -1) => { setRollDir(dir); setReel(rollReel(stops, source, dir)); };
   const reelStop = stops.find((st) => st.id === source);
@@ -946,6 +962,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Runs as you, with the text you typed.</div>}
       {!standalone && isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} />}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
+      {appPreview && (
+        <div class="pal-app-preview" data-action={appPreview.actionId}>
+          <div class="lbl">Preview</div>
+          <div class="pal-app-preview-text"><PreviewText p={appPreview} /></div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Written by {appPreview.appName}, filled in by Mini from what you typed. Nothing runs until you press Return.</div>
+        </div>
+      )}
       {showCalls && cur.kind === "action" && <div class="pal-call-detail"><div class="lbl">Run it from a terminal</div><div class="mono-box">{callOf(cur)}</div></div>}
     </div>
   );
@@ -962,6 +985,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                 {i === preview.boxes.findIndex((x) => x.tone === "to") && <span class="pal-ghost-cap">Preview · ↵ commit · esc cancel</span>}
               </div>
             ))}
+          </div>
+        )}
+        {ghostLine && appPreview && (
+          <div key={`${cur?.id}`} class="pal-ghost-line" data-preview-action={appPreview.actionId} style={{ left: `${ghostLine.left}px`, top: `${ghostLine.top}px`, width: `${ghostLine.width}px` }}>
+            <span class="pal-ghost-line-cap">Preview · ↵ run · esc cancel</span>
+            <span class="pal-ghost-line-text"><PreviewText p={appPreview} /></span>
           </div>
         )}
       </div>}
@@ -1015,7 +1044,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   const selected = it.id === cur?.id;
                   const call = showCalls ? callOf(it) : null;
                   // The call line and the preview are the row's description (not its name), read after the title.
-                  const descId = call || (selected && preview) ? `${optionId(it.id)}-desc` : undefined;
+                  const descId = call || (selected && (preview || appPreview)) ? `${optionId(it.id)}-desc` : undefined;
                   // Reel on a stop: each find lands as a card under the name of the app it came from.
                   const themeRow = source === "themes" ? (it.data as { reelTheme?: ThemeRow } | undefined)?.reelTheme ?? null : null;
                   const card = reelFocus && it.kind !== "agent" && !themeRow ? (it.data as CrossHit) : null;
@@ -1032,6 +1061,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
+                        {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}. Nothing runs until you press Return.</span>}
                       </span>
                       {selected && !call && <Kbd>↵</Kbd>}
                     </button>

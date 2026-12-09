@@ -15,6 +15,7 @@ export const labRecall = signal(false);
 export const labSeams = signal(false);
 export const labGravity = signal(false);
 export const labTide = signal(false);
+export const labTideLine = signal(false);
 export const labCopyCall = signal(false);
 export const labJournal = signal(false);
 export const labCairn = signal(false);

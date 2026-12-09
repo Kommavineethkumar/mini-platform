@@ -77,7 +77,11 @@
         ]
       },
       "sideEffect": "local",
-      "handler": "worker"
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Creates a note titled “{text}”"
+      }
     },
     {
       "id": "notes.list.v1",
@@ -149,7 +153,11 @@
         ]
       },
       "sideEffect": "none",
-      "handler": "worker"
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Lists notes that contain every word of “{query}”. Changes nothing."
+      }
     },
     {
       "id": "notes.update.v1",
@@ -188,7 +196,11 @@
         ]
       },
       "sideEffect": "local",
-      "handler": "worker"
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes note {id}. New text, if given: “{text}”"
+      }
     },
     {
       "id": "notes.delete.v1",

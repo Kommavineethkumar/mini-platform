@@ -87,11 +87,18 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(v.remove).toHaveBeenCalledWith("k1");
   });
 
-  it("says what the tagged bot is doing, and marks its reply as a bot's", () => {
-    const status = new Map<ThreadId, TagStatus>([[T, { kind: "waiting", bot: "Reviewer" }]]);
-    const reply = { id: "r:bbbbbbbbbbbb", value: newReply(T, { id: "bot:usr_me/bot_rev", name: "Reviewer" }, "Bigger heading.", 2), seq: 2 };
-    const el = mount(view({ status }), [reply]);
-    expect(el.querySelector(".fb-tagstatus")?.textContent).toBe("Reviewer is waiting for your OK in the Agent.");
-    expect(el.querySelector(".fb-replies .chat-who")?.textContent).toContain("Bot");
+  it("gives each tagged bot its own line, and marks my bot's reply as mine and a teammate's as a bot's", () => {
+    const status = new Map<ThreadId, TagStatus[]>([[T, [
+      { key: "k1", kind: "waiting", bot: "Reviewer" },
+      { key: "k2", kind: "answered", bot: "Copy (headlines)" },
+    ]]]);
+    const mine = { id: "r:bbbbbbbbbbbb", value: newReply(T, { id: "bot:usr_me/bot_rev", name: "Reviewer" }, "Bigger heading.", 2), seq: 2 };
+    const theirs = { id: "r:cccccccccccc", value: newReply(T, { id: "bot:usr_asha/bot_x", name: "Critic" }, "Too busy.", 3), seq: 3 };
+    const el = mount(view({ status }), [mine, theirs]);
+    expect([...el.querySelectorAll(".fb-tagstatus")].map((p) => p.textContent)).toEqual([
+      "Reviewer is waiting for your OK in the Agent.",
+      "Copy (headlines) answered.",
+    ]);
+    expect([...el.querySelectorAll(".fb-replies .chat-who")].map((w) => w.textContent)).toEqual(["Reviewer Your bot", "Critic Bot"]);
   });
 });

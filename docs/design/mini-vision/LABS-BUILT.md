@@ -23,6 +23,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
 | Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
+| Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off: Undo is not offered in the line yet, and native pages can cover it |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
@@ -170,7 +171,7 @@ From a design post: drag from the tab in front onto another one to open a split,
 ### Tide (queue row 18)
 
 - The kit's toast stack can now time its own toasts (`ui/kit/src/toasts.tsx`): `pauseOnHover` waits while the pointer is over a toast or focus is in it, `countdown` draws a thin bar of the time left (still under reduced motion), and `undoWindowMs` keeps a toast with an action up at least 8 seconds. The shell's toast host passes them with the lab on; approval requests are never timed. On by default.
-- Not built: the rising line, triage, pausing while the window is hidden.
+- Not built: triage. Round six added pausing while the window is hidden and the rising line (its own switch, Missed notices).
 
 ### Copy as call (queue row 20)
 
@@ -232,6 +233,36 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 - Not built: the chord inside an app frame (keys there do not reach the shell; the palette works from anywhere), and live pictures of the apps on their cards.
 - Files: `ui/shell/src/state/glide.ts` (pure), `state/glideStore.ts`, `frame/Glide.tsx`, `frame/glide.css`, `frame/glideCommands.ts`; tests `state/glide.test.ts`, `frame/glide.ui.test.ts`, `ui/kit/src/spring.test.ts`.
 
+## Round six
+
+### Pre-mended (rank 9), third step
+
+- A task routed to a provider with no key is now planned on the Models page (`pages/common/fixPlanners.ts`, `models.key`): the card says which task has no key, stages a move to a provider that is set up, and Fix it saves the route with Undo next to it. No key is ever shown.
+- A host Mini cannot reach gets a card that really tries again: by itself after 2, 4, 8 and 16 seconds and then every 30, at once on Try again, and when the browser comes back online. It waits while the window is hidden and tries once it is shown. A full disk gets the one thing to do and no tries of its own.
+
+### Living seams (queue row 10), crossings
+
+- The seam's badge and ledger are counted as overlays, so a native page under a pane lifts out of the way while you read them (`state/seamsOcclusion.ts`, `state/occlusion.ts`), and a seam that cannot lift says so.
+- Apps can now tell Mini what crossed: `mini.seam.crossed({ kind, via })` (SDK `sdk/js/src/seam.ts`, types `sdk/types/seam.ts`, CONTRACT.md). The shell records it on the right seam (`state/seamsCrossed.ts`). Off by default: no app calls it yet.
+
+### Customs (rank 7), the crossing
+
+- When the wall stops a memory, "Ask in <room> instead" opens a short note (`apps/agent/src/ui/CustomsNote.tsx`): the question as it would be asked there, cleaned and kept short, for you to edit and copy. It copies the note only; Mini has no bridge call that lets an app switch Room, so nothing is moved for you.
+
+### Replay (queue row 17), the scrubber
+
+- `ReplayScrubber.tsx` with `replayTurns` and `replayAt` in `core/replay.ts`: a strip over the chat's turns; moving along it shows what rewinding to that point would take back before you choose "Rewind to here". It changes nothing by itself.
+
+### Tide (queue row 18), the rising line
+
+- The kit's toasts can pause while the window is hidden (`pauseWhenHidden`) and report why each one went (`onDismiss(id, reason)`). With Tide on, notices pause while the window is hidden.
+- With the separate switch Missed notices (`labs.tideline`, off), a notice that runs out while you are away collects in a thin line at the bottom of the window (`frame/TideLine.tsx`); it rises as more collect, and you can open it to read them or clear it. Approval requests and notices already shown on the page never collect. Off by default: Undo is not offered in the line yet, and a native page can cover it.
+
+### The bar knows the pane (rank 10), app previews
+
+- An app's action can carry a `preview` (`sdk/types/actionPreview.ts`, contract cases in `sdk/js/contract/action-preview.cases.json`, CONTRACT.md "Action previews"); ⌘K shows it under the row (`frame/palette/appPreview.ts`). Notes declares previews on create, search and update. The Rust host drops `preview` for now, so a running Mini shows it only once crates' manifest types carry it.
+- Not built: Copy as call on Settings rows (Mini has no settings command line to show).
+
 ### Gathered highlights (from a reference, not in the hub's queue)
 
 From a mymind post on highlights that gather next to your notes (PR 18). Browser app setting `labsGathered`, off by default.
@@ -266,6 +297,28 @@ From Distill v3, a personal stream with AI companions. Agent app setting `labsSt
 - Off by default: it has not been seen in a running Mini. Its switch is an app setting of Builder, so on a Mini without Builder installed it stays off.
 - Not built: the SDK's own `checkManifest` does not check `intro` (the host and Builder do); a note per member role; showing it again on request.
 
+### Tag a bot on the board (from a reference, not in the hub's queue)
+
+From a post about agents that subscribe to a shared board and answer when they are tagged in a comment. Canvas setting `labsTagBots`, off by default.
+
+- First step (PR 25): Comments gets "Bots on this board", where the person adds some of their own bots, each with an optional purpose so one bot can sit on a board twice. Typing `@` in a frame comment or reply offers them; when the comment is stored, Canvas fires that bot's mention trigger (`agent.bot.trigger.v1`) with the thread as untrusted data and posts its answer as a reply in the thread. Only a comment the person wrote, after the switch came on, for a bot they added, ever fires; each comment and bot fires once (`apps/canvas/src/boardBots.ts`, `useBoardBots.ts`, `BoardBotsBar.tsx`).
+- The bot sees the board (round five): the payload carries what is in the thread's frame (every shape inside it, nested frames too, measured from the frame's corner, in reading order, at most 40, text cut to 200 characters) and, for a comment pinned to a shape with Review round, which shape it is about (`frameBoard`). Before, the bot read only the words, so "is this button clear?" reached it without the button.
+- It always fits: the Agent refuses a trigger payload over 16 KB, and a long thread in a script with multi-byte characters used to be refused. `mentionPayload` now gives up older notes first, then loose shapes, then the rest of the thread but the last note, and last cuts the comment; the pinned shape stays.
+- Several bots in one thread: each tagged bot keeps its own status line (reading, waiting for your OK, answered, or why not); before, the later one overwrote the earlier. A rate-limited bot says when it can answer again, and a failed run says when the Agent kept it to try again. A reply from one of your own bots is marked "Your bot", a teammate's "Bot".
+- Nothing new is allowed: the bot runs in its own mode with its own approvals, and the frame's contents go to the same Agent the thread already went to.
+- Not built: tagging from Inspect's own comment box (a typed `@Name` there fires, but there is no list), bots a teammate can see on the board, a bot's suggested change drawn on the board.
+
+### Comments to the Agent (from a reference, not in the hub's queue)
+
+From a design post about commenting on a canvas to instruct an agent. Canvas setting `labsAnnotate`, off by default.
+
+- First step (PR 27): "Comment for the Agent" in the toolbar, then a click on a shape (or C on one selected shape) opens a composer. Enter sends it now to the Agent's panel in the sidebar, ⌘Enter queues it as a numbered pin (the "N annotations" pill and tray send the checked ones as one message), ⇧⌘Enter adds it to the Agent's chat as a chip. No hand-off carries a mode (`annotate.ts`, `AnnotateLayer.tsx`).
+- A picture of the board goes with it (round five): every hand-off attaches a picture of the board around the shapes, drawn with Canvas's own renderer (`boardPicture.ts`), each shape outlined and, when several go together, marked with the number its comment has in the message, like Talk and point's marked areas. Only shapes are drawn: no cursors, selections or names. It uses the Agent's existing picture hand-off (`{kind: "image"}`), checked as base64 PNG under its 4 MB limit; when no picture can be drawn the hand-off is exactly as before. A shape's details also say which frame it sits in.
+- The answer comes back to the shape (round five): after a send, a small pin stays on each shape and follows the run the Agent started for it: waiting to start, working, waiting for your OK (amber), answered, or stopped with the Agent's reason. Pressing it opens a card beside the shape with what you said, the Agent's answer, Open the Agent and Clear (`agentReplies.ts`).
+- How the run is found: the hand-off returns no run id, so Canvas reads the Agent's recent runs (`agent.runs.list.v1`, the read Voice uses) for a person's run, with no trigger and no parent, started just after the send, whose title is the one the Agent gives a chat that starts with these words; then it reads that run (`agent.run.get.v1`) every 4 seconds for up to 15 minutes. Both are reads through the `actions.invoke` capability Canvas already declares; its reason now says so. When no run turns up, the pin says the answer is in the Agent.
+- Sends and answers stay on this device, per board and person (20, for a week), never in the board's shared rooms. Add to chat sends nothing, so it leaves no pin.
+- Not built: a comment on several shapes or an area at once, an answer that edits the board, the answer card's look in a running Mini.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -277,6 +330,9 @@ From Distill v3, a personal stream with AI companions. Agent app setting `labsSt
 - Crew: agent `pnpm typecheck`, `lint:style` and `check:case` pass; the new tests (`crew.test.ts`, `crew-card.test.tsx`) and the Shell Labs tests pass.
 - Round five: `pnpm typecheck` and `lint:style` pass. Shell 3990 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1572 and SDK 1332 pass; Agent 3007 pass with the same `bot-face-sites.test.tsx` failure; the Rust `kin_tests` pass on the shared cases.
 - Reel: `pnpm typecheck`, `lint:style` and the Biome counts match main; Shell tests pass except the same `storeRemoteLayout.test.ts` failure.
+
+- Round six: `pnpm typecheck` and `lint:style` pass. Shell 4196 pass with the same `storeRemoteLayout.test.ts` failure; Kit 810, Browser 1583 and SDK 1374 pass; Agent 3107 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
 - Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.
+- Round five (Tag a bot on the board, Comments to the Agent): Canvas `typecheck` passes and its tests pass (256, 8 host-binary tests skipped as before); Shell `typecheck` and the Labs and Settings search tests pass; `lint:style` passes. The Agent round trips (the bot trigger, the run search and the run reads) and the picture were tested with fakes, not in a running Mini.

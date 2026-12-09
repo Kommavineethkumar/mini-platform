@@ -11,6 +11,7 @@ import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
 import { isShellKey, type ShellKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
+import { parseSeamCrossed, type SeamCrossedKind, type SeamCrossedVia } from "@mini/types/seam";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -40,6 +41,8 @@ export type AppMessage =
   | { type: "shell.key"; combo: ShellKey }
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
+  /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
+  | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia }
   | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
   | { type: "glass.panels"; panels: GlassPanelReport[] }
@@ -217,6 +220,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return { type: "requestRect", id };
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
       return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
+    case "seam.crossed": { // Living seams: the kind of thing that arrived and how, never the thing (CONTRACT § 5, "Seam crossings")
+      const c = parseSeamCrossed(d);
+      return c ? { type: "seam.crossed", ...c } : null;
+    }
     case "selection": { // what the person has selected in the app (CONTRACT § 5, "Selection report")
       if (typeof d.text !== "string") return null;
       const isPrivate = d.private === true;

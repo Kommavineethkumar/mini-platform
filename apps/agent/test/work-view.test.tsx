@@ -8,7 +8,8 @@ import type { BotAddress } from "@mini/types";
 import type { WorkTask } from "../src/core/work";
 import type { ScheduledRun } from "../src/core/schedule-queue";
 import type { Controller, UiState } from "../src/ui/controller";
-import { WorkRulesEditor, WorkView } from "../src/ui/WorkView";
+import type { Conversation } from "../src/core/types";
+import { BotWorkSettings, WorkRulesEditor, WorkView } from "../src/ui/WorkView";
 
 const BOT = "bot:usr_me/b1" as BotAddress;
 
@@ -48,6 +49,50 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = [], readSc
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
 
 afterEach(() => { document.body.innerHTML = ""; });
+
+describe("Bot Studio work settings", () => {
+  function settings() {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const setBotTakesWork = vi.fn(async (_bot: string, _on: boolean, _from: string) => {});
+    const setBotMayAssign = vi.fn(async (_bot: string, _on: boolean) => {});
+    const c = { workTeam: () => true, setBotTakesWork, setBotMayAssign } as unknown as Controller;
+    const show = (id: string) => act(() => render(<BotWorkSettings c={c} conv={{ id, title: id, botTakesWork: true, botAcceptsFrom: "owner" } as Conversation} />, root));
+    show("Scout");
+    const select = () => root.querySelector("select")!;
+    const changeAudience = (value: string) => {
+      select().value = value;
+      select().dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    return { root, show, select, changeAudience, setBotTakesWork, setBotMayAssign };
+  }
+
+  it("keeps the saved audience after a refusal and uses it for the next action", async () => {
+    const { root, select, changeAudience, setBotTakesWork } = settings();
+    setBotTakesWork.mockRejectedValueOnce(new Error("Not available"));
+    await act(() => changeAudience("org"));
+    await vi.waitFor(() => expect(root.textContent).toContain("Not saved: Not available"));
+    expect(select().value).toBe("owner");
+    await act(() => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    expect(setBotTakesWork.mock.calls).toEqual([["Scout", true, "org"], ["Scout", false, "owner"]]);
+  });
+
+  it("does not change delegation while registration is pending or show its result on another bot", async () => {
+    const { root, show, changeAudience, setBotTakesWork, setBotMayAssign } = settings();
+    let finish!: () => void;
+    setBotTakesWork.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    try {
+      await act(() => {
+        changeAudience("team");
+        root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]!.click();
+      });
+      expect(setBotTakesWork).toHaveBeenCalledExactlyOnceWith("Scout", true, "team");
+      expect(setBotMayAssign).not.toHaveBeenCalled();
+      show("Reader");
+    } finally { await act(() => finish()); }
+    expect(root.textContent).not.toContain("Registered:");
+  });
+});
 
 describe("the Work page's scheduled runs", () => {
   it("does not dismiss a scheduled run while its Start action is pending", async () => {

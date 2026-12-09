@@ -4,10 +4,17 @@
 // or pressing it (touch), shows the ledger: "Browser → Notes: 2 links, 1 file, last at 10:42". Kinds and counts only,
 // never what crossed. The mark is the grip's sibling in the grid, not its child, and lets every press through except on
 // its button, so the divider still resizes from anywhere else and its keys stay the grip's. The rules: state/seamDivider.ts.
-import { useMemo, useState } from "preact/hooks";
+//
+// Over native pages (which the desktop draws above the shell) the mark holds occlusion so the count and the open ledger
+// show above the page: always while the ledger is open, and at rest only where the desktop lifts the shell over live
+// pages (state/seamsOcclusion.ts says when). While it holds, it draws above the occlusion pictures.
+import type { RefObject } from "preact";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { labSeams } from "../state/labs";
+import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import { kindsLine, ledgerLine, type DividerSeam } from "../state/seamDivider";
+import { overlapsAny, SEAM_HOLD_REASON, seamHoldWanted, type Box } from "../state/seamsOcclusion";
 import "./seam.css";
 
 /** The count each divider last showed, so a mark drawn again (after a drag, a layout switch) does not glow as if something had just crossed. */
@@ -16,6 +23,48 @@ const shownCount = new Map<string, number>();
 labSeams.subscribe((on) => { if (!on) shownCount.clear(); });
 
 const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+const boxOf = (el: Element | null): Box | null => {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, w: r.width, h: r.height };
+};
+
+/** Whether the mark's count, or its open ledger, sits over a native page (pages sit over `iframe[data-native]`). */
+export function markOverPages(mark: Element): boolean {
+  const boxes = [boxOf(mark.querySelector(".seam-badge")), boxOf(mark.querySelector(".seam-ledger:not([hidden])"))].filter((b): b is Box => !!b);
+  const pages = [...mark.ownerDocument.querySelectorAll("iframe[data-native]")].map(boxOf).filter((b): b is Box => !!b);
+  return overlapsAny(boxes, pages);
+}
+
+/** Re-measured when the ledger opens or closes, on resize, and every 1.5 s (a pane's app can change under a mark). */
+function useOverPage(ref: RefObject<HTMLDivElement>, open: boolean, at: string): boolean {
+  const [over, setOver] = useState(false);
+  useLayoutEffect(() => {
+    const check = () => { const el = ref.current; if (el) setOver(markOverPages(el)); };
+    check();
+    window.addEventListener("resize", check);
+    const t = setInterval(check, 1500);
+    return () => { window.removeEventListener("resize", check); clearInterval(t); };
+  }, [open, at]);
+  return over;
+}
+
+/** Holds occlusion while state/seamsOcclusion.ts says so; true while it does. */
+function useSeamHold(open: boolean, overPage: boolean): boolean {
+  const release = useRef<(() => void) | null>(null);
+  const pics = snapshots.value;
+  const wanted = seamHoldWanted({
+    overPage, ledgerOpen: open, canLift: liftsAtRest(), holding: release.current !== null, unliftableHeld: unliftableHeld.value,
+    idle: !occluded.value && !desktopHeld.value && !pics, liftedNow: lifted.value !== null, picturesUp: !!pics?.pages.length,
+  });
+  useLayoutEffect(() => {
+    if (wanted && !release.current) release.current = occlude(SEAM_HOLD_REASON);
+    else if (!wanted && release.current) { release.current(); release.current = null; }
+  }, [wanted]);
+  useEffect(() => () => { release.current?.(); release.current = null; }, []);
+  return wanted;
+}
 
 export function SeamMark({ seam, leftName, rightName, style }: { seam: DividerSeam; leftName: string; rightName: string; style: Record<string, string | number> }) {
   const [hover, setHover] = useState(false);
@@ -28,8 +77,11 @@ export function SeamMark({ seam, leftName, rightName, style }: { seam: DividerSe
   const reset = () => { setDismissed(false); };
   const pair = `${seam.left}|${seam.right}`;
   const fresh = useMemo(() => { const was = shownCount.get(pair); shownCount.set(pair, seam.count); return was !== seam.count; }, [pair, seam.count]);
+  const ref = useRef<HTMLDivElement>(null);
+  const overPage = useOverPage(ref, open, `${pair}|${leftName}|${rightName}|${JSON.stringify(style)}`);
+  const held = useSeamHold(open, overPage);
   return (
-    <div class="seam-mark" style={style} data-seam={seam.index}>
+    <div ref={ref} class="seam-mark" style={style} data-seam={seam.index} data-over-pages={held ? "" : undefined}>
       {/* Keyed on the count: a new crossing draws the line afresh, which plays its one glow. */}
       <span key={seam.count} class={`seam-line${fresh ? " fresh" : ""}`} aria-hidden="true" />
       <button type="button" class="seam-badge" aria-label={`Seam between ${leftName} and ${rightName}: ${seam.count} crossed this session`} aria-describedby={id}

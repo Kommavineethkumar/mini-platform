@@ -23,6 +23,8 @@ export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewEvent, WebviewInfo, FindResult, Bounds } from "./webview";
 export type { MiniUi, ContextMenuItem, OpenViewOptions } from "./ui";
 export type { OccludeUi } from "./occlude";
+export type { SeamUi } from "./seam";
+export type { SeamCrossed, SeamCrossedKind, SeamCrossedVia } from "@mini/types/seam";
 export { SELECTION_MAX, type SelectionReport, type SelectionUi } from "./selection";
 export { captureRectOf, CAPTURE_COMMAND, type CaptureAreaHandler, type CaptureAreaUi, type CaptureImage, type CaptureRect } from "./capture";
 export { GLASS_MAX_PANELS, type GlassPanel, type MiniGlass } from "./glass";

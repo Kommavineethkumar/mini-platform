@@ -2,8 +2,8 @@
 // for each action, the private queue's rules, and reading a stored queue that may be malformed.
 import { describe, expect, it } from "vitest";
 import {
-  MAX_ANNOTATION, MAX_QUEUE, annotateLab, enqueue, keyAction, launchChat, launchNow, launchQueued, queueKey, readQueue, removeIds,
-  shapeLabel, storedQueue, target, targetPhrase, toggle, type Annotation, type Target,
+  MAX_ANNOTATION, MAX_PICTURE_B64, MAX_QUEUE, annotateLab, enqueue, keyAction, launchChat, launchNow, launchQueued, pictureAttachment, queueKey,
+  readQueue, removeIds, shapeLabel, storedQueue, target, targetPhrase, toggle, type Annotation, type Target,
 } from "../src/annotate";
 import type { ShapeId } from "../src/model";
 
@@ -110,6 +110,50 @@ describe("hand-offs to the Agent", () => {
     expect(l.params.attachments[0]?.text).toContain('1. Text "Event heading"');
     expect(l.params.attachments[0]?.text).toContain('2. Rectangle "Rectangle"');
     expect(launchQueued(q.slice(0, 1)).params.attachments[0]?.title).toBe("Canvas · 1 shape");
+  });
+});
+
+describe("where the shape is, and a picture of it", () => {
+  const button = target(C, { kind: "rect", text: "Book now" }, { x: 10, y: 20, w: 120, h: 40 }, undefined, "Frame 2");
+  const png = { mediaType: "image/png" as const, data: "iVBORw0KGgo=" };
+
+  it("names the frame a shape sits in, for the Agent", () => {
+    expect(button.frame).toBe("Frame 2");
+    expect(launchNow(button, "Bigger").params.attachments[0].text).toBe('Rectangle "Book now" at x 10, y 20, 120 × 40 (canvas units)\nIn Frame 2\nText: Book now');
+    expect(heading.frame).toBeUndefined();
+  });
+
+  it("sends a picture after the details, and says in the details what it marks", () => {
+    const now = launchNow(button, "Bigger", png);
+    expect(now.params.attachments).toHaveLength(2);
+    expect(now.params.attachments[1]).toEqual({ kind: "image", title: "Canvas picture · Book now", mediaType: "image/png", data: png.data });
+    expect(now.params.attachments[0].text).toContain("The picture shows this part of the board, with the shape outlined.");
+    const chat = launchChat(button, "Too tight", png);
+    expect(chat.params.attachments[1]?.title).toBe("Canvas picture · Book now: Too tight");
+    expect("prompt" in chat.params).toBe(false);
+    const q = add(add([], heading, "Bigger", "q1", 1), button, "Round it", "q2", 2);
+    const many = launchQueued(q, png);
+    expect(many.params.attachments[0].text).toContain("each shape outlined and marked with its number");
+    expect(many.params.attachments[0].text).toContain("2. Rectangle \"Book now\" at x 10, y 20, 120 × 40 (canvas units)\n   In Frame 2");
+    expect(many.params.attachments[1]?.kind).toBe("image");
+  });
+
+  it("goes without a picture it cannot vouch for", () => {
+    expect(pictureAttachment("x", null)).toBeNull();
+    expect(pictureAttachment("x", { mediaType: "image/png", data: "" })).toBeNull();
+    expect(pictureAttachment("x", { mediaType: "image/png", data: "not base64!" })).toBeNull();
+    expect(pictureAttachment("x", { mediaType: "image/jpeg" as "image/png", data: "AAAA" })).toBeNull();
+    expect(pictureAttachment("x", { mediaType: "image/png", data: "A".repeat(MAX_PICTURE_B64 + 4) })).toBeNull();
+    const l = launchNow(button, "Bigger", { mediaType: "image/png", data: "%%%" });
+    expect(l.params.attachments).toHaveLength(1);
+    expect(l.params.attachments[0].text).not.toContain("picture");
+  });
+
+  it("keeps the frame with a queued comment", () => {
+    const q = add([], button, "Round it", "q1", 1);
+    expect(q[0]?.frame).toBe("Frame 2");
+    expect(readQueue(JSON.parse(JSON.stringify(storedQueue(q))))).toEqual(q);
+    expect(readQueue({ v: 1, items: [{ ...q[0], frame: 7 }] })[0]).not.toHaveProperty("frame");
   });
 });
 

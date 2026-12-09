@@ -66,6 +66,19 @@ README.md            optional
 }
 ```
 
+### Action previews (`preview`, optional; LABS-BUILT.md "The bar knows the pane")
+
+An action may declare what it would do as one plain sentence, for the command bar to show before anything runs:
+
+```jsonc
+{ "id": "notes.create.v1", /* … */ "preview": { "kind": "text", "template": "Creates a note titled “{text}”" } }
+```
+
+- **Static, filled by the shell.** `kind` is `"text"` (the only kind; a reader skips kinds it does not know). `template` is one line of at most 160 characters with no control or bidirectional characters; `{key}` is a placeholder for a key of the action's own `input.properties` (at most 4 distinct keys); `{{` and `}}` are literal braces. The shell fills it only from what the person has typed for that row (the palette's form, or the bar's text for a quick verb): a string gives its first non-blank line, trimmed, spaces collapsed, at most 60 characters; numbers and booleans as written; anything else, or nothing typed, leaves the placeholder showing as `‹key›`. The app is never run, asked or messaged to draw it, so a preview is the app's own words and not a promise: the approval card and the result stay what counts.
+- **Where it shows** (lab `labs.bar`): the selected row's detail ("Written by Notes, filled in by Mini from what you typed"), the row's accessible description, and, while the bar is anchored to that app's pane, a ghost line along the bottom of the pane. Nothing runs until Return.
+- **Validity.** An invalid preview is ignored (the action itself is unaffected). The rules are `checkActionPreview` / `fillPreview` in `@mini/types` (`sdk/types/actionPreview.ts`), with shared cases in `sdk/js/contract/action-preview.cases.json` for the host to run too.
+- **Host.** The host does not reject the field (only top-level manifest fields are checked at install), but `mini-contract`'s `ActionDef` does not keep it yet, so `GET /api/v1/actions` and app rows leave it out until it gains `preview: Option<Value>` (skipped when absent, and allowed through the slim manifest). Until then the shell draws app previews only for catalogs that carry the field.
+
 ### Kinds, `extends` and `pack` (AK1, AK13; docs/design/app-kinds.md § 3)
 
 The kind of a package (`app`, `plugin`, `service`, `pack`, `extension`) is **derived** by `mini-contract` (`Manifest::derive_kind`, mirrored by `deriveKind` in `@mini/types/kinds`; first match wins): `webExtension` → extension; `pack` (or the older top-level `engine`) → pack; `extends` without a top-level view → plugin; `extends` with one → install error "A plugin has no screen of its own. Split it into an app and a plugin."; a view in a top-level slot → app; `entry.worker`, actions or `background` → service; otherwise an install error. An optional `kind` may be declared; a disagreement is an install error. `GET /apps` rows and catalogue entries carry the derived `kind`. `pack` is `{type: engine|language|theme|skills, engine | languagePack | theme}`; a pack never has `entry.worker`; engine packs may still use the top-level `engine`. `extends` is `[{app, point, range}]`. All new fields are optional and ignored by older hosts. Shared cases: `sdk/js/contract/kinds.cases.json`; JSON Schema: `sdk/types/manifest.schema.json` (`mini app schema`). The `background` block and what it starts are § 3.15.
@@ -1002,6 +1015,7 @@ Shell-mediated messages (app → shell). The shell validates every message (sour
 | `focus` | | focuses the view |
 | `requestRect` | `id?` | sends `rect`, then keeps sending it on layout changes |
 | `selection` | `text`, `rect?{x,y,w,h}`, `editable?`, `url?`, `title?`, `private?` | what the person has selected in the app; empty `text` means cleared. The SDK sends it by itself for the frame's own DOM (`selectionchange` debounced 120 ms, `mouseup`, `keyup`, scroll and resize) and never from a password field; an app reports content the DOM cannot show with `mini.ui.reportSelection(sel \| null)`. `text` is trimmed and cut to 4000 characters; `rect` is in the frame's viewport, CSS pixels, kept only when all four numbers are finite and `w`,`h` ≥ 0; `url` only when http(s) and ≤ 2048 characters; `title` is cut to 300; with `private: true` the text is always `""`. The shell drops a malformed message |
+| `seam.crossed` | `kind: "text"\|"link"\|"file"\|"image"`, `via?: "paste"\|"drop"` (default `paste`) | Living seams (labs): something was pasted or dropped into the app from outside it. Kinds only, never the content; see "Seam crossings" below. The shell answers nothing |
 | `contextMenu` | `id?`, `items:[{id?, label?, icon?, danger?, disabled?, separator?}]`, `x?`, `y?` | shows a menu at `x,y` (iframe coordinates, default 24,24). With an `id`, the shell answers `commandResult {re: <id>, output: {selected: <item id> \| null}}` (item id defaults to its index; `null` = dismissed) |
 | `commandResult` | `re`, `output?`, `error?{code, message}` | reply to a shell → app `command` |
 | `collab.scope.get` | `id` | answers `collab.scope {re, scope}`. No answer while there is no workspace; the SDK then stays read-only. |
@@ -1043,11 +1057,21 @@ Every message carries `"mini": 1` and an optional `"id"`; replies carry `"re": i
 
 An app frame sends `developerMode.ask {id}` (SDK `mini.ui.askDeveloperMode()`); the shell answers `developerMode.result {re, enabled, reason?}`. If developer mode is off, the shell draws its own "Turn on developer mode?" confirm (it respects the policy lock) and turns the setting on only when the person agrees; an app never turns it on by itself. `reason` is `declined` or `locked` when `enabled` is false. The Browser uses it for Inspect Element and the shortcut for it.
 
+### Seam crossings (Living seams, labs)
+
+Pastes and drops inside an app frame never reach the shell (the engine handles them inside the iframe), so an app may report one: app → shell `{mini:1, type:"seam.crossed", kind, via?}`, `mini.seam.crossed({ kind: "link" })` in `@mini/sdk` (shape and check shared in `@mini/types/seam`, `parseSeamCrossed`). Call it from a paste or drop handler when the content came from outside the app. Optional: nothing changes for an app that never calls it.
+
+* **Only the kind.** `kind` is `"text"`, `"link"`, `"file"` or `"image"`, `via` is `"paste"` (the default) or `"drop"`. Never the text, the address, the file name or the picture: the SDK sends only these two fields and the shell keeps only these two; any other field is dropped. A malformed message is dropped.
+* **Rate-limited.** The SDK sends at most one a second (later calls in that second return `false` and send nothing); the shell looks at most at one a second per pane.
+* **Ignored unless the lab is on** (core setting `labs.seams`, off by default) and from a hidden frame.
+* **Where it came from.** The shell records a seam with the frame's pane as `to` and, as `from`, the most recent other pane the person was in, from this window's focus history (kept only while the lab is on, in memory), if they left it at most 5 s ago; a drop may also come from the pane the person is in now. When neither is known the shell records nothing. The seam log is session-only and is what the drawn seam and Settings › Labs show (kinds and counts, never content).
+* Not known to the shell, so not told apart: content copied in another program in those 5 s, or a file dragged in from outside Mini onto a pane while another pane has the focus.
+
 ### Pop-ups over native pages (desktop)
 
 Pages shown with `host.webview` are native views drawn **above** the shell's own HTML, so anything the shell pops up (menus, the palette, dialogs, sheets, the island card, the voice stage) would be hidden behind them. While any such overlay is open the shell *occludes* native pages: the desktop swaps each visible page for a picture of it, and swaps back when the last overlay closes.
 
-**Shell code** takes part only through `ui/shell/src/state/occlusion.ts`: `occlude(reason)` returns a release function. Every `@mini/kit` `Popover`, `Dialog` and `Sheet` holds it while mounted (the shell installs `occlude` with the kit's `setOverlayHold`), so the account, workspace and apps menus, context menus, the install review and confirm dialogs need nothing else; the palette, the island card and the sidebar sheet hold it explicitly; toasts hold it only while they overlap an app frame that declares `host.webview`.
+**Shell code** takes part only through `ui/shell/src/state/occlusion.ts`: `occlude(reason)` returns a release function. Every `@mini/kit` `Popover`, `Dialog` and `Sheet` holds it while mounted (the shell installs `occlude` with the kit's `setOverlayHold`), so the account, workspace and apps menus, context menus, the install review and confirm dialogs need nothing else; the palette, the island card and the sidebar sheet hold it explicitly; toasts hold it only while they overlap an app frame that declares `host.webview`. The drawn seam (Living seams, labs) holds it with the liftable reason `seam` while its count or open ledger overlaps such a frame: while the ledger is open everywhere, and at rest only on the macOS desktop, which lifts the shell over live pages (a lasting hold elsewhere would keep the pages as pictures); at rest it starts only when occlusion is quiet or already lifted, lets go while an overlay that needs pictures holds, and stops for the session once the desktop answers a lift with pictures. Its count and open ledger are overlay boxes (`.seam-badge`, `.seam-ledger`) while the shell is lifted.
 
 **Apps** that put their own HTML over their own native pages (the Browser's omnibox suggestions, menus, find bar) ask for the same: app → shell `{mini:1, type:"occlude", on:true}` while it is open and `{mini:1, type:"occlude", on:false}` when it closes (`mini.ui.occlude(on)` in `@mini/sdk`). The shell ignores `on:true` from a hidden frame and releases a frame's hold when the frame unmounts.
 
