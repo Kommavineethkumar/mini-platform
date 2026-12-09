@@ -26,3 +26,10 @@
 .sidebar.sheet { --exit: on; --exit-x: calc(var(--motion-shift) * -2); }
 @media (max-width: 799.98px) { :root[data-pack-narrow="sheet"] .sidebar.sheet { --exit-x: 0px; --exit-y: calc(var(--motion-shift) * 2); } }
 
+/* ---------------------------------------------------------------- frames
+   Motion is the same in every theme unless a frame has a reason to differ, and then it differs by tokens.
+   Poster is flat print: blocks of colour with hard edges, nothing that grows or drifts. Its surfaces cut in with a fade
+   and leave with one: no scale, no travel. */
+:root[data-frame="poster"] { --motion-pop: 1; --motion-shift: 0px; }
+:root[data-frame="poster"] :is(.mini-dialog, .mini-menu, .qs) { animation-name: mini-fade; }
+:root[data-frame="poster"] :is(.palette, .lc-panel, .island-card) { animation-name: mini-fade-c; }
