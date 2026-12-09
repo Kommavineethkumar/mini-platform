@@ -1593,9 +1593,10 @@ describe("Comments on frames", () => {
   };
 
   it.each([
-    { eventKey: "Escape", isComposing: true, keyCode: 0 },
-    { eventKey: "Enter", isComposing: false, keyCode: 229 },
-  ])("leaves reply composition $eventKey to the input method", async ({ eventKey, isComposing, keyCode }) => {
+    { detail: "composing Escape", eventKey: "Escape", isComposing: true, keyCode: 0, repeat: false },
+    { detail: "fallback composition Enter", eventKey: "Enter", isComposing: false, keyCode: 229, repeat: false },
+    { detail: "held Enter", eventKey: "Enter", isComposing: false, keyCode: 0, repeat: true },
+  ])("keeps the Canvas reply open and unsent on $detail", async ({ eventKey, isComposing, keyCode, repeat }) => {
     const asha = await teammate();
     await twoFrames(asha);
     const notes = await notesOf();
@@ -1617,11 +1618,11 @@ describe("Comments on frames", () => {
       area.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
-    const composing = new KeyboardEvent("keydown", { key: eventKey, isComposing, bubbles: true, cancelable: true });
+    const composing = new KeyboardEvent("keydown", { key: eventKey, isComposing, repeat, bubbles: true, cancelable: true });
     Object.defineProperty(composing, "keyCode", { value: keyCode });
     await act(() => { area.dispatchEvent(composing); });
     await tick(40);
-    expect(composing.defaultPrevented).toBe(false);
+    expect(composing.defaultPrevented).toBe(repeat);
     expect(field("Reply to Asha")).toBe(area);
     expect(area.value).toBe(text);
     expect(document.activeElement).toBe(area);
