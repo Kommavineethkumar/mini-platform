@@ -78,7 +78,8 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-const optionalString = (value: unknown): value is string | undefined => value === undefined || typeof value === "string";
+/** The host writes an absent optional field as null (`"slot": null`), so null reads as absent. */
+const optionalString = (value: unknown): value is string | undefined | null => value === undefined || value === null || typeof value === "string";
 
 export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null {
   if (!record(ev) || ev.type !== "remote.command") return null;
@@ -89,8 +90,8 @@ export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null 
       if (ev.targetRelaySession !== undefined && !nonempty(ev.targetRelaySession)) return null;
       const common = {
         appId: ev.appId,
-        viewId: ev.viewId,
-        slot: ev.slot,
+        viewId: ev.viewId ?? undefined,
+        slot: ev.slot ?? undefined,
         params: ev.params,
         ...(ev.targetRelaySession !== undefined ? { targetRelaySession: ev.targetRelaySession } : {}),
       };
@@ -114,7 +115,7 @@ export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null 
     case "activity_dismiss":
       return nonempty(ev.key) ? { op: ev.op, key: ev.key } : null;
     case "status_act":
-      return nonempty(ev.appId) && optionalString(ev.menuId) ? { op: ev.op, appId: ev.appId, menuId: ev.menuId } : null;
+      return nonempty(ev.appId) && optionalString(ev.menuId) ? { op: ev.op, appId: ev.appId, menuId: ev.menuId ?? undefined } : null;
     case "set_presenting":
       return typeof ev.presenting === "boolean" ? { op: ev.op, presenting: ev.presenting } : null;
     default:
