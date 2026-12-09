@@ -50,6 +50,7 @@ import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
 import { fullScreen } from "../state/fullScreen";
 import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, shellStageMode, stagedSidebarMode, wireStageMode } from "../state/stageMode";
+import { CairnChip } from "./Cairn";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
@@ -345,6 +346,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <Icon name={scoped ? "window" : "layers"} size={12} /><span class="t">{scoped ? "App only" : "All apps"}</span><span class="alt">{scoped ? "Show all" : "App only"}</span>
         </button>
       )}
+      <CairnChip rail={rail} />
       <SidebarStatus rail={rail} />
       <div class="sb-foot" data-mini-region="shell.sidebar.footer" data-mini-region-label="Sidebar footer">
         <IconButton icon="agent" label="Agent" onClick={() => openOnStage(toAgent)} />
