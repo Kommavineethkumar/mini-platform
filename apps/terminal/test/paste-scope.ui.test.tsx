@@ -8,6 +8,7 @@ const fixture = vi.hoisted(() => ({
   panes: new Map<string, LiveHooks>(),
   settings: vi.fn(async () => {}),
   spawn: vi.fn<() => Promise<{ id: string }>>(),
+  kill: vi.fn<(id: string) => Promise<void>>(),
   sessions: [
     { id: "one", customName: "First terminal", status: "running" },
     { id: "two", customName: "Second terminal", status: "running" },
@@ -16,6 +17,11 @@ const fixture = vi.hoisted(() => ({
   snapshot: vi.fn<(id: string) => Promise<{ text: string }>>(),
   visible: null as null | ((value: boolean) => void),
 }));
+
+const removeFixtureSession = (id: string) => {
+  const index = fixture.sessions.findIndex(s => s.id === id);
+  if (index >= 0) fixture.sessions.splice(index, 1);
+};
 
 vi.mock("@mini/sdk", () => ({
   mini: {
@@ -28,7 +34,9 @@ vi.mock("@mini/sdk", () => ({
       return () => { fixture.visible = null; };
     },
     pty: { snapshot: fixture.snapshot, spawn: fixture.spawn, list: async () => [...fixture.sessions],
-      kill: async (id: string) => { const index = fixture.sessions.findIndex(s => s.id === id); if (index >= 0) fixture.sessions.splice(index, 1); } },
+      kill: (id: string) => fixture.kill.getMockImplementation()
+        ? fixture.kill(id)
+        : Promise.resolve(removeFixtureSession(id)) },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast },
     updateSettings: fixture.settings,
@@ -68,6 +76,7 @@ afterEach(async () => {
   fixture.toast.mockClear();
   fixture.snapshot.mockReset();
   fixture.spawn.mockReset();
+  fixture.kill.mockReset();
   fixture.sessions.splice(0, fixture.sessions.length,
     { id: "one", customName: "First terminal", status: "running" },
     { id: "two", customName: "Second terminal", status: "running" });
@@ -136,6 +145,29 @@ it.each([false, true])("keeps a split out of the newer selection (original pane 
   } else {
     expect(tabs[0]?.querySelector(".tcount")?.textContent).toBe("2");
   }
+});
+
+it("sends one terminal close and allows an explicit retry after refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  fixture.kill.mockReturnValueOnce(pending).mockImplementation(async id => removeFixtureSession(id));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  const close = () => root.querySelector<HTMLButtonElement>('button[aria-label="Close First terminal"]')!;
+  try {
+    await act(() => { close().click(); close().click(); });
+    expect(fixture.kill).toHaveBeenCalledExactlyOnceWith("one");
+    await act(async () => { refuse(new Error("Fixture could not close the terminal")); await pending.catch(() => {}); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture could not close the terminal"));
+    expect(close()).not.toBeNull();
+    expect(fixture.kill).toHaveBeenCalledTimes(1);
+    await act(() => close().click());
+    await vi.waitFor(() => expect(close()).toBeNull());
+    expect(fixture.kill).toHaveBeenCalledTimes(2);
+    expect(tab()).toBeDefined();
+  } finally { refuse(new Error("Fixture cleanup")); }
 });
 
 it("starts a fresh Find when switching panes and rejects late background pane counts", async () => {

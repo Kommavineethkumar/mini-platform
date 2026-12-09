@@ -382,21 +382,29 @@ export function App() {
   }, [setTabs]);
   const select = focusPane;
 
-  const close = useCallback(async (id: string) => {
-    if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
-    else {
-      try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
-      closedIds.current.add(id);
-    }
-    live.current.get(id)?.dispose(); live.current.delete(id);
-    delete schemes.current[id];
-    const tabsBefore = tabsRef.current;
-    const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
-    const next = closePane(tabsBefore, id);
-    const gone = at >= 0 && !next.some((t) => t.key === tabsBefore[at]!.key);
-    setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
-    await refresh();
-    return true;
+  const closing = useRef(new Map<string, Promise<boolean>>());
+  const close = useCallback((id: string): Promise<boolean> => {
+    const pending = closing.current.get(id);
+    if (pending) return pending;
+    if (closedIds.current.has(id)) return Promise.resolve(true);
+    const completed = Promise.resolve().then(async () => {
+      if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
+      else {
+        try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
+        closedIds.current.add(id);
+      }
+      live.current.get(id)?.dispose(); live.current.delete(id);
+      delete schemes.current[id];
+      const tabsBefore = tabsRef.current;
+      const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
+      const next = closePane(tabsBefore, id);
+      const gone = at >= 0 && !next.some((t) => t.key === tabsBefore[at]!.key);
+      setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
+      await refresh();
+      return true;
+    }).finally(() => { closing.current.delete(id); });
+    closing.current.set(id, completed);
+    return completed;
   }, [forgetEnded, refresh, setTabs]);
 
   const closeTab = async (key: string) => {
