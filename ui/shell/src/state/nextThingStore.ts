@@ -23,7 +23,7 @@ import { columnSlots, type ShellLayout } from "./layout";
 import { SCHEDULE_APP, eventsFromWidget, type MiseEvent, type MiseRoom } from "./mise";
 import { miseState } from "./miseStore";
 import {
-  NEXT_KEY, deskSig, doneNext, emptyNext, nextThing, notNowNext, parseNext, pruneNext,
+  NEXT_KEY, deskSig, doneNext, emptyNext, nextThing, notNowNext, parseNext, pruneNext, undoNotNowNext,
   type DeskVisit, type NextStone, type NextTab, type NextState, type NextThing,
 } from "./nextThing";
 import { currentRoomId, enterRoom, roomsState } from "./roomsStore";
@@ -123,12 +123,18 @@ export const theNextThing = computed<NextThing | null>(() => {
   });
 });
 
+let pullSeq = 0;
 /** Read Schedule's next events now (nothing when it is not installed, or the lab is off). */
 export async function pullNextEvents(): Promise<void> {
   const app = appById.peek().get(SCHEDULE_APP);
-  if (!nextThingWanted.peek() || !app || app.enabled === false) { nextEvents.value = []; return; }
-  try { nextEvents.value = eventsFromWidget((await api.widgetRead(SCHEDULE_APP, "next")).data); }
-  catch { nextEvents.value = []; /* Schedule is off or its widget failed: the other sources still work */ }
+  if (!nextThingWanted.peek() || !app || app.enabled === false) { pullSeq++; nextEvents.value = []; return; }
+  const mine = ++pullSeq;
+  let got: MiseEvent[] = [];
+  try { got = eventsFromWidget((await api.widgetRead(SCHEDULE_APP, "next")).data); }
+  catch { /* Schedule is off or its widget failed: the other sources still work */ }
+  // A slow answer: a newer read has been asked for since, or the lab went off while Schedule answered. It is not kept.
+  if (mine !== pullSeq) return;
+  nextEvents.value = nextThingWanted.peek() ? got : [];
 }
 
 /** Open or arrange what the suggestion names. Never sends or runs anything. False when it could not be done. */
@@ -145,7 +151,7 @@ async function act(t: NextThing): Promise<boolean> {
       const r = bundleLayout(before, a.layout, bundleEnv());
       if (r.layout === before) { toast("Nothing it would open can open here.", { icon: "warn" }); return false; }
       replaceLayout(r.layout, [], r.focus);
-      toast(`${t.title}. The panes you had are parked, not closed.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+      toast(`${t.title}. The panes you had are parked, not closed.`, { private: true, icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
       return true;
     }
     case "stone": return reopenStone(a.stoneId);
@@ -165,6 +171,7 @@ export async function doNextThing(t: NextThing): Promise<boolean> {
   if (!nextThingWanted.peek()) return false;
   const ok = await act(t);
   if (!ok) return false;
+  if (!nextThingWanted.peek()) return true; // the lab went off while it opened: nothing is remembered
   const now = Date.now();
   commit(doneNext(nextState.peek(), t, now));
   nextClock.value = now;
@@ -173,11 +180,18 @@ export async function doNextThing(t: NextThing): Promise<boolean> {
 
 /** "Not now": remembered on this device; it counts against this suggestion next time. With Undo. */
 export function notNowNextThing(t: NextThing): void {
+  if (!nextThingWanted.peek()) return;
   const before = nextState.peek();
   const now = Date.now();
   commit(notNowNext(before, t, now));
   nextClock.value = now;
-  toast("Not now. Mini remembers that on this device.", { icon: "info", action: "Undo", onAction: () => commit(before) });
+  // Undo takes this answer back and no other: one given since (another Not now, something opened) stays.
+  const undo = () => {
+    if (!nextThingWanted.peek()) return;
+    commit(undoNotNowNext(nextState.peek(), t, now, before.quietUntil));
+    nextClock.value = Date.now();
+  };
+  toast("Not now. Mini remembers that on this device.", { icon: "info", action: "Undo", onAction: undo });
 }
 
 let wired = false;
@@ -201,6 +215,7 @@ export function wireNextThing(): void {
 
 /** Test hook. */
 export function __resetNextForTests(): void {
+  pullSeq = 0;
   stopWire?.();
   stopWire = null;
   stopTick?.();

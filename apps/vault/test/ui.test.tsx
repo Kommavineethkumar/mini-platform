@@ -89,7 +89,7 @@ it("saves the current secure note once before the form repaints", async () => {
   await fill("Name", "Fixture note");
   await fill("Secure note", "Earlier text");
   const note = input("Secure note");
-  const form = note.closest("form")!;
+  const form = note.closest("form") as HTMLFormElement;
   await act(() => {
     note.value = "Latest fixture text";
     note.dispatchEvent(new Event("input", { bubbles: true }));
@@ -179,13 +179,13 @@ it("retires a canceled delete, requests one confirmed deletion, and keeps a late
     finish = () => resolve({ ok: true, id: "v1" });
   }));
   await act(async () => render(<App />, host)); await flush();
-  const select = (index: number) => host.querySelectorAll<HTMLButtonElement>(".item")[index]!.click();
+  const select = (index: number) => (host.querySelectorAll<HTMLButtonElement>(".item")[index] as HTMLButtonElement).click();
   await act(() => select(0));
   await act(() => press("Delete"));
-  await act(() => { const confirm = button("Confirm delete")!; press("Cancel"); confirm.click(); });
+  await act(() => { const confirm = button("Confirm delete") as HTMLButtonElement; press("Cancel"); confirm.click(); });
   expect(mock.remove).not.toHaveBeenCalled();
   await act(() => press("Delete"));
-  await act(() => { const confirm = button("Confirm delete")!; confirm.click(); confirm.click(); });
+  await act(() => { const confirm = button("Confirm delete") as HTMLButtonElement; confirm.click(); confirm.click(); });
   expect(mock.remove.mock.calls).toEqual([["v1"]]);
   await act(() => select(1));
   await act(() => press("Delete"));

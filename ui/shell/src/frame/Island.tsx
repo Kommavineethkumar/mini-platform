@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
 import { activityNow, activityState, buildPresented, routeAct } from "../state/islandActivities";
 import { audienceContext } from "../state/audience";
-import { glanceRequest } from "../state/glanceSafe";
+import { glanceRequest, shields } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
@@ -20,7 +20,22 @@ import { dock, pillW } from "./voice/hostState";
 import { routeEnv } from "./voice/routeEnv";
 
 const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appById.value.get(id)?.manifest.name ?? id);
-const presented = () => buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value);
+/** While anyone else may be looking, a request says only who asks, and an app's own line (a page title, a step, a file) is just the app's
+ *  name. Mini's own lines and the count of several requests stay: they carry no words from an app. */
+function forGlance(list: PresentedActivity[]): PresentedActivity[] {
+  const who = glanceAudience.value;
+  if (!shields(who)) return list;
+  return list.map((a) => {
+    if (a.legacy?.state === "needs") {
+      const id = a.legacy.requestId;
+      if (!id) return a;
+      const r = livePending.value.find((x) => x.id === id);
+      return { ...a, title: glanceRequest({ summary: a.title, actor: nameOf(r?.appId ?? a.appId), kindLabel: r?.kind ?? "Request" }, who).text, subtitle: undefined };
+    }
+    return a.appId.startsWith("core") ? a : { ...a, title: nameOf(a.appId), subtitle: undefined };
+  });
+}
+const presented = () => forGlance(buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value));
 
 const legacyState = (a: PresentedActivity) => a.legacy?.state ?? "";
 const label = (a: PresentedActivity) => (a.legacy ? ISLAND_LABEL[(legacyState(a) as keyof typeof ISLAND_LABEL)] ?? "Working" : ({ progress: "Working", timer: "Timer", recording: "Recording", media: "Playing", agent: "Agent", download: "Downloading", call: "On a call", generic: "Activity" } as const)[a.kind]);

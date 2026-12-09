@@ -317,7 +317,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
     setBusy(true); setErr("");
     try {
       await api.decide(r.id, d, limits); await refreshRequests();
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { icon: d === "deny" ? "x" : "check" });
+      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check" });
       close();
     } catch (e) {
       const no = decideRefusal(e);

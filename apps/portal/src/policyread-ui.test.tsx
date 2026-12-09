@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Policies } from "./sections/Policies";
+import { Home } from "./sections/Home";
 import { PolicyReadsAs, PolicyYouCanRead, usePolicyReadSwitch } from "./sections/PolicyRead";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
@@ -16,6 +17,8 @@ const state = vi.hoisted(() => ({
   listeners: [] as ((s: Record<string, unknown>) => void)[],
   writes: [] as { method: string; path: string }[],
   agentPublished: { allowFull: false } as Record<string, unknown>,
+  effective: { dashboard: { version: 3, json: { startPage: "dashboard" } } } as Record<string, unknown>,
+  effectiveFails: false,
 }));
 
 vi.mock("./host", async (orig) => {
@@ -34,6 +37,8 @@ vi.mock("./host", async (orig) => {
         async request(_: string, method: string, path: string) {
           if (method !== "GET") { state.writes.push({ method, path }); return {}; }
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
+          if (path === "/orgs/acme/policy" && state.effectiveFails) throw new Error("offline");
+          if (path === "/orgs/acme/policy") return { orgId: "acme", policies: state.effective };
           if (path === "/orgs/acme/policies") return { policies: [{ area: "agent", published: { area: "agent", version: 2, isDraft: false, json: state.agentPublished, publishedAt: 1 }, draft: null }] };
           return {};
         },
@@ -52,7 +57,7 @@ function Harness() {
   return h(SessionProvider, { session: boot.session }, h(Policies, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 
-beforeEach(() => { state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
+beforeEach(() => { state.effectiveFails = false; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("Policies editor with the lab on", () => {
@@ -92,6 +97,9 @@ describe("Policies editor with the lab on", () => {
     await act(() => { for (const fn of state.listeners) fn(state.settings); });
     await flush();
     expect(panel()).toBeTruthy();
+    state.settings = { labsPolicyRead: false };
+    await act(() => { for (const fn of state.listeners) fn(state.settings); });
+    expect(panel()).toBeNull();
   });
 });
 
@@ -143,6 +151,58 @@ describe("PolicyYouCanRead on Home", () => {
     render(null, root);
     render(h(PolicyYouCanRead, { policies: {}, orgName: "Acme" }), root);
     expect(root.textContent).toContain("Acme has not set anything away from Mini's defaults.");
+  });
+});
+
+describe("Home, through the real page", () => {
+  function HomeHarness() {
+    const { boot } = useBoot("acct", "acme", { section: "home", params: {} }, () => {});
+    if (boot.state !== "ready") return null;
+    return h(SessionProvider, { session: boot.session }, h(Home, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+  }
+  const heading = () => [...root.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent === "What your organisation sets");
+
+  it("shows the published policy as sentences with the lab on, and nothing with it off or once it is switched off", async () => {
+    state.settings = {};
+    render(h(HomeHarness, {}), root);
+    await flush();
+    expect(heading()).toBeUndefined();
+    expect(line("dashboard.startPage")).toBeNull();
+    state.settings = { labsPolicyRead: true };
+    await act(() => { for (const fn of state.listeners) fn(state.settings); });
+    await flush();
+    expect(heading()).toBeTruthy();
+    expect(line("dashboard.startPage")?.textContent).toContain("Mini opens on the Dashboard for everyone.");
+    state.settings = {};
+    await act(() => { for (const fn of state.listeners) fn(state.settings); });
+    expect(heading()).toBeUndefined();
+    expect(line("dashboard.startPage")).toBeNull();
+    expect(state.writes).toEqual([]);
+  });
+
+  it("says so when the policy cannot be loaded, and shows the sentences once Try again works", async () => {
+    state.effectiveFails = true;
+    render(h(HomeHarness, {}), root);
+    await flush();
+    expect(heading()).toBeTruthy();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Portal could not load what Acme sets");
+    expect(line("dashboard.startPage")).toBeNull();
+    const retry = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Try again");
+    expect(retry).toBeTruthy();
+    state.effectiveFails = false;
+    await act(() => retry?.click());
+    await flush();
+    expect(line("dashboard.startPage")?.textContent).toContain("Mini opens on the Dashboard for everyone.");
+    expect([...root.querySelectorAll('[role="alert"]')].some((e) => e.textContent?.includes("could not load"))).toBe(false);
+    expect(state.writes).toEqual([]);
+  });
+
+  it("shows no failure line with the lab off", async () => {
+    state.effectiveFails = true;
+    state.settings = {};
+    render(h(HomeHarness, {}), root);
+    await flush();
+    expect(heading()).toBeUndefined();
   });
 });
 

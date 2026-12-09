@@ -16,6 +16,7 @@ import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimComman
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
 import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
+import { switchTheme } from "../state/themeWipeShell";
 import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
@@ -25,7 +26,7 @@ import { noteRecdoAction } from "../state/recdoStore";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
-import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
+import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
 import { protection } from "../state/lock";
 import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
@@ -154,7 +155,7 @@ export const COMMANDS: Record<string, () => void> = {
   editShortcuts: () => { paletteOpen.value = false; navigate("settings/shortcuts"); },
   // Focus pane N (the Hyper layer's digits, state/shortcutsModel.ts): the Nth column on screen, if there is one.
   ...Object.fromEntries(Array.from({ length: PANE_KEYS }, (_, i) => [paneFocusCommand(i + 1), () => focusPaneAt(i)])),
-  toggleTheme: () => setTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
+  toggleTheme: () => switchTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
   "layoutColumns.1": () => setMode(1),
   "layoutColumns.2": () => setMode(2),
   "layoutColumns.3": () => setMode(3),
@@ -440,7 +441,7 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
         toast(msg, { icon: "check" });
       } else if (r.status === "pending") {
         void refreshRequests().catch(() => {});
-        toast(`${title} is waiting for approval.`, { icon: "shield", action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
+        toast(`${title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
       } else {
         toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
       }

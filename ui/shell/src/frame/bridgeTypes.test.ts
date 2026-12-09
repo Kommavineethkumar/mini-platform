@@ -23,7 +23,7 @@ const KNOWN = {
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
   "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true, "app.error": true,
-  "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true,
+  "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true, "shell.chords": true, "shell.glide": true,
   "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true,
   "layoutEdit.apply": true, "layoutEdit.enter": true, "layoutEdit.mode": true, "layoutEdit.scope": true, "layoutEdit.overrides": true,
   "layoutEdit.patch": true, "layoutEdit.select": true, "layoutEdit.exit": true,
