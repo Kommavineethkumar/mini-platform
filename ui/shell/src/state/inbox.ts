@@ -10,6 +10,7 @@ import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn,
 import { resolveContext, sameContext } from "./contextSwitch";
 import { contexts, eventTaps, openView, failToast, toast } from "./store";
 import { visibleInterval } from "./visibleInterval";
+import { focusDimActive } from "./focusDimSignals";
 
 export const inboxOpen = signal(false);
 export const inboxItems = signal<InboxItem[]>([]);
@@ -52,7 +53,8 @@ export async function refreshInbox(): Promise<void> {
     known = new Set(merged.map((i) => i.key));
     inboxItems.value = merged;
     inboxError.value = null;
-    if (fresh.length && !inboxOpen.peek()) announce(arrivalSentence(contexts.peek(), fresh, Date.now()), { key: "inbox", coalesceMs: 6000 });
+    // During a focus block (labs.focusdim) new rows are not read out: mentions and reviews show as the band chip's soft dot.
+    if (fresh.length && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), fresh, Date.now()), { key: "inbox", coalesceMs: 6000 });
   } catch (e) {
     if (seq === reading) inboxError.value = explain(e);
   } finally {

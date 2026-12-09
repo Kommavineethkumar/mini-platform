@@ -4,6 +4,7 @@ import { render } from "preact";
 import "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
+import "./frame/materials.css";
 import "./frame/frames/frames.css";
 import "./frame/frames/lamp/lamp.css";
 import "./frame/frames/ruler/ruler.css";
