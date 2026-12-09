@@ -514,7 +514,8 @@ export function App() {
     if (sel.kind === "note" && sel.id === n.id) return;
     await openNote(n.id);
   };
-  const startNew = async () => {
+  /** `takeFocus: false` for a note something else starts (a patch cable): the keyboard stays where the person is working. */
+  const beginNew = async (takeFocus: boolean) => {
     if (readOnlyRef.current) { denied(); return false; }
     const ws = workspace.current;
     const nav = ++navigation.current;
@@ -523,9 +524,10 @@ export function App() {
     pending.current = null; setSave("idle"); setSaveErr(null); setQuery(""); setHits(null);
     setDraft(""); const s: Sel = { kind: "new" }; selRef.current = s; setSel(s);
     setViewScope("notes"); setMode((m) => (m === "preview" ? "write" : m));
-    setTimeout(() => taRef.current?.focus(), 0);
+    if (takeFocus) setTimeout(() => taRef.current?.focus(), 0);
     return true;
   };
+  const startNew = () => beginNew(true);
   const startFrom = async (text: string) => {
     if (!await startNew()) return;
     onInput(text);
@@ -768,7 +770,7 @@ export function App() {
       const no = cableNow();
       if (no) return { ok: false, reason: no };
       if (selRef.current.kind === "none") {
-        if (!await startNew()) return { ok: false, reason: "Notes could not open a new note for it." };
+        if (!await beginNew(false)) return { ok: false, reason: "Notes could not open a new note for it." };
         onInput(line);
       } else onInput(appendLine(draftRef.current, line));
       const from = (input as { from?: unknown } | null)?.from;

@@ -1,15 +1,33 @@
 // @vitest-environment happy-dom
 // The data receipt's palette command and quiet end-of-day note (labs.receipt, core setting receipt.dailyNote).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "../api/client";
 import { labReceipt } from "./labs";
-import { NOTE_DAY_KEY, __resetReceiptNoteForTests, maybeNote, receiptDailyNote, showReceipt } from "./receiptNote";
+import { NOTE_DAY_KEY, __resetReceiptNoteForTests, maybeNote, receiptDailyNote, showReceipt, wireReceiptNote } from "./receiptNote";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS, RECEIPT_SHOW } from "../frame/receiptCommands";
 import { layout, paletteOpen, route, toasts } from "./store";
 
 const evening = new Date(2026, 11, 3, 19, 0).getTime();
 
 beforeEach(() => { localStorage.clear(); toasts.value = []; __resetReceiptNoteForTests(); vi.spyOn(document, "hasFocus").mockReturnValue(true); });
-afterEach(() => { labReceipt.value = false; vi.restoreAllMocks(); });
+afterEach(() => { labReceipt.value = false; __resetReceiptNoteForTests(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+it("keeps no timer and no focus listener while the lab is off, and drops both when it is turned off", () => {
+  vi.useFakeTimers();
+  vi.spyOn(api, "coreSettings").mockResolvedValue({} as never);
+  const add = vi.spyOn(window, "addEventListener");
+  const remove = vi.spyOn(window, "removeEventListener");
+  const focusAdds = () => add.mock.calls.filter((c) => c[0] === "focus").length;
+  wireReceiptNote();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(focusAdds()).toBe(0);
+  labReceipt.value = true;
+  expect(vi.getTimerCount()).toBe(1);
+  expect(focusAdds()).toBe(1);
+  labReceipt.value = false;
+  expect(vi.getTimerCount()).toBe(0);
+  expect(remove.mock.calls.filter((c) => c[0] === "focus")).toHaveLength(1);
+});
 
 it("the palette lists Show today's data receipt only with the lab on, and it opens Settings on the receipt", () => {
   const cmd = RECEIPT_PALETTE_COMMANDS.find((c) => c.name === RECEIPT_SHOW)!;

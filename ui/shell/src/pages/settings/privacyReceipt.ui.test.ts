@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, type ShellApp } from "../../api/client";
 import { ReceiptSection } from "./PrivacyReceipt";
-import { labReceipt } from "../../state/labs";
+import { labCairn, labReceipt } from "../../state/labs";
 import { cairnState, resetCairnForTest } from "../../state/cairnStore";
 import { emptyCairn, type Stone } from "../../state/cairn";
 import { __resetJournalForTests } from "../../state/journalStore";
@@ -29,6 +29,7 @@ beforeEach(() => {
   vi.setSystemTime(now);
   __resetRecallForTests();
   __resetJournalForTests();
+  labCairn.value = true;
   resetCairnForTest({ ...emptyCairn(), stones: [stone("s1"), stone("s2")] });
   apps.value = [{ id: "dev.mini.agent", enabled: true, manifest: { name: "Agent", views: [{ id: "main", title: "Agent" }] } } as unknown as ShellApp];
   toasts.value = [];
@@ -41,7 +42,7 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.appendChild(root);
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); labReceipt.value = false; apps.value = []; vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); labReceipt.value = false; labCairn.value = false; apps.value = []; vi.restoreAllMocks(); vi.useRealTimers(); });
 
 it("is not shown with the lab off", async () => {
   act(() => render(h(ReceiptSection, {}), root));
@@ -95,6 +96,39 @@ it("asks before a Forget that can't be undone, and only then calls the store's c
   await settle();
   expect(clear).toHaveBeenCalledWith({ since: midnight });
   expect(dialog()).toBeNull();
+});
+
+it("prints no stones line while Cairn is off, though the stones stay stored", async () => {
+  labReceipt.value = true;
+  labCairn.value = false;
+  act(() => render(h(ReceiptSection, {}), root));
+  await settle();
+  expect(lineEl("stones")).toBeNull();
+  expect(cairnState.value.stones).toHaveLength(2);
+});
+
+it("a Forget that fails keeps the line, shows the error, and does not leave the last success standing", async () => {
+  labReceipt.value = true;
+  act(() => render(h(ReceiptSection, {}), root));
+  await settle();
+  const forgetHistory = async () => {
+    const open = byLabel("Forget today's browsing history");
+    if (!open) throw new Error("no Forget button on the history line");
+    act(() => open.click());
+    await settle();
+    const confirm = [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Forget");
+    if (!confirm) throw new Error("no Forget button in the confirmation");
+    act(() => confirm.click());
+    await settle();
+  };
+  const said = () => root.querySelector('[role="status"]')?.textContent;
+  await forgetHistory();
+  expect(said()).toBe("Forgot today's browsing history.");
+  clear.mockRejectedValueOnce(new Error("host unavailable"));
+  await forgetHistory();
+  expect(said()).toBe("");
+  expect(lineEl("history")?.textContent).toContain("3 visits"); // nothing was removed, so the line says so
+  expect(document.body.textContent).toContain("host unavailable");
 });
 
 it("a line kept inside an app opens that app", async () => {

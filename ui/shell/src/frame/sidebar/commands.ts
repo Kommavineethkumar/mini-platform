@@ -66,7 +66,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     if (!(await waitReady(next.ctx, 8000))) continue;
     const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, 5000);
     if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
-    if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return null; }
+    if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return null; }
     return res.output ?? null;
   }
   if (cmd === "activate" || tried.size) return null;

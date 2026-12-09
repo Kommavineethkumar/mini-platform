@@ -29,6 +29,8 @@ export interface RiverProps {
   hour12: boolean;
   /** Null when a task can be planned; otherwise why not, in words. */
   cannotPlan: string | null;
+  /** Whether a planned block goes to the Only me room. False on a local schedule, which has none: there the block is an ordinary event. */
+  onlyMe: boolean;
   /** The block just planned, with an undo, until it is undone or dismissed. */
   planned: PlannedNote | null;
   onOpen: (o: Occurrence) => void;
@@ -49,7 +51,7 @@ function dueWords(t: RiverTask): string {
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
 }
 
-export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
+export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -108,7 +110,7 @@ export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan,
         <h2>Tasks to plan</h2>
         <p class="river-hint">
           {canPlan
-            ? "Drag a task into open water, or pick it and choose Plan here. It becomes an Only me block on this device; nobody is invited or told."
+            ? `Drag a task into open water, or pick it and choose Plan here. It becomes ${onlyMe ? "an Only me block" : "a block on this schedule, which stays"} on this device; nobody is invited or told.`
             : cannotPlan}
         </p>
         {tasks.length === 0

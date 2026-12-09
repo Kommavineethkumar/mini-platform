@@ -86,7 +86,12 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     paintDraft(currentDraft.current);
   };
   const [models, setModels] = useState<Model[]>([]);
-  const [modelChoice, setModelChoice] = useState("");
+  const [modelChoice, paintModelChoice] = useState("");
+  const currentModelChoice = useRef("");
+  const setModelChoice = (choice: string) => {
+    currentModelChoice.current = choice;
+    paintModelChoice(choice);
+  };
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -129,9 +134,10 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
   });
   const model = modelChoice === "" ? undefined : models[Number(modelChoice)];
   const makeDraft = () => run(async current => {
-    if (!review || !model || publicationAttempted) return;
+    const selected = currentModelChoice.current === "" ? undefined : models[Number(currentModelChoice.current)];
+    if (!review || !selected || publicationAttempted) return;
     setDraft(undefined); setStatus("");
-    setDraft(await draftWithModel(mini, params, review, model, current));
+    setDraft(await draftWithModel(mini, params, review, selected, current));
   });
   const publish = () => run(async current => {
     const draft = currentDraft.current;

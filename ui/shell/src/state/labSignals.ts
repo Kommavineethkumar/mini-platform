@@ -30,7 +30,7 @@ export const labWipe = signal(false);
 export const labLeash = signal(false);
 export const labBackdrop = signal(false);
 /** Accessibility that previews (labs.a11ypreview). */
-export const labA11yPreview = signal(false);
+export const labA11yPreview = signal(true);
 
 export const labSeasons = signal(false);
 

@@ -197,10 +197,19 @@ export default {
       if (input?.dryRun === true || !imp.items.length) return { ...base, added: input?.dryRun === true ? imp.items.length : 0, foldersAdded: 0, batch: null };
       const r = mergeBookmarkImport(cur, imp, id);
       if (!r.added) return { ...base, added: 0, foldersAdded: 0, batch: null };
-      if (!await write(KV.bookmarks, stored, r.state)) continue;
+      // The undo record goes in first: if anything below fails, a stray record only undoes nothing, whereas bookmarks
+      // written without a record could never be taken back.
       const batch: ImportBatch = { id: id("imp"), at: Date.now(), source, ids: r.ids, folderIds: r.folderIds };
-      const batches = (await get<ImportBatch[]>(ctx, KV.bookmarkImports)) ?? [];
-      await set(ctx, KV.bookmarkImports, [...(Array.isArray(batches) ? batches : []), batch].slice(-IMPORT_BATCHES_MAX));
+      const raw = (await get<ImportBatch[]>(ctx, KV.bookmarkImports)) ?? [];
+      const prior = Array.isArray(raw) ? raw : [];
+      await set(ctx, KV.bookmarkImports, [...prior, batch].slice(-IMPORT_BATCHES_MAX));
+      let wrote = false;
+      try {
+        wrote = await write(KV.bookmarks, stored, r.state);
+      } finally {
+        if (!wrote) await set(ctx, KV.bookmarkImports, prior).catch(() => undefined);
+      }
+      if (!wrote) continue;
       return { ...base, added: r.added, foldersAdded: r.foldersAdded, batch: batch.id };
     }
     throw new Error("Bookmarks kept changing while saving.");

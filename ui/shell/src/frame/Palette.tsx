@@ -24,7 +24,7 @@ import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } fr
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
 import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey } from "./palette/callToggle";
-import { callsToggled, hideCalls, toggleCalls, useCallsShown } from "./callView";
+import { callsToggled, copyCallLine, hideCalls, toggleCalls, useCallsShown } from "./callView";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
 import { galleryList } from "../pages/themes/themesModel";
 import { wipeToTarget } from "../state/themeWipe";
@@ -143,7 +143,7 @@ function copyAnswer(ans: BarAnswer) {
 async function copyText(text: string, showToast = true) {
   try {
     await navigator.clipboard.writeText(text);
-    if (showToast) toast(`Copied ${text}`, { icon: "copy" });
+    if (showToast) toast(`Copied ${text}`, { private: true, icon: "copy" });
   } catch {
     if (showToast) toast("Mini could not copy that. Select the result and copy it.", { icon: "warn" });
   }
@@ -224,7 +224,7 @@ async function runAction(a: ActionInfo, input: Record<string, unknown>) {
       toast(msg, { icon: "check" });
     } else if (r.status === "pending") {
       void refreshRequests().catch(() => {});
-      toast(`${a.title} is waiting for approval.`, { icon: "shield", action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
+      toast(`${a.title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
     } else {
       toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
     }
@@ -711,11 +711,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const callOf = (it: PaletteItem | undefined): string | null => (it?.kind === "action" ? callLine(it.data as ActionInfo, schemaToFields((it.data as ActionInfo).input)) : null);
   const copyCall = (it: PaletteItem | undefined) => {
     const line = callOf(it);
-    if (!line) return;
-    void navigator.clipboard.writeText(line).then(
-      () => toast("Copied the call line.", { icon: "copy" }),
-      () => toast("Mini could not copy that. Select the line and copy it.", { icon: "warn" }),
-    );
+    if (line) copyCallLine(line);
   };
 
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);

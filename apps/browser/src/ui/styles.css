@@ -528,7 +528,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .reader.typeset .ts-fig-missing { display: flex; align-items: center; justify-content: center; min-height: calc(var(--ts-lh) * 3); padding: calc(var(--ts-lh) * .5); box-sizing: border-box;
   border: 1px dashed var(--ts-rule); border-radius: var(--r-xs); font-family: var(--sans); font-size: var(--ts-small); text-align: center; opacity: .75; }
 /* Note references: the label is drawn by CSS, so it is not part of the text a selection measures. */
-.reader.typeset .ts-ref { all: unset; cursor: pointer; vertical-align: super; line-height: 0; font-size: calc(var(--ts-base) * .66); font-variant-numeric: lining-nums; font-weight: 600; padding: 0 calc(var(--ts-base) * .08); color: var(--accent); }
+.reader.typeset .ts-ref { all: unset; cursor: pointer; vertical-align: super; line-height: 0; font-size: calc(var(--ts-base) * .66); font-variant-numeric: lining-nums; font-weight: 600; padding: 0 calc(var(--ts-base) * .08); color: var(--accent); text-indent: 0; }
 .reader.typeset .ts-ref::after { content: attr(data-n); }
 .reader.typeset .ts-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; border-radius: var(--r-2xs); }
 /* A narrow pane: notes sit under their paragraph, like footnotes. */
