@@ -10,7 +10,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page | Off: native pages need engine work |
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout | **On** |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
-| Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed" | Off: a preview, nothing is sent |
+| Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed"; a lent pane's band | Off: passes to people are a preview; passes between rooms are real but not yet seen in a running Mini |
 | Customs | Core setting `labs.customs` | The Agent's memory, inside a room | Off: wall built; needs a check in a running Mini |
 | What it can touch | Core setting `labs.touch` | Installing or updating an app; an app's Library page | **On** |
 | The bar knows the pane | Core setting `labs.bar` | ⌘K inside the window | **On** |
@@ -18,7 +18,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Pre-mended | Core setting `labs.premended` | Error messages across Mini | **On** |
 | Look again | Browser app setting `labsLookAgain` | Browser: a chip by the address bar and the diff; History: "Forget what Mini saw" | Off: keeps page text on the device; sign-in detection is a guess |
 | Half-remembered | Core setting `labs.recall` | Palette: "Layouts I had"; Privacy: "Forget layout history" | Off: keeps a record of what you had open |
-| Living seams | Core setting `labs.seams` | The divider between two panes; Settings › Labs: "Seams this session" | Off: pastes and drags inside apps are not seen yet |
+| Living seams | Core setting `labs.seams` | The divider between two panes; Settings › Labs: "Seams this session" | Off: app crossings not yet seen in a running Mini |
 | Gravity | Core setting `labs.gravity` | Sidebar Tabs lens: "Sort tabs" | **On** |
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
@@ -60,7 +60,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - The Browser publishes `opened` from a tab's live opener, never for or towards a private tab (DECISIONS.md R11).
 - Rooms, with the lab on: a small branch mark on rows with kin ("Opened from Ring buffers, 2 related"), and "Show kin" in the row menu or K on a focused row pulls the thread (`kinGraph(...).thread`): the chain the tab was opened from, walked back to where it started (at most 8 steps), then what was opened from it and from those (at most 24 in all; siblings are not on it; a private row ends the walk). It is listed under the row from the start of the chain down, a step further along labelled by its neighbour ("opened Durable queues") with the row itself in its place and a small indent per step; every row on the thread is lit with "opened it", "further back" or "further on" and the rest dim. Focus moves into the list, arrows move, Enter opens, Escape, K or Done puts everything back and returns focus to the row. With the lab off: no mark, no menu item, nothing stored in rooms.
 - The host keeps `from` (Trust PR 14: `check_entry_kin` in `crates/mini-host/src/sidebar.rs`, its test runs every shared case). Checked end to end: the Browser's published `from` passes the check unchanged (test), the host stores it with the entry in `core:sidebar` and returns it from `GET /api/v1/sidebar`, so it survives a reload; the Browser keeps `parentId` in its saved tabs and publishes it again. One mismatch fixed on the TypeScript side: the host trims U+0085 (next line) from link ids and does not trim a byte order mark from the entry's own id; `checkEntryKin` now does the same, with 14 more shared cases (36 in all, all passing in both).
-- Defaults taken: `appId` on a link is optional (absent means the same app); the Browser publishes only while the opener is open and a room keeps its stored copy afterwards ("closed"); reverse labels are "opened from it", "found by it", "cited by it"; "Show kin" appears only on rows that have kin. Not built: `found` from the Agent, `cites` from Notes, a stack from kin, the ring on the miniature.
+- Defaults taken: `appId` on a link is optional (absent means the same app); the Browser publishes only while the opener is open and a room keeps its stored copy afterwards ("closed"); reverse labels are "opened from it", "found by it", "cited by it"; "Show kin" appears only on rows that have kin. Not built: `found` from the Agent, `cites` from Notes, a stack from kin.
+- Next step (pull a thread): every open Browser relative in a pulled thread has "Open beside" (`frame/sidebar/kinBeside.ts`). The person's press puts it and the row in two Browser panes, the one further back on the thread on the left; two tabs of one Browser view move the left one to a new view, other panes stay open as hidden columns, focus stays with the row, and a toast offers Undo for ten seconds (only while the panes are still the two it made, so it never steps back a later change; Undo layout change works too). Not offered for a private or closed relative, another app's row, with the lab off or in a window too narrow for two panes. While a thread is shown, a pane whose front tab is a relative gets a ring on its cell in the big miniature (`panesShowing`), and the announcement says how many are on screen. The palette has "Show kin for this tab" (the tab in front of the focused pane, opening the sidebar as a sheet when it is hidden) and "Hide kin", in the Rooms layout with the lab on. Not built: gathering a thread into a new Room (the spec keeps one room per entry and has kin move no tab between rooms).
 
 ## Change it by pointing (rank 4)
 
@@ -83,7 +84,9 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - `ui/shell/src/state/passingPaper.ts`: lend (until ended or an end time, edit only with "Can edit"), give (theirs, can't be revoked, a copy only if asked) and copy (a frozen snapshot that revoking never touches), plus the "What crossed" log. Capped at 200 records and 500 log lines, saved on this device only.
 - With the lab on, a pane's View options gains "Pass this pane…" (Lend / Give / Copy, a person from the same people search as Share layout, or a typed name) and "What crossed", where an active lend has "End lend".
-- **A preview: nothing is sent.** Both screens say so. Not built: the network relay, the dashed "Lent to" strip on the pane (needs Panes.tsx), the other person's side, "Ask for it back", a shortcut.
+- **To a person, a preview: nothing is sent.** Both screens say so. Not built: the network relay, the dashed "Lent to" strip on the pane, the other person's side, "Ask for it back", a shortcut.
+- On this device (round two, `state/paperRooms.ts`, `state/paperRoomsStore.ts`): the dialog also lists the other Rooms, and that pass is real. Lend adds the pane to the room's arrangement (an empty column, a new column, or an empty dock) as a live view: it follows the owner room's saved view of that pane, takes no input unless "Can edit" (the frame and body are inert, `state/paneLocks.ts`), and wears a band "Lent from Research · view only" with "Give it back". End lend, Give it back or the end time take it out at once and leave the room as it was, in this window and in any other window showing that room (the record follows the `storage` event). Give moves it, with Undo on its notice; Copy adds a new pane with the view as it is now. A lent pane can't be passed on from the room it was lent to.
+- Not built (round two): a lent pane carries the owner's view params, not the app's document, so a Copy of a note still opens the same note (an app-level duplicate needs the SDK); a view-only lend can't be scrolled (inert); the owner's dashed "Lent to" strip; passing to a window that is in no room.
 
 ### Customs (rank 7)
 
@@ -99,7 +102,9 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - `pages/common/CapabilityMap.tsx` and `touchMap.ts`: tiles in five areas for every capability Mini knows, lit for what the app asks, dim for the rest, amber when sensitive, outlined with "New" for access an update adds. One Tab stop, arrows move, and each tile reads as a sentence for screen readers.
 - With the lab on it replaces the permission list in the install, update and incoming reviews; pressing a lit tile declines that permission, as the list's checkbox did. On an app's Library page the map sits above the Granted table and pressing a lit tile revokes it through the existing `revokeGrant`.
 - Undo (round five): a revoke from the map of a grant made from a request strikes it in the Trust ledger, and Undo (toast and inline, 10 s) restores that same line; grants from the install review have no re-grant path, so the tile says there is no undo. Lit tiles show "Last used by an agent" from the activity log.
-- Not built: undo for install grants, the "In plain words" side list, "Allow once", the compact two-column form.
+- Updates (LIB-09): the map tells access an update adds ("New", filled) from access it widens ("Wider", outlined; the host's `added[].change`), and marks what the installed version asked for and this one no longer does ("No longer asks", out of reach, from the shell's app list). A line above the map says it: "1.0.0 adds Vault. Network reaches further than before. 0.9.2 already asked for Terminal. It no longer asks for Git." An update that asks for more is titled "Terminal Buddy 1.0.0 needs more" with Keep current, Update without new access and Accept and update; Keep current grants nothing and says "Still on 0.9.2. Nothing was installed. 1.0.0 stays in Updates until you accept it." The update icon turns amber with "Needs review" in its tip when the offer adds access.
+- Installs (LIB-03, LIB-05): the review's button names who it is for ("Install for Just me"), says "Installing..." while it runs, and ends on a ready screen ("Terminal Buddy is ready", installed for whom, "It can reach Files and Network. Nothing else.", Open once the app is in the shell's list, Done). A package from a file (host source `file`) says "From a file · publisher not verified", warns that Mini can't check who made it, and asks to "Install anyway".
+- Not built: undo for install grants, the "In plain words" side list, "Allow once", the compact two-column form, step-by-step install progress (the host answers in one call), the Library ⋯ menu and a "Choose file…" picker with the size (needs a native file dialog), Builder's own preview of its app's map (the tile table lives in the shell and apps cannot see the lab switch), the 24-hour probation note (LIB-10).
 
 ### The bar knows the pane (rank 10)
 
@@ -130,6 +135,7 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - `ui/shell/src/state/layoutRecall.ts` and `layoutRecallStore.ts`: a layout that stands for 10 seconds in the main window is recorded (apps, views, split, workspace, room; no page text or titles; private views keep only their app), merged with the same layout seen within 30 minutes, kept 90 days, at most 400.
 - The palette shows up to 5 "Layouts I had" rows matching app names, time words (yesterday, last week, weekdays, morning…) and room or workspace names; picking one restores it through the same path as Undo layout change, with an Undo toast. "Forget layout history" sits in Settings › Privacy.
 - Round five: "Layouts I had…" opens a clue form (apps, roughly when, room) that narrows the list live with a fit bar; "Not it" hides a result for this search and ranks it lower next time.
+- Round nine: typed words are read the way people say them (`state/recallMatch.ts`): a misspelled app ("termnal"), a kind of thing for an app ("the one with the PDF"), a file or site kept in a view, loose time words ("tuesday afternoon", "a few days ago"). A layout that fits most clues still shows, lower, and each result says why it is there and which clue it missed; words that match nothing are left out instead of emptying the list. Partial restore: Right arrow or "Pick panes" on a result opens a small map of that layout, and "Restore these" brings back only the picked panes through the same undoable path.
 - Not built: the sketch canvas, how-sure levels for each clue, the floating palette.
 
 ### Living seams (queue row 10)
@@ -150,7 +156,10 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - With the lab on, a site's permission request is a card under the address bar, naming the site with its registrable domain in bold, with Allow once, Allow for this task and Don't allow (Escape). "For this task" lasts while the tab stays on that site and, on a tab the Agent drives, while that run drives it; it is kept in the Browser's memory only, because the engines have no scoped grant. A lasting block only from site information.
 - Round five: when an embedded frame from another site asks (Chromium, WebView2), the card says so ("Asked by an embedded frame from ads.example, not by news.example itself"); the allow buttons wait 600 ms so a click meant for the page can't approve; a request for several permissions names them all and a task yes covers exactly that set.
-- Not built: marking the element (no engine reports it), pausing the page behind the card.
+- Second step, from where it asked: when the card appears the Browser asks the page itself, through its page-script path (`evalIn`), what raised the request (`core/askAnchor.ts`, card in `ui/Prompts.tsx`). Another origin asking: the one visible frame on the page that loads from it (none if two do). The page asking itself: the control that has focus or sits under the pointer, only within 1.5 s of the request and while the page has a recent gesture (`navigator.userActivation` where the engine has it). The card then points down at it and says "Asked right after you used “Join with camera”, outlined on the page." (the agent, on a run's tab); the thing is outlined in the page (closed shadow root, ignores the pointer, follows it, goes with the card or after 65 s). Anything else falls back to the address. It is a pointer only: what is asked and by whom still comes from the engine's event, and the answers are unchanged.
+- The mark in the address: a task's yes leaves one small icon per permission in the address field (`ui/AskMarks.tsx`); it opens site information, where Stop ends it.
+- Always allow: site information's "For this task" turns a yes on the page's own origin into a lasting allow for the profile (the person's own tabs only, never private or agent tabs), listed under "Permissions you answered" with Ask again. Lasting answers are kept per permission, and a request for several (camera and microphone) is allowed only when every one was allowed, refused when any was blocked, asked otherwise (`pages.ts` `autoAnswer`, also for the classic bar).
+- Not built: pausing the page behind the card (the asking call is already held by the engine), a mark on the page's own button, a pulse on a background pane's tab.
 
 ### Pair (not from the hub's ranking)
 
@@ -184,7 +193,8 @@ From a design post: drag from the tab in front onto another one to open a split,
 ### Copy as call (queue row 20)
 
 - `ui/shell/src/frame/palette/call.ts`: holding Option in ⌘K shows each action row's `mini call` line in the real CLI syntax (`mini call <action> '<json>'`), with placeholders from the input schema and never values you typed, and a Copy button; Option+C copies the selected row's line. The line is the row's description for screen readers.
-- Not built: the call view on other controls (Settings rows, toolbar buttons).
+- Second step: the call view on controls outside the palette (`ui/shell/src/frame/callView.tsx`, `callView.css`). With Option held, a top-bar action button under the pointer or focus shows a small chip under it with its `mini call` line and Copy; the "More actions" menu writes the line under each item. The line is what the control sends (the `input` its app declared), with placeholders only for required fields it leaves out (`controlCallLine` in `palette/call.ts`). Option+C copies the focused control's line and Option with a click copies instead of running. More, Customize, a Builder preview and a button whose action the app no longer declares show nothing.
+- Not built: Settings rows (Mini has no settings command line) and sidebar entry menus: a row's own verbs go to the app's frame as `sidebar.action` and are not catalog actions, so they have no `mini call` line. Widget buttons and the native app menu are not covered yet.
 
 ### Second steps
 
@@ -265,11 +275,16 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 
 - A task routed to a provider with no key is now planned on the Models page (`pages/common/fixPlanners.ts`, `models.key`): the card says which task has no key, stages a move to a provider that is set up, and Fix it saves the route with Undo next to it. No key is ever shown.
 - A host Mini cannot reach gets a card that really tries again: by itself after 2, 4, 8 and 16 seconds and then every 30, at once on Try again, and when the browser comes back online. It waits while the window is hidden and tries once it is shown. A full disk gets the one thing to do and no tries of its own.
+- Fourth step (STA-11, 14, 18): a portal that asks Mini to slow down (429) is worded with its wait (`errors.ts` `portalSlowDown`) and gets a warning card that counts the wait down, tries the read once it is over (never sooner by itself, not on coming back online) and offers "Try again now". An app frame that cannot start shows the three-part card ("Your other apps keep running. Notes never connected to Mini, so it changed nothing.") with Try again; it does not reload itself (`ErrorState` `autoRetry={false}`). Every page's failed read now says what is safe, and Running, Notifications, Background and Relay's paired devices show the card instead of "Loading..." for ever or switches drawn as Off. Tests: `pages/tests/errorState.sta.ui.test.ts`, `frame/AppFrame.premended.ui.test.ts`.
+- Still not built: "This app stopped" for a crash after start (the shell cannot see errors inside an app's frame), Report with log, the Portal app's own 429 and cached-data states (apps cannot read core Labs), queued portal changes, Restart host and Open logs (need the desktop), the composer's "No model connected" (the Agent app).
 
 ### Living seams (queue row 10), crossings
 
 - The seam's badge and ledger are counted as overlays, so a native page under a pane lifts out of the way while you read them (`state/seamsOcclusion.ts`, `state/occlusion.ts`), and a seam that cannot lift says so.
 - Apps can now tell Mini what crossed: `mini.seam.crossed({ kind, via })` (SDK `sdk/js/src/seam.ts`, types `sdk/types/seam.ts`, CONTRACT.md). The shell records it on the right seam (`state/seamsCrossed.ts`). Off by default: no app calls it yet.
+- The callers (round eight). Notes, the Editor and the Browser call `mini.seam.watch()` (`apps/*/src/seams.ts`): every paste or drop the app takes is reported by kind (`kindOfTransfer`: text, link, image, file), never the content. The Browser reports nothing while its tab in front is private.
+- Telling another pane from outside Mini: every SDK frame now says `seam.lifted` by itself when it copies (a copy or cut with something selected, or a Clipboard API write) or starts a drag, nothing about what. The shell records a paste only when another pane made the latest copy and Mini has kept the focus since (leaving Mini, a click in a native page, a copy in the shell or in a hidden frame forget it), and a drop only from the pane whose drag is under way. This replaces the 5-second focus guess, so a paste from another program is no longer counted. A clipboard marker would not work: app frames have opaque origins and WebKit hides custom clipboard and drag types across origins.
+- Not seen: pastes and drags inside native pages; drags out of the shell's own sidebar; clipboard writes by frames without the SDK. Still off: the drawn seam with real app crossings has not been looked at in a running Mini, and whether WebKit fires the shell's `blur` when a native page takes the keyboard is untested there (the desktop's `windowBlur()` covers the case it reports).
 
 ### Customs (rank 7), the crossing
 
@@ -290,6 +305,17 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 
 - An app's action can carry a `preview` (`sdk/types/actionPreview.ts`, contract cases in `sdk/js/contract/action-preview.cases.json`, CONTRACT.md "Action previews"); ⌘K shows it under the row (`frame/palette/appPreview.ts`). Notes declares previews on create, search and update. The Rust host drops `preview` for now, so a running Mini shows it only once crates' manifest types carry it.
 - Not built: Copy as call on Settings rows (Mini has no settings command line to show).
+
+### The bar knows the pane, the remaining search flows
+
+With the lab on, in the window's own bar (never the floating palette), `frame/palette/barRows.ts` and `frame/palette/pins.ts`:
+
+- SRC-17: ⌘1 to ⌘9 (Ctrl elsewhere) run the row with that number, kept from the window's ⌘1 to ⌘3; while the key is held the first nine rows show their number. Escape backs out of a confirm step, then clears the field, then closes.
+- SRC-18: when nothing in Mini matches, one line says so, the ask comes first and "Search the web for …" (the Browser's default engine) second; Return runs the first.
+- SRC-06: an action that sends data out or deletes shows a confirm step in place of Run, naming what it does; focus moves to its Run button, so only a second press runs it. Moving to another row, typing or editing a field puts it away.
+- SRC-15: "Pin to the top" in a row's detail keeps a command, page, app, view or action first under "Pinned" (on this device, up to 9); while typing a pinned row leads only when every word matches well. The same button unpins, beside "Used N times on this device".
+- SRC-16: text selected in the focused pane (the SDK's selection report) or on a page of Mini's own rides along as a chip, with "Ask the agent about the selected text", "Save the selected text as a note" and "Add the selected text as a board task"; × or Backspace takes it off. Selections in other OS apps need the desktop layer.
+- SRC-05: opening an app or view from the bar while only the launcher strip shows brings the workspace back, also when that view was already open.
 
 ### Gathered highlights (from a reference, not in the hub's queue)
 
@@ -366,6 +392,7 @@ Change it by pointing (settings in place), Look again (marks in the page) and Cu
 - `apps/agent/src/core/stain-wash.ts`: which stained values can be washed, by exact match only: the person's own address, a contact, a recipient of an earlier send the person approved that ran and carried no stain, or a value in the person's own message (never a mail thread's, a task chat's or a worker's prompt). A per-run record of presses: a wash covers later calls in the run, a vouch ("I wrote this" / "I checked this") covers one step; Undo marks the value again.
 - The Agent's request card lists each stained value with its origin (`ui/StainValues.tsx`) and Wash, Vouch… or Undo; Vouch waits 800 ms before it can be pressed. Washing never changes the call or the stain the host is told about: the host still asks, with only Allow once and Don't allow.
 - Off by default. Not built: the shell's card showing a wash (the host refuses unknown stain fields until crates carry it), feeding the person's own addresses and contacts, swapping in a contact, keeping washes across a reload, a ledger entry.
+- Fed (next step, `apps/agent/src/ui/stainKnown.ts`): in a team workspace the person's own address and the workspace's members, read from their own portal with the `portal.api` the Agent already has (`GET /me`, `GET /workspaces/<id>/members`), in memory only, read the first time a stained card needs them and again after 10 minutes; a member's address washes as "in your workspace Acme as Priya Shah". Recipients of approved clean sends are kept in the Agent's own local storage per workspace (at most 200), so they still wash after a reload ("you allowed a send to it before on this device"); the memory sheet lists them with Forget and Forget all. Still not fed: contacts (Mini has no contact book the Agent can read) and own addresses in a personal workspace (an app cannot read the signed-in accounts without a host change). Presses themselves still last only for the session.
 
 ### Gravity (queue row 12), Pins as places
 
@@ -388,6 +415,21 @@ Change it by pointing (settings in place), Look again (marks in the page) and Cu
 - Off by default: Canvas `labsDoorway` and Creative `labsDoorway`, two rows in Settings › Labs. No new permissions.
 - Not seen in a running Mini, and never with several real people on one board.
 
+## Round eight
+
+Passing paper (a real pass between Rooms on this device), Copy as call (top-bar actions), Living seams (the callers in Notes, the Editor and the Browser) and Stain (trusted addresses fed in) are in their own sections above.
+
+### Replay (queue row 17), the world at a step
+
+- In the scrubber, "The world at this step" (`apps/agent/src/core/replay-world.ts`, `ui/ReplayWorld.tsx`): the steps up to the previewed point, each a button naming the files it changed or marked "done outside Mini", and each file the chat changed as it was then, with a small diff to now and the file as it was. Read only from the kept checkpoints; Rewind is still the scrubber's own button.
+- Not built: a fresh read of the disk for "now" (it means how the chat's runs left each file), an entry point from a step in the run view.
+
+### Tide (queue row 18), where a notice came from, and urgency
+
+- A missed notice remembers which app and pane raised it (`NoticeSource` in `state/store.ts`, from the bridge's frame-message tap), shows "From Notes" and an Open button that only focuses that pane, or says why it can't (closed, in another workspace, not open here).
+- An app notice whose action is not an Undo keeps only its label ("Reply is done in the app, not from here."); the tray never runs an app action other than its own Undo.
+- Urgency: errors first, then actions still to do, then information; kept rows stay first; the count's colour follows the most urgent notice and its label says how many need you. Still off by default.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -402,6 +444,8 @@ Change it by pointing (settings in place), Look again (marks in the page) and Cu
 
 - Round six: `pnpm typecheck` and `lint:style` pass. Shell 4196 pass with the same `storeRemoteLayout.test.ts` failure; Kit 810, Browser 1583 and SDK 1374 pass; Agent 3107 pass with the same `bot-face-sites.test.tsx` failure.
 - Round seven: `pnpm typecheck` and `lint:style` pass. Shell 4490 pass with the same `storeRemoteLayout.test.ts` failure; Kit 818, Browser 1657 and SDK 1377 pass; Agent pass apart from `bot-face-sites.test.tsx` and the composer paste test in `ui-wave2.test.tsx`, which both fail on main too.
+- Round eight: `pnpm typecheck` and `lint:style` pass. Shell 4701 pass with the same `storeRemoteLayout.test.ts` failure; Kit 824, Browser 1700, SDK 1401, Notes 227 and Editor 170 pass; Agent 3224 pass with the same `bot-face-sites.test.tsx` failure.
+- Round nine: `pnpm typecheck` and `lint:style` pass. Shell 4896 pass with the same `storeRemoteLayout.test.ts` failure and the two slow import tests (`importOrder.ui`, `palettePrefetch.ui`), which time out on the base commit too; Kit 841, Browser 1773 and SDK 1403 pass; Agent 3228 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
 - Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.

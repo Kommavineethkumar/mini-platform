@@ -1033,6 +1033,10 @@ pub struct InvokeRequest {
     /// the host (`Stain::parse`); a stained call is never covered by a rule or a task yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stain: Option<Value>,
+    /// Trust (TRUST-HOST.md Part 5): what an external agent says the call is for (MCP `_meta.reason`). The card quotes it
+    /// in its because line as the agent's words (`Claude Code says: "…"`), never in a cell and never in Mini's voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

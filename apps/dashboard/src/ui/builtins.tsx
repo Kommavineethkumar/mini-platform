@@ -11,6 +11,7 @@ import type { Store, WState } from "../store";
 import { useStore } from "./ctx";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact } from "./Redacted";
+import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
 
 export function BuiltinView({ inst, state, id, preview }: { inst: Instance; state: WState; id: string; preview?: boolean }) {
   switch (id) {
@@ -172,7 +173,13 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
       if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); setSelected(Math.min(index + 1, count - 1)); }
       else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); setSelected(Math.max(index - 1, 0)); }
       else if (e.key === "Enter" || e.key === "o") { e.preventDefault(); if (index < requests.length) openRequests(requests[index]?.id); else { const run = runs[index - requests.length]; if (run) openRun(run); } }
-      else if ((e.key === "a" || e.key === "d") && index < requests.length) { e.preventDefault(); openRequests(requests[index]?.id, inline.on ? (e.key === "a" ? "approve" : "deny") : undefined); }
+      else if ((e.key === "a" || e.key === "d") && index < requests.length) {
+        e.preventDefault();
+        // No yes at medium or high risk from here: "a" only opens the request (TRUST-SPEC.md 5.11).
+        const r = requests[index];
+        const yes = e.key === "a" && !!r && dashboardMayAllow(r.risk);
+        openRequests(r?.id, inline.on && (yes || e.key === "d") ? (e.key === "a" ? "approve" : "deny") : undefined);
+      }
     };
     window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
   }, [preview, selected, count, requests, runs, inline.on]);
@@ -185,11 +192,14 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
         <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
         <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}</span></span>
         {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
-        <span class="ny-btns">{inline.on ? <><Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button><Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button></> : <Button size="sm" label={`Review: ${r.summary}`} onClick={() => openRequests(r.id)}>Review</Button>}</span>
+        <span class="ny-btns">{needsYouOffers(r.risk, inline.on).map((o) => (
+          <Button key={o} size="sm" kind={o === "deny" ? "danger" : o === "once" ? "primary" : undefined} label={`${NEEDS_YOU_LABEL[o]}: ${r.summary}`}
+            onClick={() => openRequests(r.id, o === "deny" ? "deny" : o === "once" ? "approve" : undefined)}>{NEEDS_YOU_LABEL[o]}</Button>
+        ))}</span>
       </li>)}
       {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: r.status === "running" ? "var(--agent)" : "var(--ok)" }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
     </ul>}
-    {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow · d deny · Enter/o open</p>}
+    {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
     <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>
   </div>;

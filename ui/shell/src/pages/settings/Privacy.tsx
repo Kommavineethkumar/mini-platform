@@ -39,7 +39,7 @@ export function Privacy(_props: PageProps) {
   return (
     <>
       <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />
-      {st.error && !s ? <ErrorState error={st.error} cause={st.cause} onRetry={st.reload} title="Mini cannot read its protection status" />
+      {st.error && !s ? <ErrorState error={st.error} cause={st.cause} onRetry={st.reload} title="Mini cannot read its protection status" safe="Nothing about how your data is protected was changed." />
         : !s ? <Loading rows={4} />
         : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
         : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>

@@ -41,9 +41,11 @@ export interface MiniatureProps {
   loose?: boolean;
   /** Which pane has the focus now (big only). */
   focusKey?: PaneKey | null;
+  /** Kin (labs.kin): the panes showing a relative of the row whose thread is shown get a ring (big only). */
+  ring?: ReadonlySet<PaneKey>;
 }
 
-export function Miniature({ room, size, loose, focusKey }: MiniatureProps) {
+export function Miniature({ room, size, loose, focusKey, ring }: MiniatureProps) {
   const c = cellsOf(room);
   const big = size === "big";
   const maxCols = maxPanes.value;
@@ -63,10 +65,11 @@ export function Miniature({ room, size, loose, focusKey }: MiniatureProps) {
     const missing = !installed(x.appId);
     const name = paneName(x);
     const title = x.title ?? "";
-    const label = `${name} pane${title ? `: ${title}` : ""}${hidden ? ", hidden, window too narrow" : ""}${missing ? ", app not installed" : ""}`;
+    const kin = big && !!ring?.has(x.key);
+    const label = `${name} pane${title ? `: ${title}` : ""}${kin ? ", shows a related tab" : ""}${hidden ? ", hidden, window too narrow" : ""}${missing ? ", app not installed" : ""}`;
     const isDock = x.key === "dock";
     const style = isDock ? { gridColumn: c.dock?.span === "all" ? "1 / -1" : "1", gridRow: 2 } : { gridColumn: withGrips ? k * 2 + 1 : k + 1, gridRow: 1 };
-    const attrs = { "data-key": `cell:${room.id}:${x.key}`, "data-hidden": hidden ? "" : undefined, "data-missing": missing ? "" : undefined, "data-dock": isDock ? "" : undefined, style };
+    const attrs = { "data-key": `cell:${room.id}:${x.key}`, "data-hidden": hidden ? "" : undefined, "data-missing": missing ? "" : undefined, "data-dock": isDock ? "" : undefined, "data-kin": kin ? "" : undefined, style };
     if (!big) {
       return <span class="rm-cell" {...attrs}><AppIcon src={api.iconUrl(x.appId)} size={10} fallback="box" /></span>;
     }

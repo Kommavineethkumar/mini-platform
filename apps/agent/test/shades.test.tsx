@@ -10,7 +10,7 @@ import { readSettings } from "../src/core/settings";
 import type { Run, Step } from "../src/core/types";
 import { Composer } from "../src/ui/parts";
 import { AFTERWORD_MS } from "../src/ui/Shades";
-import { afterword, dictationError, elapsed, nowLine, recognitionCtor, runningPlaceholder, shadesOn, stepName, withDictation } from "../src/ui/shades";
+import { afterword, dictationError, elapsed, nowLine, recognitionCtor, runningPlaceholder, shadesOn, stepName, withDictation } from "../src/ui/shadesModel";
 
 const step = (o: Partial<Step> & { id: string }): Step => ({ kind: "tool", title: "Working", status: "ok", startedAt: 1_000, ...o } as Step);
 const run = (steps: Step[], o: Partial<Run> = {}): Run => ({ id: "r1", conversationId: "a", title: "t", prompt: "p", status: "running", startedAt: 500, mode: "ask", research: false, maxSteps: 25, steps, segments: [], tokens: {}, ...o } as unknown as Run);

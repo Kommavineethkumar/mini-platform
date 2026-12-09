@@ -353,6 +353,11 @@ as before (tested against the old text and markup, with Pre-mended on and off).
 - Cards: ErrorState takes `cause` (useLoad now keeps the raw error beside its words, and the shell's pages pass it); with the
   lab on it draws the kit's ErrorCard with the catalogue's words, `data-kind`, the blocked tone for rules, grants, forbidden and
   locked, and the fix as the one action when trying again cannot help.
+- A portal 429 (Pre-mended's STA-18 "slow down" card): `classifyMessage` also reads `portalSlowDown`'s words (as "limit",
+  via `slowDownWait`), and the catalogue maps it, or a `rate_limited` HostError, to its rate-limit kind. With the lab on the
+  card is the same warning card as Pre-mended's: the catalogue's ① ("The service asked Mini to slow down for a moment."),
+  Pre-mended's ② and ③ with the countdown ("Mini will try again in 12 seconds."), and "Try again now"; `autoRetry={false}`
+  callers get no promise of a try of their own. Pages also keep Pre-mended's `safe=` beside `cause=`.
 - Not built: the ✦ agent offer ("I can save it to your Desktop") — it would need the model and would let the agent act; the
   remaining STA flows that are not shell errors (Browser's own page-load errors, DNS pages inside apps); a copy review of the 22
   kinds; and nothing has been looked at in a running Mini yet. Tests: pages/tests/kindFailures.test.ts,

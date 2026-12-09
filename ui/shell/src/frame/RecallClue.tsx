@@ -5,9 +5,14 @@
 // `rankRecall`), each result saying which clues fit. "Not it" hides a result from this search and is remembered on this
 // device, so that layout ranks lower next time. Keyboard first: arrows move within a chip group and the results, Space
 // picks a chip, Return brings a layout back, Delete or Backspace says "Not it", Escape goes back to the search.
+//
+// Round six: typed words seed the chips with misspellings and kinds of thing read (state/recallMatch.ts), and a partial
+// restore: Right arrow or "Pick panes" on a result opens a small map of that layout; pick the panes to bring back, then
+// "Restore these" (command `recall:<id>@<picks>`, the same undoable path as a full restore). Escape closes the map first.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
-import { RECALL_WHEN_CHIPS, cluesFromQuery, rankRecall, recallApps, recallChoices, recallWhen, type RecallClues, type RecallWhenChip } from "../state/layoutRecall";
+import { RECALL_WHEN_CHIPS, rankRecall, recallApps, recallChoices, recallWhen, type RecallClues, type RecallEntry, type RecallWhenChip } from "../state/layoutRecall";
+import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
 import { noteNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { shapeLabel } from "../state/savedLayouts";
 import "./recallClue.css";
@@ -16,6 +21,55 @@ import "./recallClue.css";
 export const CLUE_ROWS = 8;
 
 interface Chip { id: string; label: string }
+
+/** The panes a partial restore starts with: the ones whose app is a chosen clue, else all of them. */
+export function startingPicks(e: Pick<RecallEntry, "panes" | "dock">, apps: readonly string[]): number[] {
+  const views = viewsOf(e);
+  const named = views.flatMap((v, i) => (apps.includes(v.appId) ? [i] : []));
+  return named.length ? named : views.map((_, i) => i);
+}
+
+/**
+ * "Pick panes": a small map of a remembered layout, one toggle per pane at its remembered width and the dock under them,
+ * then "Restore these". One tab stop for the toggles (arrows move, Space or Return toggles).
+ */
+function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { entry: RecallEntry; picks: readonly number[]; onToggle: (i: number) => void; onRestore: () => void; onCancel: () => void; when: string }) {
+  const views = viewsOf(entry);
+  const cols = views.length - (entry.dock ? 1 : 0);
+  const sortedCols = [...entry.panes].sort((a, b) => a.col - b.col);
+  const [at, setAt] = useState(0);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>(".rcl-pane")?.focus({ preventScroll: true }); }, [entry.id]);
+  const focusAt = (i: number) => { setAt(i); ref.current?.querySelectorAll<HTMLElement>(".rcl-pane")[i]?.focus(); };
+  const onKey = (e: KeyboardEvent) => {
+    const n = views.length;
+    const fwd = e.key === "ArrowRight" || e.key === "ArrowDown", back = e.key === "ArrowLeft" || e.key === "ArrowUp";
+    const next = fwd ? (at + 1) % n : back ? (at - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+    if (next >= 0) { e.preventDefault(); focusAt(next); }
+  };
+  const toggle = (i: number, label: string) => (
+    <button key={i} type="button" class="rcl-pane" aria-pressed={picks.includes(i)} tabIndex={i === at ? 0 : -1}
+      style={i < cols ? { flexGrow: entry.weights[sortedCols[i]!.col] ?? 1 } : undefined}
+      onFocus={() => setAt(i)} onClick={() => { setAt(i); onToggle(i); }}>{label}</button>
+  );
+  const n = picks.length;
+  return (
+    <div class="rcl-pick" role="region" aria-label="Pick the panes to bring back">
+      <div class="rcl-pick-head">
+        <b>Bring back part of this layout</b>
+        <span class="muted">{when}. Pick the panes you want back. What is on screen now is replaced, and Undo puts it back.</span>
+      </div>
+      <div class="rcl-pick-map" ref={ref} role="group" aria-label="Panes" onKeyDown={onKey as never}>
+        <div class="rcl-pick-cols">{views.slice(0, cols).map((_, i) => toggle(i, paneLabel(entry, i, recallAppName)))}</div>
+        {entry.dock && <div class="rcl-pick-dock">{toggle(cols, paneLabel(entry, cols, recallAppName))}</div>}
+      </div>
+      <div class="rcl-pick-acts">
+        <Button size="sm" kind="primary" icon="refresh" disabled={!n} onClick={onRestore}>{n === views.length ? "Restore all" : n ? `Restore these (${n})` : "Restore these"}</Button>
+        <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
 
 /** One row of chips: a single tab stop, arrows move between chips, Space or Return picks. */
 function ChipGroup({ label, chips, picked, onPick, id }: { label: string; chips: readonly Chip[]; picked: readonly string[]; onPick: (id: string) => void; id: string }) {
@@ -47,10 +101,14 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   const choices = useMemo(() => recallChoices(record, recallAppName), [record]);
   // Marks from earlier searches, read once: a "Not it" now hides the layout here and ranks it lower next time.
   const marks = useMemo(() => notItMarks(now), [now]);
-  const [clues, setClues] = useState<RecallClues>(() => cluesFromQuery(seed, record, now, recallAppName));
+  const [clues, setClues] = useState<RecallClues>(() => fuzzyCluesFromQuery(seed, record, now, recallAppName));
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
   const [note, setNote] = useState("");
+  // The result whose panes are being picked for a partial restore, and the picks so far.
+  const [picking, setPicking] = useState<{ id: string; picks: number[] } | null>(null);
+  const pickingRef = useRef(picking);
+  pickingRef.current = picking;
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -64,21 +122,30 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing || !root.current?.isConnected) return;
-      e.stopPropagation(); e.preventDefault(); back.current();
+      e.stopPropagation(); e.preventDefault();
+      if (pickingRef.current) { setPicking(null); list.current?.focus({ preventScroll: true }); return; }
+      back.current();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   // Start on the first chip (or the results when there is nothing to pick).
   useEffect(() => { (root.current?.querySelector<HTMLElement>('.rcl-chip[tabindex="0"]') ?? list.current)?.focus({ preventScroll: true }); }, []);
-  useEffect(() => { setActive(0); }, [clues]);
+  useEffect(() => { setActive(0); setPicking(null); }, [clues]);
 
   const toggleApp = (id: string) => setClues((c) => ({ ...c, apps: c.apps.includes(id) ? c.apps.filter((a) => a !== id) : [...c.apps, id] }));
   const pickWhen = (id: string) => setClues((c) => { const { when: _w, ...rest } = c; return c.when === id ? rest : { ...rest, when: id as RecallWhenChip }; });
   const pickRoom = (id: string) => setClues((c) => { const { room: _r, ...rest } = c; return c.room === id ? rest : { ...rest, room: id }; });
 
+  const pickPanes = (e: RecallEntry) => setPicking({ id: e.id, picks: startingPicks(e, clues.apps) });
+  const pickedEntry = picking ? results.find((r) => r.entry.id === picking.id)?.entry : undefined;
+  const togglePane = (i: number) => setPicking((p) => (p ? { ...p, picks: p.picks.includes(i) ? p.picks.filter((x) => x !== i) : [...p.picks, i].sort((a, b) => a - b) } : p));
+  const restoreSome = () => { if (picking?.picks.length) onPick(`${picking.id}@${picking.picks.join(",")}`); };
+  const cancelPick = () => { setPicking(null); list.current?.focus({ preventScroll: true }); };
+
   const notIt = (sig: string) => {
     noteNotIt(sig);
+    if (pickedEntry?.sig === sig) setPicking(null);
     setHidden((h) => new Set([...h, sig]));
     setNote("Not it, noted. It is hidden here and will rank lower next time.");
     list.current?.focus({ preventScroll: true });
@@ -90,6 +157,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
     else if (e.key === "Home") { e.preventDefault(); setActive(0); }
     else if (e.key === "End") { e.preventDefault(); setActive(results.length - 1); }
     else if (e.key === "Enter" && cur) { e.preventDefault(); onPick(cur.entry.id); }
+    else if (e.key === "ArrowRight" && cur) { e.preventDefault(); pickPanes(cur.entry); }
     else if ((e.key === "Delete" || e.key === "Backspace") && cur) { e.preventDefault(); notIt(cur.entry.sig); }
   };
   useEffect(() => { if (cur) document.getElementById(`rcl-opt-${cur.entry.id}`)?.scrollIntoView?.({ block: "nearest" }); }, [cur?.entry.id]);
@@ -132,6 +200,8 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
               </div>
               {anyClue && <span class="rcl-fit" role="img" aria-label={`${pc} percent fit`}><i style={{ width: `${pc}%` }} /></span>}
               <span class="rcl-acts">
+                {viewsOf(e).length > 1 && <button type="button" class="btn sm" tabIndex={-1} aria-expanded={picking?.id === e.id}
+                  onClick={(ev) => { ev.stopPropagation(); setActive(i); pickPanes(e); }} aria-label={`Pick panes: ${recallApps(e, recallAppName)}`}>Pick panes</button>}
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(e.sig); }} aria-label={`Not it: ${recallApps(e, recallAppName)}`}>Not it</button>
                 {selected && <Kbd>↵</Kbd>}
               </span>
@@ -146,9 +216,12 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
           </div>
         )}
       </div>
+      {pickedEntry && picking && (
+        <PanePicker entry={pickedEntry} picks={picking.picks} onToggle={togglePane} onRestore={restoreSome} onCancel={cancelPick} when={recallWhen(pickedEntry.at, now)} />
+      )}
       <div class="rcl-foot">
         <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>⇥</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
-        <span><Kbd>↵</Kbd> bring back</span><span><Kbd>⌫</Kbd> not it</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
+        <span><Kbd>↵</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>⌫</Kbd> not it</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
     </div>
   );

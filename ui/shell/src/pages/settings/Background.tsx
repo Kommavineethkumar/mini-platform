@@ -6,6 +6,7 @@ import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
 import { backgroundOf, blocker, DOCK_HELP, islandView, ISLAND_KEY, keepView, KEEP_KEY, loginView, LOGIN_KEY, pauseLine, patchFor, WHAT_KEEPS_RUNNING, type BackgroundKey } from "../../state/backgroundLogic";
 import { useAction, useLoad } from "../common/hooks";
+import { ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { Setting, SettingGroup } from "./SettingsUi";
 
@@ -41,6 +42,8 @@ export function Background(props: { toast: PageProps["toast"] }) {
 
   return (
     <Section title="Background" sub="Keep Mini working when its window is closed">
+      {/* STA-14: settings Mini could not read are not drawn as "Off". */}
+      {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its background settings" safe="Your background settings were not changed." /> : (
       <SettingGroup id="background">
         <Setting id="keep-running" title="Keep Mini running in the background" sub={keep?.on ? "On: Mini stays up with no window." : "Off: Mini quits with its last window."} help={<>{keep?.sub}{info?.keepRunning && !lock && <><br />{WHAT_KEEPS_RUNNING}{info.dock && <><br />{DOCK_HELP}</>}</>}</>}
           control={control(keep, "Keep Mini running in the background", KEEP_KEY, "Mini keeps running when you close its window.", "Mini quits with its last window.")} />
@@ -57,7 +60,8 @@ export function Background(props: { toast: PageProps["toast"] }) {
           </div>
         )}
       </SettingGroup>
-      <ErrorNote error={act.error ?? load.error} />
+      )}
+      <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
     </Section>
   );
 }

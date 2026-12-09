@@ -223,7 +223,7 @@ export type StartedRun = Pick<RunSummary, "id" | "conversationId" | "title" | "s
 
 export interface UiState {
   /** Replay (labs): the last "Rewind to here", which "Undo rewind" can take back until the next message is sent. */
-  replayUndo?: import("./replay").ReplayUndo;
+  replayUndo?: import("./replayModel").ReplayUndo;
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
@@ -305,6 +305,12 @@ export interface UiState {
    * they change what the Agent's request card says, never the call or what the host asks (core/stain-wash.ts).
    */
   stainWashes?: Record<string, import("../core/stain-wash").WashRecord>;
+  /**
+   * Stain (labs): what feeds the wash beyond the run (ui/stainKnown.ts): the person's own address and their team workspace's
+   * members, read from their own portal (memory only), and the addresses they allowed a clean send to, kept on this device.
+   */
+  stainPeople?: import("./stainKnown").StainPeople & { at: number };
+  stainSent?: import("./stainKnown").StainSentEntry[];
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */

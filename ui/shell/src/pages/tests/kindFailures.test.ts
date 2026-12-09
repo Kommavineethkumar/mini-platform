@@ -1,7 +1,8 @@
 // Kind failures (labs.kind): the shared catalogue that turns any failure into plain sentences and at most one safe fix.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostError, explain } from "../../api/client";
-import { humanError } from "../common/errors";
+import { humanError, portalSlowDown } from "../common/errors";
+import { classifyMessage, failureNote } from "../common/fixPlanners";
 import { fixAction, kindFailure, kindLine, plainEnough, setKindFixRunner, type FailureKind, type KindFix } from "../common/kindFailures";
 
 const host = (code: string, message = "", detail?: unknown, status = 400) => new HostError(status, { code: code as never, message, detail });
@@ -98,6 +99,18 @@ describe("the sentences", () => {
 
   it("a rate limit says how long to wait when the host says", () => {
     expect(kindFailure(host("rate_limited", "", { retryAfterMs: 12_000 })).todo).toBe("Wait 12 seconds, then try again.");
+  });
+
+  it("a portal 429 in the shell's own words is the rate kind, with Pre-mended's words where the caller counts the wait down", () => {
+    const said = portalSlowDown(12_000);
+    expect(classifyMessage(said)).toBe("limit");
+    const plain = kindFailure(said, { canRetry: true });
+    expect(plain.kind).toBe("rate");
+    expect(plain.todo).toBe("Wait 12 seconds, then try again.");
+    const counted = kindFailure(host("rate_limited", "Too Many Requests", { portalStatus: 429, retryAfterMs: 12_000 }, 429), { canRetry: true, autoRetry: true });
+    expect(counted.kind).toBe("rate");
+    expect(counted.safe).toBe(failureNote(said, { canRetry: true })?.safe);
+    expect(counted.todo).toBe("Mini tries again by itself once the wait is over, or press Try again now.");
   });
 
   it("never leads with a raw code, for any kind", () => {

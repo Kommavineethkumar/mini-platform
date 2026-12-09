@@ -3,7 +3,7 @@ import type { Condenser } from "@mini/kit";
 import type { ZoomLevel } from "@mini/types";
 import { useEffect, useState } from "preact/hooks";
 import type { Controller } from "./controller";
-import { zoomOn } from "./zoom";
+import { zoomOn } from "./zoomModel";
 
 type MiniLike = { settings?: Record<string, unknown>; on?: (ev: string, fn: (v: unknown) => void) => unknown; condense?: Condenser };
 

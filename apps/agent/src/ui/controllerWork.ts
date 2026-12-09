@@ -169,7 +169,7 @@ export class ControllerWork {
         return { outcome: "retried" };
       }
       if (op === "post" && (typeof text !== "string" || !reviewed)) throw new Error("Post the report as it is shown.");
-      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!, reviewed) : await declineWaiting(wh, task.id, host);
+      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!, reviewed) : await declineWaiting(wh, task.id, host, reviewed);
     } finally {
       void this.load();
     }

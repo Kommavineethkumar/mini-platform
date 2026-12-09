@@ -894,6 +894,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/tasks/{id}/review-coverage/{offer}/accept", post(accept_review_coverage))
         .route("/tasks/{id}/work", get(get_task_work).post(post_task_work))
         .route("/tasks/{id}/work/renew", post(renew_task_work))
+        .route("/tasks/{id}/work/decline-report", post(decline_task_report))
         .route("/orgs/{org}/control-room", get(control_room))
         .route("/tasks/{id}/control", get(get_task_control))
         .route("/tasks/{id}/control/pause", post(pause_task_dispatch))
@@ -3037,6 +3038,10 @@ async fn get_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Pa
 
 async fn post_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::WorkIn>) -> ApiResult {
     write!(s, c, |tx, u| tasks::work::transition(tx, u, &id, b))
+}
+
+async fn decline_task_report(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::DeclineReportIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::work::decline_report(tx, u, &id, b))
 }
 
 async fn get_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {

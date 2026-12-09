@@ -118,6 +118,28 @@ describe("Kind failures on", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("a portal 429: the rate kind on main's warning card, with its countdown and Try again now", async () => {
+    vi.useFakeTimers();
+    try {
+      const limited = new HostError(429, { code: "rate_limited" as never, message: "Too Many Requests", detail: { portalStatus: 429, retryAfterMs: 12_000 } });
+      const retry = vi.fn(() => Promise.resolve());
+      mount(h(ErrorState, { error: humanError(limited), cause: limited, onRetry: retry, title: "Mini cannot load the team" }));
+      const card = one(".mini-error-card");
+      expect(card.getAttribute("data-kind")).toBe("rate");
+      expect(card.getAttribute("data-failure")).toBe("limit");
+      expect(card.getAttribute("data-tone")).toBe("warn");
+      expect(fact(1)).toBe("The service asked Mini to slow down for a moment.");
+      expect(fact(2)).toBe("Nothing was lost. Mini will try again in 12 seconds.");
+      expect(fact(3)).toBe("Mini tries again by itself once the wait is over, or press Try again now.");
+      expect(buttons()).toContain("Try again now");
+      await act(async () => { vi.advanceTimersByTime(12_000); });
+      expect(retry).toHaveBeenCalledTimes(1);
+      // Without the error itself, the shell's own words still read as the same kind.
+      mount(h(ErrorState, { error: humanError(limited), onRetry: retry }));
+      expect(one(".mini-error-card").getAttribute("data-kind")).toBe("rate");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("a staged fix (Pre-mended) still comes first", () => {
     labPremended.value = true;
     const plan: StagedFix = { id: "x", summary: "Put it back.", diff: ["− a", "+ b"], done: "Done.", apply: async () => {}, undo: async () => {} };

@@ -7,7 +7,7 @@ import { quietHeldRequests } from "./quietSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
-import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, type FrameCtx } from "../frame/bridge";
+import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
@@ -419,16 +419,39 @@ export interface ToastItem {
   from?: string;
   /** The words came from an app or a request (Glance-safe shortens both while anyone else may be looking; state/glanceSafe.ts). */
   private?: boolean;
+  /** The app (and, from the bridge, the pane) that raised it. A shell notice has none. */
+  source?: NoticeSource;
+  /** Its action is its own Undo (an app's `undo` action, or an action labelled Undo). */
+  undo?: boolean;
 }
+/** Who raised a notice: the app's id, and when it came over the bridge, the pane (`item`, a layout item id) and that
+ *  pane's workspace. Remembered so the tide line's tray can offer Open (frame/TideLine.tsx), which only moves focus. */
+export interface NoticeSource { app: string; item?: string; workspace?: string }
 export const toasts = signal<ToastItem[]>([]);
 let toastSeq = 0;
+/** Whether a notice's action is its own Undo, the only action of an app's notice the tide line may run. */
+export const isUndoAction = (t: Pick<ToastItem, "action" | "undo">): boolean => !!t.action && (!!t.undo || /^undo$/i.test(t.action.trim()));
+
+// An app's `toast` bridge message (state/bridgeMsg.ts) reaches toast() from frame/AppFrame.tsx's handler, which the
+// bridge calls right after its taps, in the same task. The tap notes which frame sent it; toast() takes the note when
+// the words and the app's name match, and the note is dropped at the end of the task either way.
+let bridgeToast: { text: string; source: NoticeSource } | null = null;
+tapFrameMessages((ctx, msg) => {
+  if (msg.type !== "toast") return;
+  const source: NoticeSource = { app: ctx.appId, item: ctx.itemId };
+  if (ctx.context?.workspace) source.workspace = ctx.context.workspace;
+  const note = { text: msg.text, source };
+  bridgeToast = note;
+  queueMicrotask(() => { if (bridgeToast === note) bridgeToast = null; });
+});
+
 /** Quiet hour (labs.quiet; state/quietHour.ts) may take a notice instead of showing it. `notice` returns true when it took a
  *  new toast (it is not shown, and goes into the hour's account); `missed` returns true when it took a toast that would have
  *  collected in the tide line. With no gate set (the lab off, no hour running) nothing changes. */
 export interface ToastGate { notice(item: ToastItem): boolean; missed(item: TideItem): boolean }
 let toastGate: ToastGate | null = null;
 export function setToastGate(g: ToastGate | null): void { toastGate = g; }
-export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean } = {}): number {
+export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean; source?: NoticeSource; undo?: boolean } = {}): number {
   const id = ++toastSeq;
   const ttl = o.ttl ?? (o.action ? 7000 : 4500);
   const item: ToastItem = { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl, at: Date.now() };
@@ -436,6 +459,10 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   if (o.alsoOnPage) item.alsoOnPage = true;
   if (o.from) item.from = o.from;
   if (o.private) item.private = true;
+  if (o.undo) item.undo = true;
+  const note = bridgeToast;
+  if (o.source) item.source = o.source;
+  else if (note && o.from && note.text === text) { item.source = note.source; bridgeToast = null; }
   if (toastGate?.notice(item)) return id;
   raisedAttention.set(id, attentionMs());
   // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
@@ -508,10 +535,11 @@ function actionWindow(t: Pick<ToastItem, "ttl" | "actionFor">, at: number): Acti
 
 /** A missed toast: what it said, when it timed out, and its action while it is good (`window`). `actionEndedAt`: when
  *  its action ran out (the action is then dropped, its label kept to say so). `kept`: the person chose Keep in the tray,
- *  so it stays through Clear and is never pushed out by newer ones. */
+ *  so it stays through Clear and is never pushed out by newer ones. `source`: the app or pane that raised it (the tray
+ *  offers Open). `appAction`: an app's action that is not its own Undo; the tray never runs it (only its label is kept). */
 export interface TideItem {
   id: number; text: string; icon?: string; action?: string; onAction?: () => void; at: number; missedAt: number;
-  window?: ActionWindow; actionEndedAt?: number; kept?: boolean;
+  window?: ActionWindow; actionEndedAt?: number; kept?: boolean; source?: NoticeSource; appAction?: true;
   /** The app that sent it, by name. */
   from?: string;
 }
@@ -537,11 +565,16 @@ export function toastTimedOut(id: number): void {
   const now = Date.now();
   const item: TideItem = { id: t.id, text: t.text, at: t.at ?? now, missedAt: now };
   if (t.icon) item.icon = t.icon;
+  if (t.source) item.source = t.source;
   if (t.from) item.from = t.from;
   if (t.action) {
     item.action = t.action;
-    if (t.onAction && win) { item.onAction = t.onAction; item.window = win; }
-    if (!tideActionLeft(item, now)) { delete item.onAction; delete item.window; item.actionEndedAt = now; }
+    // An app's notice keeps only its own Undo: any other app action is never run from the tray.
+    if (t.source && !isUndoAction(t)) item.appAction = true;
+    else {
+      if (t.onAction && win) { item.onAction = t.onAction; item.window = win; }
+      if (!tideActionLeft(item, now)) { delete item.onAction; delete item.window; item.actionEndedAt = now; }
+    }
   }
   if (toastGate?.missed(item)) return;
   tide.value = trimTide([...tide.peek(), item]);
@@ -567,7 +600,7 @@ export function endTideActions(now = Date.now()): boolean {
 /** Run a missed toast's action once, only while its window lasts, then take the notice away. Returns whether it ran. */
 export function runTideAction(id: number, now = Date.now()): boolean {
   const t = tide.peek().find((x) => x.id === id);
-  if (!t?.onAction) return false;
+  if (!t?.onAction || t.appAction) return false;
   if (!tideActionLeft(t, now)) { endTideActions(now); return false; }
   const run = t.onAction;
   dropTideItem(id);
@@ -1644,8 +1677,12 @@ export function handleEvent(ev: MiniEvent) {
       const undo = ev.undo as { action?: string; input?: unknown } | undefined;
       const view = ev.view as OpenRequest | undefined;
       const label = s(ev.action);
+      const from = s(ev.appId);
       toast(text, {
         action: label,
+        // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
+        ...(from ? { source: { app: from } } : {}),
+        ...(undo?.action ? { undo: true } : {}),
         onAction: label ? () => {
           if (undo?.action) api.invoke({ action: undo.action, input: undo.input }).catch((e) => failToast(e));
           else if (view?.appId) openView(view);

@@ -20,6 +20,12 @@ export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
 /** Where stained text came from and where it would go (`detail.stain`, TRUST-HOST.md Part 2). */
 export interface CardStain { from: string[]; to?: string }
 
+/**
+ * A guest's card (TRUST-HOST.md Part 5, `card.guest`): the external agent entering a pane over MCP, the pane, the rule an Always
+ * makes there (`{appprefix}.*` for that agent only), and the MCP session the call came in.
+ */
+export interface CardGuest { agentId: string; pane: string; pattern: string; verb: "read" | "edit"; session?: string; sessionStartedAt?: number }
+
 export interface CardCell { text: string; sub?: string; source: "mini" | "agent"; unknown?: boolean }
 export interface UndoCell extends CardCell { state: UndoState; until?: number }
 export type OfferId = "once" | "task" | "always" | "deny";
@@ -55,6 +61,8 @@ export interface ApprovalCard {
    * host does not need to send it on the card.
    */
   stain?: CardStain;
+  /** A guest's card: the pane an Always would cover and the MCP session (TRUST-HOST.md Part 5). */
+  guest?: CardGuest;
 }
 
 // ---------------------------------------------------------------- risk (spec 5.3)
@@ -506,6 +514,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
   let boundIsSite = false;
   let preview: ApprovalCard["preview"];
   let narrow = false; // an unknown cell that limits offers to once
+  let guest: CardGuest | undefined;
   // The host names the place a task yes binds to (detail.bind); without it, a T· cell offers no task yes.
   const bind = bindFor(kind, bindOf(r), s);
   if (bind) { bound = bind.value; boundIsSite = bind.kind === "site"; }
@@ -599,6 +608,13 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       const place = s.where && s.where !== "*" ? s.where : undefined;
       where = cell(place ? `${App} · ${place}` : App, undefined, place ? {} : { unknown: true }, 60);
       undo = undoCell("undoable", "Closes when the task ends", "Revoke any time");
+      const who = whoOf(r);
+      const prefix = r.action?.split(".")[0];
+      if (who.kind === "external" && prefix) {
+        const verb = wordsOf(r.action ?? "").slice(1).some((w) => W_READ.has(w)) ? "read" : "edit";
+        what = cell(`Let ${who.name} ${verb} in ${App}`, r.summary || undefined);
+        guest = guestOf(r, App, `${prefix}.*`, verb);
+      }
       break;
     }
     case "credential": {
@@ -611,8 +627,8 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     }
     case "connect": {
       what = cell(`Connect ${whoOf(r).name} as a guest`);
-      where = cell("Mini · through MCP");
-      undo = undoCell("undoable", "Disconnect any time");
+      where = cell("Mini · lists apps only until you allow each pane", undefined, {}, 60);
+      undo = undoCell("undoable", "Revoke any time");
       break;
     }
     default: break;
@@ -629,7 +645,34 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     ...(blocked ? { blocked } : {}),
     flags, routedTo: r.routedTo, expiresAt: r.expiresAt,
     ...(r.via ? { via: r.via } : {}),
+    ...(guest ? { guest } : {}),
   };
+}
+
+/** A guest card's pane and session, for a card the host did not build (the host's `card.guest` has the same shape). */
+function guestOf(r: ApprovalRequest, pane: string, pattern: string, verb: CardGuest["verb"]): CardGuest | undefined {
+  const a = r.actor as ApprovalRequest["actor"] | undefined;
+  if (a?.kind !== "external" || r.via !== "mcp") return undefined;
+  const d = isRecord(r.detail) ? r.detail : {};
+  const started = typeof d.sessionStartedAt === "number" ? d.sessionStartedAt : undefined;
+  return { agentId: a.agentId, pane, pattern, verb, ...(r.task ? { session: r.task } : {}), ...(started !== undefined ? { sessionStartedAt: started } : {}) };
+}
+
+/** The line under a guest's buttons: "{agent} is waiting" (spec 5.6, "External agent enters a pane"). */
+export const guestWaiting = (c: Pick<ApprovalCard, "who">): string | undefined => (c.who.kind === "external" ? `${c.who.name} is waiting` : undefined);
+
+/** The time left before a request lapses, as the guest's waiting line says it: "4:05 left", "1 h 12 min left", "Ended". */
+export function waitLeft(expiresAt: number, now: number): string {
+  const s = Math.floor((expiresAt - now) / 1000);
+  if (s <= 0) return "Ended";
+  if (s >= 3600) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min left`;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
+}
+
+/** The words of the Guest badge: "Guest · {agent} · via MCP" (the channel only when the call came over one). */
+export function guestBadge(c: Pick<ApprovalCard, "who" | "via">): string | undefined {
+  if (c.who.kind !== "external") return undefined;
+  return `Guest · ${c.who.name}${c.via === "mcp" ? " · via MCP" : c.via === "cli" ? " · via CLI" : ""}`;
 }
 
 /**
@@ -798,6 +841,10 @@ function objectOf(action: string): string {
 /** One sentence for a line, the same words on the scope sheet and in the ledger (spec 6.2 `sentenceFor`). */
 export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; kind: ActionKind; action: string; whereLabel: string }): string {
   const lead = l.decision === "allow" ? "Let" : l.decision === "ask" ? "Ask before" : "Never let";
+  // A guest's connection, and a guest's pane scope (TRUST-HOST.md Part 5): "Let Claude Code edit in Notes".
+  if (l.kind === "connect" && l.action === "connect" && l.decision === "allow") return `Let ${l.who} connect as a guest`;
+  const pane = /^([a-z0-9_-]+)\.\*$/i.exec(l.action);
+  if (l.kind === "guest" && pane && l.decision === "allow") return `Let ${l.who} edit in ${pane[1].charAt(0).toUpperCase()}${pane[1].slice(1)}`;
   const obj = objectOf(l.action);
   const verb = l.kind === "other" || obj.startsWith("anything") ? (obj.startsWith("anything") ? `do ${obj}` : `use ${obj}`) : `${VERB[l.kind]} (${obj})`;
   // "Anywhere" is said by the place chip beside the sentence; the sentence names a place only when there is one.

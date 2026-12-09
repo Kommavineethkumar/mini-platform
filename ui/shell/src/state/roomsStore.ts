@@ -10,7 +10,7 @@ import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
-  kinEntries, kinGraph, kinAnnouncement, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
+  kinEntries, kinGraph, kinAnnouncement, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
   snapWeight, zoomRoom, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
@@ -330,6 +330,20 @@ export function moveEntryToRoom(e: SbEntry, roomId: string) {
   if (roomsState.peek() !== before && r) toast(`Moved to ${NAME_OF(r)}.`);
   else if (e.private || e.redacted) announce("Private tabs are not kept in rooms");
 }
+/**
+ * Passing paper (labs.paper, state/paperRoomsStore.ts): change one room's saved arrangement on the person's own press (a pane
+ * passed into it, or taken back out). `f` returns the room as it should be, or the same room to change nothing.
+ */
+export function updateRoom(id: string, f: (r: Room) => Room): boolean {
+  const before = roomsState.peek();
+  const r = before.rooms.find((x) => x.id === id);
+  if (!r) return false;
+  const next = f(r);
+  if (next === r) return false;
+  commit(putRoom(before, next));
+  return roomsState.peek() !== before;
+}
+
 /** Take an entry out of its room: it goes to the hallway. */
 export function moveEntryToHallway(e: SbEntry) { commit(removeMember(roomsState.peek(), e, Date.now())); }
 
@@ -378,7 +392,9 @@ export function toggleKin(key: string): boolean {
   const list = kinGraph(roomEntries.peek(), roomsState.peek().rooms).thread(key);
   if (!list.length) { announce("No related tabs"); return false; }
   kinShown.value = key;
-  announce(kinAnnouncement(list));
+  // Relatives on screen get a ring on their cell in the big miniature: say how many.
+  const shown = panesShowing(layout.peek(), roomEntries.peek(), new Set(list.filter((r) => r.entry && !r.private).map((r) => r.key)), maxPanes.peek() as Mode).size;
+  announce(`${kinAnnouncement(list)}${shown ? `. ${shown} on screen` : ""}`);
   return true;
 }
 export function hideKin() {

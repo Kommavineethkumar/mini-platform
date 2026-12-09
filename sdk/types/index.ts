@@ -376,7 +376,11 @@ export interface Rule {
   constraints?: RuleConstraints;
 }
 /** What a rule made in the ledger is limited to, beyond its action and place (kept in `rules.meta_json`). */
-export interface RuleConstraints { amountMax?: { value: number; currency: string } }
+export interface RuleConstraints {
+  amountMax?: { value: number; currency: string };
+  /** A guest's pane scope is for this one external agent only (TRUST-HOST.md Part 5). */
+  agent?: string;
+}
 
 /** The kind of action a request is, as the approval card and the ledger name it (TRUST-SPEC.md 5.2, TRUST-HOST.md). */
 export type ActionKind =
@@ -388,9 +392,12 @@ export type HarnessKind = "claude" | "codex" | "acp";
 
 /** One line of `GET /api/v1/trust` (TRUST-HOST.md "The read model"): a lasting or task yes, or a block, with its end. */
 export interface TrustLine {
-  /** `"rule:<id>"`, `"req:<id>"`, `"grant:<id>"` or `"harness:<agentId>:<n>"`: the id revoke and restore take. */
+  /**
+   * `"rule:<id>"`, `"req:<id>"`, `"grant:<id>"`, `"harness:<agentId>:<n>"` or `"agent:<agentId>"` (a guest's connection,
+   * TRUST-HOST.md Part 5): the id revoke and restore take.
+   */
   id: string;
-  ref: { store: "rule" | "request" | "grant" | "harness"; id: string };
+  ref: { store: "rule" | "request" | "grant" | "harness" | "agent"; id: string };
   /** `harness`: an agent's "Allow for this conversation", kept until its process ends (TRUST-HOST.md Part 3). */
   source: "you" | "task" | "guest" | "org" | "app" | "harness";
   decision: RuleDecision;
@@ -410,7 +417,12 @@ export interface TrustLine {
   givenVia?: string;
   /** `null`: no end date (legacy local rules, org lines, and harness lines, which end with the conversation). */
   expiresAt: number | null;
-  endsWith?: "task" | "time" | "session";
+  /** `disconnect`: a guest's connection, which lasts until the person disconnects it (TRUST-HOST.md Part 5). */
+  endsWith?: "task" | "time" | "session" | "disconnect";
+  /** `mcp`: a guest's line (its connection, a pane scope, a yes for an MCP session). */
+  via?: "mcp";
+  /** The MCP session a guest's line was given in, and when Mini first saw it (TRUST-HOST.md Part 5). */
+  session?: TrustLineSession;
   /** A local allow rule made before yeses had an end. */
   legacy?: boolean;
   /** `end-session`: striking it ends the agent (after this turn or now), and it can't be restored. */
@@ -427,6 +439,9 @@ export interface TrustLine {
   /** The earned leash of a local rule line (TRUST-HOST.md Part 4); absent on deny lines and on other sources. */
   leash?: LeashMeta;
 }
+
+/** The MCP session of a guest's line: its id, when Mini first saw it (absent once the host restarted) and when the yes ends. */
+export interface TrustLineSession { id: string; startedAt?: number; endsAt?: number }
 
 /** The counters of a line's leash history (`LeashCounters` in `ui/shell/src/state/leash.ts`). */
 export interface LeashMetaCounters {
@@ -717,6 +732,9 @@ export type BridgeMessage =
   // App → shell: something was pasted or dropped into the app from outside it (`mini.seam.crossed`, `./seam`, CONTRACT § 5 "Seam crossings").
   // Kinds only, never the content; at most one a second per frame; ignored unless the Living seams lab is on. The shell answers nothing.
   | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop" }
+  // App → shell: this frame copied something or started (or ended) a drag (`./seam` `parseSeamLifted`, CONTRACT § 5 "Seam crossings").
+  // Nothing about what; the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
+  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
   // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.

@@ -225,14 +225,16 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
   const key = revision ? JSON.stringify([revision.run, revision.hash]) : "";
   const previousEdit = editing && editing.key !== key ? editing.text : "";
   const draft = editing?.key === key ? editing.text : held ?? "";
+  const heldDecision = t.work?.wait === "result";
+  const cannotDecline = heldDecision && (!revision || held === undefined || !!previousEdit);
   const act = async (op: "start" | "post" | "decline" | "retry", text?: string) => {
-    if (running.current || (op === "post" && (!revision || previousEdit))) return;
+    if (running.current || (op === "post" && (!revision || previousEdit)) || (op === "decline" && cannotDecline)) return;
     running.current = true;
     setBusy(true);
     setNote(null);
-    const report = op === "post" ? key : undefined;
+    const report = op === "post" || (op === "decline" && heldDecision) ? key : undefined;
     try {
-      const out = await (op === "post" && revision
+      const out = await (report && revision
         ? c.workAct(op, t.id, text, { run: revision.run, hash: revision.hash })
         : c.workAct(op, t.id, text));
       if (out.outcome === "skipped") setNote({ report, text: out.reason });
@@ -265,7 +267,8 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
       }}>Review current report</Button>}
       {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
       {showReport && <Button size="sm" kind="primary" disabled={busy || !!previousEdit || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
-      {w?.state === "waiting_owner" && <Button size="sm" disabled={busy} onClick={() => void act("decline")}>Turn down</Button>}
+      {w?.state === "waiting_owner" && <Button size="sm" disabled={busy || cannotDecline} onClick={() => void act("decline")}>Turn down</Button>}
+      {w?.state === "waiting_owner" && heldDecision && !showReport && <span class="muted">Review the current report before turning it down.</span>}
       {w?.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act("retry")}>Try again</Button>}
       {note && (note.report === undefined || (showReport && note.report === key)) && <span class="muted" role="status">{note.text}</span>}
     </span>

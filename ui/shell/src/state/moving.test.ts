@@ -19,6 +19,9 @@ describe("boxes per source", () => {
   it("without the Browser app the file box is disabled with a reason", () => {
     expect(newMove("file").boxes[0]).toMatchObject({ available: false, why: "Needs the Browser app. Add it from the Library." });
     expect(newMove("file", { ...NO_READERS, bookmarksWhy: "Needs a newer Browser app." }).boxes[0]!.why).toBe("Needs a newer Browser app.");
+    // A file is not a browser: the summary does not call it one.
+    expect(summary(newMove("file"))).toBe("Nothing can move from a file yet.");
+    expect(summary(newMove("file", { ...NO_READERS, bookmarksFile: true }))).toBe("Choose the file your old browser exported.");
   });
 
   it("a browser gives four boxes, each disabled with the reason while no host reads its profile", () => {

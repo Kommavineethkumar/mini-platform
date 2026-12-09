@@ -19,7 +19,9 @@
 //    the provider refused (the host's `upstream_error` with `detail.status` 401 or 403 and `detail.provider`). Fix: route
 //    those tasks to another provider that is set up, when there is one. Undo routes them back. No key is asked for or shown.
 //
-// Three of the design's states get no staged fix, only truthful words (`failureNote`, drawn by ErrorState):
+// Four of the design's states get no staged fix, only truthful words (`failureNote`, drawn by ErrorState):
+//  - Rate limited (STA-18): a portal 429 (errors.ts `portalSlowDown` words, with the portal's Retry-After). Nothing to change:
+//    ErrorState counts the wait down and tries the read once it is over, so "Mini will try again in 12 seconds" is true.
 //  - Host unreachable or offline: nothing to change. ErrorState itself tries again (`reconnectDelay`, and at once when the
 //    browser comes back online), so "Mini will try again when it reconnects" is true wherever it is said; a failed page load
 //    on its own is not retried by the shell otherwise (only pages that follow the live ticks reload after a reconnect).
@@ -321,7 +323,7 @@ function planModelKey(err: FixError, ctx: ModelKeyFixContext): StagedFix | undef
 
 /** What a card can truthfully add when no fix can be staged. */
 export interface FailureNote {
-  kind: "link" | "storage";
+  kind: "link" | "storage" | "limit";
   /** ② What is safe, when the caller said nothing there. */
   safe?: string;
   /** Added after the caller's own ② when it gave one. */
@@ -330,6 +332,8 @@ export interface FailureNote {
   todo: string;
   /** ErrorState tries again by itself (and so may say so). */
   retries: boolean;
+  /** "limit": how long the portal asked Mini to wait; ErrorState tries again once it has passed, not sooner by itself. */
+  waitMs?: number;
 }
 
 /** The shell's own words for a host it cannot reach (errors.ts `humanError`, client.ts `explain`) and the host's for a portal it cannot reach. */
@@ -340,9 +344,21 @@ const DISK_FULL = /no space left on device|os error 28\b|not enough space on the
 
 const RETRY_LINE = "Mini will try again when it reconnects.";
 
-/** Which of the no-fix failures an error's words name: a full disk, Mini's own host gone, or the network. Shared with Kind
- *  failures (kindFailures.ts), so both read a failure the same way. */
-export function classifyMessage(message: string): "storage" | "host" | "net" | undefined {
+/** errors.ts `portalSlowDown`: a portal 429 with the wait it asked for ("Wait 12 seconds" / "Wait 2 minutes"). */
+const SLOW_DOWN = /^The portal asked Mini to slow down\. Wait (\d+) (second|seconds|minute|minutes), then try again\.$/;
+
+/** The wait in a portal 429's words, in milliseconds, or undefined when the words are not those. */
+export function slowDownWait(message: string): number | undefined {
+  const m = SLOW_DOWN.exec(message.trim());
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return n > 0 ? n * (m[2].startsWith("minute") ? 60_000 : 1000) : undefined;
+}
+
+/** Which of the no-fix failures an error's words name: a portal 429 with its wait, a full disk, Mini's own host gone, or the
+ *  network. Shared with Kind failures (kindFailures.ts), so both read a failure the same way. */
+export function classifyMessage(message: string): "limit" | "storage" | "host" | "net" | undefined {
+  if (slowDownWait(message) !== undefined) return "limit";
   if (DISK_FULL.test(message)) return "storage";
   if (HOST_DOWN.test(message)) return "host";
   if (NET_DOWN.test(message)) return "net";
@@ -355,6 +371,12 @@ export function classifyMessage(message: string): "storage" | "host" | "net" | u
  */
 export function failureNote(message: string, o: { canRetry: boolean }): FailureNote | undefined {
   const k = classifyMessage(message);
+  const wait = k === "limit" ? slowDownWait(message) : undefined;
+  if (wait !== undefined) {
+    // A read the portal turned away for now changed nothing; the host itself holds further calls until the wait is over.
+    if (!o.canRetry) return { kind: "limit", todo: "Wait, then try again.", retries: false, waitMs: wait };
+    return { kind: "limit", safe: "Nothing was lost.", todo: "Mini tries again by itself once the wait is over, or press Try again now.", retries: true, waitMs: wait };
+  }
   if (k === "storage") {
     // A full disk can fail a write anywhere, so nothing is promised about what was kept.
     return { kind: "storage", todo: o.canRetry ? "Free some space on this computer, then try again." : "Free some space on this computer.", retries: false };

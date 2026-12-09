@@ -10,7 +10,7 @@ import { readSettings } from "../src/core/settings";
 import type { Run, Step } from "../src/core/types";
 import { Composer } from "../src/ui/parts";
 import { ENDED_KEEP_MS, cardRun } from "../src/ui/Porthole";
-import { PEEK_GAP_MS, currentStep, hostOf, lastPicture, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, verbFor, wakeOf } from "../src/ui/porthole";
+import { PEEK_GAP_MS, currentStep, hostOf, lastPicture, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, verbFor, wakeOf } from "../src/ui/portholeModel";
 
 const step = (o: Partial<Step> & { id: string }): Step => ({ kind: "tool", title: "Working", status: "ok", startedAt: 1_000, ...o } as Step);
 const run = (steps: Step[], o: Partial<Run> = {}): Run => ({ id: "r1", conversationId: "a", title: "Find the cheapest flight", prompt: "p", status: "running", startedAt: 500, mode: "ask", research: false, maxSteps: 25, steps, segments: [], tokens: {}, ...o } as unknown as Run);

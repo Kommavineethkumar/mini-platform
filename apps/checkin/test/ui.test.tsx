@@ -4,11 +4,18 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
 const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), beforeSet: vi.fn<() => Promise<void>>(), beforeGet: vi.fn<(key: string) => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
-vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; value?: unknown }) => {
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; value?: unknown; expected?: { present: boolean; value?: unknown }; replacement?: { value?: unknown } }) => {
   if (capability === "actions.invoke" && op === "list") return { actions: [{ id: "teamboard.tasks.list.v1" }] };
   if (capability !== "storage.kv") throw new Error("Unexpected capability: " + capability);
   if (op === "get") { await mocks.beforeGet(a.key); return { value: mocks.store.get(a.key) }; }
   if (op === "set") { await mocks.beforeSet(); mocks.store.set(a.key, a.value); return {}; }
+  if (op === "compareExchange") {
+    await mocks.beforeSet();
+    const had = mocks.store.has(a.key);
+    const swapped = had === a.expected?.present && (!had || JSON.stringify(mocks.store.get(a.key)) === JSON.stringify(a.expected?.value));
+    if (swapped) mocks.store.set(a.key, a.replacement?.value);
+    return { swapped };
+  }
   throw new Error("Unexpected storage operation: " + op);
 }, call: mocks.call, portal: { request: mocks.portalRequest } } }));
 import { App } from "../src/App";
@@ -139,6 +146,34 @@ it("does not paint a completed sign-off save onto a different release checklist"
 
   await pick("release-a");
   await vi.waitFor(() => expect(host.textContent).toContain("Saved for A"));
+});
+
+it("preserves a sign-off saved in another window while keeping this window's new item", async () => {
+  const workspace = { workspace: "local:one" };
+  const k = key(workspace, "signoffs:release");
+  const initial = { id: "qa", title: "QA", reviewedAt: null };
+  const elsewhere = { ...initial, reviewedAt: 81, reviewer: "Other window" };
+  mocks.store.set(key(workspace, "milestones"), [{ id: "release", title: "Release" }]);
+  mocks.store.set(k, [initial]);
+  // A different window writes while our attempt is reaching local storage.
+  mocks.beforeSet.mockImplementationOnce(async () => { mocks.store.set(k, [elsewhere]); });
+  await act(async () => { render(<App />, host); });
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  await act(() => gates.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("QA"));
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  await act(() => { field.value = "New gate"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
+  await vi.waitFor(() => expect(add().disabled).toBe(false));
+  await act(() => { add().click(); add().click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Checklist changed in another Mini window"));
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+  expect(mocks.store.get(k)).toEqual([elsewhere]);
+  expect(field.value).toBe("New gate");
+  expect(host.textContent).toContain("Other window");
+  await vi.waitFor(() => expect(add().disabled).toBe(false));
+  await act(() => add().click());
+  await vi.waitFor(() => expect(mocks.store.get(k)).toEqual([elsewhere, expect.objectContaining({ title: "New gate", reviewedAt: null })]));
 });
 
 it("keeps newer typing when a requested task draft arrives late", async () => {

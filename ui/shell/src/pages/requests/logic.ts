@@ -52,7 +52,7 @@ export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionBu
     case "credential":
       return [{ decision: "deny", label: "Deny" }, { decision: "allow_once", label: "Fill once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow here" }];
     case "agent_connect":
-      return [{ decision: "deny", label: "Deny" }, { decision: "allow_always", label: "Allow", primary: true }];
+      return [{ decision: "deny", label: "Don't connect" }, { decision: "allow_once", label: "Connect", primary: true }];
     case "install":
     case "update":
       return [{ decision: "deny", label: "Deny" }, { decision: "allow_once", label: "Allow", primary: true }];

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  alwaysLimits, bindOf, cardFor, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
   offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, statusOf, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
@@ -538,5 +538,54 @@ describe("a refused decision (TRUST-HOST.md Decide, Part 2)", () => {
     expect(narrowForRefusal(c, undefined)).toBe(c);
     const noDeny = { ...c, offers: c.offers.filter((o) => o.id !== "deny") };
     expect(narrowForRefusal(noDeny, decideRefusal(refusal("stained"))).offers.map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+});
+
+describe("guests (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)", () => {
+  const guest = { kind: "external" as const, agentId: "ag_1", name: "Claude Code" };
+
+  it("asks to connect with Connect and Don't connect only, and says a guest lists apps until each pane is allowed", () => {
+    const c = cardFor(req({ kind: "agent_connect", actor: guest, summary: "Claude Code wants to connect to Mini", risk: "medium", task: "t1" }));
+    expect(c.kind).toBe("connect");
+    expect(c.what.text).toBe("Connect Claude Code as a guest");
+    expect(c.where.text).toBe("Mini · lists apps only until you allow each pane");
+    expect(c.undo.text).toBe("Revoke any time");
+    expect(c.offers.map((o) => [o.id, o.label])).toEqual([["deny", "Don't connect"], ["once", "Connect"]]);
+  });
+
+  it("builds a guest's card over MCP: what it would do in which pane, and the pane scope an Always makes", () => {
+    const c = cardFor(req({ actor: guest, via: "mcp", task: "mcp_s1", action: "notes.update.v1", summary: "Update a note", detail: { appName: "Notes", sessionStartedAt: 1000 } }));
+    expect(c.kind).toBe("guest");
+    expect(c.what.text).toBe("Let Claude Code edit in Notes");
+    expect(c.guest).toEqual({ agentId: "ag_1", pane: "Notes", pattern: "notes.*", verb: "edit", session: "mcp_s1", sessionStartedAt: 1000 });
+    expect(guestBadge(c)).toBe("Guest · Claude Code · via MCP");
+    expect(guestWaiting(c)).toBe("Claude Code is waiting");
+    const read = cardFor(req({ actor: guest, via: "mcp", action: "notes.list.v1", detail: { appName: "Notes" } }));
+    expect(read.what.text).toBe("Let Claude Code read in Notes");
+  });
+
+  it("gives Mini's own agent no Guest badge and no waiting line", () => {
+    const c = cardFor(req({ action: "notes.update.v1" }));
+    expect(guestBadge(c)).toBeUndefined();
+    expect(guestWaiting(c)).toBeUndefined();
+    expect(c.guest).toBeUndefined();
+  });
+
+  it("never offers a guest a lasting yes at high risk", () => {
+    expect(offersFor("guest", "high").map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+
+  it("says a pane scope and a connection in one sentence each", () => {
+    expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "guest", action: "notes.*", whereLabel: "Anywhere" })).toBe("Let Claude Code edit in Notes");
+    expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "connect", action: "connect", whereLabel: "Mini" })).toBe("Let Claude Code connect as a guest");
+    // a guest's single action keeps the usual words
+    expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "guest", action: "notes.create.v1", whereLabel: "Anywhere" })).toBe("Let Claude Code work (notes.create)");
+  });
+
+  it("counts down the wait in minutes and seconds, then hours", () => {
+    expect(waitLeft(300_000, 0)).toBe("5:00 left");
+    expect(waitLeft(65_000, 0)).toBe("1:05 left");
+    expect(waitLeft(2 * 3_600_000 + 5 * 60_000, 0)).toBe("2 h 5 min left");
+    expect(waitLeft(0, 1)).toBe("Ended");
   });
 });

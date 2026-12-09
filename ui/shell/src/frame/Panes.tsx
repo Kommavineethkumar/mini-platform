@@ -38,6 +38,8 @@ import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
 import { MiseCard } from "./MiseCard";
 import { SeasonCard } from "./SeasonCard";
+import { LentBand } from "./PassingPaper";
+import { lockedPanes } from "../state/paneLocks";
 import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
 import "./magnet.css";
@@ -264,7 +266,8 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
       {/* Ambient rim (labs.rim): under the frame layer, so it shows only over the pane's own chrome. */}
       <PaneRim id={item.id} here={focusedPane && multi} />
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && <PaneHeader item={item} onPointerDown={onDown} />}
-      <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body"><ViewBody item={item} /></div>
+      <LentBand item={item} />
+      <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body" inert={lockedPanes.value.has(item.id) || undefined}><ViewBody item={item} /></div>
     </section>
   );
 }

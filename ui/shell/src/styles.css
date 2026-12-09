@@ -172,6 +172,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .slot-empty { border-radius: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--hair2); background: transparent; min-width: 0; }
 .slot-empty .apps { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; max-width: 320px; }
 .frame-note { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-25); align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: var(--sp-6); background: var(--ground); }
+/* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
+.frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
+.frame-note.frame-note-card > .mini-error-state { width: 100%; }
 .pop { position: fixed; inset: 0; background: var(--ground); display: flex; flex-direction: column; }
 .pop .pbody { flex: 1; position: relative; }
 .pop .pbody > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }

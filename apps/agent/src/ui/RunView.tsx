@@ -16,6 +16,7 @@ import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { PlaybookRunPanel } from "./Playbooks";
+import { marksFor } from "./trustMark";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 
 function fmtTime(ms: number) {
@@ -251,6 +252,8 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   };
 
   const tools = run.steps.filter((x) => x.kind === "tool");
+  // The steps that ran under a line in the Trust ledger, from the activity rows this page already reads (ui/trustMark.ts).
+  const marks = marksFor(tools, events);
   const done = tools.filter((x) => x.status === "ok" || x.status === "denied" || x.status === "error").length;
   const current = tools.findIndex((x) => x.status === "running" || x.status === "waiting");
   const live = run.status === "running" || run.status === "waiting";
@@ -312,7 +315,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         {run.reason === "max_steps" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the step limit ({run.maxSteps}).</div>}
 
         <div>
-          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace /></div>}
+          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace marks={marks} /></div>}
           {tools.some((x) => x.status === "waiting") && (
             <div style={{ marginTop: "var(--sp-25)" }}><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
           )}

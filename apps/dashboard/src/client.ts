@@ -128,7 +128,10 @@ export function parseRequests(json: unknown): PendingRequest[] {
   for (const r of list) {
     if (!isObj(r) || typeof r.id !== "string" || (r.status !== undefined && r.status !== "pending")) continue;
     const actor = isObj(r.actor) ? r.actor : {};
-    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: str(r.summary, 300) ?? "A request needs your decision", risk: r.risk === "high" || r.risk === "medium" ? r.risk : "low", appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now() });
+    // The shown risk is never below the host card's, when the summary carries one (TRUST-SPEC.md 5.3).
+    const card = isObj(r.detail) && isObj(r.detail.card) ? r.detail.card : {};
+    const risk = [r.risk, card.risk].includes("high") ? "high" : [r.risk, card.risk].includes("medium") ? "medium" : "low";
+    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: str(r.summary, 300) ?? "A request needs your decision", risk, appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now() });
   }
   return out;
 }

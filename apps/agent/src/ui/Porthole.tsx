@@ -14,8 +14,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { imageFromOutput } from "./images";
-import { elapsed } from "./shades";
-import { PEEK_GAP_MS, PHASE_DOT, currentStep, isLive, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, wakeOf, type Phase } from "./porthole";
+import { elapsed } from "./shadesModel";
+import { PEEK_GAP_MS, PHASE_DOT, currentStep, isLive, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, wakeOf, type Phase } from "./portholeModel";
 
 type MiniLike = {
   settings?: Record<string, unknown>;

@@ -76,6 +76,7 @@ pub mod sidebar;
 pub mod skills;
 pub mod state;
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
+pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
@@ -348,6 +349,7 @@ impl HostBuilder {
             moving: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             task_owners: Mutex::new(Default::default()),
+            guest_sessions: Mutex::new(Default::default()),
             acp_sessions: Default::default(),
             shell_token,
             cli_token,

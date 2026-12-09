@@ -663,6 +663,12 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 Some(p) => cell(&format!("{app} · {p}"), None, false, 60),
                 None => cell(&app, None, true, 60),
             };
+            // "Let Claude Code edit in Notes" (spec 5.6): the guest, the verb and the pane; the action's own title under it.
+            if let Actor::External { name, .. } = &r.actor {
+                let verb = if side == Some(SideEffect::None) || verbs.iter().any(|w| READ_WORDS.contains(&w.as_str())) { "read" } else { "edit" };
+                let who = if name.is_empty() { "the agent" } else { name.as_str() };
+                what = cell(&format!("Let {who} {verb} in {app}"), title_word.as_deref(), false, 40);
+            }
             kind_undo = undo(UndoState::Undoable, "Closes when the task ends", Some("Revoke any time"));
         }
         ActionKind::Credential => {
@@ -677,9 +683,10 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             kind_undo = undo(UndoState::No, "Can't be undone", Some("The site receives the login"));
         }
         ActionKind::Connect => {
+            // TRUST-SPEC.md 7: what the tool list exposes after approval is unchanged; each pane still asks.
             what = known(&format!("Connect {} as a guest", who_of(r, None).name));
-            where_ = known("Mini · through MCP");
-            kind_undo = undo(UndoState::Undoable, "Disconnect any time", None);
+            where_ = cell("Mini · lists apps only until you allow each pane", None, false, 60);
+            kind_undo = undo(UndoState::Undoable, "Revoke any time", None);
         }
         ActionKind::Other => {}
     }
@@ -763,8 +770,28 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     }
     let title = middle_ellipsis(&safe_text(title.as_deref().unwrap_or(&what.text)), 60);
     // The because line quotes the person's own message that started the run (spec 5.5 rule 5); the host does not see it yet,
-    // so it states none rather than the model's words.
-    let because: Option<CardBecause> = None;
+    // so it states none rather than the model's words. A guest's own words for the call (MCP `_meta.reason`) are quoted as its
+    // claim, in its name and the quieter agent style, never in Mini's voice (TRUST-HOST.md Part 5).
+    let because: Option<CardBecause> = match (&r.actor, r.detail["claim"].as_str().map(str::trim).filter(|c| !c.is_empty())) {
+        (Actor::External { name, .. }, Some(claim)) => {
+            let who = if name.is_empty() { "The agent" } else { name.as_str() };
+            Some(CardBecause { text: format!("{who} says: \"{}\"", middle_ellipsis(&safe_text(claim), 120)), by: "agent".into() })
+        }
+        _ => None,
+    };
+    let guest = match (&r.actor, kind) {
+        (Actor::External { agent_id, .. }, ActionKind::Guest) if r.via.as_deref() == Some("mcp") => {
+            crate::guest::pane_prefix(&action).map(|prefix| mini_contract::card::CardGuest {
+                agent_id: agent_id.clone(),
+                pane: app.clone(),
+                pattern: format!("{prefix}.*"),
+                verb: if what.text.contains(" read in ") { "read".into() } else { "edit".into() },
+                session: r.task.clone(),
+                session_started_at: r.detail["sessionStartedAt"].as_i64().or_else(|| r.task.as_ref().map(|_| r.created_at)),
+            })
+        }
+        _ => None,
+    };
     Some(ApprovalCard {
         v: 1,
         kind,
@@ -785,6 +812,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         via: r.via.clone(),
         routed_to: r.routed_to.clone(),
         expires_at: r.expires_at,
+        guest,
     })
 }
 
@@ -988,6 +1016,7 @@ pub fn harness(r: &ApprovalRequest, call: &HarnessCall<'_>) -> ApprovalCard {
         via: r.via.clone(),
         routed_to: r.routed_to.clone(),
         expires_at: r.expires_at,
+        guest: None,
     }
 }
 

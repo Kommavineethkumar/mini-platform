@@ -8,6 +8,7 @@ import type { Tab } from "../core/types";
 import { bookmarks, history, settings, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
+import { TaskMarks } from "./AskMarks";
 
 export interface OmniApi { focus(): void }
 
@@ -135,6 +136,8 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onKeyDown={onKey} />
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
+        {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
+        {tab && !focused && <TaskMarks tabId={tab.id} onOpen={onSite} />}
         {engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {open && (

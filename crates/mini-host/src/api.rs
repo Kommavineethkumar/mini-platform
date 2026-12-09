@@ -77,6 +77,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/install", post(install))
         .route("/apps/install/confirm", post(install_confirm))
         .route("/apps/{id}", get(get_app).delete(uninstall))
+        .route("/apps/{id}/uninstall-reviewed", post(uninstall_reviewed))
         .route("/apps/{id}/enable", post(enable_app))
         .route("/apps/{id}/disable", post(disable_app))
         .route("/apps/{id}/stop", post(stop_app))
@@ -850,6 +851,9 @@ fn app_detail_json(s: &S, id: String) -> Result<Value, ApiError> {
     v["settings"] = apps::app_settings(s, &app)?;
     v["storage"] = json!({ "keys": keys, "bytes": bytes });
     v["installs"] = Value::Array(installs);
+    if let Some(review) = apps::uninstall_review(s, &app)? {
+        v["uninstallReview"] = review;
+    }
     // kind, listing (screenshots), update policy and history, any update error (AK5, AK6).
     if let (Some(extra), Some(o)) = (updates::app_extras(s, &s.current_context()?, &app).as_object(), v.as_object_mut()) {
         for (k, x) in extra {
@@ -1007,6 +1011,24 @@ async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
     let (s2, id2, scope2) = (s.clone(), id.clone(), scope.clone());
     let still_running = blocking(move || apps::uninstall(&s2, &id2, &scope2, purge)).await?;
     ok(json!({ "removed": id, "scope": scope, "purged": purge, "stillRunning": still_running }))
+}
+
+#[derive(Deserialize)]
+struct ReviewedUninstall {
+    scope: String,
+    review: String,
+    purge: bool,
+}
+
+async fn uninstall_reviewed(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<ReviewedUninstall>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let scope = apps::parse_scope_param(&s, Some(&b.scope))?;
+    if apps::scope_label(&scope) != b.scope {
+        return Err(err(ErrorCode::InvalidInput, "Name the exact install scope."));
+    }
+    let (s2, id2, scope2) = (s.clone(), id.clone(), scope.clone());
+    let still_running = blocking(move || apps::uninstall_reviewed(&s2, &id2, &scope2, b.purge, &b.review)).await?;
+    ok(json!({ "removed": id, "scope": scope, "purged": b.purge, "stillRunning": still_running }))
 }
 
 async fn enable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -3010,13 +3032,10 @@ async fn agent_connect_poll(State(s): State<S>, _l: SameOrigin, Path(request_id)
     }
 }
 
+/// Disconnect (TRUST-HOST.md Part 5): the agent's tokens stop working, and its pane scopes in the ledger are struck with it.
 async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let agent = s.store.agent_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such agent."))?;
-    s.store.tokens_delete_for_agent(&id)?;
-    s.store.agent_set_status(&id, "revoked")?;
-    s.token_changed.notify_waiters();
-    s.log(&Actor::User, None, "agent.revoked", None, format!("Disconnected {}", agent.name), "ok", json!({ "agentId": id }), None, None);
+    crate::guest::disconnect(&s, &id)?;
     ok(json!({}))
 }
 

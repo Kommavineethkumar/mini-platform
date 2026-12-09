@@ -17,7 +17,8 @@
 // Pure: no preact, no store. The shell registers how a fix runs (`setKindFixRunner`); where nothing is registered (an app
 // that draws ErrorState on its own) only Try again is offered.
 import { HostError } from "../../api/client";
-import { classifyMessage, failureNote } from "./fixPlanners";
+import { portalSlowDown, waitWords } from "./errors";
+import { classifyMessage, failureNote, slowDownWait } from "./fixPlanners";
 
 /** What kind of failure it is. One set of sentences per kind. */
 export type FailureKind =
@@ -117,6 +118,8 @@ function kindOf(r: Read): FailureKind {
   // The system's words come first: a full disk arrives as `internal`, a lost portal as `upstream_error`.
   const said = classifyMessage(r.message);
   if (said === "storage") return "storage";
+  // A portal 429 in the shell's own words (errors.ts `portalSlowDown`), which is what most pages hand ErrorState.
+  if (said === "limit") return "rate";
   if (r.network) return "host";
   switch (r.code) {
     case "unauthenticated": return "session";
@@ -189,13 +192,14 @@ function words(kind: FailureKind, r: Read, o: KindOptions): Omit<KindFailure, "k
     case "locked": return { happened: "Mini is locked, so it could not do that.", safe: "Nothing was changed.", todo: "Unlock Mini, then try again.", retryHelps: false };
     case "timeout": return { happened: "That took too long, so Mini stopped waiting.", todo: "Try again.", fix: again, retryHelps: true };
     case "rate": {
-      const ms = typeof r.detail?.retryAfterMs === "number" ? r.detail.retryAfterMs : undefined;
-      const secs = ms ? Math.max(1, Math.ceil(ms / 1000)) : 0;
-      return {
-        happened: "The service asked Mini to slow down for a moment.",
-        todo: secs ? `Wait ${secs < 60 ? `${secs} seconds` : `${Math.ceil(secs / 60)} minutes`}, then try again.` : "Wait a moment, then try again.",
-        fix: again, retryHelps: true,
-      };
+      const ms = typeof r.detail?.retryAfterMs === "number" && r.detail.retryAfterMs > 0 ? r.detail.retryAfterMs : slowDownWait(r.message);
+      const happened = "The service asked Mini to slow down for a moment.";
+      // Where the caller counts the wait down and tries again by itself (ErrorState for a portal 429), Pre-mended's words.
+      if (o.autoRetry && o.canRetry && ms) {
+        const note = failureNote(portalSlowDown(ms), { canRetry: true });
+        return { happened, safe: note?.safe, todo: note?.todo, fix: again, retryHelps: true };
+      }
+      return { happened, todo: ms ? `Wait ${waitWords(ms)}, then try again.` : "Wait a moment, then try again.", fix: again, retryHelps: true };
     }
     case "rule": return {
       happened: own ?? "A rule in Agent and access blocks this.",

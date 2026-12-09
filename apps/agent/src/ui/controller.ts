@@ -68,10 +68,12 @@ import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
-import { previewReplay, replayOn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replay";
+import { worldAt, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
+import { previewReplay, replayOn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { rootRunId, sentRecipients, stainItems, stainOn, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashRecord } from "../core/stain-wash";
+import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
@@ -2867,8 +2869,10 @@ export class Controller {
 
   /**
    * What the person already trusts, for the run a step belongs to: their own words (the message that started the lead run,
-   * only when they typed it here: not a mail's or a task's chat, not a worker's run) and the addresses they allowed a send
-   * to before in this chat (`sentRecipients`). Own addresses and contacts are not known to the Agent yet.
+   * only when they typed it here: not a mail's or a task's chat, not a worker's run), the addresses they allowed a send to
+   * before in this chat (`sentRecipients`) and, kept on this device, in other chats of this workspace, and in a team
+   * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts). Mini has no
+   * contact book the Agent can read, so contacts stay empty.
    */
   stainKnown(runId: string): KnownRecipients {
     const runs = this.state.runs;
@@ -2877,7 +2881,68 @@ export class Controller {
     const conv = this.state.conv?.id === root.conversationId ? this.state.conv : undefined;
     const personal = !!conv && !conv.mailOf && !conv.workOf && root.origin === "ui" && !root.parentRunId;
     const chat = Object.values(runs).filter((r): r is Run => !!r && (r.conversationId === root.conversationId || r.rootConversationId === root.conversationId));
-    return { ...(personal && root.prompt ? { typed: root.prompt } : {}), sent: sentRecipients(chat) };
+    const sent = sentRecipients(chat);
+    const here = this.mini.context?.workspace;
+    const ws = (root.context as { workspace?: string } | undefined)?.workspace ?? here;
+    const kept = stainSentIn(this.stainSentList(), ws).map((e) => e.address).filter((a) => !sent.includes(a));
+    // People are read for the workspace this view is in; a run of another workspace gets none of them.
+    const people = ws === here ? this.stainPeopleNow() : undefined;
+    return {
+      ...(personal && root.prompt ? { typed: root.prompt } : {}),
+      sent,
+      ...(kept.length ? { sentBefore: kept } : {}),
+      ...(people?.own.length ? { own: people.own } : {}),
+      ...(people?.members.length ? { members: people.members, ...(this.state.workspaceName ? { membersOf: this.state.workspaceName } : {}) } : {}),
+    };
+  }
+
+  /** How long the person's own address and their workspace's members are used before they are read again. */
+  private static readonly STAIN_PEOPLE_MS = 10 * 60_000;
+  private stainPeopleFlight: string | undefined;
+
+  /**
+   * Stain (labs): the person's own address and their team workspace's members, for the workspace this view is in. Read from
+   * their own portal the first time a stained card needs them (and again after 10 minutes or a change of workspace); until
+   * the read comes back the card has less to go on and the values stay marked. Nothing with the lab off.
+   */
+  private stainPeopleNow() {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const key = stainPeopleKey(this.mini.context);
+    if (!key) return undefined;
+    const have = this.state.stainPeople?.key === key ? this.state.stainPeople : undefined;
+    if ((!have || Date.now() - have.at > Controller.STAIN_PEOPLE_MS) && this.stainPeopleFlight !== key) {
+      this.stainPeopleFlight = key;
+      void loadStainPeople(this.mini as Parameters<typeof loadStainPeople>[0])
+        .catch(() => undefined)
+        .then((p) => {
+          if (this.stainPeopleFlight === key) this.stainPeopleFlight = undefined;
+          if (this.disposed || stainPeopleKey(this.mini.context) !== key) return;
+          this.set({ stainPeople: { key, own: p?.own ?? [], members: p?.members ?? [], at: Date.now() } });
+        });
+    }
+    return have;
+  }
+
+  /** Stain (labs): the addresses the person allowed a clean send to, kept on this device (read once per view). */
+  stainSentList(): StainSentEntry[] {
+    if (!this.state.stainSent) this.state = { ...this.state, stainSent: readStainSent() };
+    return this.state.stainSent ?? [];
+  }
+
+  /**
+   * Stain (labs): keep the recipients of a run's sends that the person allowed, that ran and that carried nothing from a
+   * web page (`sentRecipients`), on this device for the run's workspace. Nothing with the lab off.
+   */
+  private noteStainSent(run: Run) {
+    if (!stainOn(this.mini.settings)) return;
+    const ws = (run.context as { workspace?: string } | undefined)?.workspace ?? this.mini.context?.workspace;
+    const next = rememberStainSent(this.stainSentList(), sentRecipients([run]), ws, Date.now());
+    if (next) this.set({ stainSent: next });
+  }
+
+  /** Stain (labs): forget one kept address, or every kept address of this workspace. Only from the memory sheet. */
+  forgetStainSent(address?: string): void {
+    this.set({ stainSent: forgetStainSent(this.stainSentList(), this.mini.context?.workspace, address) });
   }
 
   /** The run's presses (a sub-agent's are its lead run's). */
@@ -3796,6 +3861,12 @@ export class Controller {
   /** Take the last rewind back (until a message is sent): the turns it set aside and the files as the runs left them. */
   undoRewind(): Promise<UndoOutcome> {
     return undoRewind(this.replayHost());
+  }
+
+  /** Replay's "world at this step": the chat's files as they were at a turn or step, read from the kept copies only. */
+  replayWorld(conv: Conversation, cut: WorldCut, cache?: WorldCache): Promise<WorldAt> {
+    const store = this.platform.store;
+    return worldAt({ get: store.get.bind(store) }, conv, this.state.runs, cut, cache ? { cache } : {});
   }
 
   // ---------------------------------------------------------------- v2: pinned context, rules, templates, mentions
@@ -5132,6 +5203,7 @@ export class Controller {
     switch (ev.type) {
       case "run": {
         this.set({ runs: { ...this.state.runs, [ev.run.id]: ev.run } });
+        this.noteStainSent(ev.run);
         // The loop saves the run as paused when it really holds at a checkpoint: that is when "pausing" becomes "paused".
         const known = this.state.tasks.runs.find((r) => r.id === ev.run.id);
         if (ev.run.paused && (!known?.paused || this.state.tasks.pausing.includes(ev.run.id))) this.markPause(ev.run.id, "paused");

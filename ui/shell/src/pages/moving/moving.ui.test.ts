@@ -63,7 +63,7 @@ describe("Moving day", () => {
     await settle();
     expect(box("bookmarks").dataset.state).toBe("packed");
     expect(button("Move in")!.disabled).toBe(true);
-    expect(root.textContent).toContain("Nothing is chosen to move yet.");
+    expect(root.textContent).toContain("Choose the file your old browser exported.");
 
     await pick();
     expect(invoke).toHaveBeenCalledTimes(1);
