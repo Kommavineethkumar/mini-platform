@@ -45,3 +45,5 @@
 .pt-grow { flex: 1; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pt-panel { animation: none; } }
 :root[data-motion="reduced"] .pt-panel { animation: none; }
+/* An app's own switch in the panel (AppControlRow): the title beside the switch, as on the app's settings page. */
+.pt-row-sw { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-2); }
