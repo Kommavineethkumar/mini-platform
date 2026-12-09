@@ -46,7 +46,7 @@ describe("the shell's plain notices let the pointer through to the app under the
   });
 
   it("a toast with actions keeps its whole surface: the kit marks it `acts`, and the shell's toasts sit inside `.toasts`", () => {
-    expect(kitToasts).toContain('${t.actions?.length ? " acts" : ""}');
+    expect(kitToasts).toContain('t.actions?.length ? " acts" : ""');
     expect(readFileSync(join(SRC, "frame", "Overlays.tsx"), "utf8")).toMatch(/<div ref=\{ref\} class="toasts">\s*<ToastStack/);
   });
 });

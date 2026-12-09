@@ -35,6 +35,7 @@ const trace = (...a) => { if (process.env.LABS_E2E_TRACE) console.log("   ", ...
 const sse = (res, id, model, obj) => res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", model, ...obj })}\n\n`);
 function startModel() {
   const calls = [];
+  const scripts = [];
   let gate = null;
   const state = { hold: false };
   const release = () => { state.hold = false; gate?.(); gate = null; };
@@ -49,7 +50,10 @@ function startModel() {
     for await (const c of req) raw += c;
     const body = JSON.parse(raw || "{}");
     calls.push(body);
-    const p = plan(body);
+    // A lab's own script (tools/e2e/labs-app-agent/<lab>.mjs) answers first; the shared plan below is the fallback.
+    let p;
+    for (const f of scripts) { p = f(body, { user: lastUser(body), textOf, tools: new Set((body.tools ?? []).map((t) => t.function?.name)), messages: body.messages ?? [] }); if (p) break; }
+    p ??= plan(body);
     if (process.env.LABS_E2E_TRACE) console.log(`  model #${calls.length}: ${JSON.stringify(lastUser(body).slice(0, 60))} tools=${(body.tools ?? []).length} -> ${p.tool ? p.tool[0] : p.hold && state.hold ? "(held) text" : "text"}`);
     const id = `chatcmpl_${calls.length}`;
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -63,7 +67,7 @@ function startModel() {
     sse(res, id, body.model, { choices: [], usage: { prompt_tokens: 900, completion_tokens: 40 } });
     res.end("data: [DONE]\n\n");
   });
-  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok({ server, port: server.address().port, calls, state, release })));
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok({ server, port: server.address().port, calls, scripts, state, release })));
 }
 
 const textOf = (content) => (typeof content === "string" ? content : Array.isArray(content) ? content.map((p) => p?.text ?? "").join(" ") : "");
@@ -80,7 +84,12 @@ const CUE = /\b(SUBTASK|CHECKLIST|QUESTION|SPLIT|LONG)\b/;
 
 function lastUser(body) {
   const msgs = body.messages ?? [];
-  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "user") return textOf(msgs[i].content);
+  // With many tools the loop repeats its list of tool namespaces as a user message of its own: not the person's words.
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].role !== "user") continue;
+    const said = textOf(msgs[i].content);
+    if (!said.startsWith("Additional tool namespaces:")) return said;
+  }
   return "";
 }
 
@@ -121,7 +130,7 @@ const errors = [];
 /** Console and page errors seen since the last `watch()`: a lab fails when it logged one while it was on. */
 let seen = [];
 const watch = () => { seen = []; };
-const quiet = (what) => assert.deepEqual(seen, [], `${what}: errors in the page while the lab was on`);
+const quiet = (what) => assert.deepEqual(seen, [], `${what}: errors in the page while the lab was on: ${seen.join(" | ").slice(0, 600)}`);
 
 async function api(method, path, body, token = host.shellToken) {
   const res = await fetch(`${host.url}/api/v1/${path}`, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -151,10 +160,25 @@ try {
   const note = (kind, text) => {
     // Chrome's own note that a favicon or a source map is missing says nothing about the lab.
     if (/favicon|\.map\b/.test(text)) return;
+    if (kind === "console" && /^Failed to load resource/.test(text)) return;
+    // Chrome refuses an autofocus inside the Agent frame (it is a cross-origin subframe); that is its note, not a fault of the lab.
+    if (/Blocked autofocusing on a <input> element in a cross-origin subframe/.test(text)) return;
     seen.push(`${kind}: ${text}`);
     errors.push(`${kind}: ${text}`);
   };
-  page.on("console", (m) => { if (m.type() === "error") note("console", m.text()); });
+  page.on("console", (m) => { if (m.type() === "error") note("console", `${m.text()} ${m.location()?.url ?? ""}`); });
+  // A refused request counts by what was asked, not by Chrome's bare "Failed to load resource" line. One is expected: with
+  // the Editor installed every run looks in the folder for its own files (AGENTS.md, CLAUDE.md, .mini/AGENT.md, .mini/hooks.json), and a folder without them answers 404.
+  // A lab that makes a request fail on purpose (to see how the app says so) lists it here while it does.
+  const planned = [];
+  page.on("response", (r) => {
+    if (r.status() < 400) return;
+    const asked = `${r.status()} ${r.request().method()} ${new URL(r.url()).pathname} ${(r.request().postData() ?? "").slice(0, 260)}`;
+    trace(`http ${asked}`);
+    if (r.status() === 404 && /"action":"editor\.read\.v1","input":\{"path":"(AGENTS\.md|CLAUDE\.md|\.mini\/AGENT\.md|\.mini\/hooks\.json)"\}/.test(asked)) return;
+    if (planned.some((re) => re.test(asked))) return;
+    note("http", asked);
+  });
   page.on("pageerror", (e) => note("page", e.message));
 
   const frameSel = 'iframe[data-item][title="Agent"]';
@@ -229,6 +253,40 @@ try {
     await snap(page, "labs-app-agent-page");
   });
 
+  // ------------------------------------------------------------------------------- the shell's notice over the app
+  if (wanted("toast")) await check("toast: a click on the Agent's toolbar under the shell's \"is on\" notice reaches the Agent", async () => {
+    // A chat with a message in it keeps the message box at the bottom of the pane, where the shell's notices show.
+    await openAgent();
+    await newChat();
+    await say("Hello there");
+    await idle();
+    await openShell();
+    await setLab("porthole", "labsPorthole", true);
+    await openAgent();
+    const ens = agent.locator("button.pick.ensemble:visible").first();
+    const box = await ens.boundingBox();
+    assert.ok(box, "the Ensemble button is on screen");
+    // By geometry: a notice that lets the pointer through is not found by hit-testing.
+    const tb = await page.locator(".mini-toast").first().boundingBox();
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    const over = !!tb && cx > tb.x && cx < tb.x + tb.width && cy > tb.y && cy < tb.y + tb.height;
+    if (!over) {
+      const all = await agent.locator(".composer button:visible").evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [(b.getAttribute("aria-label") ?? b.textContent ?? "").slice(0, 24), Math.round(r.x), Math.round(r.y), Math.round(r.width)]; }));
+      trace("toast box", JSON.stringify(tb), "button", JSON.stringify(box), "frame", JSON.stringify(await page.locator(`${frameSel}:visible`).first().boundingBox()), JSON.stringify(all));
+    }
+    assert.equal(over, true, "the notice is lying over the button when it is clicked (otherwise this proves nothing)");
+    await snap(page, "labs-app-agent-toast-over-toolbar");
+    await ens.click();
+    await until("the click to reach the button under the notice", async () => (await ens.getAttribute("aria-pressed")) === "true", 3000);
+    assert.ok(await page.locator(".mini-toast").count(), "the notice was still showing when the click landed");
+    // Its own Dismiss button still works.
+    await page.locator(".mini-toast button[aria-label='Dismiss']").first().click();
+    await until("the notice to be dismissed", async () => (await page.locator(".mini-toast").count()) === 0);
+    await ens.click();
+    await setLab("porthole", "labsPorthole", false);
+    await openAgent();
+  });
+
   // ------------------------------------------------------------------------------------------------------------ shades
   if (wanted("shades")) await check("shades: the message box follows the run, docks a question, and goes plain when off", async () => {
     await openAgent();
@@ -256,8 +314,6 @@ try {
     await agent.getByText("The checklist run has finished.").first().waitFor();
 
     // Your tools as chips: Ensemble, turned on from its button, is a chip whose × turns it off.
-    // The shell's "is on" toast sits over the right end of the message box toolbar until it fades; a person waits it out too.
-    await until("the shell's toast to fade", async () => (await page.locator(".mini-toast").count()) === 0, 20000);
     await agent.locator("button.pick.ensemble:visible").first().click();
     const off = agent.getByRole("button", { name: "Turn Ensemble off", exact: true });
     await off.waitFor();
@@ -373,6 +429,22 @@ try {
     await openAgent();
     await until("the crew to be gone", async () => (await agent.locator("section.crew").count()) === 0);
   });
+
+  // ------------------------------------------------------------------------------- one file per lab, same harness
+  // Each exports `default async (t) => { await t.check("<lab>: ...", async () => { ... }); }`.
+  // A lab that fails leaves a picture of the page as it was.
+  const pictured = (name, fn) => check(name, async () => {
+    try { await fn(); } catch (e) {
+      await snap(page, `labs-app-agent-failed-${name.split(":")[0].replace(/\W+/g, "-")}`).catch(() => undefined);
+      throw e;
+    }
+  });
+  const t = { planned, assert, AGENT, host, model, browser, page, agent, frameSel, api, agentSettings, until, delay, trace, text, check: pictured, snap, watch, quiet, openShell, openAgent, openLabs, labSwitch, setLab, labReads, say, newChat, idle };
+  for (const lab of ["zoom", "replay", "stain", "stream", "notebook", "wakelater"]) {
+    if (!wanted(lab)) continue;
+    const mod = await import(`./labs-app-agent/${lab}.mjs`);
+    await mod.default(t);
+  }
 } finally {
   await browser?.close();
   await new Promise((r) => model.server.close(r));
