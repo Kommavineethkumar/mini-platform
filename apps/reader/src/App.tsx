@@ -89,7 +89,7 @@ export function App() {
   // Presentation (Task 18): the generation of the document being presented, or null. It is the document's own, so a closed
   // or replaced document ends the presentation without a second state to keep in step.
   const [presentGen, setPresentGen] = useState<number | null>(null);
-  const [query, setQuery] = useState("");
+  const [settledFind, setQuery] = useState("");
   const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
@@ -448,6 +448,9 @@ export function App() {
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
+  const typedFind = findText.trim();
+  const findPending = !!typedFind && typedFind !== settledFind;
+  const query = findOpen && typedFind === settledFind ? settledFind : "";
   useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const [cursor, setCursor] = useState(0);
@@ -481,6 +484,7 @@ export function App() {
     observePage(g.page);
   }, [pf.go]);
   const stepFind = (dir: 1 | -1) => {
+    if (!query || (findRef.current && findRef.current.value.trim() !== query)) return;
     if (view !== "page") { stepHit(dir); return; }
     const r = pf.step(dir);
     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
@@ -568,11 +572,19 @@ export function App() {
       setSavingToNotes(false);
     }
   };
+  const citationRequest = useRef(0);
   const copyCitation = async () => {
-    if (!model) return;
+    if (!model || s.generation !== session.state.generation || s.page !== session.state.page) return;
     const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
-    try { await navigator.clipboard.writeText(c.text); mini.ui.toast("Citation copied"); } catch { setNotice(c.text); }
+    const request = ++citationRequest.current;
+    const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;
     setPopover("");
+    try {
+      await navigator.clipboard.writeText(c.text);
+      if (current()) mini.ui.toast("Citation copied");
+    } catch {
+      if (current()) setNotice(c.text);
+    }
   };
 
   // ---- keyboard ----------------------------------------------------------------------------------------------
@@ -613,6 +625,7 @@ export function App() {
   keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
       if (layers.current.print) {
@@ -718,13 +731,18 @@ export function App() {
             <Icon name="search" size={14} />
             <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
               onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } }} />
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
+              }} />
             {view === "page"
-              ? <span class="count" aria-live="polite" aria-busy={pf.searching ? "true" : undefined}>{pf.count}</span>
+              ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>}
             <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Close find" onClick={() => { setFindOpen(false); setFindText(""); }}><Icon name="x" size={14} /></button>
+            {findPending && <span class="searching">Searching…</span>}
             {view === "page" && <div class="opts">
               <label class="opt"><Toggle on={matchCase} onChange={setMatchCase} label="Match case" /><span aria-hidden="true">Match case</span></label>
               <label class="opt"><Toggle on={wholeWord} onChange={setWholeWord} label="Whole words" /><span aria-hidden="true">Whole words</span></label>

@@ -121,3 +121,50 @@ it("does not navigate when Enter confirms a character combination", async () => 
   await act(async () => { input().dispatchEvent(enter({})); });
   expect(onGo.mock.calls).toEqual([["https://example.org/composed"]]);
 });
+
+it("releases the in-pane address field on an outside pointer even when the surface does not transfer focus", async () => {
+  const onGo = vi.fn();
+  await show("https://example.com/current", onGo);
+  await act(() => { input().focus(); });
+  await type("unsent fixture draft");
+  expect(input().getAttribute("aria-expanded")).toBe("true");
+  const suggestion = root.querySelector('[role="option"]')!;
+  await act(() => { suggestion.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+  expect(document.activeElement).toBe(input());
+  await act(() => { root.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true })); });
+  expect(document.activeElement).not.toBe(input());
+  expect(input().getAttribute("aria-expanded")).toBe("false");
+  expect(input().value).toBe("example.com");
+  expect(onGo).not.toHaveBeenCalled();
+});
+
+it("does not open a stale address suggestion or navigate again after the field blurs", async () => {
+  const onGo = vi.fn();
+  await show("https://example.com/current", onGo);
+  await act(async () => { input().focus(); });
+  await type("https://old.example.test/old");
+  const old = root.querySelector<HTMLElement>('[role="option"]');
+  if (!old) throw new Error("Expected the old suggestion to be rendered");
+  const enter = () => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await act(async () => {
+    input().value = "https://new.example.test/latest";
+    input().dispatchEvent(new Event("input", { bubbles: true }));
+    old.click();
+    enter();
+    enter();
+  });
+  expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/latest");
+  expect(document.activeElement).not.toBe(input());
+});
+
+it("still accepts a current suggestion when its row rather than the field has focus", async () => {
+  const onGo = vi.fn();
+  await show("https://example.com/current", onGo);
+  await act(async () => { input().focus(); });
+  await type("https://new.example.test/latest");
+  await vi.waitFor(() => expect(shownRows().join(" ")).toContain("new.example.test"));
+  const row = root.querySelector<HTMLElement>('[role="option"]');
+  if (!row) throw new Error("Expected a suggestion");
+  await act(() => { row.focus(); expect(document.activeElement).toBe(row); row.click(); });
+  expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/latest");
+});

@@ -102,9 +102,12 @@ function CheckStatuses({ nav, ownerScope }: { nav: Navigation; ownerScope: strin
       return <p key={kind} class="muted" role="status">{value === "preparation"
         ? "A saved Browser packet preparation needs a check." : copy[value]}</p>;
     })}
-    {sources.some(({ kind }) => status[kind] !== "unsupported") && <Button size="sm"
-      disabled={!active || sources.some(({ kind }) => status[kind] === "loading")}
-      onClick={() => setRefresh(n => n + 1)}>Refresh check status</Button>}
+    <Button size="sm" disabled={!active || sources.some(({ kind }) => status[kind] === "loading")}
+      onClick={() => {
+        // Keep automatic reads quiet on older hosts, but let an explicit refresh discover an update.
+        unsupported.current.clear();
+        setRefresh(n => n + 1);
+      }}>Refresh check status</Button>
   </div>;
 }
 

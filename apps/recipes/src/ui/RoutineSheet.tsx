@@ -1,7 +1,7 @@
 // A6 "Edit routine": name, days and time (or an interval), time zone, when done, what it may do, next runs.
 import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, setAllowedAction, validateSchedule, validZone, zoneOffsetAt } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -38,7 +38,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [botSend, setBotSend] = useState<string[]>(() => Object.keys(routine?.botTrigger?.payload ?? {}).filter((k) => routine?.botTrigger?.payload?.[k] === `{{${k}}}`));
   const [allow, setAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
   const [values, setValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"save" | "remove" | null>(null);
+  const mutating = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Routine | undefined>(routine);
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
@@ -61,6 +62,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   }, [actions, recipe]);
 
   const save = async (andRun = false) => {
+    if (mutating.current) return;
     setError(null);
     if (!label.trim()) { setError("Give the routine a name."); return; }
     if (formError) { setError(formError); return; }
@@ -94,7 +96,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       createdAt: saved?.createdAt ?? now,
       updatedAt: now,
     };
-    setBusy(true);
+    mutating.current = true;
+    setBusy("save");
     try {
       await api.saveRoutine(r);
       setSaved(r);
@@ -102,19 +105,32 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       mini.ui.toast(`Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
       onSaved();
       onClose();
-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    } catch (e) { setError(explain(e)); } finally { mutating.current = false; setBusy(null); }
+  };
+
+  const remove = async () => {
+    if (!routine || mutating.current) return;
+    mutating.current = true;
+    setBusy("remove");
+    setError(null);
+    try {
+      await api.removeRoutine(routine.id);
+      mini.ui.toast("Routine deleted");
+      onSaved();
+      onClose();
+    } catch (e) { setError(explain(e)); } finally { mutating.current = false; setBusy(null); }
   };
 
   const last = routine?.host?.lastAt ?? routine?.history[0]?.at;
   const sub = routine ? (last ? `Last ran ${formatWhen(last, tz, Date.now(), form.timeZone)}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” on a schedule while Mini is open`;
 
   return (
-    <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={onClose} label="Routine"
+    <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={() => { if (!mutating.current) onClose(); }} label="Routine"
       footer={<>
-        {routine && <IconButton icon="trash" label="Delete routine" onClick={async () => { try { await api.removeRoutine(routine.id); mini.ui.toast("Routine deleted"); onSaved(); onClose(); } catch (e) { setError(explain(e)); } }} />}
+        {routine && <IconButton icon="trash" label={busy === "remove" ? "Deleting routine…" : "Delete routine"} onClick={remove} disabled={busy !== null} />}
         <span style={{ flex: 1 }} />
-        <Button icon="play" onClick={() => save(true)} disabled={busy}>Run now</Button>
-        <Button kind="primary" onClick={() => save(false)} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+        <Button icon="play" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>
+        <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>
       <AppTiles recipe={recipe} installed={installed} size={28} />
       <Field label="Name" value={label} onInput={setLabel} />

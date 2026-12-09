@@ -224,6 +224,27 @@ fn lasting_rules(suggested: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// The request that stops the turn Claude Code is running. It then ends the turn with a `result`.
+pub(crate) fn interrupt() -> Value {
+    json!({"type":"control_request","request_id":"interrupt","request":{"subtype":"interrupt"}})
+}
+
+/// The reply that turns down a request Claude Code makes while its turn is being stopped. A frame
+/// that asks nothing gets none.
+pub(crate) fn refusal(frame: &Value) -> Option<Value> {
+    if frame["type"] != "control_request" {
+        return None;
+    }
+    let id = &frame["request_id"];
+    let response = if frame["request"]["subtype"] == "can_use_tool" {
+        let denied = json!({"behavior":"deny","message":"The person stopped the turn."});
+        json!({"subtype":"success","request_id":id,"response":denied})
+    } else {
+        json!({"subtype":"error","request_id":id,"error":"Mini did not grant this operation."})
+    };
+    Some(json!({"type":"control_response","response":response}))
+}
+
 /// Answers a request Claude Code makes of Mini. A tool call goes to the person; anything else is
 /// refused.
 async fn answer(
@@ -306,7 +327,11 @@ pub(crate) async fn frame(
         Some("control_request") => answer(input, frame, asker).await?,
         Some("result") => {
             if frame["is_error"] == true || frame["subtype"] != "success" {
-                return Err("Claude could not complete the turn. Check sign-in and model access.");
+                // A failed turn's `result` is Claude Code's own words for why.
+                return Err(crate::agent_failure::reason(
+                    frame["result"].as_str().unwrap_or_default(),
+                )
+                .unwrap_or("Claude could not complete the turn. Check sign-in and model access."));
             }
             if heard.said.is_empty() {
                 heard.say(tx, &frame["result"]).await?;

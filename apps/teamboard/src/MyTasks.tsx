@@ -23,47 +23,43 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
 
-  const scope = useMemo(() => ({ active: false, ticket: 0, loaded: false }), [api]);
+  const scope = useMemo(() => ({ active: false, ticket: 0 }), [api]);
   useLayoutEffect(() => {
     scope.active = true;
     return () => { scope.active = false; scope.ticket++; };
   }, [scope]);
 
-  const load = useCallback(async (silent = false) => {
+  const load = useCallback(async () => {
     if (!scope.active) return;
     const ticket = ++scope.ticket;
     const current = () => scope.active && ticket === scope.ticket;
     try {
       const list = await api.orgTasks({ assignee: "me" });
       if (!current()) return;
-      scope.loaded = true;
       setTasks(list);
       setError(null);
       void publishSidebar(list, ctx);
     } catch (e) {
-      if (current() && (!silent || !scope.loaded)) {
-        setError(explain(e));
-        setTasks((t) => t ?? []);
-      }
+      if (current()) setError(explain(e));
     }
   }, [api, scope]);
 
   // a task assigned to me, moved or finished anywhere in the organisation shows up as it happens
-  const live = useLiveSync({ enabled: true, scope: { account: ctx.account, orgId: bare(ctx.org) }, onChange: () => void load(true) });
+  const live = useLiveSync({ enabled: true, scope: { account: ctx.account, orgId: bare(ctx.org) }, onChange: () => void load() });
 
   useEffect(() => {
     void load();
     whoAmI(ctx.account ?? "").then((u) => { if (scope.active) setMeId(u.id); }).catch(() => {});
     api.board({ assignee: "me" }).then((b) => { if (scope.active) setCanWrite(b.can.write); }).catch(() => {});
-    const onFocus = () => void load(true);
+    const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
-    const offVis = mini.on("visibility", (v) => { if (v) void load(true); });
+    const offVis = mini.on("visibility", (v) => { if (v) void load(); });
     return () => { window.removeEventListener("focus", onFocus); offVis(); };
   }, [load, scope]);
   // polling stays as the safety net: slower while live events flow, and idle while the panel is hidden
   useEffect(() => {
     // No timer at all while the shell has this pane parked; the resume handlers above reload once when it is shown, then the cadence resumes.
-    return mini.activeInterval(() => void load(true), live ? POLL_LIVE_MS : POLL_PLAIN_MS, { resume: "never" });
+    return mini.activeInterval(() => void load(), live ? POLL_LIVE_MS : POLL_PLAIN_MS, { resume: "never" });
   }, [load, live]);
 
   const today = dayString(new Date());
@@ -92,7 +88,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       await api.createTask({ title, assignee: userAddress(meId) });
       if (!scope.active) return;
       setText("");
-      await load(true);
+      mini.ui.toast("Task added.");
+      void load();
     } catch (e) { if (scope.active) mini.ui.toast(explain(e)); }
     finally { submission.current = false; setAdding(false); }
   };
@@ -121,8 +118,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         </div>
       )}
       <div class="panel-scroll">
-        {error && <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => void load()}>Try again</Button></div></div>}
-        {tasks === null && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
+        {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => void load()}>Try again</Button></div></div>}
+        {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
         {tasks && !error && open.length === 0 && <Empty icon="check" title="Nothing assigned to you" sub="Tasks assigned to you on any board in this organisation show up here." />}
         {groups.map((g) => (
           <div key={g.key}>

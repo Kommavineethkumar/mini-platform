@@ -44,6 +44,7 @@ mod logs_api;
 pub mod mcp_client;
 pub mod metrics;
 mod acp_registration;
+mod agent_failure; // why a local agent failed, read from what it says
 mod agent_autoreg; // detected agents and env keys become providers by themselves
 pub mod agent_detect; // coding-agent CLIs installed here and whether they look signed in
 mod acp_registry;

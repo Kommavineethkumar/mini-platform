@@ -2601,7 +2601,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       return {
         type: "tool_result",
         toolUseId: tu.id,
-        content: `Denied (${code ?? "denied"}): ${step.error}${hint} Do not retry ${action.id}; continue without it or tell the person what you could not do.`,
+        // A person's "no" is about this ask. It binds the model until they say otherwise, so a later message that asks for it again is a new ask.
+        content: code === "request_denied"
+          ? `Denied (request_denied): ${step.error} Do not retry ${action.id} on your own; continue without it or tell the person what you could not do. If the person later asks for it again, call it again and they will be asked again.`
+          : `Denied (${code ?? "denied"}): ${step.error}${hint} Do not retry ${action.id}; continue without it or tell the person what you could not do.`,
         isError: true,
       };
     }

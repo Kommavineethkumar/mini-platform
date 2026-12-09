@@ -328,8 +328,12 @@ it("checks capability read-only and distinguishes no advertisement from an unver
   await vi.waitFor(() => expect(observation()).toContain("couldn’t confirm"));
   let release!: (value: unknown) => void;
   late = new Promise(resolve => { release = resolve; });
-  await act(async () => { button("Check connected Portal").click(); });
+  const probeCount = () => fx.request.mock.calls.filter(([, , route]) => route === "/me").length;
+  const previous = probeCount();
+  const probe = button("Check connected Portal");
+  await act(async () => { probe.click(); probe.click(); });
   await vi.waitFor(() => expect(observation()).toContain("Checking"));
+  expect(probeCount() - previous).toBe(1);
   await act(async () => {
     setAccount("other-portal");
     for (const fn of fx.contextListeners) fn();
@@ -339,6 +343,10 @@ it("checks capability read-only and distinguishes no advertisement from an unver
       researchPacketRevisions: true });
   });
   expect(observation()).toBeUndefined();
+  late = undefined; offline = false; scope = "fixture-ws";
+  await act(() => button("Check connected Portal").click());
+  await vi.waitFor(() => expect(observation()).toContain("did not advertise"));
+  expect(probeCount() - previous).toBe(2);
   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   expect(root.querySelector<HTMLSelectElement>('[aria-label="Required Portal workflow"]')?.value).toBe("");
 });

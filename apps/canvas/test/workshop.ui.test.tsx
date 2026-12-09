@@ -359,6 +359,32 @@ it("pages earlier drafts on request without loading current-session or other-aut
   expect(texts()).toHaveLength(12);
 });
 
+it("can retry an unavailable earlier workshop draft page without writing or exposing a teammate's draft", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const scope = b.room.scope.key;
+  const key = draftKey("000000000000", scope, ben.id);
+  const other = draftKey("000000000000", scope, asha.id);
+  await b.kv.set(key, [{ id: "mine", text: "Ben's earlier idea", at: 1 }]);
+  await b.kv.set(other, [{ id: "theirs", text: "Asha's private idea", at: 1 }]);
+  const list = vi.spyOn(b.kv, "list").mockRejectedValueOnce(new Error("Fixture read temporarily unavailable"));
+  const read = vi.spyOn(b.kv, "get");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  await b.click("View earlier drafts");
+  expect(b.text()).toContain("Mini could not read your earlier drafts on this device.");
+  expect(b.text()).not.toContain("No earlier drafts on this page.");
+  await b.click("Retry earlier drafts");
+  const texts = [...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value);
+  expect(texts).toEqual(["Ben's earlier idea"]);
+  expect(b.text()).not.toContain("could not read");
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls.map(([id]) => id)).not.toContain(other);
+  expect(swap).not.toHaveBeenCalled();
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+  expect(a.text()).not.toContain("Ben's earlier idea");
+});
+
 it("discards only the confirmed earlier local idea and leaves the shared workshop intact", async () => {
   const net = relay();
   const { a, b } = await startWorkshop(net);
@@ -374,10 +400,13 @@ it("discards only the confirmed earlier local idea and leaves the shared worksho
   await b.click("View earlier drafts");
   expect(b.button("Discard saved idea 3")).toBeNull();
   await b.click("Discard saved idea 1");
-  await b.click("Cancel discard");
-  expect(await b.kv.get(key)).toEqual([first, sibling, waiting]);
-  await b.click("Discard saved idea 1");
   const swap = vi.spyOn(b.kv, "compareExchange");
+  const cancel = must(b.button("Cancel discard"), "cancel discard");
+  const stale = must(b.button("Discard local copy"), "stale discard confirmation");
+  await act(() => { cancel.click(); stale.click(); });
+  expect(await b.kv.get(key)).toEqual([first, sibling, waiting]);
+  expect(swap).not.toHaveBeenCalled();
+  await b.click("Discard saved idea 1");
   const confirm = must(b.button("Discard local copy"), "discard confirmation");
   await act(async () => { confirm.click(); confirm.click(); });
   await vi.waitFor(() => expect([...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value)).toEqual([sibling.text, waiting.text]));
@@ -1293,6 +1322,42 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Protect this draft", "Choose the checklist"]);
   });
 
+  it("does not publish an older draft when the facilitator edits during the Portal check", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let confirm!: () => void;
+    const held = new Promise<void>((resolve) => { confirm = resolve; });
+    let checks = 0;
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "GET" && path === "/me") {
+        if (++checks === 1) await held;
+        return { user: asha, workshopPublication: 1 } as T;
+      }
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    const follow = 'input[aria-label="Follow-up 1 title"]';
+    await a.type(follow, "Earlier follow-up");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    expect(checks).toBe(1);
+    await a.type(follow, "Revised follow-up");
+    confirm();
+    await tick(40);
+    expect(board.tasks).toEqual([]);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect(a.text()).toContain("The decision draft changed");
+    expect(a.host.querySelector<HTMLInputElement>(follow)?.value).toBe("Revised follow-up");
+
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
+  });
+
   it("recovers the complete publication after a lost reply, without adding tasks", async () => {
     const net = relay();
     const board = fakeBoard(true);
@@ -1340,6 +1405,11 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   const url = loopback(portalUrl);
   const transition = process.env.MINI_P89_OLDER_PORTAL ? loopback(process.env.MINI_P89_OLDER_PORTAL) : undefined;
   let upstream = url;
+  const editDuringCheck = process.env.MINI_P375_EDIT_DURING_CHECK === "1";
+  let reached = false;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const followTitle = editDuringCheck ? "Write the revised checklist" : "Write the checklist";
   const { MINI_P44_FACILITATOR: facilitator, MINI_P44_REVIEWER: reviewer, MINI_P44_WORKSPACE: workspace } = process.env;
   if (!facilitator || !reviewer || !workspace) throw new Error("Missing workshop fixture identity.");
   async function call<T>(token: string, method: string, path: string, body?: unknown, endpoint = url): Promise<T> {
@@ -1378,6 +1448,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown) => {
     if (method === "GET" && path === "/me") {
       const me = await call<T & { workshopPublication?: number }>(facilitator, method, path, body, upstream);
+      if (editDuringCheck && !reached) { reached = true; await held; }
       if (transition && switchAfterDiscovery) {
         expect(me.workshopPublication).toBe(1);
         switchAfterDiscovery = false;
@@ -1415,6 +1486,18 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   await a.choose('select[aria-label="Follow-up 1 owner"]', bPerson.id);
   expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toHaveLength(0);
   await a.click("Publish decision and tasks");
+  if (editDuringCheck) {
+    try {
+      await vi.waitFor(() => expect(reached).toBe(true));
+      await a.type('input[aria-label="Follow-up 1 title"]', followTitle);
+    } finally { release(); }
+    await vi.waitFor(() => expect(a.text()).toContain("The decision draft changed"));
+    expect(sent).toHaveLength(0);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+    expect(a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]')?.value).toBe(followTitle);
+    await a.click("Publish decision and tasks");
+  }
   if (process.env.MINI_P89_EXPECT_OLD === "1") {
     await vi.waitFor(() => expect(a.text()).toContain("Update this Portal"));
     expect(sent).toEqual([]);
@@ -1453,7 +1536,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     expect(sent[1]).toEqual(sent[0]);
     const { tasks } = await call<{ tasks: { id: string; title: string; notes: string; assignee: string }[] }>(reviewer, "GET", boardPath);
     expect(tasks).toHaveLength(2);
-    const follow = must(tasks.find(task => task.title === "Write the checklist"), "match");
+    const follow = must(tasks.find(task => task.title === followTitle), "match");
     const decision = must(tasks.find(task => task.title === "Keep the checklist"), "match");
     expect(follow.assignee).toBe(`user:${bPerson.id}`);
     expect(decision.notes).toContain(`(task ${follow.id})`);
@@ -1478,7 +1561,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   expect(await call(reviewer, "GET", boardPath)).toEqual(previous);
   const { tasks } = await call<{ tasks: { id: string; title: string; notes: string; assignee: string }[] }>(reviewer, "GET", boardPath);
   expect(tasks).toHaveLength(2);
-  const follow = must(tasks.find(task => task.title === "Write the checklist"), "match");
+  const follow = must(tasks.find(task => task.title === followTitle), "match");
   const decision = must(tasks.find(task => task.title === "Keep the checklist"), "match");
   expect(follow.assignee).toBe(`user:${bPerson.id}`);
   expect(decision.notes).toContain(`(task ${follow.id})`);
@@ -1597,4 +1680,43 @@ it("does not carry a pending workshop start or its refusal to another workspace"
     await vi.waitFor(() => expect(sessionIn(newNet)?.title).toBe(newTitle));
     expect(newNet.room(WORKSHOP_ROOM).log).toHaveLength(1);
   } finally { oldRoom.resume(); }
+});
+
+it.each([false, true])("keeps unavailable workshop drafts until deliberate recovery (voting: %s)", async voting => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const id = must(sessionIn(net), "session").id;
+  const key = draftKey(id, b.room.scope.key, ben.id);
+  await b.kv.set(key, [{ id: "abcdefg12345", text: "Saved private idea", at: 1 }]);
+  const get = b.kv.get.bind(b.kv);
+  let refuse = true;
+  const reads: string[] = [];
+  vi.spyOn(b.kv, "get").mockImplementation(async keyToRead => {
+    reads.push(keyToRead);
+    if (keyToRead === key && refuse) throw new Error("fixture read unavailable");
+    return get(keyToRead);
+  });
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const writes = net.room(WORKSHOP_ROOM).log.length;
+  await act(() => render(null, b.host));
+  const reopened = await mountWorkshop(b.room, b.kv, ben);
+  expect(reopened.text()).toContain("Your drafts could not be read");
+  expect(reopened.button("Add idea")).toBeNull();
+  expect(reopened.text()).not.toContain("Saved private idea");
+  if (voting) {
+    await a.click("Open review and vote");
+    expect(a.ideas()).not.toContain("Saved private idea");
+    refuse = false;
+    await reopened.click("Retry loading and sharing drafts");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["Saved private idea"]));
+    return;
+  }
+  refuse = false;
+  await reopened.click("Retry loading drafts");
+  await vi.waitFor(() => expect(reopened.text()).toContain("Saved private idea"));
+  expect(reopened.button("Add idea")).not.toBeNull();
+  expect(reads).toEqual([key, key]);
+  expect(swap).not.toHaveBeenCalled();
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+  expect(a.text()).not.toContain("Saved private idea");
 });

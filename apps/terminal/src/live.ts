@@ -35,7 +35,7 @@ export interface LiveHooks {
   /** A link was activated (Cmd/Ctrl-click). */
   onLink(uri: string): void;
   onRenderer?(kind: RendererKind, reason: string): void;
-  onFindResults?(index: number, count: number): void;
+  onFindResults?(index: number, count: number, id: string): void;
   /** Open the command history picker. */
   onHistory?(): void;
   /** A line was typed and submitted at this session's prompt (never from a full-screen program or an echo-off prompt). */
@@ -682,7 +682,7 @@ export class LiveSession {
         if (this.search) return this.search;
         const addon = new SearchAddon({ highlightLimit: 2000 });
         this.term.loadAddon(addon);
-        const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount));
+        const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount, this.id));
         this.offs.push(() => res.dispose());
         this.search = addon;
         return addon;

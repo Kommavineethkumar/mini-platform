@@ -1,0 +1,126 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { BUNDLE_FORMAT, BUNDLE_VERSION } from "./projectmove";
+import { ImportProjectDialog } from "./sections/ProjectMove";
+
+const mock = vi.hoisted(() => ({ members: vi.fn(async () => []), importProject: vi.fn() }));
+vi.mock("./portal", async original => ({ ...(await original<object>()), ...mock }));
+const root = document.body.appendChild(document.createElement("div"));
+const workspaces = [{ id: "target-ws", name: "Destination" }, { id: "neighbor-ws", name: "Other destination" }];
+const bundle = (name: string, identities: unknown[] = []) => JSON.stringify({
+  manifest: { format: BUNDLE_FORMAT, version: BUNDLE_VERSION, exportId: `pex-${name}`, createdAt: 1, createdBy: "fixture",
+    source: { orgId: "org", workspaceId: "source", projectId: name, projectName: name },
+    payloadSha256: "ab", counts: { tasks: 0 }, identities, excluded: [], unavailableLinks: 0 },
+  payload: {},
+});
+const button = (name: string) => [...document.querySelectorAll("button")].find(el => el.textContent?.trim() === name);
+const mount = (onClose = () => {}) => act(() => { render(<ImportProjectDialog org="target-org" workspaces={workspaces} onClose={onClose} />, root); });
+const chooseFile = (read: () => Promise<string>) => {
+  const input = document.querySelector<HTMLInputElement>("#pm-bundle")!;
+  const file = new File([""], "fixture.miniproject.json");
+  Object.defineProperty(file, "text", { value: read });
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+};
+const pick = (read: () => Promise<string>) => act(() => chooseFile(read));
+
+afterEach(() => { render(null, root); mock.importProject.mockReset(); });
+
+it.each(["late success", "late failure"])("keeps the newest chosen project file after %s", async scenario => {
+  await mount();
+  let resolve!: (text: string) => void;
+  let reject!: (error: Error) => void;
+  const first = new Promise<string>((ok, no) => { resolve = ok; reject = no; });
+  await pick(() => first);
+  await pick(async () => bundle("Current project"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("From: Current project"));
+  await act(async () => {
+    if (scenario === "late success") resolve(bundle("Old project"));
+    else reject(new Error("Unrelated old file error"));
+  });
+  expect(document.body.textContent).toContain("From: Current project");
+  expect(document.body.textContent).not.toContain("From: Old project");
+  expect(document.body.textContent).not.toContain("Unrelated old file error");
+  expect(button("Import")?.disabled).toBe(false);
+  expect(mock.importProject).not.toHaveBeenCalled();
+});
+
+it("reports when the chosen file could not be read, without offering Import", async () => {
+  await mount();
+  let fail!: (error: Error) => void;
+  const unreadable = new Promise<string>((_, no) => { fail = no; });
+  await pick(() => unreadable);
+  expect(document.body.textContent).toContain("Reading the selected project file");
+  expect(button("Import")?.disabled).toBe(true);
+  await act(() => { fail(new Error("fixture I/O failure")); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Could not read the selected project file."));
+  expect(button("Import")?.disabled).toBe(true);
+  expect(mock.importProject).not.toHaveBeenCalled();
+  await pick(async () => bundle("Retried project"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("From: Retried project"));
+  expect(document.body.textContent).not.toContain("Could not read");
+  expect(button("Import")?.disabled).toBe(false);
+  expect(mock.importProject).not.toHaveBeenCalled();
+});
+
+it("submits the reviewed import once and preserves its terms until Portal replies", async () => {
+  const close = vi.fn();
+  await mount(close);
+  const identities = [{ sourceUserId: "source-member", name: "Fixture teammate", usedAs: ["assignee"] }];
+  await pick(async () => bundle("Reviewed project", identities));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("From: Reviewed project"));
+  const file = document.querySelector<HTMLInputElement>("#pm-bundle")!;
+  const [destination, identity] = [...document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select')];
+  const field = document.querySelector<HTMLInputElement>('[role="dialog"] input:not([type="file"])')!;
+  expect(destination?.value).toBe("target-ws");
+  await act(() => {
+    identity!.value = "-";
+    identity!.dispatchEvent(new Event("change", { bubbles: true }));
+    field.value = "Reviewed name";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  let fail!: (error: Error) => void;
+  mock.importProject.mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+  const send = button("Import")!;
+  const cancel = button("Cancel")!;
+  await act(() => { send.click(); send.click(); cancel.click(); });
+  expect(mock.importProject).toHaveBeenCalledExactlyOnceWith("target-ws", {
+    bundle: JSON.parse(bundle("Reviewed project", identities)), identityMap: { "source-member": null }, name: "Reviewed name",
+  });
+  expect(close).not.toHaveBeenCalled();
+  expect(cancel.disabled).toBe(true);
+  expect(file.disabled).toBe(true);
+  expect(destination?.disabled).toBe(true);
+  expect(identity?.disabled).toBe(true);
+  expect(field.disabled).toBe(true);
+  const read = vi.fn(async () => bundle("Wrong project"));
+  await pick(read);
+  expect(read).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("From: Reviewed project");
+
+  await act(() => { fail(new Error("Fixture refused import")); });
+  await vi.waitFor(() => expect(button("Import")?.disabled).toBe(false));
+  expect(field.value).toBe("Reviewed name");
+  expect(destination?.value).toBe("target-ws");
+  expect(identity?.value).toBe("-");
+  expect(mock.importProject).toHaveBeenCalledTimes(1);
+  expect(file.disabled).toBe(false);
+  expect(cancel.disabled).toBe(false);
+});
+
+it("does not import a superseded project file even before the new selection renders", async () => {
+  await mount();
+  await pick(async () => bundle("Previously reviewed file"));
+  await vi.waitFor(() => expect(button("Import")?.disabled).toBe(false));
+  let finish!: (text: string) => void;
+  const next = new Promise<string>(resolve => { finish = resolve; });
+  const oldImport = button("Import")!;
+  await act(() => { chooseFile(() => next); oldImport.click(); });
+  expect(mock.importProject).not.toHaveBeenCalled();
+  await act(() => { finish(bundle("Newly selected file")); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("From: Newly selected file"));
+  expect(button("Import")?.disabled).toBe(false);
+  expect(mock.importProject).not.toHaveBeenCalled();
+});

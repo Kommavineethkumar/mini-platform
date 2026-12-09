@@ -25,7 +25,7 @@ const commits: Commit[] = [
 ];
 
 function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
-  const c = { mini: { settings }, closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
+  const c = { mini: { settings }, editMemory: vi.fn<(id: string, text: string) => Promise<boolean>>(), addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
   const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
   return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
 }
@@ -45,6 +45,90 @@ describe("the Memory sheet's Files and History tabs", () => {
   const click = (el: Element | null | undefined) => act(() => (el as HTMLElement).click());
   const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
   const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.trim() === name);
+
+  it("drops the pending private Memory export after the sheet is closed", async () => {
+    const { c, ui } = make();
+    let finish!: (text: string) => void;
+    c.exportMemory.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      await show(ui);
+      await click(button("Export"));
+      expect(c.exportMemory).toHaveBeenCalledExactlyOnceWith("markdown");
+      await show(null);
+      await act(async () => { finish("Synthetic private memory, not a real record"); });
+      expect(download).not.toHaveBeenCalled();
+    } finally { download.mockRestore(); }
+  });
+
+  it("allows only one Memory format in flight and a deliberate retry after refusal", async () => {
+    const { c, ui } = make();
+    let refuse!: (error: Error) => void;
+    c.exportMemory.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }))
+      .mockResolvedValueOnce('{"fixture":true}');
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      await show(ui);
+      await act(() => { button("Export")!.click(); button("JSON")!.click(); });
+      expect(c.exportMemory).toHaveBeenCalledExactlyOnceWith("markdown");
+      expect(button("JSON")?.disabled).toBe(true);
+      await act(async () => { refuse(new Error("Fixture temporarily unavailable")); });
+      expect(root.textContent).toContain("Could not export memory");
+      expect(download).not.toHaveBeenCalled();
+      await click(button("JSON"));
+      expect(c.exportMemory.mock.calls).toEqual([["markdown"], ["json"]]);
+      expect(download).toHaveBeenCalledTimes(1);
+    } finally { download.mockRestore(); }
+  });
+
+  it("adds one reviewed Memory note and does not clear later typing on confirmation", async () => {
+    const { c, ui } = make();
+    let finish!: (ok: boolean) => void;
+    c.addMemory.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    await show(ui);
+    const field = root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]')!;
+    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("First synthetic preference");
+    try {
+      await act(() => {
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        button("Add")!.click();
+      });
+      expect(c.addMemory).toHaveBeenCalledExactlyOnceWith("First synthetic preference", { type: "fact", scope: "workspace" });
+      await type("New private draft");
+      await act(async () => { finish(true); });
+      expect(field.value).toBe("New private draft");
+      expect(button("Add")?.disabled).toBe(false);
+    } finally { await act(async () => { finish?.(false); }); }
+  });
+
+  it("saves one existing Memory edit and keeps newer text in that editor", async () => {
+    const item = { id: "fixture", text: "Original synthetic note", type: "fact", scope: "workspace", status: "active",
+      author: "person", importance: 0.5, uses: 0, createdAt: T0, updatedAt: T0, source: { kind: "run" }, origin: {} };
+    const { c, ui } = make({}, { items: [item] } as unknown as Partial<UiState["memory"]>);
+    let finish!: (ok: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { finish = resolve; });
+    c.editMemory.mockReturnValueOnce(pending).mockResolvedValueOnce(true);
+    await show(ui);
+    await click(root.querySelector('button[aria-label="Edit: Original synthetic note"]'));
+    const field = root.querySelector<HTMLInputElement>(".mem-item input")!;
+    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("Reviewed replacement");
+    try {
+      await act(() => {
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        button("Save")!.click();
+      });
+      expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("fixture", "Reviewed replacement");
+      expect(button("Cancel")?.disabled).toBe(true);
+      await type("Newer revision still private");
+      await act(async () => { finish(true); });
+      expect(root.querySelector(".mem-item input")).toBe(field);
+      expect(field.value).toBe("Newer revision still private");
+      await click(button("Save"));
+      expect(c.editMemory.mock.calls).toEqual([["fixture", "Reviewed replacement"], ["fixture", "Newer revision still private"]]);
+    } finally { await act(async () => { finish(false); }); }
+  });
 
   it("marks a note the tidy pass wrote as Tidied, and no other", async () => {
     const note = (id: string, text: string, author: string) => ({

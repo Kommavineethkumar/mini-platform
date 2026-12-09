@@ -54,7 +54,7 @@ describe.skipIf(!enabled)("live harness gate", () => {
         skipped.push({ scenario: scenario.id, reason: `token budget ${budget} exhausted` });
         ctx.skip();
       }
-      const outcome = await runGate(scenario, source, { limits, model, tokenBudget: Math.min(remaining, limits.tokenBudget) });
+      const outcome = await runGate(scenario, source, { live: true, limits, model, tokenBudget: Math.min(remaining, limits.tokenBudget) });
       outcomes.push(outcome);
       spent += outcome.tokens;
       expect(outcome.checks.filter(c => !c.ok), outcome.error ?? "").toEqual([]);

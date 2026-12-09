@@ -42,17 +42,24 @@ const explain = (e: unknown): string => (e instanceof Error ? e.message : String
 
 export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, onSave, onDelete, onClose }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
+  const currentDraft = useRef(initial);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const writing = useRef(false);
+  const composing = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const reviewingDeletion = useRef(false);
+  const focusedReview = useRef(false);
+  const setDeleteReview = (open: boolean) => {
+    reviewingDeletion.current = open;
+    setConfirming(open);
+  };
   useLayoutEffect(() => {
-    const wasReviewing = reviewingDeletion.current;
-    reviewingDeletion.current = confirming;
+    const wasReviewing = focusedReview.current;
+    focusedReview.current = confirming;
     if (confirming) keep.current?.focus({ preventScroll: true });
     else if (wasReviewing) form.current?.querySelector("input")?.focus({ preventScroll: true });
   }, [confirming]);
@@ -60,11 +67,13 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const patch = (p: Partial<Draft>) => {
     if (writing.current) return;
-    setDraft((d) => ({ ...d, ...p })); setFailure(null);
+    const next = { ...currentDraft.current, ...p };
+    currentDraft.current = next;
+    setDraft(next); setFailure(null);
   };
   const dismiss = () => {
     if (writing.current) return;
-    if (reviewingDeletion.current) setConfirming(false);
+    if (reviewingDeletion.current) setDeleteReview(false);
     else onClose();
   };
 
@@ -94,7 +103,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
         setFailure(e instanceof CollabConflictError
           ? "Someone else changed this event. Look at it again before trying again."
           : `${explain(e)} Check the schedule before trying again.`);
-        setConfirming(false);
+        setDeleteReview(false);
       }
     } finally {
       writing.current = false;
@@ -102,12 +111,14 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
   const save = () => {
-    if (confirming) return;
+    if (reviewingDeletion.current) return;
     setTried(true);
-    if (value && !problem) void submit("save", () => onSave(value, draft.visibility));
+    const exact = currentDraft.current;
+    const event = eventOf(exact, host, known, base);
+    if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
   };
   const remove = (which: "one" | "all") => {
-    if (onDelete) void submit("delete", () => onDelete(which));
+    if (reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
@@ -132,7 +143,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           </>
         ) : (
           <>
-            {onDelete && <Button kind="ghost" icon="trash" onClick={() => setConfirming(true)} disabled={busy !== null}>Delete</Button>}
+            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (!writing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
@@ -140,11 +151,22 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
         )
       }
     >
-      <form ref={form} class="event-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form ref={form} class="event-form"
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
+        onKeyDown={(e) => {
+          if (e.defaultPrevented || e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
+          if (!(e.target instanceof HTMLInputElement)) return;
+          if (e.repeat || e.target.name === "schedule-title") {
+            e.preventDefault();
+            if (!e.repeat) save();
+          }
+        }}
+        onSubmit={(e) => { e.preventDefault(); if (!composing.current) save(); }}>
         <fieldset disabled={confirming || busy !== null} style={{ display: "contents" }}>
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
-          <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} onEnter={() => void save()} />
+          <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />
           <div class="kind-row">
             <span class="lbl" id="schedule-kind">Kind</span>
             {readOnly

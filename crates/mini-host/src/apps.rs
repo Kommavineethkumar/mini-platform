@@ -1561,13 +1561,55 @@ fn remove_dir_if_unused(state: &HostState, dir: &Path) {
     }
 }
 
+fn uninstall_review_key(state: &HostState, app: &InstalledApp, revision: u64, context_revision: u64, purge: bool) -> String {
+    sha256_hex(json!([
+        "uninstall-review-v1", state.shell_token, revision, context_revision, app.id, app.scope,
+        app.version, app.source, app.sha256, app.installed_at, purge
+    ]).to_string().as_bytes())
+}
+
+/// The review is local to this Host session. Inventory or workspace changes require a fresh review,
+/// including an identical reinstall with the same file hash and timestamp.
+pub(crate) fn uninstall_review(state: &HostState, shown: &InstalledApp) -> MiniResult<Option<Value>> {
+    let lock = app_lock(&shown.id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let revision = state.store.app_revision();
+    let context_revision = state.store.active_revision();
+    let Some(app) = state.store.app_get(&shown.id, &shown.scope)? else { return Ok(None) };
+    let keep = uninstall_review_key(state, &app, revision, context_revision, false);
+    if shown.required || app.required || keep != uninstall_review_key(state, shown, revision, context_revision, false) {
+        return Ok(None);
+    }
+    Ok(Some(json!({
+        "keep": keep,
+        "purge": uninstall_review_key(state, &app, revision, context_revision, true)
+    })))
+}
+
 /// Returns how many of the app's terminals were still running after the final sweep (0 normally).
 /// Blocks while it waits for the app's terminals to exit: call it off the async runtime.
 pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<usize> {
+    uninstall_inner(state, id, scope, purge, None)
+}
+
+pub(crate) fn uninstall_reviewed(state: &HostState, id: &str, scope: &Scope, purge: bool, review: &str) -> MiniResult<usize> {
+    uninstall_inner(state, id, scope, purge, Some(review))
+}
+
+fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, review: Option<&str>) -> MiniResult<usize> {
     // A second uninstall of the same app waits here, then finds it gone.
     let lock = app_lock(id);
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
+    if let Some(review) = review {
+        if app.required {
+            return Err(MiniError::forbidden("Your organisation requires this app."));
+        }
+        let expected = uninstall_review_key(state, &app, state.store.app_revision(), state.store.active_revision(), purge);
+        if review != expected {
+            return Err(MiniError::new(ErrorCode::Conflict, "The reviewed install changed. Open its settings and review removal again."));
+        }
+    }
     // Removing the data while a migration moves it is refused before anything is stopped or removed (fix round 2,
     // item 5). Every migration starts under this app's lock, which is held here, so none can begin after this check.
     if purge {
@@ -1839,6 +1881,8 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     }
     check_host_range(&manifest, env!("CARGO_PKG_VERSION"))?;
     check_action_ids(state, &manifest)?;
+    let lock = app_lock(&manifest.id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let scope = Scope { kind: ScopeKind::User, id: None };
     state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
     for c in &manifest.capabilities {

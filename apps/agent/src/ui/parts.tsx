@@ -12,6 +12,7 @@ import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openInEditor, openModelSettings, openRun } from "./common";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
+import { ChatAnswerShare } from "./ChatAnswerShare";
 import { DiffView } from "./DiffView";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
@@ -548,6 +549,7 @@ function runActions(run: Run, c: Controller) {
 
 /** What the thread can do with a run's plan and review, and with the run itself. Each is optional: without it, nothing is offered. */
 export interface RunHooks {
+  shareAnswer?: boolean;
   onApprovePlan?: (run: Run, mode?: Mode) => void;
   onRevisePlan?: (run: Run, feedback: string) => void;
   onApplyFix?: (run: Run, prompt: string) => void;
@@ -591,7 +593,7 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
   return run ? <RunBody run={run} c={c} {...rest} /> : null;
 }
 
-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -654,6 +656,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       )}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
+          {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
           {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
         </div>

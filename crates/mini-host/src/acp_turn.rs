@@ -8,6 +8,7 @@
 use crate::acp_registration::proc_guard::{self, HostKey, ProbeGroup};
 use crate::acp_registration::{rpc, Protocol, Registration};
 use crate::acp_session::{Place, Sessions};
+use crate::agent_failure::{self, Tail};
 use mini_contract::{BoxFuture, LocalTurn};
 use serde_json::{json, Value};
 use std::{collections::HashMap, future::Future, path::Path, sync::Arc, time::Duration};
@@ -24,8 +25,8 @@ type TurnResult = Result<Value, &'static str>;
 const TURN_LIMIT: Duration = Duration::from_secs(180);
 /// The most choices of an agent's permission request that the person is shown.
 const PERMISSION_CHOICES: usize = 8;
-/// How long a stopped ACP agent gets to stop its own work before its process is ended.
-const STOP_GRACE: Duration = Duration::from_secs(2);
+/// How long a stopped agent gets to say its turn has ended before its process is ended.
+const STOP_CONFIRM: Duration = Duration::from_secs(10);
 /// The request id of an ACP session's first `session/prompt`, after the ids that open the session.
 const FIRST_PROMPT: u64 = 4;
 /// The most a runtime may write in one turn.
@@ -210,17 +211,28 @@ pub(crate) async fn reject_request(
     input: &mut ChildStdin,
     frame: &Value,
 ) -> Result<(), &'static str> {
-    let method = frame["method"].as_str();
-    let id = &frame["id"];
-    if id.is_null() || method.is_none() {
-        return Ok(());
+    match refusal(frame) {
+        Some(reply) => send(input, reply).await,
+        None => Ok(()),
     }
-    let reply = if method.is_some_and(|name| name.ends_with("/requestApproval")) {
+}
+
+/// The reply that turns down the agent's request in `frame`. A notification gets none.
+pub(crate) fn refusal(frame: &Value) -> Option<Value> {
+    let method = frame["method"].as_str()?;
+    let id = &frame["id"];
+    if id.is_null() {
+        return None;
+    }
+    Some(if method == "item/permissions/requestApproval" {
+        // Codex asks for wider permissions with a request of its own shape: granting none, for this
+        // turn only, is its refusal. A `decision` here is not an answer Codex can read.
+        json!({"id":id,"result":{"permissions":{},"scope":"turn"}})
+    } else if method.ends_with("/requestApproval") {
         json!({"id":id,"result":{"decision":"decline"}})
     } else {
         json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Mini does not provide this host method."}})
-    };
-    send(input, reply).await
+    })
 }
 
 /// Runs `turn` in the registered agent `account`. An ACP agent is kept in `kept` for the next turn of
@@ -376,9 +388,10 @@ fn start(
     protocol: Protocol,
     cwd: &Path,
     model: &str,
-) -> Result<(Child, ProbeGroup, ChildStdin, Output), &'static str> {
+) -> Result<(Child, ProbeGroup, ChildStdin, Output, Tail), &'static str> {
     let mut command = registration.command();
-    command.current_dir(cwd);
+    // Read to its end by `Tail`, so a talkative agent never fills the pipe and stalls.
+    command.current_dir(cwd).stderr(std::process::Stdio::piped());
     // The agent leads its own process group, so the tools and helpers it starts end with it.
     proc_guard::lead_group(&mut command);
     match protocol {
@@ -395,12 +408,14 @@ fn start(
         .spawn()
         .map_err(|_| "Could not start the registered runtime. Check its executable and profile.")?;
     let group = proc_guard::track(child.id());
+    let stderr = Tail::drain(&mut child);
     let input = child.stdin.take().ok_or("Could not open runtime input.")?;
     let stdout = child
         .stdout
         .take()
         .ok_or("Could not open runtime output.")?;
-    Ok((child, group, input, BufReader::new(stdout).take(OUTPUT_LIMIT)))
+    let output = BufReader::new(stdout).take(OUTPUT_LIMIT);
+    Ok((child, group, input, output, stderr))
 }
 
 /// A started agent with one open conversation. Its process group and working directory end with it.
@@ -410,6 +425,13 @@ pub(crate) struct Session {
     _group: ProbeGroup,
     input: ChildStdin,
     output: Output,
+    /// What the agent wrote last on stderr, for the reason it failed.
+    stderr: Tail,
+    /// The id Codex gave the turn now running, which is what stopping it takes.
+    running: Option<String>,
+    /// The agent's reply so far in a turn it confirmed was stopped. `None` when the last turn
+    /// was not stopped, or the agent did not confirm it.
+    interrupted: Option<String>,
     _workdir: TempDir,
     protocol: Protocol,
     /// The ACP session or Codex thread the turns belong to. Empty for Claude Code and Pi, which hold
@@ -514,26 +536,33 @@ impl Session {
         let protocol = registration.protocol();
         let workdir = workdir()?;
         let cwd = workdir.path();
-        let (child, group, mut input, mut output) = start(registration, protocol, cwd, model)?;
-        let id = match protocol {
-            Protocol::Acp => acp_open(&mut input, &mut output, cwd, model).await?,
+        let (mut child, group, mut input, mut output, mut stderr) =
+            start(registration, protocol, cwd, model)?;
+        let opened = match protocol {
+            Protocol::Acp => acp_open(&mut input, &mut output, cwd, model).await,
             Protocol::Codex => {
-                crate::codex_runtime::open(&mut input, &mut output, cwd, model).await?
+                crate::codex_runtime::open(&mut input, &mut output, cwd, model).await
             }
-            Protocol::Claude => {
-                crate::claude_runtime::open(&mut input, &mut output).await?;
-                String::new()
-            }
-            Protocol::Pi => {
-                crate::pi_runtime::open(&mut input, &mut output, model).await?;
-                String::new()
-            }
+            Protocol::Claude => crate::claude_runtime::open(&mut input, &mut output)
+                .await
+                .map(|()| String::new()),
+            Protocol::Pi => crate::pi_runtime::open(&mut input, &mut output, model)
+                .await
+                .map(|()| String::new()),
+        };
+        let id = match opened {
+            Ok(id) => id,
+            // An agent that cannot start (signed out, a CLI too old for these options) exits here.
+            Err(error) => return Err(stderr.why(&mut child, error).await),
         };
         Ok(Self {
             child,
             _group: group,
             input,
             output,
+            stderr,
+            running: None,
+            interrupted: None,
             _workdir: workdir,
             protocol,
             id,
@@ -545,6 +574,14 @@ impl Session {
     /// Whether the agent's process is still there.
     pub(crate) fn running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// The reason to give for a turn that failed with `error`. A stopped turn did not fail.
+    async fn why(&mut self, error: &'static str) -> &'static str {
+        if error == STOPPED {
+            return error;
+        }
+        self.stderr.why(&mut self.child, error).await
     }
 
     /// Sends the agent `text` as the conversation's next prompt.
@@ -573,15 +610,20 @@ impl Session {
         asker: &Asker<'_>,
     ) -> Result<(Value, String), &'static str> {
         let mut heard = Heard::default();
+        self.running = None;
+        self.interrupted = None;
         loop {
             let frame = tokio::select! {
                 frame = read(&mut self.output) => frame?,
-                _ = tx.closed() => return Err(self.wind_down().await),
+                _ = tx.closed() => return Err(self.wind_down(heard.said).await),
             };
+            if self.protocol == Protocol::Codex && self.running.is_none() {
+                self.running = crate::codex_runtime::started(&frame, self.prompt);
+            }
             match self.frame(&frame, tx, asker, &mut heard).await {
                 Ok(Some(done)) => return Ok((done, heard.said)),
                 // Whatever the frame came to, a stopped turn has nobody left to pass it on to.
-                _ if tx.is_closed() => return Err(self.wind_down().await),
+                _ if tx.is_closed() => return Err(self.wind_down(heard.said).await),
                 Ok(None) => {}
                 Err(error) => return Err(error),
             }
@@ -618,9 +660,10 @@ impl Session {
         heard: &mut Heard,
     ) -> Result<Option<Value>, &'static str> {
         if frame["id"] == self.prompt && frame.get("method").is_none() {
-            let stop = frame["result"]["stopReason"]
-                .as_str()
-                .ok_or("The agent rejected the prompt. Check sign-in and model access.")?;
+            let stop = frame["result"]["stopReason"].as_str().ok_or_else(|| {
+                agent_failure::reason(frame["error"]["message"].as_str().unwrap_or_default())
+                    .unwrap_or("The agent rejected the prompt. Check sign-in and model access.")
+            })?;
             if stop == "cancelled" || stop == "refusal" {
                 return Err("The agent cancelled or refused the prompt.");
             }
@@ -652,40 +695,80 @@ impl Session {
         Ok(None)
     }
 
-    /// Tells an ACP agent its turn was stopped and gives it a moment to stop its own work. A question
-    /// it still asks in that time is answered `cancelled`. A stopped agent is not kept, so its process
-    /// ends when the turn is dropped. For the other three protocols that is the whole stop.
-    async fn wind_down(&mut self) -> &'static str {
-        if self.protocol != Protocol::Acp {
+    /// Tells the agent its turn was stopped, in its own protocol, and waits for it to say the turn
+    /// has ended. An agent that says so has stopped its own work and is whole, so it can be kept:
+    /// `interrupted` then holds `said`, its reply so far. One that does not say so in time is not
+    /// kept, and its process ends when the turn is dropped.
+    async fn wind_down(&mut self, said: String) -> &'static str {
+        let interrupt = match self.protocol {
+            Protocol::Acp => Some(
+                json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":self.id}}),
+            ),
+            Protocol::Claude => Some(crate::claude_runtime::interrupt()),
+            // Codex stops a turn by its id, which it gives once the turn has started.
+            Protocol::Codex => self
+                .running
+                .as_deref()
+                .map(|turn| crate::codex_runtime::interrupt(&self.id, turn)),
+            Protocol::Pi => Some(crate::pi_runtime::abort()),
+        };
+        let Some(interrupt) = interrupt else {
             return STOPPED;
-        }
-        let cancel =
-            json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":self.id}});
-        if send(&mut self.input, cancel).await.is_ok() {
-            let stopped = async {
-                while let Ok(line) = next_line(&mut self.output).await {
-                    // The stop may have cut a read short, so the first line here can be the rest of a frame.
-                    let Ok(frame) = serde_json::from_str::<Value>(&line) else {
-                        continue;
-                    };
-                    if frame["id"] == self.prompt && frame.get("method").is_none() {
-                        break;
-                    }
-                    let asks = frame["method"] == "session/request_permission";
-                    let reply = if asks && !frame["id"].is_null() {
-                        let cancelled = permission_reply(&frame, json!({"outcome":"cancelled"}));
-                        send(&mut self.input, cancelled).await
-                    } else {
-                        reject_request(&mut self.input, &frame).await
-                    };
-                    if reply.is_err() {
-                        break;
-                    }
-                }
-            };
-            let _ = tokio::time::timeout(STOP_GRACE, stopped).await;
+        };
+        if send(&mut self.input, interrupt).await.is_ok()
+            && tokio::time::timeout(STOP_CONFIRM, self.settle()).await == Ok(true)
+        {
+            self.interrupted = Some(said);
         }
         STOPPED
+    }
+
+    /// Reads on until the agent says the stopped turn has ended, which is `true`. Whatever it still
+    /// asks for in that time is refused, so it is not left waiting on an answer nobody will give.
+    async fn settle(&mut self) -> bool {
+        while let Ok(line) = next_line(&mut self.output).await {
+            // The stop may have cut a read short, so the first line here can be the rest of a frame.
+            let Ok(frame) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            let reply = match self.protocol {
+                Protocol::Acp => {
+                    if frame["id"] == self.prompt && frame.get("method").is_none() {
+                        return true;
+                    }
+                    let asks = frame["method"] == "session/request_permission";
+                    if asks && !frame["id"].is_null() {
+                        Some(permission_reply(&frame, json!({"outcome":"cancelled"})))
+                    } else {
+                        refusal(&frame)
+                    }
+                }
+                Protocol::Claude => {
+                    if frame["type"] == "result" {
+                        return true;
+                    }
+                    crate::claude_runtime::refusal(&frame)
+                }
+                Protocol::Codex => {
+                    if frame["method"] == "turn/completed" {
+                        return true;
+                    }
+                    refusal(&frame)
+                }
+                Protocol::Pi => {
+                    if crate::pi_runtime::ended(&frame) {
+                        return true;
+                    }
+                    None
+                }
+            };
+            if let Some(reply) = reply {
+                if send(&mut self.input, reply).await.is_err() {
+                    return false;
+                }
+            }
+        }
+        false
     }
 }
 
@@ -719,12 +802,30 @@ async fn kept_turn(
         Some(session) => session,
         None => {
             let mut session = Session::open(registration, model).await?;
-            session.ask(&turn.prompt).await?;
+            if let Err(error) = session.ask(&turn.prompt).await {
+                return Err(session.why(error).await);
+            }
             session
         }
     };
-    // A turn that fails or is stopped drops the session here, which ends the agent.
-    let (done, reply) = session.hear(tx, asker).await?;
+    let (done, reply) = match session.hear(tx, asker).await {
+        Ok(heard) => heard,
+        Err(error) => {
+            // An agent that confirmed the stop still holds the conversation, with what it had
+            // said by then. It is taken up again only if the next turn carries on from exactly
+            // that. One with nothing said has no place to carry on from.
+            match (thread, session.interrupted.take()) {
+                (Some(thread), Some(said)) if !said.trim().is_empty() => {
+                    let place = Place::after(&turn.messages, &said);
+                    kept.keep(thread, session, started, place);
+                    return Err(error);
+                }
+                // A turn that failed, or whose stop the agent did not confirm, drops the session
+                // here, which ends the agent.
+                _ => return Err(session.why(error).await),
+            }
+        }
+    };
     if let Some(thread) = thread {
         kept.keep(
             thread,
@@ -784,6 +885,21 @@ pub(crate) fn done(stop: &str, usage: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_request_is_answered_in_the_shape_its_method_reads() {
+        let asked = |method: &str| refusal(&json!({"id":7,"method":method})).unwrap();
+        assert_eq!(
+            asked("item/permissions/requestApproval")["result"],
+            json!({"permissions":{},"scope":"turn"})
+        );
+        assert_eq!(
+            asked("item/commandExecution/requestApproval")["result"],
+            json!({"decision":"decline"})
+        );
+        assert_eq!(asked("fs/read_text_file")["error"]["code"], -32601);
+        assert_eq!(refusal(&json!({"method":"turn/started"})), None);
+    }
 
     fn offered(kinds: &[&str]) -> Value {
         Value::Array(
@@ -926,5 +1042,92 @@ done"#;
         let gone = gone_within(pid, proc_guard::GRACE + Duration::from_secs(3)).await;
         unsafe { libc::kill(pid, libc::SIGKILL) };
         assert!(gone, "the agent's tool outlived the stopped turn");
+    }
+
+    /// An agent that confirms the stop is kept: the conversation's next turn goes to the same
+    /// process, which is sent only what is new. The fake agent records each start and each prompt.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_agent_that_confirms_the_stop_carries_on_the_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("agent.log");
+        let script = r#"echo started >> "$1"
+n=0
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1}}\n' "$id" ;;
+    *'"session/new"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"s1"}}\n' "$id" ;;
+    *'"session/prompt"'*)
+      prompt=$id; n=$((n+1)); printf '%s\n' "$line" >> "$1"
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"partial"}}}}'
+      if [ "$n" -gt 1 ]; then printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"; fi ;;
+    *'"session/cancel"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}\n' "$prompt" ;;
+  esac
+done"#;
+        let registration = || Registration {
+            name: "Fake".into(),
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into(), "fake".into(), log.display().to_string()],
+            profile: None,
+            allow_turns: true,
+        };
+        let kept = Sessions::default();
+        let said =|role: &str, text: &str| (role.to_owned(), text.to_owned());
+
+        let first = LocalTurn {
+            prompt: "hello".into(),
+            conversation: Some("c1".into()),
+            messages: vec![said("user", "hello")],
+        };
+        let (tx, mut rx) = mpsc::channel(8);
+        let stop = async {
+            rx.recv().await; // the agent has started its reply
+            drop(rx); // the person stops the turn
+        };
+        let began = Instant::now();
+        let (result, ()) =
+            tokio::join!(run(&kept, "acct", registration(), "default", &first, &tx, None), stop);
+        assert_eq!(result.unwrap_err(), STOPPED);
+        assert!(began.elapsed() < STOP_CONFIRM, "a confirmed stop does not wait out the clock");
+
+        let second = LocalTurn {
+            prompt: "hello partial more".into(),
+            conversation: Some("c1".into()),
+            messages: vec![said("user", "hello"), said("assistant", "partial"), said("user", "more")],
+        };
+        let (tx, _rx) = mpsc::channel(8);
+        run(&kept, "acct", registration(), "default", &second, &tx, None).await.unwrap();
+
+        let log = std::fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.iter().filter(|line| **line == "started").count(), 1, "{log}");
+        assert_eq!(lines.len(), 3, "{log}");
+        assert!(lines[2].contains("more") && !lines[2].contains("hello"), "{log}");
+    }
+
+    #[test]
+    fn each_runtime_is_stopped_and_heard_in_its_own_words() {
+        use crate::{claude_runtime, codex_runtime, pi_runtime};
+
+        let stop = codex_runtime::interrupt("t1", "u1");
+        assert_eq!(stop["method"], "turn/interrupt");
+        assert_eq!(stop["params"], json!({"threadId":"t1","turnId":"u1"}));
+        let answer = json!({"id":7,"result":{"turn":{"id":"u1"}}});
+        assert_eq!(codex_runtime::started(&answer, 7).as_deref(), Some("u1"));
+        assert_eq!(codex_runtime::started(&answer, 8), None);
+        let notice = json!({"method":"turn/started","params":{"turn":{"id":"u2"}}});
+        assert_eq!(codex_runtime::started(&notice, 7).as_deref(), Some("u2"));
+
+        assert_eq!(claude_runtime::interrupt()["request"]["subtype"], "interrupt");
+        let ask = json!({"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool"}});
+        let denied = claude_runtime::refusal(&ask).unwrap();
+        assert_eq!(denied["response"]["request_id"], "r1");
+        assert_eq!(denied["response"]["response"]["behavior"], "deny");
+        assert_eq!(claude_runtime::refusal(&json!({"type":"assistant"})), None);
+
+        assert_eq!(pi_runtime::abort(), json!({"type":"abort"}));
+        assert!(pi_runtime::ended(&json!({"type":"agent_end"})));
+        assert!(!pi_runtime::ended(&json!({"type":"message_update"})));
     }
 }

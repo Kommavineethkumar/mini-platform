@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render } from "preact";
+import { render, type ComponentType } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
@@ -7,17 +7,29 @@ import { App } from "../src/App";
 import { parseReview, wrongProject } from "../src/review";
 
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
+const gate = vi.hoisted(() => ({ loading: undefined as Promise<void> | undefined }));
+vi.mock("../src/lazy", async original => {
+  const real = await original<typeof import("../src/lazy")>();
+  return { ...real, lazyModule: <P extends object>(loader: () => Promise<ComponentType<P>>) => {
+    const component = real.lazyModule(loader);
+    const load = component.preload;
+    component.preload = async () => { await gate.loading; await load(); };
+    return component;
+  } };
+});
+const listeners = new Map<string, (value: unknown) => void>();
+const ctx = vi.hoisted(() => ({ workspace: "ws-a", project: "proj-a" }));
 const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
 vi.mock("@mini/sdk", () => ({ mini: {
-  view: { params: {} }, context: { workspace: "ws-a", project: "proj-a" }, ui: { setTitle: vi.fn(), toast: vi.fn() },
+  view: { params: {} }, context: ctx, ui: { setTitle: vi.fn(), toast: vi.fn() },
   fs: { list: vi.fn(async () => []), stat: vi.fn(), write: vi.fn(), read: vi.fn() },
-  cap: vi.fn(async () => ({})), on: vi.fn(() => () => {}),
+  cap: vi.fn(async () => ({})), on: vi.fn((name: string, fn: (value: unknown) => void) => { listeners.set(name, fn); return () => listeners.delete(name); }),
   handle: vi.fn((name: string, fn: (input: unknown) => Promise<unknown>) => { handlers.set(name, fn); return () => handlers.delete(name); }),
 } }));
 
 const root = document.createElement("div");
 document.body.append(root);
-afterEach(async () => { await act(() => render(null, root)); handlers.clear(); vi.clearAllMocks(); });
+afterEach(async () => { await act(() => render(null, root)); handlers.clear(); listeners.clear(); Object.assign(ctx, { workspace: "ws-a", project: "proj-a" }); gate.loading = undefined; vi.clearAllMocks(); });
 
 const DIFF = "--- a/notes.md\n+++ b/notes.md\n@@ -1,1 +1,2 @@\n # Notes\n+Fixture excerpt: hello from the local page\n";
 const review = (over: Record<string, unknown> = {}) => ({ id: "step-1", runId: "run-1", path: "notes.md", diff: DIFF, sourceUrl: "http://127.0.0.1:7422/fixture.html", excerpt: "hello from the local page", project: "proj-a", workspace: "ws-a", ...over });
@@ -81,6 +93,30 @@ describe("editor.open.v1 with a review", () => {
     await act(() => render(<App />, root));
     await expect(handlers.get("editor.open.v1")!({ path: "notes.md", review: review({ project: "proj-b" }) })).rejects.toThrow(/proj-b/);
     expect(panels()).toHaveLength(0);
+    expect(mini.fs.write).not.toHaveBeenCalled();
+  });
+
+  it("drops a review if its panel loads after switching workspaces", async () => {
+    await act(() => render(<App />, root));
+    let release!: () => void;
+    gate.loading = new Promise(resolve => { release = resolve; });
+    const pending = handlers.get("editor.open.v1")!({ review: review() }).then(
+      value => ({ value }), error => ({ error: error instanceof Error ? error.message : String(error) }),
+    );
+    listeners.get("command")?.({ name: "view.params", args: { params: { review: review() } } });
+    await act(() => {
+      Object.assign(ctx, { workspace: "ws-b", project: "proj-b" });
+      listeners.get("context")?.(ctx);
+    });
+    let result: unknown;
+    await act(async () => { release(); result = await pending; });
+    expect(result).toEqual({ error: expect.stringContaining("workspace or project changed") });
+    expect(panels()).toHaveLength(0);
+    expect(root.textContent).not.toContain("Review not shown");
+    expect(mini.fs.stat).not.toHaveBeenCalledWith(expect.stringContaining("notes.md"));
+    const fresh = await invoke({ review: review({ workspace: "ws-b", project: "proj-b" }) });
+    expect(fresh).toMatchObject({ opened: true, review: "shown" });
+    expect(panels()).toHaveLength(1);
     expect(mini.fs.write).not.toHaveBeenCalled();
   });
 

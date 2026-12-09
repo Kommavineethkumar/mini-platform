@@ -11,7 +11,7 @@ vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>
 
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
-import { boot, tabs } from "../state";
+import { bookmarks, boot, tabs } from "../state";
 
 const handlers = new Map<string, (input: any) => any>();
 let root: HTMLElement;
@@ -146,4 +146,85 @@ it("closes Find when switching tabs and never carries the old search into the ne
   await act(async () => { finish({ count: 7, index: 1 }); });
   expect(root.querySelector(".find-count")).toBeNull();
   expect(findIn.mock.calls.map((args: unknown[]) => args.slice(0, 2))).toEqual([[original, "from the original tab"], [original, ""]]);
+});
+
+it("waits for Find composition and ignores a held Enter before running one fresh search", async () => {
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const field = root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!;
+  const count = () => root.querySelector(".find-count")?.textContent;
+  findIn.mockClear();
+  const key = async (init: KeyboardEventInit, keyCode?: number) => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
+    await act(() => { field.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  await act(() => {
+    field.value = "composing";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    field.value = "確認";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  expect(await key({ key: "Enter", isComposing: true })).toBe(false);
+  expect(await key({ key: "Escape" }, 229)).toBe(false);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(findIn).not.toHaveBeenCalled();
+  expect(root.querySelector('input[aria-label="Find in page"]')).toBe(field);
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe("確認");
+  expect(count()).toBe("");
+
+  await act(() => { field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確認" })); });
+  expect(await key({ key: "Enter", repeat: true })).toBe(true);
+  expect(findIn).not.toHaveBeenCalled();
+  expect(await key({ key: "Enter" })).toBe(true);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["確認"]);
+  expect(count()).toBe("1 of 2");
+});
+
+it("does not save a new bookmark to a folder another Browser view removed", async () => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const removed = { id: "removed-fixture-folder", name: "Travel" };
+  const current = { id: "current-fixture-folder", name: "Travel" };
+  try {
+    bookmarks.value = { folders: [removed], items: [] };
+    await mini.kv.set(key, bookmarks.value);
+    await call("toolbar.commit", { text: "https://bookmark-fixture.example/", row: null, alt: false, meta: false });
+    const dialog = () => root.querySelector('[role="dialog"][aria-label="Add bookmark"]')!;
+    const save = () => [...dialog().querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+    const choose = (id: string) => act(() => {
+      const select = dialog().querySelector("select")!;
+      select.value = id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, cancelable: true })); });
+    const name = dialog().querySelector("input")!;
+    await act(() => { name.value = "Reviewed directions"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    await choose(removed.id);
+    const latest = { folders: [current], items: [] };
+    await mini.kv.set(key, latest); // Other view replaced the folder, but has the same display name.
+    await act(async () => { save().click(); });
+    await vi.waitFor(() => expect(!dialog() || !!dialog().querySelector('[role="alert"]')).toBe(true));
+    expect(await mini.kv.get(key)).toEqual(latest);
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Choose a current folder");
+    expect(name.value).toBe("Reviewed directions");
+    expect(save().disabled).toBe(true);
+
+    await choose(current.id);
+    await act(async () => { save().click(); });
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(await mini.kv.get(key)).toEqual({ folders: [current], items: [
+      expect.objectContaining({ title: "Reviewed directions", folder: current.id, url: "https://bookmark-fixture.example/" }),
+    ] });
+  } finally {
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
 });

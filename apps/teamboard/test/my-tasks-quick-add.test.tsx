@@ -71,6 +71,27 @@ it("sends one exact task on two rapid Enter events and keeps the input on a refu
   expect(input.value).toBe("");
 });
 
+it("unlocks quick add after confirmed creation without waiting for the refreshed list", async () => {
+  const input = await mount();
+  await inputText(input, "First fixture task");
+  let release!: (rows: []) => void;
+  const oldRead = new Promise<[]>((yes) => { release = yes; });
+  test.orgTasks.mockReturnValueOnce(oldRead);
+  test.create.mockResolvedValueOnce({ id: "created-fixture-task" });
+  try {
+    await act(async () => { enter(input); });
+    expect(test.create).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe("");
+    expect(input.readOnly).toBe(false);
+    expect(test.toast).toHaveBeenCalledWith("Task added.");
+
+    await inputText(input, "Next draft");
+    await act(async () => { release([]); });
+    expect(input.value).toBe("Next draft");
+    expect(test.create).toHaveBeenCalledTimes(1);
+  } finally { await act(async () => { release([]); }); }
+});
+
 it.skipIf(!process.env.MINI_MY_TASKS_PORTAL)("creates one self-assigned task against disposable Portal", async () => {
   const { MINI_MY_TASKS_PORTAL: url, MINI_MY_TASKS_TOKEN: token, MINI_MY_TASKS_ORG: org,
     MINI_MY_TASKS_WORKSPACE: workspace, MINI_MY_TASKS_PROJECT: project } = process.env;

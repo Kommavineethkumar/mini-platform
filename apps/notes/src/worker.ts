@@ -419,6 +419,21 @@ export default defineWorker<NotesActions>({
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) return { deleted: false };
+    if (input.expectedTrashedAt !== undefined) {
+      const expected = input.expectedTrashedAt;
+      if (input.permanent !== true || !Number.isSafeInteger(expected) || expected < 0) throw new Error("A reviewed deletion needs its original Trash timestamp.");
+      if (cur.trashedAt !== expected) return { deleted: false };
+      const key = KEY_PREFIX + id;
+      const result = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", {
+        expectedWorkspace: input.expectedWorkspace,
+        checks: { [key]: { present: true, value: cur } },
+        deleteKeys: [key, REV_PREFIX + id],
+      }).catch(e => {
+        if (unsupported(e)) throw new Error("Update Mini before permanently deleting a reviewed note.");
+        throw e;
+      });
+      return { deleted: result?.swapped === true };
+    }
     if (input.permanent !== true) {
       // Deleting moves the note to Trash. A note already there is not deleted again: only `permanent` removes it for good.
       if (isTrashed(cur)) return { deleted: false };

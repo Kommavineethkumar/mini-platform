@@ -154,6 +154,15 @@ impl Registration {
                 }
             }
             command.envs(self.profile_environment());
+        } else {
+            // Mini started from inside another agent's session carries that session's markers.
+            // An agent that inherits them takes itself for a child of that session.
+            for key in SESSION_MARKERS {
+                command.env_remove(key);
+            }
+        }
+        if let Ok(path) = std::env::join_paths(search_path()) {
+            command.env("PATH", path);
         }
         command
     }
@@ -444,15 +453,36 @@ pub(crate) struct Window {
     pub(crate) resets_at: Option<u64>,
 }
 
+/// Variables a running agent session sets for its own children. They say nothing about the
+/// person's account, so an agent Mini starts is better off without them.
+const SESSION_MARKERS: [&str; 5] = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SSE_PORT",
+    "ELECTRON_RUN_AS_NODE",
+];
+
 pub(crate) fn resolve_executable(command: &str) -> std::path::PathBuf {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     let path = Path::new(command);
     if path.components().count() != 1 {
         return path.to_owned();
     }
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect())
-        .unwrap_or_default();
+    search_path()
+        .into_iter()
+        .map(|dir| dir.join(command))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| path.to_owned())
+}
+
+/// Where an agent and the programs it starts are looked for: the process PATH, the login shell's
+/// additions to it, then the places agent CLIs are commonly installed. An app opened from the
+/// desktop has a PATH without the person's shell setup, so the process PATH alone finds neither
+/// the agent nor the `node` its script asks for.
+fn search_path() -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let mut dirs = crate::shell_env::effective_path();
     if let Some(home) = std::env::home_dir() {
         dirs.extend([
             home.join(".local/bin"),
@@ -465,11 +495,9 @@ pub(crate) fn resolve_executable(command: &str) -> std::path::PathBuf {
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
     ]);
-    dirs.into_iter()
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(command))
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| path.to_owned())
+    let mut seen = std::collections::HashSet::new();
+    dirs.retain(|dir| dir.is_absolute() && seen.insert(dir.clone()));
+    dirs
 }
 
 pub(crate) fn parse_timestamp(raw: &Value) -> Option<u64> {
@@ -486,6 +514,34 @@ pub(crate) fn parse_timestamp(raw: &Value) -> Option<u64> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_is_started_with_the_search_path_and_without_session_markers() {
+        let registration: Registration =
+            serde_json::from_value(json!({"name":"Claude Code","command":"claude","args":[]})).unwrap();
+        let command = registration.configured_command();
+        let set: std::collections::HashMap<_, _> = command.as_std().get_envs().collect();
+        let path = set[std::ffi::OsStr::new("PATH")].expect("the agent is given a PATH");
+        assert_eq!(
+            std::env::split_paths(path).collect::<Vec<_>>(),
+            search_path()
+        );
+        for key in SESSION_MARKERS {
+            assert_eq!(set[std::ffi::OsStr::new(key)], None, "{key} is passed on");
+        }
+    }
+
+    #[test]
+    fn claude_code_and_its_acp_adapter_sign_in_the_same_way() {
+        let login = |command, args: &[String]| {
+            crate::provider_login::for_registration(command, args, None)
+                .map(|login| (login.command.to_owned(), login.args))
+        };
+        let expected = Some(("claude".to_owned(), &["auth", "login"][..]));
+        assert_eq!(login("claude", &[]), expected);
+        assert_eq!(login("claude-agent-acp", &[]), expected);
+        assert_eq!(login("claude", &["--print".to_owned()]), None);
+    }
 
     #[test]
     fn the_protocol_is_decided_by_how_the_runtime_is_started() {

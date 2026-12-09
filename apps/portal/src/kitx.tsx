@@ -190,14 +190,19 @@ export function useBusy(): [boolean, <T>(fn: () => Promise<T>) => Promise<T | un
 
 export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* sandboxed frames may refuse; fall back below */ }
+  if (typeof document === "undefined") return false;
+  const previousFocus = document.activeElement;
+  const ta = document.createElement("textarea");
   try {
-    const ta = document.createElement("textarea");
     ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
     document.body.appendChild(ta); ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
+    return document.execCommand("copy");
   } catch { return false; }
+  finally {
+    const hadFocus = document.activeElement === ta;
+    ta.remove();
+    if (hadFocus && previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+  }
 }
 
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {

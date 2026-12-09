@@ -311,14 +311,24 @@ export function App() {
     const target = occ && roomFor(occ.private);
     const source = occ && stored.find((s) => s.id === occ.eventId && s.private === occ.private);
     if (!occ || !target || !source) return;
+    const reviewed = (occ.private ? ps : rs).entries.find(e => e.id === source.id);
+    if (!reviewed) return;
+    try { reviewedRoom(source, reviewed.seq); }
+    catch (e) { setNotice(explain(e)); return; }
     const series = shiftSeries(source.value, occ.value, to);
     const problem = eventProblem(series);
     if (problem) { setNotice(problem); return; }
-    if (ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0) {
-      setInfo(`This event repeats every ${source.value.repeat === "daily" ? "day" : "weekday"}, so only its time changed.`);
+    const onlyTime = ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0;
+    const indicateTime = () => setInfo(`This event repeats every ${source.value.repeat === "daily" ? "day" : "weekday"}, so only its time changed.`);
+    if (series.start === source.value.start && series.end === source.value.end && series.until === source.value.until) {
+      if (onlyTime) indicateTime();
+      return;
     }
-    if (series.start === source.value.start && series.end === source.value.end && series.until === source.value.until) return;
-    target.update(occ.eventId, series).catch((e) => setNotice(explain(e)));
+    target.update(occ.eventId, series, { ifSeq: reviewed.seq }).then(() => {
+      if (onlyTime && roomFor(occ.private) === target) indicateTime();
+    }, (e) => {
+      if (roomFor(occ.private) === target) setNotice(explain(e));
+    });
   };
 
   const saveNew = async (value: ScheduleEvent, visibility: Visibility) => {

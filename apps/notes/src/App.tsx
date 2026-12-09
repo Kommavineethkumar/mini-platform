@@ -31,6 +31,7 @@ function useBriefPanel(open: boolean) {
 }
 
 /** `trash` is a note in Trash, shown read-only until it is restored. */
+type PurgeChoice = { kind: "all"; reviewed: Pick<NoteView, "id" | "trashedAt">[] } | ({ kind: "one"; title: string } & Pick<NoteView, "id" | "trashedAt">);
 type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string } | { kind: "trash"; id: string };
 type Mode = "write" | "split" | "preview";
 const MODES: { value: Mode; label: string }[] = [{ value: "write", label: "Write" }, { value: "split", label: "Split" }, { value: "preview", label: "Preview" }];
@@ -80,13 +81,15 @@ function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
 
 export function App() {
   const [notes, setNotes] = useState<NoteView[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [ctx, setCtx] = useState(mini.context);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel>({ kind: "none" });
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   /** The answer to a search, with the exact query it answers: it is shown only while the box still holds that query. */
-  const [hits, setHits] = useState<{ query: string; list: SearchHit[] } | null>(null);
+  const [hits, setHits] = useState<{ query: string; list: SearchHit[]; error?: string } | null>(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -97,12 +100,15 @@ export function App() {
   const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
   const [revSel, setRevSel] = useState(CURRENT_REVISION);
   const [restoring, setRestoring] = useState(false);
+  const restoringRevision = useRef(false);
   const [mode, setMode] = useState<Mode>("write");
   const [tag, setTag] = useState<string | null>(null);
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
-  const [confirmPurge, setConfirmPurge] = useState<{ id: string; title: string } | "all" | null>(null);
+  const [trashError, setTrashError] = useState<string | null>(null);
+  const [confirmPurge, setConfirmPurge] = useState<PurgeChoice | null>(null);
   const [purging, setPurging] = useState(false);
+  const purgeFlight = useRef(false);
   const [createLink, setCreateLink] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -215,8 +221,8 @@ export function App() {
   const resetView = () => {
     navigation.current++; listVersion.current++;
     window.clearTimeout(timer.current); pending.current = null;
-    setNotes(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
-    setTrash(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+    setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
+    setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false);
   };
 
@@ -231,12 +237,14 @@ export function App() {
       const result = await store.current.list();
       if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
       if (version !== listVersion.current) { void reload(); return; }
-      listVersion.current++; setNotes(order(result)); setError(null);
-    } catch (e) { if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) { setError(explain(e)); setNotes((c) => c ?? []); } }
+      listVersion.current++; setNotes(order(result)); setListError(null); setError(null);
+    } catch (e) {
+      if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) setListError(explain(e));
+    }
   }, []);
 
-  /** What is in Trash. Quiet in the background (the count is a nicety); `loud` when the person opened Trash and is waiting. */
-  const loadTrash = useCallback(async (loud = false) => {
+  /** Read Trash separately from notes; a failed read is not an empty list. */
+  const loadTrash = useCallback(async () => {
     if (roomRef.current || connecting.current || typeof api.trash !== "function") return;
     const request = ++trashRequest.current;
     const ws = workspace.current;
@@ -244,8 +252,10 @@ export function App() {
       const list = await api.trash();
       if (request !== trashRequest.current || ws !== workspace.current || ws !== mini.context?.workspace || roomRef.current) return;
       if (!Array.isArray(list)) throw new Error("Trash could not be read.");
-      setTrash(list);
-    } catch (e) { if (request === trashRequest.current && ws === workspace.current && ws === mini.context?.workspace) { if (loud) setError(explain(e)); setTrash((c) => c ?? (loud ? [] : c)); } }
+      setTrash(list); setTrashError(null);
+    } catch (e) {
+      if (request === trashRequest.current && ws === workspace.current && ws === mini.context?.workspace && !roomRef.current) setTrashError(explain(e));
+    }
   }, []);
 
   /** The app is back in front: read the list and Trash, once however many signals announce it. A later return reads again (nothing is cached). */
@@ -362,7 +372,7 @@ export function App() {
     baseRef.current = open.kind === "note" ? { id: open.id, text: c.theirs, ...(c.theirsSeq !== undefined ? { seq: c.theirsSeq } : {}) } : null;
     setDraft(r.text);
     pending.current = r.text === c.theirs ? null : r.text;
-    if (pending.current === null) { setSave("saved"); setSaveErr(null); } else await flush();
+    if (pending.current === null) { setSave("saved"); setSaveErr(null); } else if (!await flush()) return;
     announce(choice === "mine" ? "Kept your version." : choice === "theirs" ? "Kept their version." : "Kept both versions.");
   };
 
@@ -381,7 +391,7 @@ export function App() {
       window.clearTimeout(timer.current);
       if (pending.current !== null || saving.current) { setSave("error"); setSaveErr(WS_CHANGED); return; }
       workspace.current = mini.context?.workspace;
-      setNotes(null); setError(null); setTrash(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+      setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false); void load(); void loadTrash();
     });
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
@@ -429,16 +439,16 @@ export function App() {
   useEffect(() => {
     if (!query.trim()) { setHits(null); return; }
     // This query's own earlier answer stays up while a save re-runs it; any other query's answer goes.
-    setHits((cur) => (cur?.query === query ? cur : null));
+    setHits((cur) => (cur?.query === query && !cur.error ? cur : null));
     let live = true;
     const from = store.current, ws = workspace.current;
     const stillHere = () => live && from === store.current && ws === workspace.current && ws === mini.context?.workspace;
     const t = setTimeout(() => {
       from.search(query).then((list) => { if (stillHere()) setHits({ query, list }); })
-        .catch((e) => { if (stillHere()) { setHits({ query, list: [] }); setError(explain(e)); } });
+        .catch((e) => { if (stillHere()) setHits({ query, list: [], error: explain(e) }); });
     }, 160);
     return () => { live = false; clearTimeout(t); };
-  }, [query, notes]);
+  }, [query, notes, searchAttempt]);
 
   // ---- navigation
   const openNote = useCallback(async (id: string) => {
@@ -550,7 +560,7 @@ export function App() {
   };
 
   // ---- trash: deleted notes wait here until they are restored or deleted for good
-  const openTrash = useCallback(async () => { if (roomRef.current) return; setViewScope("trash"); setTag(null); await loadTrash(true); }, [loadTrash]);
+  const openTrash = useCallback(async () => { if (roomRef.current) return; setViewScope("trash"); setTag(null); await loadTrash(); }, [loadTrash]);
   const closeTrash = () => {
     setViewScope("notes");
     if (selRef.current.kind === "trash") { selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); }
@@ -593,19 +603,47 @@ export function App() {
     lastTrashed.current = null;
     await restoreNote(last.id);
   };
-  const purge = async (target: { id: string } | "all") => {
+  const purge = async (target: PurgeChoice) => {
+    if (purgeFlight.current) return;
     const ws = workspace.current;
     setConfirmPurge(null);
-    if (purging) return;
     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
-    const ids = target === "all" ? (trash ?? []).map((n) => n.id) : [target.id];
+    if (target.kind === "all") {
+      const current = new Map((trash ?? []).map(note => [note.id, note.trashedAt]));
+      if (trashError !== null || !target.reviewed.length || current.size !== target.reviewed.length ||
+          target.reviewed.some(note => !current.has(note.id) || current.get(note.id) !== note.trashedAt)) {
+        setError("Trash changed. Review the updated list before emptying it.");
+        return;
+      }
+    }
+    const reviewed = target.kind === "all" ? target.reviewed : [target];
     const gone: string[] = [];
+    purgeFlight.current = true;
+    setError(null);
     setPurging(true);
     try {
-      for (const id of ids) { await api.remove(id, ws, true); gone.push(id); }
-      if (ws === workspace.current) mini.ui.toast(target === "all" ? "Trash emptied" : "Note deleted permanently");
-    } catch (e) { if (ws === workspace.current) setError(explain(e)); }
+      for (const { id, trashedAt } of reviewed) {
+        if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+        if (typeof trashedAt !== "number" || !Number.isSafeInteger(trashedAt) || trashedAt < 0) {
+          throw new Error("Retry Trash to reload the reviewed timestamp.");
+        }
+        const deleted = await api.remove(id, ws, true, trashedAt);
+        if (deleted !== true) throw new Error("Check Trash before trying again.");
+        gone.push(id);
+      }
+      if (ws === workspace.current && ws === mini.context?.workspace) {
+        mini.ui.toast(target.kind === "all"
+          ? `${gone.length} reviewed ${gone.length === 1 ? "note" : "notes"} deleted permanently`
+          : "Note deleted permanently");
+      }
+    } catch (e) {
+      if (ws === workspace.current && ws === mini.context?.workspace) {
+        trashRequest.current++;
+        setTrashError(`Confirmed ${gone.length} of ${reviewed.length} permanent deletions. ${explain(e)}`);
+      }
+    }
     finally {
+      purgeFlight.current = false;
       setPurging(false);
       if (gone.length && ws === workspace.current && ws === mini.context?.workspace) {
         trashRequest.current++;
@@ -855,25 +893,30 @@ export function App() {
     await loadRevisions(selId);
   };
   const restoreRevision = async (revisionId: string) => {
-    if (!current || revisionId === CURRENT_REVISION || restoring) return;
+    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current) return;
     const ws = workspace.current;
+    const nav = navigation.current;
     const id = current.id;
+    const sameWorkspace = () => ws === workspace.current && ws === mini.context?.workspace;
+    const sameNote = () => sameWorkspace() && nav === navigation.current && selRef.current.kind === "note" && selRef.current.id === id;
+    restoringRevision.current = true;
     setRestoring(true);
+    setError(null);
     try {
       // unsaved typing is saved first, so it becomes a version that can be brought back too
-      if (!await flush()) return;
-      if (ws !== workspace.current || ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
+      if (!await flush() || !sameNote()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      if (!sameWorkspace()) return;
       upsert(note);
-      if (selRef.current.kind === "note" && selRef.current.id === id && pending.current === null) {
+      if (!sameNote()) return;
+      if (pending.current === null) {
         setDraft(note.text); setSave("saved"); setSaveErr(null);
       }
-      setRevSel(CURRENT_REVISION);
+      setRevSel((selected) => selected === revisionId ? CURRENT_REVISION : selected);
       await loadRevisions(id);
-      mini.ui.toast("Earlier version restored");
-    } catch (e) { setError(explain(e)); }
-    finally { setRestoring(false); }
+      if (sameNote()) mini.ui.toast("Earlier version restored");
+    } catch (e) { if (sameNote()) setError(explain(e)); }
+    finally { restoringRevision.current = false; setRestoring(false); }
   };
   const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }), [revisions, draft, current?.updatedAt]);
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
@@ -980,7 +1023,7 @@ export function App() {
             <div class="list-head trash-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
               <IconButton icon="left" label="Show all notes" onClick={closeTrash} />
               <span class="grow trash-title"><Icon name="trash" size={13} /> Trash</span>
-              <Button size="sm" kind="danger" onClick={() => setConfirmPurge("all")} disabled={!trashCount || purging}>Empty Trash</Button>
+              <Button size="sm" kind="danger" onClick={() => setConfirmPurge({ kind: "all", reviewed: (trash ?? []).map(({ id, trashedAt }) => ({ id, trashedAt })) })} disabled={!trashCount || purging || !!trashError}>Empty Trash</Button>
             </div>
           ) : (
             <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
@@ -999,17 +1042,29 @@ export function App() {
               {tag && <Chip icon="x" onClick={() => setTag(null)}>Clear filter</Chip>}
             </div>
           )}
-          {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(inTrash); }}>Try again</Button></div></div>}
+          {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(); }}>Try again</Button></div></div>}
+          {!inTrash && listError && <div class="pad">
+            <ErrorNote error={notes === null ? listError : `${listError} Showing your last confirmed notes.`} />
+            <Button size="sm" icon="refresh" onClick={() => { setListError(null); void load(); }}>Retry notes</Button>
+          </div>}
+          {!inTrash && hits?.query === query && hits.error && <div class="pad">
+            <ErrorNote error={hits.error} />
+            <Button size="sm" icon="refresh" onClick={() => { setHits(null); setSearchAttempt(n => n + 1); }}>Retry search</Button>
+          </div>}
+          {inTrash && trashError !== null && <div class="pad">
+            <ErrorNote error={`Could not verify Trash: ${trashError}`} />
+            <Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Retry Trash</Button>
+          </div>}
           <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">
-            {shown === null || notes === null ? (
+            {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
               <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
             ) : inTrash && shown.length === 0 ? (
               <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
-            ) : !inTrash && notes.length === 0 && !error ? (
+            ) : !inTrash && notes?.length === 0 && !error && !listError ? (
               <Empty icon="note" title="No notes yet" sub={team && !personalCopy ? `Notes here are shared with everyone in ${scopeName(scope!)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
-            ) : shown.length === 0 && query.trim() && !error ? (
+            ) : shown.length === 0 && query.trim() && !error && !listError ? (
               <Empty icon="search" title="No matches" sub={tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
-            ) : shown.length === 0 && tag && !error ? (
+            ) : shown.length === 0 && tag && !error && !listError ? (
               <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
             ) : (
               sections.map((s) => (
@@ -1040,7 +1095,7 @@ export function App() {
                 {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
                 <span class="grow">{trashed?.title ?? "Deleted note"}</span>
                 <Button size="sm" icon="history" onClick={() => void restoreNote(sel.id)} disabled={!trashed || purging}>Restore</Button>
-                <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ id: trashed.id, title: trashed.title })} disabled={!trashed || purging}>Delete permanently</Button>
+                <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title, trashedAt: trashed.trashedAt })} disabled={!trashed || purging}>Delete permanently</Button>
               </div>
               {trashed ? (
                 <div class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown text={trashed.text} readOnly /></div>
@@ -1140,9 +1195,9 @@ export function App() {
         </Dialog>
       )}
       {confirmPurge && (
-        <Dialog title={confirmPurge === "all" ? "Empty Trash?" : "Delete permanently?"} sub={confirmPurge === "all" ? `${trashCount} ${trashCount === 1 ? "note" : "notes"}` : confirmPurge.title} width={380} onClose={() => setConfirmPurge(null)}
-          footer={<><Button onClick={() => setConfirmPurge(null)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void purge(confirmPurge)}>{confirmPurge === "all" ? "Empty Trash" : "Delete permanently"}</Button></>}>
-          <span class="muted">{confirmPurge === "all" ? "Every note in Trash and its history" : "This note and its history"} will be removed from this device and cannot be recovered.</span>
+        <Dialog title={confirmPurge.kind === "all" ? "Empty Trash?" : "Delete permanently?"} sub={confirmPurge.kind === "all" ? `${confirmPurge.reviewed.length} ${confirmPurge.reviewed.length === 1 ? "note" : "notes"}` : confirmPurge.title} width={380} onClose={() => setConfirmPurge(null)}
+          footer={<><Button onClick={() => setConfirmPurge(null)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void purge(confirmPurge)}>{confirmPurge.kind === "all" ? "Empty Trash" : "Delete permanently"}</Button></>}>
+          <span class="muted">{confirmPurge.kind === "all" ? "The reviewed notes and their history" : "This note and its history"} will be removed from this device and cannot be recovered.</span>
         </Dialog>
       )}
       {createLink && (

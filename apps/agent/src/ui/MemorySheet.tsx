@@ -4,7 +4,7 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole.
 import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { plural, type Controller, type UiState } from "./controller";
@@ -31,6 +31,31 @@ function download(name: string, text: string, mime: string) {
 
 function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   const [edit, setEdit] = useState<string | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string>();
+  const savingEdit = useRef(false);
+  const revision = useRef(0);
+  const changeEdit = (text: string | undefined) => {
+    revision.current++;
+    setEdit(text);
+    setEditError(undefined);
+  };
+  const saveEdit = async () => {
+    if (edit === undefined || savingEdit.current) return;
+    const reviewed = revision.current;
+    savingEdit.current = true;
+    setSaving(true);
+    setEditError(undefined);
+    try {
+      if (await c.editMemory(it.id, edit) && revision.current === reviewed) changeEdit(undefined);
+    } catch {
+      setEditError("Could not save this note. Your edit is still here.");
+    } finally {
+      savingEdit.current = false;
+      setSaving(false);
+    }
+  };
+  const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const m = s.memory;
   const moves: { value: ScopeKind | ""; label: string }[] = [
@@ -46,7 +71,8 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
         {edit === undefined ? (
           <div class="mem-text">{it.text}</div>
         ) : (
-          <Field value={edit} onInput={setEdit} autoFocus onEnter={() => void c.editMemory(it.id, edit).then((ok) => ok && setEdit(undefined))} trailing={<><Button size="sm" kind="primary" onClick={() => void c.editMemory(it.id, edit).then((ok) => ok && setEdit(undefined))}>Save</Button><Button size="sm" onClick={() => setEdit(undefined)}>Cancel</Button></>} />
+          <Field value={edit} onInput={changeEdit} autoFocus onEnter={() => void saveEdit()} error={editError}
+            trailing={<><Button size="sm" kind="primary" onClick={() => void saveEdit()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={cancelEdit} disabled={saving}>Cancel</Button></>} />
         )}
         {it.type === "episode" && it.detail && <div class="mem-sub">{it.detail.slice(0, 160)}</div>}
         <div class="mem-chips">
@@ -78,7 +104,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
             ) : (
               <IconButton icon="pin" size={13} label={it.pinned ? `Unpin: ${it.text}` : `Pin: ${it.text}`} active={it.pinned} onClick={() => void c.pinMemory(it.id, !it.pinned)} />
             )}
-            {it.type !== "episode" && it.status !== "superseded" && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => setEdit(it.text)} />}
+            {it.type !== "episode" && it.status !== "superseded" && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!savingEdit.current) changeEdit(it.text); }} />}
             {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={112} />}
             <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
           </>
@@ -162,10 +188,41 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const m = s.memory;
   const [tab, setTab] = useState<Tab>("items");
   const [note, setNote] = useState("");
+  const noteRevision = useRef(0);
+  const savingNote = useRef(false);
+  const [adding, setAdding] = useState(false);
   const [type, setType] = useState<MemoryType>("fact");
   const [scope, setScope] = useState<ScopeKind>("workspace");
   const [file, setFile] = useState<string | undefined>();
   const [commit, setCommit] = useState<string | undefined>();
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string>();
+  const exportFlight = useRef<symbol>();
+  const exportScope = JSON.stringify([m.open, c.mini.context?.account, c.mini.context?.org, c.mini.context?.workspace,
+    c.mini.context?.project, m.ctx.org, m.ctx.workspace, m.ctx.project, m.ctx.chatId, s.conv?.id]);
+  useLayoutEffect(() => {
+    setExporting(false);
+    setExportError(undefined);
+    return () => { exportFlight.current = undefined; };
+  }, [c, exportScope]);
+  const close = () => { exportFlight.current = undefined; c.closeMemory(); };
+  const exportFile = async (format: "markdown" | "json") => {
+    if (exportFlight.current || !m.open || m.loading) return;
+    const flight = Symbol();
+    exportFlight.current = flight;
+    setExporting(true);
+    setExportError(undefined);
+    try {
+      const text = await c.exportMemory(format);
+      if (exportFlight.current !== flight) return;
+      if (format === "markdown") download("mini-memory.md", text, "text/markdown");
+      else download("mini-memory.json", text, "application/json");
+    } catch {
+      if (exportFlight.current === flight) setExportError("Could not export memory. Try again.");
+    } finally {
+      if (exportFlight.current === flight) { exportFlight.current = undefined; setExporting(false); }
+    }
+  };
   useEffect(() => {
     if (m.open && scope === "person" && !m.personWide) setScope("workspace");
   }, [m.open, m.personWide]);
@@ -186,8 +243,16 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const tasks = m.items.filter((i) => i.type === "episode" && i.status !== "proposed");
   const faded = m.items.filter((i) => i.status === "dormant" || i.status === "superseded");
   const add = async () => {
-    if (!note.trim()) return;
-    if (await c.addMemory(note, { type, scope })) setNote("");
+    if (!note.trim() || savingNote.current) return;
+    const revision = noteRevision.current;
+    savingNote.current = true;
+    setAdding(true);
+    try {
+      if (await c.addMemory(note, { type, scope }) && noteRevision.current === revision) setNote("");
+    } finally {
+      savingNote.current = false;
+      setAdding(false);
+    }
   };
   const scopes: { value: ScopeKind; label: string }[] = [
     ...(m.personWide ? [{ value: "person" as const, label: "Follows me everywhere" }] : []),
@@ -213,7 +278,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       </div>
     );
   return (
-    <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={() => c.closeMemory()} label="Agent memory">
+    <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
       {off && <div class="muted" style={{ fontSize: 12.5 }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
       <Tabs<Tab>
         label="Memory"
@@ -229,6 +294,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         ]}
       />
       {m.error && <ErrorNote error={m.error} />}
+      {exportError && <ErrorNote error={exportError} />}
       {m.notice && (
         <Banner tone="ok" role="status" action={m.undo ? <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button> : undefined}>{m.notice}</Banner>
       )}
@@ -239,10 +305,10 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : tab === "items" ? (
         <>
-          <Field label="Add something" value={note} onInput={setNote} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={!note.trim()}>Add</Button>} hint="One short line. Passwords and keys are refused." />
+          <Field label="Add something" value={note} onInput={value => { noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint="One short line. Passwords and keys are refused." />
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-            <Select<MemoryType> value={type} onChange={setType} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
-            <Select<ScopeKind> value={scope} onChange={setScope} options={scopes} width={190} />
+            <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
+            <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
           </div>
           {list(live, "Remembered", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
         </>
@@ -261,8 +327,8 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
-        <Button size="sm" kind="ghost" icon="download" onClick={() => void c.exportMemory("markdown").then((t) => download("mini-memory.md", t, "text/markdown"))}>Export</Button>
-        <Button size="sm" kind="ghost" onClick={() => void c.exportMemory("json").then((t) => download("mini-memory.json", t, "application/json"))}>JSON</Button>
+        <Button size="sm" kind="ghost" icon="download" disabled={exporting || m.loading} onClick={() => void exportFile("markdown")}>Export</Button>
+        <Button size="sm" kind="ghost" disabled={exporting || m.loading} onClick={() => void exportFile("json")}>JSON</Button>
       </div>
     </Sheet>
   );

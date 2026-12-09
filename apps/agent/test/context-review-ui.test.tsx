@@ -192,6 +192,27 @@ describe("controller review steps (Prompt 35)", () => {
   const conv = { id: "c1", title: "", createdAt: 1, updatedAt: 1, items: [], history: [], projectId: "alpha" } as unknown as Conversation;
   const brief: ContextAttachment = { kind: "text", label: "brief", text: "BRIEF" };
 
+  it("keeps the newest context review when an earlier preview arrives late", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv, [brief]);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const list = vi.spyOn(p, "listTools").mockImplementationOnce(async () => { await held; return p.actions; });
+    const pending = reviews.openReview(h, "Earlier draft");
+    try {
+      await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+      await reviews.openReview(h, "Replacement draft");
+    } finally {
+      release();
+      await pending;
+    }
+    expect(h.state.contextReview?.text).toBe("Replacement draft");
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("Replacement draft");
+    expect(sent).toHaveLength(0);
+  });
+
   it("opens, removes an item, and launches with exactly the kept items; the draft is cleared", async () => {
     const body = { current: "ALPHA-RULES" };
     const p = agentsHost(body);
@@ -211,6 +232,84 @@ describe("controller review steps (Prompt 35)", () => {
     // The draft was cleared: reopening the chat brings nothing back.
     await reviews.restoreReview(h, "c1");
     expect(h.state.contextReview).toBeUndefined();
+  });
+
+  it("keeps a replacement saved review when the earlier Launch settles", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    const confirm = h.sendReviewed;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    h.sendReviewed = async (...args) => { await held; return confirm(...args); };
+    await reviews.openReview(h, "Original narrower review");
+    const launch = reviews.launchReview(h);
+    const duplicate = reviews.launchReview(h);
+    await reviews.openReview(h, "New review with different text");
+    release();
+    expect(await launch).toBe(true);
+    expect(await duplicate).toBe(false);
+    expect(sent.map(x => x.text)).toEqual(["Original narrower review"]);
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("New review with different text");
+  });
+
+  it("does not delete a newer review saved by another view while Launch is pending", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h } = fakeHost(p, conv);
+    const { h: other } = fakeHost(p, conv);
+    let release!: (accepted: boolean) => void;
+    h.sendReviewed = () => new Promise<boolean>(resolve => { release = resolve; });
+    await reviews.openReview(h, "Original review from this view");
+    const launch = reviews.launchReview(h);
+    await reviews.openReview(other, "Another view's private review");
+    release(true);
+    expect(await launch).toBe(true);
+    expect(h.state.contextReview).toBeUndefined();
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("Another view's private review");
+  });
+
+  it.each(["edit", "close"])("does not overwrite a pending review refresh after the person chooses to %s", async (change) => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv, [brief]);
+    await reviews.openReview(h, "Review this task");
+    const r = h.state.contextReview!;
+    const item = r.preview.items.find(x => x.kind === "attachment")!;
+    const invoke = p.invokeImpl;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    p.invokeImpl = async (...args) => { await held; return invoke(...args); };
+    const refreshing = reviews.refreshReview(h);
+    if (change === "edit") await reviews.toggleItem(h, item.id);
+    else await reviews.discardReview(h);
+    release();
+    await refreshing;
+    if (change === "edit") expect(h.state.contextReview?.removed).toEqual([item.id]);
+    else expect(h.state.contextReview).toBeUndefined();
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, "c1");
+    if (change === "edit") expect(h.state.contextReview?.removed).toEqual([item.id]);
+    else expect(h.state.contextReview).toBeUndefined();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("does not put an old refresh error onto a newer context review", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h } = fakeHost(p, conv);
+    await reviews.openReview(h, "Original review");
+    let refuse!: () => void;
+    const held = new Promise<void>((_, reject) => { refuse = () => reject(new Error("Fixture write refused")); });
+    void held.catch(() => {});
+    vi.spyOn(p.store, "set").mockImplementationOnce(() => held);
+    const refreshing = reviews.refreshReview(h);
+    await vi.waitFor(() => expect(p.store.set).toHaveBeenCalledTimes(1));
+    await reviews.openReview(h, "Replacement review");
+    refuse();
+    await refreshing;
+    expect(h.state.contextReview?.text).toBe("Replacement review");
+    expect(h.state.contextReview?.error).toBeUndefined();
+    expect(p.store.set).toHaveBeenCalledTimes(2);
   });
 
   it("a reopened draft whose file changed is marked and cannot launch until reviewed again", async () => {

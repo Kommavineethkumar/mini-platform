@@ -24,21 +24,33 @@ async function loadListings(tree: ContextsTree | undefined, accountId: string): 
 export function MyListings(props: { tree: ContextsTree | undefined; account?: string; outcome?: PublishOutcome; onClose: () => void }) {
   const accounts = props.tree?.accounts ?? [];
   const [account, setAccount] = useState(props.account && accounts.some((a) => a.id === props.account) ? props.account : accounts[0]?.id ?? "");
+  const current = accounts.find(a => a.id === account);
+  const listKey = JSON.stringify([account, current?.user.id, current?.orgs.map(o => o.id)]);
+  const outcome = account === props.account ? props.outcome : undefined;
+  const tone = outcome?.status === "approved" ? "ok" : outcome?.status === "rejected" ? "danger" : "warn";
+  return (
+    <Dialog title="My listings" sub="What you have sent to a portal, and what came of it." width={560} onClose={props.onClose} footer={<Button kind="primary" onClick={props.onClose}>Done</Button>}>
+      <div class="pub-stack">
+        {outcome && <Banner tone={tone} role="status" title={outcome.status === "pending" ? "Sent for approval" : outcome.status === "unknown" ? "Publication not confirmed" : listingStatusLabel(outcome.status)}>{outcome.text}</Banner>}
+        {accounts.length > 1 && <Select label="Portal account" value={account} onChange={setAccount}
+          options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />}
+        <AccountListings key={listKey} tree={props.tree} account={account} outcome={outcome} />
+      </div>
+    </Dialog>
+  );
+}
+
+function AccountListings(props: { tree: ContextsTree | undefined; account: string; outcome?: PublishOutcome }) {
+  const { account } = props;
   const [filter, setFilter] = useState<ListingStatus | undefined>();
   const res = useLoad(() => loadListings(props.tree, account), [account]);
   const rows = res.data ?? [];
   const counts = listingCounts(rows);
   const shown = filter ? rows.filter((r) => r.status === filter) : rows;
-  const tone = props.outcome?.status === "approved" ? "ok" : props.outcome?.status === "rejected" ? "danger" : "warn";
-  return (
-    <Dialog title="My listings" sub="What you have sent to a portal, and what came of it." width={560} onClose={props.onClose} footer={<Button kind="primary" onClick={props.onClose}>Done</Button>}>
-      <div class="pub-stack">
-        {props.outcome && <Banner tone={tone} role="status" title={props.outcome.status === "pending" ? "Sent for approval" : props.outcome.status === "unknown" ? "Published" : listingStatusLabel(props.outcome.status)}>{props.outcome.text}</Banner>}
-        {accounts.length > 1 && <Select label="Portal account" value={account} onChange={(v) => { setAccount(v); setFilter(undefined); }}
-          options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />}
+  return <>
         {res.error && !res.data ? <ErrorState error={res.error} onRetry={res.reload} title="Mini cannot load your listings" />
           : res.loading && !res.data ? <Loading rows={3} />
-          : !rows.length ? <EmptyPanel size="compact" icon="upload" title="Nothing published yet" body="Apps you publish to a project, workspace or organisation wait here for an approver." />
+          : !rows.length ? <EmptyPanel size="compact" icon="upload" title={props.outcome?.status === "unknown" ? "No listing was returned" : "Nothing published yet"} body={props.outcome?.status === "unknown" ? "An empty list does not confirm what happened to the submission." : "Apps you publish to a project, workspace or organisation wait here for an approver."} />
           : <>
             <ChipGroup label="Status">
               {LISTING_CHIPS.map((c) => <Chip key={c.value} pressed={filter === c.value} onClick={() => setFilter(filter === c.value ? undefined : c.value)}>{c.label} {counts[c.value]}</Chip>)}
@@ -48,7 +60,5 @@ export function MyListings(props: { tree: ContextsTree | undefined; account?: st
                 trail={<Chip tone={TONE[r.status] ?? "neutral"} size="sm">{listingStatusLabel(r.status)}</Chip>} />
             ))}</div> : <div class="muted pub-small" role="status">No listing has this status.</div>}
           </>}
-      </div>
-    </Dialog>
-  );
+  </>;
 }

@@ -3,16 +3,17 @@ import { h, render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SnapshotSheet } from "./sections/Shared";
+import { Shared, SnapshotSheet } from "./sections/Shared";
+import { ConfirmHost } from "./kitx";
 import { setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: fx.account, me: { user: { id: fx.user } },
-  org: { id: fx.orgId, role: "member", workspaces: [] }, nameOf: () => "Author",
-}) }));
+  nav: { params: fx.navParams }, account: fx.account, me: { user: { id: fx.user } },
+  org: { id: fx.orgId, role: "member", workspaces: [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author",
+}), useLive: () => {} }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
   mini: { context: { workspace:"scope-workspace" },
@@ -42,6 +43,7 @@ const item = (n: number, readable: boolean) => ({ snapshotId: `snap_${n}`, revis
 let unavailable: boolean, latestReadable: boolean, revokeRevisionOne: boolean;
 
 beforeEach(() => {
+  fx.navParams = {};
   unavailable = false; latestReadable = false; revokeRevisionOne = false; fx.user = "reader"; fx.orgId = "org"; fx.account = "reader-account"; fx.openView.mockClear();
   setAccount("reader-account"); fx.store.clear();
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string) => {
@@ -659,3 +661,242 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
     expect(fx.openView).not.toHaveBeenCalled();
   } finally { release(); }
 }, 15000);
+
+it("keeps older snapshots and pending pages out of a different filter", async () => {
+  const row = (title: string, n: number) => ({
+    id: `snap_${n}`, title, kind: "report", createdAt: 1_760_000_000_000 - n, createdBy: { id: "author", name: "Author" },
+  });
+  let finish!: (value: { snapshots: ReturnType<typeof row>[] }) => void;
+  const pending = new Promise<{ snapshots: ReturnType<typeof row>[] }>(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    expect(method).toBe("GET");
+    const params = new URL(path, "http://fixture.invalid/").searchParams;
+    if (params.has("before")) return pending;
+    if (params.get("workspace") === "beta") return { snapshots: [row("Beta snapshot", 100)] };
+    return { snapshots: Array.from({ length: 50 }, (_, n) => row(`Alpha snapshot ${n}`, n)) };
+  });
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("Alpha snapshot 0");
+  const more = button("Show older snapshots")!;
+  await act(async () => { more.click(); more.click(); });
+  const select = root.querySelector("select")!;
+  await act(async () => {
+    select.value = "ws:beta";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await waitText("Beta snapshot");
+  await act(async () => { finish({ snapshots: [row("Late Alpha page", 70)] }); await pending; });
+  expect(root.textContent).not.toContain("Alpha snapshot");
+  expect(root.textContent).not.toContain("Late Alpha page");
+  expect(fx.request.mock.calls.filter(call => call[2].includes("before="))).toHaveLength(1);
+});
+
+it("dismisses an old snapshot delete review when the account changes", async () => {
+  const own = { id: "before", title: "First account snapshot", kind: "report", createdAt: 1_760_000_000_000, createdBy: { id: "reader", name: "Reader" } };
+  const next = { ...own, id: "next", title: "Second account snapshot" };
+  fx.request.mockImplementation(async (account: string, method: string) =>
+    method === "GET" ? { snapshots: [account === "reader-account" ? own : next] } : {});
+  const show = () => act(async () => {
+    render(h("div", {}, h(Shared, {}), h(ConfirmHost, {})), root);
+  });
+  const openDelete = async (title: string) => {
+    const label = `Delete ${title}`;
+    await vi.waitFor(() => expect(root.querySelector(`button[aria-label="${label}"]`)).toBeTruthy());
+    await act(() => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.click());
+    await vi.waitFor(() => expect(button("Delete snapshot")).toBeTruthy());
+  };
+  await show();
+  await openDelete(own.title);
+  const oldConfirm = button("Delete snapshot")!;
+  fx.account = "next-account";
+  setAccount(fx.account);
+  await show();
+  await waitText(next.title);
+  await act(async () => oldConfirm.click());
+  expect(button("Delete snapshot")).toBeUndefined();
+  expect(fx.request.mock.calls.filter(call => call[1] === "DELETE")).toHaveLength(0);
+  await openDelete(next.title);
+  await click("Delete snapshot");
+  expect(fx.request.mock.calls.filter(call => call[1] === "DELETE").map(call => call.slice(0, 3)))
+    .toEqual([["next-account", "DELETE", "/orgs/org/snapshots/next"]]);
+});
+
+function snapshotScenario(input: string) {
+  const f = JSON.parse(input) as {
+    base: string; org: string; project: string; author: { id: string; token: string }; peer: { id: string; token: string }; control: { id: string; token: string };
+    existing?: { id: string; title: string; content: string };
+  };
+  const url = new URL(f.base);
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || url.pathname !== "/portal/v1")
+    throw new Error("Use the disposable loopback Portal runner.");
+  const raw = async (token: string, method: string, path: string, body?: unknown) => {
+    const res = await fetch(f.base + path, { method, redirect: "error", signal: AbortSignal.timeout(4000),
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const value = await res.json().catch(() => ({}));
+    if (!res.ok) throw { ...value.error, status: res.status, message: value.error?.message ?? `Portal returned ${res.status}` };
+    return value;
+  };
+  return { f, raw };
+}
+
+it.skipIf(!process.env.MINI_SNAPSHOT_DELETE_FIXTURE)("can revoke one exact snapshot on a disposable Portal", async () => {
+  const { f, raw } = snapshotScenario(process.env.MINI_SNAPSHOT_DELETE_FIXTURE!);
+  const make = (token: string, title: string) => raw(token, "POST", `/orgs/${f.org}/snapshots`,
+    { title, kind: "report", projectId: f.project, content: title, visibility: "org" });
+  const first = await make(f.author.token, "Keep first fixture report");
+  const second = await make(f.peer.token, "Revoke second fixture report");
+  expect((await raw(f.author.token, "GET", `/snapshots/${second.snapshot.id}`)).content).toBe("Revoke second fixture report");
+  fx.orgId = f.org;
+  fx.user = f.author.id;
+  const writes: { account: string; path: string }[] = [];
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (method !== "GET") writes.push({ account, path });
+    return raw(account === "reader-account" ? f.author.token : f.peer.token, method, path, body);
+  });
+  const show = () => act(async () => render(h("div", {}, h(Shared, {}), h(ConfirmHost, {})), root));
+  const review = async (title: string) => {
+    const selector = `button[aria-label="Delete ${title}"]`;
+    await vi.waitFor(() => expect(root.querySelector(selector)).toBeTruthy());
+    await act(() => root.querySelector<HTMLButtonElement>(selector)!.click());
+    await vi.waitFor(() => expect(button("Delete snapshot")).toBeTruthy());
+  };
+  await show();
+  await review("Keep first fixture report");
+  const old = button("Delete snapshot")!;
+  fx.account = "fixture-peer";
+  fx.user = f.peer.id;
+  setAccount(fx.account);
+  await show();
+  await act(() => old.click());
+  expect(writes).toEqual([]);
+  await review("Revoke second fixture report");
+  await click("Delete snapshot");
+  await vi.waitFor(() => expect(writes).toEqual([{ account: "fixture-peer", path: `/orgs/${f.org}/snapshots/${second.snapshot.id}` }]));
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Revoke second fixture report"));
+  await expect(raw(f.author.token, "GET", `/snapshots/${second.snapshot.id}`)).rejects.toMatchObject({ status: 404 });
+  expect((await raw(f.peer.token, "GET", `/snapshots/${first.snapshot.id}`)).content).toBe("Keep first fixture report");
+}, 12000);
+
+it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE && !process.env.MINI_P428_RECIPIENT)("reads only the exact project Agent answer fixture", async () => {
+  const joined = process.env.MINI_P428_RECIPIENT;
+  const { f, raw } = snapshotScenario(joined ?? process.env.MINI_AGENT_ANSWER_READ_FIXTURE!);
+  const title = f.existing?.title ?? "Reviewed Agent answer";
+  const selectedAnswer = f.existing?.content ?? "REVIEWED-FIXTURE-ANSWER: the guide says to check the handover list.";
+  let snapshotId: string;
+  if (joined) {
+    if (!f.existing?.id || !f.existing.title || !f.existing.content) throw new Error("The sender test must supply the saved answer.");
+    snapshotId = f.existing.id;
+  } else {
+    // Standalone recipient contract only; the joined command must never create or replace the sender's saved answer.
+    const seeded = await raw(f.author.token, "POST", `/orgs/${f.org}/snapshots`, {
+      title, kind: "run", projectId: f.project, content: selectedAnswer, visibility: "org",
+    });
+    snapshotId = seeded.snapshot.id;
+  }
+  fx.orgId = f.org;
+  fx.user = f.peer.id;
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect(method).toBe("GET");
+    return raw(account === "reader-account" ? f.peer.token : f.control.token, method, path);
+  });
+  const draw = () => act(async () => render(h(Shared, {}), root));
+  await draw();
+  await waitText(title);
+  const open = () => [...root.querySelectorAll<HTMLButtonElement>("button")]
+    .filter(b => b.getAttribute("aria-label")?.startsWith(title + ", Agent run"));
+  expect(open()).toHaveLength(1);
+  await act(() => open()[0].click());
+  await waitText(selectedAnswer);
+  expect(root.textContent).toContain("A read-only copy of what was shared");
+  expect(fx.request.mock.calls.some(([account, method, path]) =>
+    account === "reader-account" && method === "GET" && path === `/snapshots/${snapshotId}`)).toBe(true);
+
+  fx.account = "outside-workspace";
+  setAccount(fx.account);
+  fx.user = f.control.id;
+  await draw();
+  await waitText("Nothing shared yet");
+  expect(open()).toHaveLength(0);
+  expect(root.textContent).not.toContain(selectedAnswer);
+  expect(fx.request.mock.calls.some(([account, method, path]) =>
+    account === "outside-workspace" && method === "GET" && path.startsWith(`/orgs/${f.org}/snapshots`))).toBe(true);
+  await expect(raw(f.control.token, "GET", `/snapshots/${snapshotId}`)).rejects.toMatchObject({ status: 404 });
+}, 12000);
+
+it("does not reopen a dismissed snapshot launch when a list filter changes", async () => {
+  fx.navParams = { tab: "snapshots", snapshot: "snap_2" };
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("Exact excerpt number 2");
+  const close = need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "snapshot close");
+  await act(async () => { close.click(); });
+  expect(root.textContent).not.toContain("Exact excerpt number 2");
+  const location = need(root.querySelector<HTMLSelectElement>("select"), "Location filter");
+  await act(async () => {
+    location.value = "ws:alpha";
+    location.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  const exactReads = () => fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path === "/snapshots/snap_2");
+  expect(exactReads()).toHaveLength(1);
+  expect(root.textContent).not.toContain("Exact excerpt number 2");
+  fx.navParams = { tab: "snapshots", snapshot: "snap_1" };
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("Exact excerpt number 1");
+});
+
+it("opens a shared Team Board report as readable columns and shows only its saved notes", async () => {
+  fx.navParams = { tab: "snapshots", snapshot: "saved-board" };
+  const base = fixtureRequest();
+  fx.request.mockImplementation(async (account, method, path) => path === "/snapshots/saved-board" ? {
+    snapshot: { id: "saved-board", title: "Reviewed board", kind: "report", projectId: "project", createdBy: { id: "author", name: "Author" } },
+    content: JSON.stringify({
+      board: { id: "board", columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, view: "board",
+      filter: { who: "everyone" }, counts: { shown: 2, total: 2 },
+      tasks: [{ title: "No notes shared", column: "todo" }, { title: "Completed handoff", column: "done", notes: "A readable saved note." }],
+    }),
+  } : base(account, method, path));
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("Reviewed board");
+  const saved = need(root.querySelector('[aria-label="Shared board tasks"]'), "structured board snapshot");
+  expect(saved.textContent).toContain("To do");
+  expect(saved.textContent).toContain("Done");
+  expect(saved.querySelectorAll("li")).toHaveLength(2);
+  expect(saved.querySelector("li")?.textContent).toBe("No notes shared");
+  expect(saved.textContent).toContain("A readable saved note.");
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
+const boardReaderFixture = process.env.MINI_TEAMBOARD_SNAPSHOT_READER;
+it.skipIf(!boardReaderFixture)("opens the saved Team Board snapshot as the intended teammate", async () => {
+  const { f, raw } = snapshotScenario(boardReaderFixture ?? "{}");
+  const { id, title, content: taskTitle } = need(f.existing, "the sender's saved snapshot");
+  fx.orgId = f.org;
+  fx.user = f.peer.id;
+  fx.navParams = {};
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect(method).toBe("GET");
+    return raw(account === "reader-account" ? f.peer.token : f.control.token, method, path);
+  });
+  const draw = () => act(async () => { render(h(Shared, {}), root); });
+  await draw();
+  const open = () => [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label")?.startsWith(title + ", Report"));
+  await vi.waitFor(() => expect(open()).toBeTruthy());
+  await act(async () => { need(open(), "exact report row").click(); });
+  await waitText(taskTitle);
+  const board = need(root.querySelector('[aria-label="Shared board tasks"]'), "the saved board columns");
+  expect(board.textContent).toContain("To do");
+  expect(board.textContent).toContain(taskTitle);
+  expect(board.textContent).not.toContain("PRIVATE-FIXTURE-NOTE");
+  expect(root.textContent).toContain("A read-only copy of what was shared");
+  expect(fx.request.mock.calls.filter(([, , path]) => path === `/snapshots/${id}`)).toHaveLength(1);
+  fx.account = "outside-account";
+  fx.user = f.control.id;
+  setAccount(fx.account);
+  await draw();
+  await waitText("Nothing shared yet");
+  expect(open()).toBeUndefined();
+  expect(root.textContent).not.toContain(taskTitle);
+  expect(fx.request.mock.calls.some(([account, , path]) => account === "outside-account" && path === `/snapshots/${id}`)).toBe(false);
+}, 10000);

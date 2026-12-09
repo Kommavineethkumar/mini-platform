@@ -206,10 +206,15 @@ function ReviewPane(p: ReviewPanelProps) {
     }
   };
 
+  const readOriginalReview = async (client: ReviewClient, id: string) => {
+    const project = active?.view.review.projectId;
+    const fresh = await client.view(id).catch(() => null);
+    return fresh?.review.id === id && fresh.review.projectId === project ? fresh : null;
+  };
   const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
     if (visibleKey.current !== key) return;
     setReceiptNote(undefined);
-    const fresh = await client.view(id).catch(() => null);
+    const fresh = await readOriginalReview(client, id);
     if (visibleKey.current !== key) return;
     if (fresh) p.onChanged(fresh);
     else setReceiptNote({ key, message:`${kind} sent. Reopen the review to refresh it.` });
@@ -266,7 +271,7 @@ function ReviewPane(p: ReviewPanelProps) {
     editReply(pending.commentId, "");
     if (visibleKey.current !== key) return;
     setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal confirmed this reply. Nothing was sent again." });
-    const fresh = await client.view(reviewId).catch(() => null);
+    const fresh = await readOriginalReview(client, reviewId);
     if (fresh && scopeCurrent() && visibleKey.current === key) p.onChanged(fresh);
   });
 
@@ -341,8 +346,8 @@ function ReviewPane(p: ReviewPanelProps) {
       if (!scopeCurrent() || visibleKey.current !== key) return;
       setStored(await storage.list());
       setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
-      const view = await p.client.view(ref.reviewId).catch(() => null);
-      if (view && visibleKey.current === key) p.onChanged(view);
+      const view = await readOriginalReview(p.client, ref.reviewId);
+      if (view && scopeCurrent() && visibleKey.current === key) p.onChanged(view);
     } catch (error) {
       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
           && error.message === "Review comment request not found." && scopeCurrent() && visibleKey.current === key) {
@@ -367,7 +372,7 @@ function ReviewPane(p: ReviewPanelProps) {
             checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
-          : p.local ? <Share {...p} local={p.local} client={p.client} busy={busy} run={run} />
+          : p.local ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} client={p.client} busy={busy} run={run} />
           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {saved && <section aria-label="Saved review draft">
           {saved.state === "pending"
@@ -494,36 +499,58 @@ export function Fallback({ page, text, reason }: { page: number; text?: { text: 
 
 function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
   const [projects, setProjects] = useState<ProjectChoice[] | null>(null);
-  const [project, setProject] = useState("");
-  const [listing, setListing] = useState<{ project: string; reviews: { id: string; title: string; latestRevision: number }[] } | null>(null);
-  const reviews = listing?.project === project ? listing.reviews : [];
+  const [projectsFailed, setProjectsFailed] = useState(false);
+  const [projectsAttempt, setProjectsAttempt] = useState(0);
+  const [project, showProject] = useState("");
+  const requestedProject = useRef(project);
+  const setProject = (next: string) => {
+    requestedProject.current = next;
+    showProject(next);
+  };
+  const [listing, setListing] = useState<{ project: string; reviews: { id: string; title: string; latestRevision: number }[] | null } | null>(null);
+  const [listAttempt, setListAttempt] = useState(0);
+  const currentList = listing?.project === project ? listing : null;
+  const reviews = currentList?.reviews ?? [];
   const [target, setTarget] = useState("new");
   const [title, setTitle] = useState(p.local.title);
-  useEffect(() => { void p.projects().then((c) => { setProjects(c); setProject(c[0]?.projectId ?? ""); }, () => setProjects([])); }, []);
+  const currentTitle = useRef(title);
+  const destinationRevision = useRef(0);
+  const reviewedDestination = destinationRevision.current;
+  useEffect(() => {
+    let current = true;
+    void p.projects().then((c) => {
+      if (current) { setProjects(c); setProject(c[0]?.projectId ?? ""); }
+    }, () => { if (current) setProjectsFailed(true); });
+    return () => { current = false; };
+  }, [projectsAttempt]);
   useEffect(() => {
     if (!project) return;
     let current = true;
     void p.client.list(project).then(
       ({ reviews }) => { if (current) setListing({ project, reviews }); },
-      () => { if (current) setListing(null); },
+      () => { if (current) setListing({ project, reviews: null }); },
     );
     return () => { current = false; };
-  }, [project]);
+  }, [project, listAttempt]);
   const changeProject = (next: string) => {
-    if (next === project) return;
+    if (next === requestedProject.current) return;
+    destinationRevision.current++;
     setTarget("new");
     setListing(null);
     setProject(next);
+    setListAttempt(value => value + 1);
   };
   if (!p.local.textReady) return <EmptyPanel size="compact" icon={null} announce title="Reading the PDF's text first, so teammates can quote it…" />;
   if (!p.local.bytes) return <EmptyPanel size="compact" icon={null} title="This PDF was read in slices because it is large, so it cannot be shared for review." />;
   const bytes = p.local.bytes;
   const plan = sharePlan(p.local.name, bytes.length, p.local.texts);
   const existing = reviews.find((r) => r.id === target);
-  const canShare = !p.busy && !plan.tooBig && !!project && (target === "new" ? !!title.trim() : !!existing);
+  const canShare = !p.busy && !plan.tooBig && !!project && !!currentList?.reviews && (target === "new" ? !!title.trim() : !!existing);
   const send = () => p.run(async () => {
+    const reviewedTitle = currentTitle.current.trim();
+    if (reviewedDestination !== destinationRevision.current || (!existing && !reviewedTitle)) return;
     const body = uploadBody(plan, bytes, p.local.texts);
-    const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, title.trim(), body);
+    const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, reviewedTitle, body);
     p.onChanged(view);
   });
   return (
@@ -532,12 +559,25 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
       <select id="share-project" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
       </select>
+      {projectsFailed ? <div>
+        <p role="alert">Could not load projects from Portal.</p>
+        <LinkButton size="inline" disabled={p.busy} onClick={() => {
+          setProjectsFailed(false);
+          setProjectsAttempt(value => value + 1);
+        }}>Retry projects</LinkButton>
+      </div> : projects === null ? <p role="status">Checking projects…</p>
+        : projects.length === 0 ? <p role="status">No projects available for sharing.</p> : null}
       <label for="share-target">Share as</label>
-      <select id="share-target" value={target} disabled={p.busy} onChange={(e) => setTarget((e.currentTarget as HTMLSelectElement).value)}>
+      <select id="share-target" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => { destinationRevision.current++; setTarget(e.currentTarget.value); }}>
         <option value="new">A new review</option>
         {reviews.map((r) => <option key={r.id} value={r.id}>Revision {r.latestRevision + 1} of “{r.title}”</option>)}
       </select>
-      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} /></>}
+      {project && !currentList && <p role="status">Checking reviews in this project…</p>}
+      {currentList?.reviews === null && <div>
+        <p role="alert">Could not verify reviews in this project.</p>
+        <LinkButton size="inline" disabled={p.busy} onClick={() => { setListing(null); setListAttempt(value => value + 1); }}>Retry reviews</LinkButton>
+      </div>}
+      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => { currentTitle.current = e.currentTarget.value; setTitle(currentTitle.current); }} /></>}
       <section class="leaves" aria-label="What leaves this device">
         <h3 class="notes-h">What leaves this device</h3>
         <ul>

@@ -1,6 +1,6 @@
 // Document reviews of one project (Prompt 32): each review, its notes with where they stand in the latest revision, and
 // "Open in Reader" at the exact revision and passage. Without Reader the page's text is shown here instead.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Pill, Section } from "@mini/kit";
 import * as api from "../portal";
@@ -8,6 +8,10 @@ import { Async, useResource } from "../kitx";
 import { fallbackFor, handOffReview, noteWhere, type ReviewNote, type ReviewRef } from "../docReview";
 
 export function DocumentReviews({ projectId }: { projectId: string }) {
+  return <ProjectReviews key={projectId} projectId={projectId} />;
+}
+
+function ProjectReviews({ projectId }: { projectId: string }) {
   const list = useResource(() => api.orMissing(api.documentReviews(projectId)), [projectId], !projectId);
   const [open, setOpen] = useState("");
   if (list.data === null || (list.data && list.data.length === 0)) return null;
@@ -37,12 +41,33 @@ function ReviewNotes({ id }: { id: string }) {
   const detail = useResource(() => api.documentReview(id), [id]);
   const [fallback, setFallback] = useState<{ revision: number; view: ReturnType<typeof fallbackFor> } | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [opening, setOpening] = useState(false);
+  const flight = useRef<object>();
+  useLayoutEffect(() => () => { flight.current = undefined; }, []);
   const openRef = async (ref: ReviewRef, revision: number) => {
+    if (flight.current || ref.reviewId !== id || ref.revision !== revision) return;
+    const request = {};
+    flight.current = request;
+    setOpening(true);
     setError("");
-    const r = await handOffReview((req) => mini.intents.send(req), ref);
-    if (r !== "unavailable") { setFallback(null); return; }
-    try { setFallback({ revision, view: fallbackFor(await api.documentRevisionText(id, revision), ref) }); }
-    catch (e) { setError((e as Error).message); }
+    setNotice("");
+    setFallback(null);
+    try {
+      const r = await handOffReview((req) => mini.intents.send(req), ref);
+      if (flight.current !== request) return;
+      if (r === "pending") { setNotice("Reader is waiting for approval in Requests."); return; }
+      if (r === "failed") { setError("Mini could not confirm that Reader opened this review."); return; }
+      if (r !== "unavailable") return;
+      const page = await api.documentRevisionText(id, revision);
+      if (flight.current !== request) return;
+      if (page.revision.revision !== revision) throw new Error("Portal returned a different review revision.");
+      setFallback({ revision, view: fallbackFor(page, ref) });
+    } catch (e) {
+      if (flight.current === request) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (flight.current === request) { flight.current = undefined; setOpening(false); }
+    }
   };
   const openNote = (n: ReviewNote) => openRef(n.reference, n.revision);
   return (
@@ -50,7 +75,7 @@ function ReviewNotes({ id }: { id: string }) {
       {(d) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-15) 0" }}>
           {/* A review with no notes yet is still openable: the latest revision, page 1 (ruling 30). */}
-          <Button size="sm" kind="ghost" onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
+          <Button size="sm" kind="ghost" disabled={opening} onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
           {d.comments.length === 0 && <div class="muted">No notes yet.</div>}
           {d.comments.map((n) => (
             <div key={n.id} style={{ fontSize: 12.5 }}>
@@ -58,9 +83,10 @@ function ReviewNotes({ id }: { id: string }) {
               <div class="muted">{noteWhere(n)}</div>
               <div>{n.author.name}: {n.body}</div>
               {n.replies.map((r) => <div key={r.id} style={{ paddingLeft: "var(--sp-25)" }}>{r.author.name}: {r.body} <span class="muted">{r.cites.text}</span></div>)}
-              <Button size="sm" kind="ghost" onClick={() => void openNote(n)}>Open in Reader</Button>
+              <Button size="sm" kind="ghost" disabled={opening} onClick={() => void openNote(n)}>Open in Reader</Button>
             </div>
           ))}
+          {notice && <p role="status" class="muted">{notice}</p>}
           {error && <div role="alert" class="muted">{error}</div>}
           {fallback && (
             <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>

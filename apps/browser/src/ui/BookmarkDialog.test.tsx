@@ -45,3 +45,83 @@ it("names the folder in the toast", () => {
   expect(bookmarkedToast("Docs", null)).toBe("Bookmarked “Docs”");
   expect(bookmarkedToast("A".repeat(40), null)).toBe(`Bookmarked “${"A".repeat(28)}…”`);
 });
+
+it("keeps the reviewed name and folder if a bookmark save cannot be confirmed", async () => {
+  let reject!: (cause: Error) => void;
+  const pending = new Promise<void>((_, no) => { reject = no; });
+  // The original regression dispatches from a synchronous callback that did not observe the promise.
+  void pending.catch(() => {});
+  const onSave = vi.fn(() => pending);
+  const onClose = vi.fn();
+  await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose }), root); });
+  const input = root.querySelector("input")!;
+  const select = root.querySelector("select")!;
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
+  await act(() => {
+    input.value = "Travel docs";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    select.value = "f1";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  try {
+    await act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      button("Save").click();
+      button("Cancel").click();
+    });
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Travel docs", folder: "f1" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(input.disabled).toBe(true);
+    expect(select.disabled).toBe(true);
+    await act(async () => { reject(new Error("Fixture lost the reply")); });
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Check Bookmarks before trying again");
+    expect(input.value).toBe("Travel docs");
+    expect(select.value).toBe("f1");
+    expect(button("Save").disabled).toBe(false);
+    expect(onSave).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { reject(new Error("Fixture cleanup")); });
+  }
+});
+
+it("saves the live name and exact folder when input and Save happen before repaint", async () => {
+  const onSave = vi.fn();
+  await act(() => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose: vi.fn() }), root); });
+  const input = root.querySelector("input")!;
+  const select = root.querySelector("select")!;
+  const save = [...root.querySelectorAll("button")].find(b => b.textContent === "Save")!;
+  await act(() => {
+    input.value = "Latest title";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    select.value = "f1";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    save.click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Latest title", folder: "f1" });
+});
+
+it("does not save a bookmark while its name is still being composed", async () => {
+  const onSave = vi.fn(), onClose = vi.fn();
+  await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose }), root); });
+  const input = root.querySelector("input")!;
+  const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+  const key = (name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  await act(async () => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "り";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    key("Enter");
+    save.click();
+    key("Escape");
+  });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => {
+    input.value = "旅行";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    key("Enter");
+    save.click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "旅行", folder: null });
+});

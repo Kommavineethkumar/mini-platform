@@ -1,21 +1,29 @@
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
+import { toPortalError } from "../host";
 import { bare, fmtDate } from "../util";
 import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
-import { workspaceAccess } from "../workspaceAccess";
+import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
 import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
 
 export function MyRequests() {
   const s = useSession();
+  return <ScopedMyRequests key={JSON.stringify([s.account, s.me.user.id, s.org.id])} />;
+}
+
+function ScopedMyRequests() {
+  const s = useSession();
   const org = bare(s.org.id);
   const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">("all");
   const [filter, setFilter] = useState<SubmissionFilter>("all");
+  const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
+  const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
   const agent = useResource(async () => (await api.agentRequests(org)).filter((r) => r.userId === s.me.user.id).sort((a, b) => b.createdAt - a.createdAt), [org]);
   // Each source may fail on its own (an older portal, a signed-out device list) without blanking the rest.
@@ -27,7 +35,7 @@ export function MyRequests() {
   const accessWaiting = (asked.data?.access?.mine ?? []).filter((r) => r.status === "pending").length;
   const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length + accessWaiting;
   const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
-    ...fromAccess(d.access?.mine ?? [], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
+    ...fromAccess([...(d.access?.mine ?? []), ...(d.access?.recentWithdrawals ?? [])], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
     ...fromListings(subs.data ?? [], (l) => l.name ?? nameOf(l.packageId)),
     ...fromDevices(d.devices),
   ]);
@@ -39,7 +47,7 @@ export function MyRequests() {
         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
       {tab === "all" ? (
         <Async res={asked} isEmpty={(d) => everything(d).length === 0} empty={<EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />}>
-          {(d) => <AllRequests rows={everything(d)} account={s.account} onChanged={reloadAll} />}
+          {(d) => <AllRequests rows={everything(d)} account={s.account} org={org} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />}
         </Async>
       ) : tab === "submissions" ? (
         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
@@ -54,10 +62,9 @@ export function MyRequests() {
               { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
               { key: "note", title: "Note from reviewer", render: (l) => <span class="muted">{l.note ?? ""}</span> },
               { key: "at", title: "Sent", width: 100, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
-              { key: "act", title: "", width: 90, align: "right", render: (l) => l.status === "pending" ? <Button size="sm" onClick={async () => {
-                if (!(await confirmDialog({ title: `Withdraw ${l.name ?? nameOf(l.packageId)}?`, body: "It leaves the review queue. You can submit it again later.", confirmLabel: "Withdraw" }))) return;
-                await run({ done: "Submission withdrawn" }, () => api.withdrawListing(l.id), subs.reload);
-              }}>Withdraw</Button> : null },
+              { key: "act", title: "", width: 90, align: "right", render: (l) => l.status === "pending" ? <SubmissionWithdraw
+                key={JSON.stringify([l.id, l.version, l.scopeKind, l.scopeId, l.name])} account={s.account} id={l.id}
+                name={l.name ?? nameOf(l.packageId)} onChanged={subs.reload} /> : null },
             ]} />
           </>); }}
         </Async>
@@ -80,10 +87,40 @@ export function MyRequests() {
   );
 }
 
+async function finishListingWithdrawal(account: string, id: string, signal: AbortSignal, done: string, onChanged: () => Promise<void>) {
+  try {
+    await api.withdrawListing(id, account);
+    if (!signal.aborted) { toast(done, "ok"); await onChanged(); }
+  } catch (e) {
+    if (!signal.aborted) toast(toPortalError(e).message, "error");
+  }
+}
+
+function SubmissionWithdraw({ account, id, name, onChanged }: { account: string; id: string; name: string; onChanged: () => Promise<void> }) {
+  const review = useRef<AbortController>();
+  const [busy, setBusy] = useState(false);
+  useLayoutEffect(() => () => review.current?.abort(), []);
+  const withdraw = async () => {
+    if (review.current) return;
+    const scope = new AbortController();
+    review.current = scope;
+    setBusy(true);
+    try {
+      const ok = await confirmDialog({ title: `Withdraw ${name}?`, body: "It leaves the review queue. You can submit it again later.", confirmLabel: "Withdraw", signal: scope.signal });
+      if (ok && !scope.signal.aborted) await finishListingWithdrawal(account, id, scope.signal, "Submission withdrawn", onChanged);
+    } finally {
+      review.current = undefined;
+      if (!scope.signal.aborted) setBusy(false);
+    }
+  };
+  return <Button size="sm" disabled={busy} onClick={() => void withdraw()}>Withdraw</Button>;
+}
+
 /** Everything the person asked, newest first; choosing one shows what is known about it and what they can do. */
-function AllRequests({ rows, account, onChanged }: { rows: MyRequest[]; account: string; onChanged: () => Promise<void> }) {
+function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal, onChanged }: { rows: MyRequest[]; account: string; org: string; withdrawalChecks: Record<string, string>; rememberWithdrawal: (key: string, notice: string) => void; onChanged: () => Promise<void> }) {
   const [open, setOpen] = useState<string | null>(null);
   const chosen = rows.find((r) => r.key === open);
+  const checkKey = chosen?.withdraw?.kind === "workspace" ? JSON.stringify([chosen.withdraw.workspaceId, chosen.withdraw.id]) : "";
   return (<>
     <ul class="portal-list gap" role="list" aria-label="My requests">
       {rows.map((r) => (
@@ -94,24 +131,72 @@ function AllRequests({ rows, account, onChanged }: { rows: MyRequest[]; account:
         </li>
       ))}
     </ul>
-    {chosen && <RequestDetail key={chosen.key} r={chosen} account={account} onChanged={async () => { setOpen(null); await onChanged(); }} />}
+    {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} />}
   </>);
 }
 
-function RequestDetail({ r, account, onChanged }: { r: MyRequest; account: string; onChanged: () => Promise<void> }) {
+const WAITING_FOR_WITHDRAWAL = "Waiting for Portal to confirm the withdrawal.";
+const WITHDRAWAL_CONFIRMED = "Portal confirmed this request was withdrawn.";
+
+function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: { r: MyRequest; account: string; org: string; uncertain: string; setUncertain: (notice: string) => void; onChanged: () => Promise<void> }) {
+  const [checking, setChecking] = useState(false);
   const facts: [string, ComponentChildren][] = [["Asked", fmtDate(r.askedAt) || "—"]];
-  if (r.decider) facts.push([r.state === "pending" ? "Decider" : "Decided by", r.decider]);
-  facts.push(["Status", <Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>]);
+  if (!uncertain && r.decider) facts.push([r.state === "pending" ? "Decider" : "Decided by", r.decider]);
+  facts.push([uncertain ? "Before withdrawal" : "Status", <Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>]);
   if (r.note) facts.push(["Note", r.note]);
   const w = r.withdraw;
+  const review = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => review.current?.abort(), []);
   const withdraw = w && (async () => {
-    if (!(await confirmDialog({ title: `Withdraw ${r.title}?`, body: "It leaves the queue. You can ask again later.", confirmLabel: "Withdraw" }))) return;
-    await run({ done: "Request withdrawn" }, () => (w.kind === "workspace" ? withdrawWorkspaceAccess(account, bare(w.workspaceId), w.id) : api.withdrawListing(w.id)), onChanged);
+    if (review.current) return;
+    const scope = new AbortController();
+    review.current = scope;
+    try {
+      const ok = await confirmDialog({ title: `Withdraw ${r.title}?`, body: "It leaves the queue. You can ask again later.", confirmLabel: "Withdraw", signal: scope.signal });
+      if (!ok || scope.signal.aborted) return;
+      if (w.kind === "listing") {
+        await finishListingWithdrawal(account, w.id, scope.signal, "Request withdrawn", onChanged);
+        return;
+      }
+      setUncertain(WAITING_FOR_WITHDRAWAL);
+      try { await withdrawWorkspaceAccess(account, bare(w.workspaceId), w.id); }
+      catch {
+        setUncertain("Portal did not confirm the withdrawal.");
+        return;
+      }
+      setUncertain(WITHDRAWAL_CONFIRMED);
+      if (!scope.signal.aborted) {
+        toast("Request withdrawn", "ok");
+        await onChanged();
+      }
+    } finally { review.current = null; }
   });
+  const check = async () => {
+    if (review.current || (uncertain === WAITING_FOR_WITHDRAWAL || uncertain === WITHDRAWAL_CONFIRMED) || w?.kind !== "workspace") return;
+    const scope = new AbortController();
+    review.current = scope;
+    setChecking(true);
+    try {
+      const status = await checkWorkspaceRequest(account, org, bare(w.workspaceId), w.id);
+      if (scope.signal.aborted) return;
+      switch (status) {
+        case "approved": setUncertain("This workspace request was approved."); break;
+        case "denied": setUncertain("This workspace request was denied."); break;
+        case "withdrawn": setUncertain(WITHDRAWAL_CONFIRMED); break;
+        default: setUncertain(status ? "Portal has not confirmed this withdrawal." : "Portal did not return this request. Withdrawal is still unconfirmed.");
+      }
+    } catch {
+      if (!scope.signal.aborted) setUncertain("Could not check this request. Withdrawal is still unconfirmed.");
+    } finally {
+      review.current = null;
+      if (!scope.signal.aborted) setChecking(false);
+    }
+  };
   return (
-    <Section title={r.title} right={withdraw ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>
+    <Section title={r.title} right={withdraw && !uncertain ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>
+      {uncertain && <Banner tone="warn">{uncertain} {uncertain !== WAITING_FOR_WITHDRAWAL && uncertain !== WITHDRAWAL_CONFIRMED && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}</Banner>}
       <KV keyWidth={96} rows={facts} />
-      {r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
+      {!uncertain && r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
     </Section>
   );
 }

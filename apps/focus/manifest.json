@@ -302,6 +302,13 @@
               "type": "object"
             }
           },
+          "expectedPresets": {
+            "type": "array",
+            "description": "The saved preset list reviewed before replacing it.",
+            "items": {
+              "type": "object"
+            }
+          },
           "expectedWorkspace": {
             "type": "string"
           }
@@ -346,7 +353,8 @@
         "title": "$.title",
         "minutes": "$.minutes",
         "linkedHourId": "$.linkedHourId",
-        "category": "$.category"
+        "category": "$.category",
+        "expectedWorkspace": "$.expectedWorkspace"
       }
     }
   ],

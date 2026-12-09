@@ -1,0 +1,108 @@
+import { Button, Dialog, IconButton } from "@mini/kit";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { answerShareSupport, type AnswerSharePortal, type AnswerShareReceipt, type AnswerShareScope } from "../core/answer-share";
+import { answerShareJournal, type AnswerShareOutcome } from "../core/answer-share-journal";
+import type { KvStore } from "../core/types";
+
+export interface ReviewedAnswer { runId: string; title: string; content: string }
+type Journal = ReturnType<typeof answerShareJournal>;
+type Review = { answer: ReviewedAnswer; project: string; organisation: string; account: string; journal: Journal; pending: boolean; result?: AnswerShareOutcome };
+
+const messages = {
+  unsupported: "This Portal does not support sharing Agent answers yet.",
+  "out-of-scope": "This answer’s original project is not available to this account.",
+  unconfirmed: "Could not check this Portal. Nothing was sent.",
+} as const;
+
+export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen }: {
+  answer: ReviewedAnswer; scope: AnswerShareScope; portal: AnswerSharePortal; kv: KvStore;
+  current: () => boolean; verify: () => Promise<boolean>;
+  onOpen?: (receipt: AnswerShareReceipt) => boolean;
+}) {
+  const [review, setReview] = useState<Review>();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const view = useRef<object>();
+  const acting = useRef(false);
+  useLayoutEffect(() => () => { view.current = undefined; }, []);
+  const shown = () => current() && !!view.current;
+  const close = () => {
+    if (acting.current) return;
+    view.current = undefined;
+    setReview(undefined); setOpen(false); setError("");
+  };
+  const begin = async () => {
+    if (!current() || view.current) return;
+    const id = {};
+    view.current = id;
+    const currentReview = () => view.current === id && current();
+    const exactAnswer = { ...answer };
+    const exactScope = { ...scope };
+    setOpen(true);
+    setError("");
+    const support = await answerShareSupport(portal, exactScope);
+    if (!currentReview()) return;
+    if (support.state !== "supported") { setError(messages[support.state]); return; }
+    const journal = answerShareJournal(portal, kv, support.target, currentReview);
+    try {
+      const pending = await journal.hasAttempt(exactAnswer.runId);
+      if (currentReview()) setReview({ answer: exactAnswer, project: support.target.projectName, organisation: support.target.orgName ?? support.target.org,
+        account: support.target.authorName ?? support.target.account, journal, pending });
+    } catch {
+      if (currentReview()) setError("Could not check saved share state. Nothing was sent.");
+    }
+  };
+  const act = async (check: boolean) => {
+    if (!review || acting.current || !shown()) return;
+    acting.current = true; setBusy(true); setError("");
+    const id = view.current;
+    try {
+      const result = check ? await review.journal.check(review.answer.runId) : await review.journal.submit(review.answer, verify);
+      if (view.current !== id || !shown()) return;
+      if (result.state === "stale") setError("The answer or project changed. Reopen the original review to check what Portal saved.");
+      else if (check && result.state === "not-started") setError("Could not find the saved attempt. Nothing was sent again.");
+      else setReview({ ...review, pending: result.state === "unconfirmed", result });
+    } catch (e) {
+      if (view.current === id && shown()) setError(e instanceof Error ? e.message : "Could not confirm the share.");
+    } finally {
+      acting.current = false;
+      if (view.current === id) setBusy(false);
+    }
+  };
+  const result = review?.result;
+  const state = result?.state;
+  const openInPortal = () => {
+    if (state !== "shared" || !result || !("receipt" in result) || !shown() || acting.current || !onOpen) return;
+    try {
+      if (onOpen(result.receipt)) close();
+      else setError("The project changed. Return to the original chat to open the shared answer.");
+    } catch {
+      setError("Could not open Portal. The answer is still shared.");
+    }
+  };
+  const reviewable = !!review && state !== "shared" && state !== "unavailable";
+  return <>
+    <IconButton icon="send" label="Share answer" size={14} onClick={() => void begin()} />
+    {open && shown() && <Dialog title="Share answer with the project" width={540} onClose={close}
+      footer={<>
+        <Button disabled={busy} onClick={close}>{state === "shared" || state === "unavailable" ? "Close" : "Cancel"}</Button>
+        {state === "shared" && onOpen && <Button kind="primary" onClick={openInPortal}>Open in Portal</Button>}
+        {reviewable && (review.pending
+          ? <Button disabled={busy} onClick={() => void act(true)}>Check Portal</Button>
+          : <Button kind="primary" disabled={busy || !!error} onClick={() => void act(false)}>Share this answer</Button>)}
+      </>}>
+      {!review && !error && <p role="status">Checking the project…</p>}
+      {review && <>
+        <p>Project: <strong>{review.organisation} / {review.project}</strong></p>
+        <p>Portal account: <strong>{review.account}</strong></p>
+        <p>Only the answer below is shared. The chat, sources and tool activity are not attached.</p>
+        <pre aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
+      </>}
+      {state === "unconfirmed" && <p role="status">Portal did not confirm the share. Check Portal; Mini will not send it again.</p>}
+      {state === "shared" && <p role="status">Shared. Your teammates can open it under Shared snapshots.</p>}
+      {state === "unavailable" && <p role="status">This answer is no longer available in Portal.</p>}
+      {error && <p role="alert">{error}</p>}
+    </Dialog>}
+  </>;
+}

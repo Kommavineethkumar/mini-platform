@@ -44,8 +44,10 @@ function relay() {
   let head = 0;
   const members = new Set<{ deliver: (m: CollabDriverEvent) => void }>();
   const log: WireOp[] = [];
+  let refuseNext = false;
   return {
     log,
+    refuseNextWrite() { refuseNext = true; },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const listeners = new Set<(m: CollabDriverEvent) => void>();
       const me = { deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))) };
@@ -54,6 +56,10 @@ function relay() {
       return {
         async load() { return { ops: copy(log), head }; },
         async send(ops) {
+          if (refuseNext) {
+            refuseNext = false;
+            return { head, applied: [], rejected: ops.map((_, i) => ({ i, code: "storage", message: "Test write refused" })) };
+          }
           const numbered = ops.map((op) => ({ ...copy(op), seq: ++head }) as WireOp);
           log.push(...numbered);
           others({ k: "ops", head, session: ctx.session, ops: numbered, origin: "remote" });
@@ -135,6 +141,25 @@ const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy();
 const polite = () => host.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? "";
 
 describe("Notes in a team workspace", () => {
+  it("does not announce that a conflict choice was kept when its save was refused", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "My private edit";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate edit"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    net.refuseNextWrite();
+    await click(byText("Keep mine"));
+    expect(asha.get("n_a")?.value.text).toBe("Teammate edit");
+    expect(textarea().value).toBe("My private edit");
+    expect(polite()).not.toContain("Kept your version.");
+  });
+
   it("syncs notes and the pinned order between teammates", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Asha's plan"));

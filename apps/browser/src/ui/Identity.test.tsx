@@ -4,22 +4,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
+import type { ProjectChoice } from "../portalShare";
+
+const context: { account?: string } = {};
+const projectChoices = vi.fn(async (): Promise<ProjectChoice[]> => []);
 const ensureProfile = vi.fn(async (p: { id: string; name: string }) => ({ key: "prj-new", projectId: p.id, name: p.name, createdAt: 1 }));
+const clearProfile = vi.fn(async (_key: string, _opts: { remove: boolean }) => ({ closed: 0, engines: [] as string[] }));
 const openIn = vi.fn(async () => "t9");
-vi.mock("../profiles", () => ({ chooseNewTabIdentity: vi.fn(), clearProfile: vi.fn(), ensureProfile, openIn }));
+vi.mock("../profiles", () => ({ chooseNewTabIdentity: vi.fn(), clearProfile, ensureProfile, openIn }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
-vi.mock("../mini", () => ({ standalone: false, mini: { context: {}, portal: { request: vi.fn() } } }));
-vi.mock("../portalShare", () => ({ projectChoices: vi.fn(async () => []) }));
+vi.mock("../mini", () => ({ standalone: false, mini: { context, portal: { request: vi.fn() } } }));
+vi.mock("../portalShare", () => ({ projectChoices }));
 const PS = await import("../profileState");
-const { IdentityChip, LinkAskDialog, ProfilePicker } = await import("./Identity");
+const { AddProfileDialog, ClearProfileDialog, IdentityChip, LinkAskDialog, ProfilePicker } = await import("./Identity");
 
 let root: HTMLDivElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   PS.profiles.value = [{ key: "prj-acme", projectId: "prj_acme", name: "Acme launch", createdAt: 1 }, { key: "prj-beta", projectId: "prj_beta", name: "Beta", createdAt: 2 }];
   PS.newTabIdentity.value = { kind: "personal" };
-  ensureProfile.mockClear(); openIn.mockClear();
+  ensureProfile.mockClear(); openIn.mockClear(); clearProfile.mockClear(); projectChoices.mockReset(); delete context.account;
 });
 afterEach(() => { render(null, root); root.remove(); });
 const show = async (v: any) => { await act(async () => render(v, root)); };
@@ -63,6 +68,28 @@ describe("picking the profile for new tabs with the keyboard", () => {
     expect(chose).toHaveBeenCalledWith({ kind: "project", key: "prj-acme" });
   });
 
+  it("does not switch the default profile from composing or held keys", async () => {
+    const chose = vi.fn();
+    await show(h(ProfilePicker, { onChose: chose }));
+    const list = root.querySelector('[role="listbox"]')!;
+    const press = (key: string, init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      list.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await act(() => {
+      expect(press("3", { isComposing: true })).toBe(false);
+      expect(press("Enter", { keyCode: 229 })).toBe(false);
+      press("2", { repeat: true });
+      press("Enter", { repeat: true });
+    });
+    expect(chose).not.toHaveBeenCalled();
+    await act(() => { press("ArrowDown", { repeat: true }); });
+    expect(list.getAttribute("aria-activedescendant")).toBe("id-opt-1");
+    await key(list, "Enter");
+    expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-acme" });
+  });
+
   it("a digit picks directly", async () => {
     const chose = vi.fn();
     await show(h(ProfilePicker, { onChose: chose }));
@@ -83,6 +110,31 @@ describe("a project link with no profile here", () => {
     expect(ensureProfile).toHaveBeenCalledWith({ id: "prj_new", name: "New work" });
   });
 
+  it("claims one link destination and never opens a replaced link after setup", async () => {
+    let ready!: (profile: Awaited<ReturnType<typeof ensureProfile>>) => void;
+    const waiting = new Promise<Awaited<ReturnType<typeof ensureProfile>>>(resolve => { ready = resolve; });
+    ensureProfile.mockReturnValueOnce(waiting);
+    const onClose = vi.fn();
+    const ask = { projectId: "prj_new", reason: "no_profile" as const };
+    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? ""))!;
+    await show(h(LinkAskDialog, { ask, url: "https://first.test/", onClose }));
+    const make = button(/^Make a profile/), personal = button(/^Open in Personal$/), cancel = button(/^Cancel$/);
+    await act(() => { make.click(); make.click(); personal.click(); cancel.click(); });
+    try {
+      expect(ensureProfile).toHaveBeenCalledTimes(1);
+      expect(openIn).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      await show(h(LinkAskDialog, { ask, url: "https://second.test/", onClose }));
+    } finally {
+      await act(async () => { ready({ key: "prj-new", projectId: "prj_new", name: "New", createdAt: 1 }); await waiting; });
+    }
+    expect(openIn).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(() => button(/^Open in Personal$/).click());
+    await vi.waitFor(() => expect(openIn).toHaveBeenCalledExactlyOnceWith("https://second.test/", { kind: "personal" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("where profiles cannot be kept apart it offers Personal, said plainly, and no profile", async () => {
     await show(h(LinkAskDialog, { ask: { projectId: "prj_new", reason: "unsupported" }, url: "https://site.test/", onClose: () => {} }));
     expect(root.textContent).toMatch(/cannot keep a project's sign-ins apart/);
@@ -90,5 +142,93 @@ describe("a project link with no profile here", () => {
     const personal = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Personal"))!;
     await act(async () => { personal.click(); });
     await vi.waitFor(() => expect(openIn).toHaveBeenCalledWith("https://site.test/", { kind: "personal" }));
+  });
+});
+
+describe("clear a project profile", () => {
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const checkbox = () => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+
+  it("uses the current checkbox once and ignores a late clear after the dialog is replaced", async () => {
+    let finish!: (result: Awaited<ReturnType<typeof clearProfile>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof clearProfile>>>(resolve => { finish = resolve; });
+    clearProfile.mockReturnValueOnce(pending);
+    const onClose = vi.fn();
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    try {
+      await act(() => { checkbox().click(); button("Clear profile").click(); button("Clear profile").click(); button("Cancel").click(); });
+      expect(clearProfile).toHaveBeenCalledExactlyOnceWith("prj-acme", { remove: true });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(checkbox().disabled).toBe(true);
+      await show(h(ClearProfileDialog, { profileKey: "prj-beta", onClose }));
+    } finally {
+      await act(async () => { finish({ closed: 1, engines: [] }); await pending; });
+    }
+    expect(onClose).not.toHaveBeenCalled();
+    expect(checkbox().checked).toBe(false);
+    await act(() => button("Clear profile").click());
+    expect(clearProfile).toHaveBeenLastCalledWith("prj-beta", { remove: false });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the checked option and requires an explicit retry after refusal", async () => {
+    clearProfile.mockRejectedValueOnce(new Error("Unavailable"));
+    const onClose = vi.fn();
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    await act(() => { checkbox().click(); button("Clear profile").click(); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe("Unavailable"));
+    expect(checkbox().checked).toBe(true);
+    expect(clearProfile).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(() => button("Clear profile").click());
+    expect(clearProfile).toHaveBeenCalledTimes(2);
+    expect(clearProfile).toHaveBeenLastCalledWith("prj-acme", { remove: true });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("adding a project profile", () => {
+  const choice = (id: string, name: string): ProjectChoice => ({
+    orgId: "org", orgName: "Example", workspaceId: "workspace", workspaceName: "Test",
+    projectId: id, projectName: name,
+  });
+  const button = (row: string) => [...root.querySelectorAll('[role="listitem"]')]
+    .find(el => el.textContent?.includes(row))!.querySelector("button")!;
+
+  it("claims one Add and leaves the next account's project list open after a late reply", async () => {
+    context.account = "first";
+    projectChoices.mockResolvedValueOnce([choice("one", "First project"), choice("two", "Second project")]);
+    let finish!: (profile: Awaited<ReturnType<typeof ensureProfile>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof ensureProfile>>>(resolve => { finish = resolve; });
+    ensureProfile.mockReturnValueOnce(pending);
+    const onClose = vi.fn(), onMade = vi.fn();
+    const view = () => h(AddProfileDialog, { onClose, onMade });
+    await show(view());
+    const first = button("First project"), second = button("Second project");
+    try {
+      await act(() => { first.click(); first.click(); second.click(); });
+      expect(ensureProfile).toHaveBeenCalledExactlyOnceWith({ id: "one", name: "First project", orgName: "Example" });
+      context.account = "next";
+      projectChoices.mockResolvedValueOnce([choice("three", "Next account")]);
+      await show(view());
+      expect(root.textContent).not.toContain("First project");
+    } finally {
+      await act(async () => { finish({ key: "prj-one", projectId: "one", name: "First project", createdAt: 1 }); await pending; });
+    }
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onMade).not.toHaveBeenCalled();
+    await act(async () => button("Next account").click());
+    expect(ensureProfile).toHaveBeenLastCalledWith({ id: "three", name: "Next account", orgName: "Example" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not create a profile from old choices before the new account paints", async () => {
+    context.account = "first";
+    projectChoices.mockResolvedValueOnce([choice("old", "Old project")]);
+    await show(h(AddProfileDialog, { onClose: vi.fn() }));
+    const add = button("Old project");
+    context.account = "next";
+    await act(() => add.click());
+    expect(ensureProfile).not.toHaveBeenCalled();
   });
 });

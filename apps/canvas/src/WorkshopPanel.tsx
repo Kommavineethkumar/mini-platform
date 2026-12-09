@@ -252,6 +252,8 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
 function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
   const { session: s, kv, storageKey, workspace } = p;
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  const [readProblem, setReadProblem] = useState<string | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
@@ -264,11 +266,12 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
 
   useEffect(() => {
     setDrafts(null);
+    setReadProblem(null);
     if (!kv) { setDrafts([]); return; }
     let live = true;
-    loadDrafts(kv, storageKey, workspace).then((d) => { if (live) setDrafts(d); }, (e) => { if (live) { setDrafts([]); setProblem(`Your drafts could not be read: ${explain(e)}`); } });
+    loadDrafts(kv, storageKey, workspace).then((d) => { if (live) setDrafts(d); }, (e) => { if (live) setReadProblem(`Your drafts could not be read: ${explain(e)}`); });
     return () => { live = false; };
-  }, [kv, storageKey, workspace]);
+  }, [kv, storageKey, workspace, readAttempt]);
 
   useEffect(() => {
     if (p.state.status !== "live") { checkedVote.current = false; setStalled(false); }
@@ -307,6 +310,11 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
     }))) setText("");
   };
   const remove = (ids: string[]) => save(store => removeDrafts(store, storageKey, workspace, ids));
+  if (readProblem) return <section class="wk-section" aria-label="Your workshop drafts">
+    <ErrorNote error={readProblem} />
+    <Button size="sm" kind="ghost" disabled={s.stage === "vote" && (p.readOnly || p.state.status !== "live")}
+      onClick={() => setReadAttempt(v => v + 1)}>{s.stage === "vote" ? "Retry loading and sharing drafts" : "Retry loading drafts"}</Button>
+  </section>;
   if (!drafts) return null;
   const mine = s.stage === "decide" || s.stage === "published"
     ? drafts.filter(d => !s.results?.some(r => r.idea === ideaId(s.id, d.id) && r.text === d.text && r.author.id === p.me.id))
@@ -376,7 +384,13 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   const [page, setPage] = useState<number | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [review, setReview] = useState<{ session: string; draft: Draft } | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
+  const [review, showReview] = useState<{ session: string; draft: Draft } | null>(null);
+  const activeReview = useRef<typeof review>(null);
+  const setReview = (next: typeof review) => {
+    activeReview.current = next;
+    showReview(next);
+  };
   const [discarding, setDiscarding] = useState(false);
   const discardPending = useRef(false);
   const [refresh, setRefresh] = useState(0);
@@ -384,13 +398,13 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
     if (page === null) return;
     let live = true;
     loadEarlierDrafts(p.kv, p.workspace, p.scope, p.author, p.session, page).then(value => {
-      if (live) setResult(value);
-    }, () => { if (live) setProblem("Mini could not read your earlier drafts on this device."); });
+      if (live) { setResult(value); setReadFailed(false); }
+    }, () => { if (live) { setResult(null); setReadFailed(true); } });
     return () => { live = false; };
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
-  const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setPage(next); };
+  const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
   const confirmDiscard = async () => {
-    if (!review || discardPending.current || review.session === p.session) return;
+    if (!review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
     discardPending.current = true;
     setDiscarding(true);
     setProblem(null);
@@ -401,6 +415,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
       setDiscarding(false);
       setReview(null);
       setResult(null);
+      setReadFailed(false);
       setRefresh(v => v + 1);
     }
   };
@@ -410,7 +425,13 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
     <h3>Earlier workshop drafts</h3>
     <p class="chat-note">These are local copies. You can copy the text or discard a local copy. Neither changes the shared workshop.</p>
     <ErrorNote error={problem} />
-    {!problem && !result && <p class="chat-note" role="status">Reading your earlier drafts…</p>}
+    {readFailed ? <>
+      <ErrorNote error="Mini could not read your earlier drafts on this device." />
+      <Button size="sm" kind="ghost" disabled={discarding} onClick={() => {
+        setReadFailed(false);
+        setRefresh(v => v + 1);
+      }}>Retry earlier drafts</Button>
+    </> : !result && <p class="chat-note" role="status">Reading your earlier drafts…</p>}
     {result && !result.groups.length && <p class="chat-note" role="status">No earlier drafts on this page.</p>}
     {result?.groups.map(({ session, drafts }) => <div key={session}>
       <h4>{titles.find(s => s.id === session)?.title ?? `Earlier workshop · ${new Date(drafts[0].at).toLocaleDateString()}`}</h4>
@@ -597,6 +618,14 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const problem = decisionProblem(d, results);
 
   const sending = useRef(false);
+  const draftRevision = useRef(0);
+  const freezing = useRef(false);
+  const [freezingDraft, setFreezingDraft] = useState(false);
+  const editDraft = (edit: () => void) => {
+    if (freezing.current) return;
+    draftRevision.current++;
+    edit();
+  };
   const reviewKey = (value: Decision) => JSON.stringify([
     value.idea, value.title, value.rationale, value.review, value.followUps.map(f => [f.title, f.assignee.id, f.assignee.name, f.due]),
   ]);
@@ -638,6 +667,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     if (sending.current || (pending && (!retry || !retryReview || retryReady === undefined))) return;
     if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }
     if (problem) { p.onProblem(problem); return; }
+    const revision = draftRevision.current;
     p.onProblem(null); sending.current = true; setBusy(true);
     try {
       if (!live()) throw new Error("Reconnect to this workshop and review its current decision.");
@@ -646,12 +676,16 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
       if (!live() || !seen || seen.session.stage !== "decide" || readSession(p.room.entries())?.id !== s.id) {
         throw new Error("Reconnect to this workshop and review its current decision.");
       }
+      if (!retry && revision !== draftRevision.current) {
+        throw new Error("The decision draft changed. Review it and publish again.");
+      }
       const reviewed = reviewKey(d);
       if (seen.session.publication?.state === "publishing") {
         if (!pending || !retry || seen.entry.seq !== retryReady || !seen.session.decision || reviewKey(seen.session.decision) !== reviewed) {
           throw new Error("Another pane started publishing. Review that decision before retrying.");
         }
       } else {
+        freezing.current = true; setFreezingDraft(true);
         const claimed = await p.room.update(mine, publishing(seen.session, d, me, Date.now()), { ifSeq: seen.entry.seq });
         if (claimed.pending) throw new Error("Canvas hasn’t confirmed the reviewed decision. Nothing was sent to Teamboard.");
       }
@@ -668,10 +702,13 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     } catch (e) {
       if (live()) p.onProblem(isCollabPermissionError(e) ? "Your role on this board is view-only, so you cannot publish." :
         `Publication not confirmed: ${explain(e)}`);
-    } finally { sending.current = false; setBusy(false); }
+    } finally {
+      sending.current = false; setBusy(false);
+      freezing.current = false; setFreezingDraft(false);
+    }
   };
 
-  const setRow = (i: number, patch: Partial<FollowUpRow>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const setRow = (i: number, patch: Partial<FollowUpRow>) => editDraft(() => setRows((current) => current.map((r, k) => (k === i ? { ...r, ...patch } : r))));
   if (pending && saved) {
     return (
       <section class="wk-section" aria-labelledby="wk-decide">
@@ -694,19 +731,19 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     <section class="wk-section" aria-labelledby="wk-decide">
       <h3 id="wk-decide">Decision</h3>
       <form class="wk-form" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
-        <fieldset class="wk-field">
+        <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Chosen idea</legend>
           {results.map((r) => (
             <label key={r.idea} class="wk-choice">
-              <input type="radio" name="wk-idea" checked={idea === r.idea} onChange={() => { setIdea(r.idea); if (!title || results.some((x) => x.text.slice(0, LIMITS.task) === title)) setTitle(r.text.slice(0, LIMITS.task)); }} />
+              <input type="radio" name="wk-idea" checked={idea === r.idea} onChange={() => editDraft(() => { setIdea(r.idea); if (!title || results.some((x) => x.text.slice(0, LIMITS.task) === title)) setTitle(r.text.slice(0, LIMITS.task)); })} />
               <span>{r.text} ({plural(r.votes, "vote")})</span>
             </label>
           ))}
         </fieldset>
-        <label class="wk-field"><span>Decision title</span><input value={title} maxLength={LIMITS.task} onInput={(e) => setTitle(e.currentTarget.value)} /></label>
-        <label class="wk-field"><span>Why (optional)</span><textarea rows={2} value={rationale} maxLength={LIMITS.rationale} onInput={(e) => setRationale(e.currentTarget.value)} /></label>
-        <label class="wk-field"><span>Review date (optional)</span><input type="date" value={review} onInput={(e) => setReview(e.currentTarget.value)} /></label>
-        <fieldset class="wk-field">
+        <label class="wk-field"><span>Decision title</span><input value={title} maxLength={LIMITS.task} disabled={freezingDraft} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))} /></label>
+        <label class="wk-field"><span>Why (optional)</span><textarea rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => setRationale(e.currentTarget.value))} /></label>
+        <label class="wk-field"><span>Review date (optional)</span><input type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => setReview(e.currentTarget.value))} /></label>
+        <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Follow-up tasks</legend>
           {rows.map((r, i) => (
             <section key={i} class="wk-row" aria-label={`Follow-up ${i + 1}`}>
@@ -716,10 +753,10 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
                 {people.map((x) => <option key={x.id} value={x.id}>{x.id === me.id ? `${x.name} (you)` : x.name}</option>)}
               </select>
               <input type="date" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(e) => setRow(i, { due: e.currentTarget.value })} />
-              {rows.length > 1 && <IconButton icon="trash" label={`Remove follow-up ${i + 1}`} onClick={() => setRows(rows.filter((_, k) => k !== i))} />}
+              {rows.length > 1 && <IconButton icon="trash" label={`Remove follow-up ${i + 1}`} onClick={() => editDraft(() => setRows((current) => current.filter((_, k) => k !== i)))} />}
             </section>
           ))}
-          {rows.length < LIMITS.followUps && <Button size="sm" kind="ghost" onClick={() => setRows([...rows, blankRow()])}>Add follow-up</Button>}
+          {rows.length < LIMITS.followUps && <Button size="sm" kind="ghost" onClick={() => editDraft(() => setRows((current) => [...current, blankRow()]))}>Add follow-up</Button>}
         </fieldset>
         {problem && <p class="chat-note" role="note">{problem}</p>}
         <Button type="submit" kind="primary" size="sm" disabled={busy || !!problem}>{busy ? "Publishing…" : "Publish decision and tasks"}</Button>

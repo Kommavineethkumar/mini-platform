@@ -42,6 +42,30 @@ beforeEach(async () => {
   B.registerSidebarCommands();
 });
 
+it("does not reopen a different visit after a sidebar site-rule save", async () => {
+  const { mini } = await import("./mini");
+  await open("a");
+  const stop = B.startSidebarPublisher();
+  const save = mini.kv.set.bind(mini.kv);
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let saving = false;
+  const writes = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value, workspace) => {
+    if (key === "browser.siteEngines") { saving = true; await hold; }
+    return save(key, value, workspace);
+  });
+  try {
+    const pending = cmd("sidebar.action", { id: "a", action: "site:none" });
+    await vi.waitFor(() => expect(saving).toBe(true));
+    await S.dispatch({ type: "update", id: "a", patch: { url: "https://different.example/", engine: "reviewed-engine" } });
+    release();
+    await pending;
+    const current = S.tabs.value.tabs.find(tab => tab.id === "a");
+    expect(current).toMatchObject({ url: "https://different.example/", engine: "reviewed-engine" });
+    expect(toast).not.toHaveBeenCalledWith("a.example opens in the usual engine again");
+  } finally { release(); writes.mockRestore(); stop(); }
+});
+
 describe("publishing tabs as shell.sidebar entries", () => {
   it("the first publish replaces everything (set); later ones send only what changed (upsert / remove)", async () => {
     await open("a"); await open("b");

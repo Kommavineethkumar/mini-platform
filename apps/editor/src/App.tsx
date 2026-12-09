@@ -92,7 +92,10 @@ export function App() {
   const [quick, setQuick] = useState(false);
   const [find, setFind] = useState<string | null>(null);
   const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean }>({ files: [], truncated: false, loading: false });
-  const [newFile, setNewFile] = useState<string | null>(null);
+  const [newFile, setNewFile] = useState<{ name: string; dir: string } | null>(null);
+  const newFileJob = useRef<symbol | null>(null);
+  const [creatingFile, setCreatingFile] = useState(false);
+  const [newFileError, setNewFileError] = useState<string | null>(null);
   const [saveAs, setSaveAs] = useState<{ path: string; name: string; closeAfter: boolean; copy?: boolean } | null>(null);
   const savingCopy = useRef(false);
   const diskReviewRequest = useRef(0);
@@ -287,7 +290,7 @@ export function App() {
   }, [loadDir]);
 
   /** List the folder and every expanded one again. `fresh`: a change just happened here, so a listing already running is not enough. */
-  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; walked.current = null; }, [loadDir]);
+  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; }, [loadDir]);
   const refreshTree = useCallback(() => reloadTree(true), [reloadTree]);
   const expandedRef = useRef(expanded); expandedRef.current = expanded;
 
@@ -501,7 +504,15 @@ export function App() {
     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
   }, [activate, saver]);
 
-  const closeTab = (path: string) => { if (saves.current.size > 0) return; const t = tabsRef.current.find((x) => x.path === path); if (t?.dirty) setConfirmClose(path); else doClose(path); };
+  const closeTab = (path: string) => {
+    if (saves.current.size > 0) return;
+    const t = tabsRef.current.find(x => x.path === path);
+    if (!t) return;
+    const buffer = stateOf(path), baseline = saved.current.get(path);
+    const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
+    if (dirty) setConfirmClose(path);
+    else doClose(path);
+  };
 
   /** Whether the buffer of `path` differs from what was last saved or loaded, as of this instant (the tab's flag can lag a keystroke behind). */
   const isEdited = (path: string): boolean => { const st = stateOf(path), base = saved.current.get(path); return !!st && !!base && !st.doc.eq(base); };
@@ -565,21 +576,44 @@ export function App() {
     setFind(null); setQuick(true);
     if (indexed.current) return;
     indexed.current = true;
+    const seq = contextSeq.current;
     setIndex((i) => ({ ...i, loading: true }));
-    const r = await indexFiles();
-    setIndex({ ...r, loading: false });
+    const r = await indexFiles(() => live(seq));
+    if (live(seq)) setIndex({ ...r, loading: false });
   }, []);
 
+  const openNewFile = () => {
+    if (newFileJob.current) return;
+    setNewFileError(null);
+    setNewFile({ name: "", dir: selectedDir });
+  };
+  const closeNewFile = () => { if (!newFileJob.current) setNewFile(null); };
+
   const createFile = async () => {
-    const name = newFile; setNewFile(null);
-    if (!name?.trim()) return;
+    if (!newFile?.name.trim() || newFileJob.current) return;
+    const { name, dir } = newFile;
+    const seq = contextSeq.current, pick = picks.current;
+    const ticket = Symbol();
+    newFileJob.current = ticket;
+    setCreatingFile(true);
+    setNewFileError(null);
     try {
-      const rel = relPath(join(selectedDir, name.trim()));
+      const rel = relPath(join(dir, name.trim()));
       if (!rel) throw new Error("Give the file a name.");
       await fsx.create(rel);
+      if (!live(seq)) return;
+      setNewFile(null);
       refreshTree();
-      await openFile(rel);
-    } catch (e) { setError(`Could not create the file: ${explain(e)}`); }
+      // The new file is on disk, but a newer choice of tab stays in front.
+      if (picks.current === pick) void openFile(rel).catch(() => {});
+    } catch (e) {
+      if (live(seq)) setNewFileError(`Could not create the file: ${explain(e)}`);
+    } finally {
+      if (newFileJob.current === ticket) {
+        newFileJob.current = null;
+        setCreatingFile(false);
+      }
+    }
   };
 
   const saveDraft = async () => {
@@ -634,7 +668,13 @@ export function App() {
   const openParams = (params: unknown) => {
     const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
-    if (p?.review !== undefined) { void showReview(p.review).catch((e) => setError(`Review not shown: ${e instanceof Error ? e.message : String(e)}`)); return; }
+    if (p?.review !== undefined) {
+      const seq = contextSeq.current;
+      void showReview(p.review).catch((e) => {
+        if (live(seq)) setError(`Review not shown: ${explain(e)}`);
+      });
+      return;
+    }
     if (typeof p?.path === "string" && p.path) void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) }).catch(() => {});
   };
 
@@ -643,9 +683,12 @@ export function App() {
     const parsed = parseReview(input);
     if ("error" in parsed) throw new Error(parsed.error);
     const r = parsed.review;
-    const wrong = wrongProject(r, { workspace: wsRef.current, project: mini.context?.project });
+    const seq = contextSeq.current;
+    const project = mini.context?.project;
+    const wrong = wrongProject(r, { workspace: wsRef.current, project });
     if (wrong) throw new Error(wrong);
     await LazyReviewPanel.preload();
+    if (!live(seq) || project !== mini.context?.project) throw new Error("The workspace or project changed before this review opened.");
     const { duplicate } = reviews.current.add(r);
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
     void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
@@ -754,9 +797,10 @@ export function App() {
       askSeq.current++;
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
-      setDirs({}); setExpanded(new Set()); indexed.current = false; walked.current = null; lastQuery.current = "";
+      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
+      newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       void loadDir("").then(() => act.current.restoreTabs(false));
     });
@@ -846,7 +890,7 @@ export function App() {
       {showTree && (
         <aside class="tree-col" aria-label="File explorer" data-mini-region="file-tree" data-mini-region-label="File explorer">
           <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><span class="grow">Files</span>
-            <IconButton icon="plus" label="New file" onClick={() => setNewFile("")} size={14} />
+            <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
           {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner /> Loading files…</div>}
@@ -908,7 +952,7 @@ export function App() {
               <p class="welcome-s">Pick a file from the sidebar, press ⌘P to jump by name, or ⇧⌘F to find in files.</p>
               <div class="welcome-a">
                 <button type="button" class="ed-btn" onClick={() => void openQuick()}><Icon name="search" size={13} />Quick open <Kbd>⌘P</Kbd></button>
-                <button type="button" class="ed-btn" onClick={() => setNewFile("")}><Icon name="plus" size={13} />New file</button>
+                <button type="button" class="ed-btn" onClick={openNewFile}><Icon name="plus" size={13} />New file</button>
               </div>
             </div></div>
           )}
@@ -973,9 +1017,10 @@ export function App() {
         </Dialog>
       )}
       {newFile !== null && (
-        <Dialog title="New file" sub={selectedDir ? `in ${selectedDir}/` : "in the workspace folder"} width={400} onClose={() => setNewFile(null)}
-          footer={<><Button onClick={() => setNewFile(null)}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={!newFile.trim()}>Create</Button></>}>
-          <Field label="File name" value={newFile} onInput={setNewFile} placeholder="notes.md or src/lib.rs" onEnter={() => void createFile()} />
+        <Dialog title="New file" sub={newFile.dir ? `in ${newFile.dir}/` : "in the workspace folder"} width={400} onClose={closeNewFile}
+          footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>
+          <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => setNewFile({ ...newFile, name })} placeholder="notes.md or src/lib.rs" onEnter={() => void createFile()} />
+          {newFileError && <ErrorNote error={newFileError} />}
         </Dialog>
       )}
       {diskReview && (

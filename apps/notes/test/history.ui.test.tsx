@@ -69,6 +69,61 @@ describe("Notes history", () => {
     expect(host.querySelector(".mk-rewind")).toBeNull();
   });
 
+  it("restores an earlier version only once and requires a fresh click after refusal", async () => {
+    let refuse!: (error: Error) => void;
+    const pending = new Promise<never>((_, reject) => { refuse = reject; });
+    void pending.catch(() => {});
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockResolvedValue(REVS);
+    apiMocks.restoreRevision.mockClear().mockReturnValueOnce(pending);
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await act(async () => { button(/^History$/)!.click(); });
+    await tick();
+    const slider = host.querySelector('.mk-rewind [role="slider"]')!;
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
+    const restore = () => button(/^Restore$/)!;
+    try {
+      await act(async () => { const press = restore(); press.click(); press.click(); });
+      await tick();
+      expect(apiMocks.restoreRevision).toHaveBeenCalledExactlyOnceWith("n_1", "r_a", "local:ws_1");
+      await act(async () => { refuse(new Error("Fixture restore failed")); await pending.catch(() => {}); });
+      await tick();
+      expect(host.textContent).toContain("Fixture restore failed");
+      expect(host.querySelector(".rev-preview")?.textContent).toBe("Plan\nfirst");
+      expect(apiMocks.restoreRevision).toHaveBeenCalledTimes(1);
+      await act(async () => { restore().click(); });
+      await tick();
+      expect(apiMocks.restoreRevision).toHaveBeenCalledTimes(2);
+      expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')?.value).toBe("Plan\nfirst");
+    } finally { refuse(new Error("Fixture cleanup")); }
+  });
+
+  it("keeps a different revision preview selected after an earlier restore finishes", async () => {
+    let complete!: (note: typeof NOTE) => void;
+    const pending = new Promise<typeof NOTE>((resolve) => { complete = resolve; });
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockResolvedValue(REVS);
+    apiMocks.restoreRevision.mockClear().mockReturnValueOnce(pending);
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await act(async () => { button(/^History$/)!.click(); });
+    await tick();
+    const slider = host.querySelector('.mk-rewind [role="slider"]')!;
+    const pick = (key: string) => act(async () => {
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+    await pick("Home");
+    await act(async () => { button(/^Restore$/)!.click(); });
+    await tick();
+    expect(apiMocks.restoreRevision).toHaveBeenCalledExactlyOnceWith("n_1", "r_a", "local:ws_1");
+    await pick("ArrowRight");
+    expect(host.querySelector(".rev-preview")?.textContent).toBe("Plan\nsecond draft");
+    await act(async () => { complete({ ...NOTE, text: "Plan\nfirst", updatedAt: 5_000 }); await pending; });
+    await tick();
+    expect(host.querySelector(".rev-preview")?.textContent).toBe("Plan\nsecond draft");
+  });
+
   it("saves unsaved typing before restoring, so it is never lost", async () => {
     apiMocks.list.mockResolvedValue([NOTE]);
     apiMocks.revisions.mockResolvedValue(REVS);

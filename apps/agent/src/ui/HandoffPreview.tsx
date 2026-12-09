@@ -122,10 +122,20 @@ export async function runHandoffText(mini: Pick<Mini, "context" | "portal" | "mo
 
 export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | "portal" | "on" | "model">; params: unknown }) {
   const [state, setState] = useState<{ data?: Received; error?: string }>({});
-  const [instruction, setInstruction] = useState("");
+  const [instruction, showInstruction] = useState("");
+  const instructionRef = useRef("");
+  const setInstruction = (value: string) => {
+    instructionRef.current = value;
+    showInstruction(value);
+  };
   const [working, setWorking] = useState(false);
   const [models, setModels] = useState<TextModel[] | null>(null);
-  const [choice, setChoice] = useState("");
+  const [choice, showChoice] = useState("");
+  const choiceRef = useRef("");
+  const setChoice = (value: string) => {
+    choiceRef.current = value;
+    showChoice(value);
+  };
   const [modelError, setModelError] = useState("");
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [closeReview, setCloseReview] = useState<string | null>(null);
@@ -154,7 +164,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
   async function change(action: "prepare" | "cancel") {
     const data = state.data, current = viewIsCurrent.current;
     if (!current() || operating.current || !data || mutationError !== null) return;
-    const text = instruction.trim();
+    const text = instructionRef.current.trim();
     if (action === "prepare" ? !text || !!data.preparation : data.preparation?.state !== "prepared") return;
     operating.current = true; setWorking(true);
     try {
@@ -233,8 +243,9 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
   }
 
   async function startText() {
-    const data = state.data, model = models?.[Number(choice)], current = viewIsCurrent.current;
-    if (!current() || operating.current || !data || !choice || !model || mutationError !== null) return;
+    const picked = choiceRef.current;
+    const data = state.data, model = picked ? models?.[Number(picked)] : undefined, current = viewIsCurrent.current;
+    if (!current() || operating.current || !data || !model || mutationError !== null) return;
     operating.current = true; setWorking(true); setModelError("");
     try {
       const preparation = await runHandoffText(mini, params, data, model, current);

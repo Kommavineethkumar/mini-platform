@@ -61,8 +61,11 @@ it("prepares one written step without dispatch, and checks a lost receipt before
   await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
   const input = root.querySelector("textarea");
   if (!input) throw new Error("No preparation field");
-  await act(async () => { input.value = "Summarize the approved notes."; input.dispatchEvent(new Event("input", { bubbles: true })); });
-  await push("Prepare next step");
+  const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("Earlier instruction."));
+  const prepare = need([...root.querySelectorAll("button")].find((b) => b.textContent === "Prepare next step"), "prepare");
+  await act(() => { type("Summarize the approved notes."); prepare.click(); prepare.click(); });
+  expect(request.mock.calls.find((call) => call[1] === "POST")?.[3]?.instruction).toBe("Summarize the approved notes.");
   await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm"));
   expect(request.mock.calls.filter((c) => c[1] === "POST")).toHaveLength(1);
   await push("Check Portal");
@@ -90,7 +93,7 @@ it("calls exactly one named model with no tools after the start receipt and show
     yield { type: "done", stopReason: "stop" };
   });
   const mini = { context, on: () => () => {}, portal: { request: request as never },
-    model: { catalog: async () => ({ textOnlyOnce: true, models: [{ id: "text-model", provider: "local", name: "Text model", kind: "openai_compatible" }, { id: "coding", provider: "agent", kind: "local_agent" }] }), complete } };
+    model: { catalog: async () => ({ textOnlyOnce: true, models: [{ id: "text-model", provider: "local", name: "Text model", kind: "openai_compatible" }, { id: "text-model", provider: "selected", name: "Text model", kind: "ollama" }, { id: "coding", provider: "agent", kind: "local_agent" }] }), complete } };
   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
   await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
@@ -101,10 +104,15 @@ it("calls exactly one named model with no tools after the start receipt and show
   expect(picker.textContent).not.toContain("coding");
   await act(async () => { picker.value = "0"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
   const start = button("Start text-only step");
-  await act(async () => { start?.click(); start?.click(); });
+  await act(() => {
+    picker.value = "1";
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    start?.click();
+    start?.click();
+  });
   await vi.waitFor(() => expect(root.textContent).toContain("A drafted paragraph."));
   expect(complete).toHaveBeenCalledTimes(1);
-  expect(complete.mock.calls[0]?.[0]).toMatchObject({ provider: "local", model: "text-model", tools: [], textOnly: true });
+  expect(complete.mock.calls[0]?.[0]).toMatchObject({ provider: "selected", model: "text-model", tools: [], textOnly: true });
   expect(request.mock.calls.filter((c) => c[1] === "POST").map((c) => c[2])).toEqual([
     "/orgs/org/handoffs/accepted/continuation/start", "/orgs/org/handoffs/accepted/continuation/finish",
   ]);

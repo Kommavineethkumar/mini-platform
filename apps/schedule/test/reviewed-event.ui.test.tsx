@@ -72,3 +72,51 @@ it.each(["save", "skip", "remove"] as const)("requires a fresh review after a te
   else expect(update).toHaveBeenCalledExactlyOnceWith("fixture-event", expect.objectContaining(action === "save"
     ? { title: "New reviewed draft", notes: "Keep this note" } : { title: "Teammate changed it", skipped: [day ?? dayKey(+start)] }), { ifSeq: 11 });
 });
+
+it.each(["keyboard", "drag", "resize"] as const)("does not overwrite a teammate's event edit on a stale %s", async gesture => {
+  const start = new Date(); start.setHours(11, 0, 0, 0);
+  const original: CollabEntry<ScheduleEvent> = {
+    id: "fixture-grid-event", seq: 10, by: "a", at: +start,
+    value: { title: "Reviewed grid event", kind: "meeting", start: +start, end: +start + 3600000,
+      host: { id: "a", name: "Author" }, attendees: [] },
+  };
+  const edited = { ...original, seq: 11, by: "b", value: { ...original.value, title: "Updated grid event", notes: "Keep teammate notes" } };
+  fixture.entries = [original];
+  let live = original;
+  const update = vi.fn(async () => {});
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    close() {}, update, get: (id: string) => id === live.id ? live : undefined,
+  }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
+  const eventButton = () => root.querySelector<HTMLButtonElement>(".ev-body")!;
+  const nudge = () => eventButton().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
+  if (gesture !== "keyboard") {
+    root.querySelector<HTMLElement>(".cols")!.getBoundingClientRect = () => new DOMRect(0, 0, 700, 1344);
+    const day = Math.round((+start - +new Date(start.getFullYear(), start.getMonth(), start.getDate())) / 3600000);
+    const x = 350, y = (gesture === "drag" ? day : day + 1) * 56;
+    const handle = gesture === "drag" ? eventButton() : root.querySelector<HTMLElement>(".ev-grip")!;
+    await act(() => {
+      handle.dispatchEvent(new PointerEvent("pointerdown", { clientX: x, clientY: y, button: 0, bubbles: true }));
+    });
+    await act(() => { window.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y + 28 })); });
+    expect(root.querySelector(".ev.dragging")).not.toBeNull();
+  }
+  live = edited;
+  if (gesture === "keyboard") await act(() => { nudge(); });
+  else {
+    fixture.entries = [edited];
+    await act(() => { render(<App />, root); });
+    await act(() => { window.dispatchEvent(new PointerEvent("pointerup")); });
+  }
+  expect(update).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("Look at it again");
+  fixture.entries = [edited];
+  await act(() => { render(<App />, root); });
+  await act(() => { nudge(); });
+  expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({
+    title: edited.value.title, notes: edited.value.notes, start: +start + 15 * 60000,
+  }), { ifSeq: edited.seq });
+});

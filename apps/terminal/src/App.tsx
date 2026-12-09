@@ -130,6 +130,7 @@ export function App() {
   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
   const findRef = useRef<FindState>(FIND_CLOSED);
   findRef.current = find;
+  const findSeq = useRef(0);
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const live = useRef(new Map<string, LiveSession>());
@@ -204,7 +205,7 @@ export function App() {
       return () => Boolean(target) && live.current.get(id) === target && activeRef.current === id && lookingRef.current && pasteScope.current === epoch;
     },
     onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); },
-    onFindResults: (index, count) => setFind((f) => (f.open ? { ...f, index, count } : f)),
+    onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
     onCommand: (line) => { history.add(line); saveHistory(); },
     onShortcut: (sc) => shortcut(sc),
@@ -247,7 +248,17 @@ export function App() {
     const t = tabsRef.current.find((x) => x.key === activeTabRef.current);
     const where = t ? rects(t.layout) : new Map();
     const focus = t?.focus ?? null;
-    if (activeRef.current !== focus) { pasteScope.current++; cancelPaste(); }
+    if (activeRef.current !== focus) {
+      pasteScope.current++;
+      cancelPaste();
+      findSeq.current++;
+      if (findRef.current.open || findRef.current.query) {
+        const prior = activeRef.current, hadFind = findRef.current.open;
+        findRef.current = FIND_CLOSED;
+        setFind(FIND_CLOSED);
+        if (prior && hadFind) live.current.get(prior)?.clearFind();
+      }
+    }
     activeRef.current = focus;
     setActiveId(focus);
     // Not before the first session list: restored tabs can name sessions that ended or were closed while this view was away
@@ -306,6 +317,7 @@ export function App() {
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
   const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
     if (!screen.current) return null;
+    const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
     const prof = profilesRef.current.find((p) => p.id === opts.profile) ?? DEFAULT_PROFILE;
     setBusy(true);
     const s = newLive(prof.scheme || undefined, opts.cwd || prof.cwd || undefined);
@@ -323,22 +335,30 @@ export function App() {
       live.current.set(id, s);
       if (prof.scheme) schemes.current[id] = prof.scheme;
       let next = closePane(tabsRef.current, id);
-      const cur = next.find((t) => t.key === activeTabRef.current);
       let active = activeTabRef.current;
+      const cur = next.find((t) => t.key === active);
+      const splitTarget = splitFrom && next.find((t) => t.key === splitFrom.key && panes(t.layout).includes(splitFrom.focus));
+      const followSplit = !cur || (cur.key === splitFrom?.key && cur.focus === splitFrom.focus);
       const into = opts.into;
       const home = into ? tabOf(next, into) : undefined;
       if (into && home) {
         next = next.map((t) => (t.key === home.key ? { ...t, layout: replace(t.layout, into, id), focus: id } : t));
         active = home.key;
         forgetEnded(into);
-      } else if (opts.split && cur && panes(cur.layout).length < MAX_PANES) {
-        next = next.map((t) => (t.key === cur.key ? { ...t, layout: split(t.layout, t.focus, id, opts.split!), focus: id } : t));
+      } else if (opts.split && splitFrom && splitTarget && panes(splitTarget.layout).length < MAX_PANES) {
+        next = next.map((t) => (t.key === splitTarget.key
+          ? { ...t, layout: split(t.layout, splitFrom.focus, id, opts.split!), focus: followSplit ? id : t.focus }
+          : t));
+        if (followSplit) active = splitTarget.key;
       } else {
-        if (opts.split) mini.ui.toast(`A tab holds at most ${MAX_PANES} panes: opened a new tab`);
+        if (opts.split) mini.ui.toast(splitTarget
+          ? `A tab holds at most ${MAX_PANES} panes: opened a new tab`
+          : "The original pane is no longer available. Opened a new tab.");
         const t: Tab = { key: newTabKey(), name: "", layout: pane(id), focus: id };
-        const at = cur ? next.indexOf(cur) + 1 : next.length;
+        const beside = splitTarget ?? cur;
+        const at = beside ? next.indexOf(beside) + 1 : next.length;
         next = [...next.slice(0, at), t, ...next.slice(at)];
-        active = t.key;
+        if (!opts.split || followSplit) active = t.key;
       }
       setTabs(next, active);
       await refresh();
@@ -362,21 +382,29 @@ export function App() {
   }, [setTabs]);
   const select = focusPane;
 
-  const close = useCallback(async (id: string) => {
-    if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
-    else {
-      try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
-      closedIds.current.add(id);
-    }
-    live.current.get(id)?.dispose(); live.current.delete(id);
-    delete schemes.current[id];
-    const tabsBefore = tabsRef.current;
-    const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
-    const next = closePane(tabsBefore, id);
-    const gone = at >= 0 && !next.some((t) => t.key === tabsBefore[at]!.key);
-    setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
-    await refresh();
-    return true;
+  const closing = useRef(new Map<string, Promise<boolean>>());
+  const close = useCallback((id: string): Promise<boolean> => {
+    const pending = closing.current.get(id);
+    if (pending) return pending;
+    if (closedIds.current.has(id)) return Promise.resolve(true);
+    const completed = Promise.resolve().then(async () => {
+      if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
+      else {
+        try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
+        closedIds.current.add(id);
+      }
+      live.current.get(id)?.dispose(); live.current.delete(id);
+      delete schemes.current[id];
+      const tabsBefore = tabsRef.current;
+      const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
+      const next = closePane(tabsBefore, id);
+      const gone = at >= 0 && !next.some((t) => t.key === tabsBefore[at]!.key);
+      setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
+      await refresh();
+      return true;
+    }).finally(() => { closing.current.delete(id); });
+    closing.current.set(id, completed);
+    return completed;
   }, [forgetEnded, refresh, setTabs]);
 
   const closeTab = async (key: string) => {
@@ -404,7 +432,6 @@ export function App() {
 
   // ---- find in output (xterm search addon, lazy-loaded on Cmd+F)
   const activeLive = () => (activeRef.current ? live.current.get(activeRef.current) : undefined);
-  const findSeq = useRef(0);
   const runFind = (f: FindState, dir: 1 | -1 = 1, incremental = false) => {
     const s = activeLive();
     if (!s) return;
@@ -421,7 +448,12 @@ export function App() {
     setFind((f) => {
       const q = sel && !sel.includes("\n") && sel.length < 200 ? sel : f.query;
       const next = { ...f, open: true, query: q };
-      if (q && q !== f.query) setTimeout(() => runFind(next, 1, true), 0);
+      if (q && q !== f.query) {
+        const pane = activeRef.current, opening = findSeq.current;
+        setTimeout(() => {
+          if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, 1, true);
+        }, 0);
+      }
       return next;
     });
     setFindTick((n) => n + 1);
@@ -431,7 +463,13 @@ export function App() {
     if (!findRef.current.open) { openFind(); return; }
     runFind(findRef.current, dir);
   };
-  const closeFind = () => { activeLive()?.clearFind(); setFind((f) => ({ ...f, open: false, index: -1, count: 0 })); activeLive()?.focus(); };
+  const closeFind = () => {
+    findSeq.current++;
+    findRef.current = { ...findRef.current, open: false, index: -1, count: 0 };
+    setFind(findRef.current);
+    activeLive()?.clearFind();
+    activeLive()?.focus();
+  };
   const changeFind = (patch: Partial<FindState>) => {
     const next = { ...findRef.current, ...patch };
     setFind(next);
@@ -489,15 +527,27 @@ export function App() {
   const exportSession = async (id = activeRef.current) => {
     const s = id ? live.current.get(id) : undefined;
     const v = sessionsRef.current.find((x) => x.id === id);
-    if (!s || !id) return;
+    if (!s || !id || !lookingRef.current) return;
+    const epoch = pasteScope.current;
+    const current = () => lookingRef.current && pasteScope.current === epoch && live.current.get(id) === s;
     const now = new Date();
     let text = s.fullText();
     // The host keeps scrollback too (for a session this view attached late, it has more than xterm replayed).
-    if (!text.trim()) { try { text = (await mini.pty.snapshot(id)).text; } catch { /* keep the view's text */ } }
+    if (!text.trim()) {
+      try { text = (await mini.pty.snapshot(id)).text; }
+      catch {
+        if (current()) mini.ui.toast("Could not read terminal output. Try exporting again.");
+        return;
+      }
+    }
+    if (!current()) return;
     const name = exportName(v?.title ?? "session", now);
     const body = exportText(v?.title ?? "session", s.cwd || v?.cwd || "", text, now);
     if (download(name, body)) mini.ui.toast(`Saved ${name}`);
-    else mini.ui.toast((await copyToClipboard(body)) ? "Downloads are blocked here: copied the output instead" : "Could not export the output");
+    else {
+      const copied = await copyToClipboard(body);
+      if (current()) mini.ui.toast(copied ? "Downloads are blocked here: copied the output instead" : "Could not export the output");
+    }
   };
   const commitRename = async () => {
     const r = renaming;

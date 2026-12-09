@@ -35,6 +35,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
 }) {
   const [draft, setDraft] = useState("");
   const [picked, setPicked] = useState<Person[]>([]);
+  const currentDraft = useRef<{ text: string; picked: Person[] }>({ text: "", picked: [] });
+  const editDraft = (text: string, people = currentDraft.current.picked) => {
+    currentDraft.current = { text, picked: people };
+    setDraft(text);
+    setPicked(people);
+  };
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -44,21 +50,24 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const [restored, setRestored] = useState(false);
   const savedHint = useId();
   const [loaded, setLoaded] = useState(!draftStorage);
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [dismissing, setDismissing] = useState(false);
-  const live = useRef(false), writing = useRef(false);
+  const live = useRef(false), writing = useRef(false), dismissal = useRef(false);
   const { kv, workspace, key } = draftStorage ?? {};
 
   const holdKey = key && `${key}:sending`;
 
   useEffect(() => {
     live.current = true;
+    let reading = true;
     if (kv && workspace && key && holdKey) {
       void (async () => {
         const pending = await kv.get<HeldSend>(holdKey, workspace);
         const value = await kv.get<SavedDraft>(key, workspace);
-        if (!live.current) return;
+        if (!reading) return;
         if (pending != null && (pending.v !== 1 || typeof pending.attemptId !== "string" ||
           typeof pending.original !== "string" || typeof pending.conversation !== "string" ||
           addressParts(pending.author)?.kind !== "user" || typeof pending.consumesDraft !== "boolean" ||
@@ -68,14 +77,14 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
         if (value != null) {
           setSaved(value);
           if (!(pending?.consumesDraft && value.id === pending.original)) {
-            setDraft(value.text); setPicked(value.picked);
+            editDraft(value.text, value.picked);
           }
         }
         setLoaded(true);
-      })().catch(() => { if (live.current) setProblem("This device could not read the saved draft. Reopen chat to try again."); });
+      })().catch(() => { if (reading) setReadFailed(true); });
     }
-    return () => { live.current = false; };
-  }, [kv, workspace, key, holdKey]);
+    return () => { reading = false; live.current = false; };
+  }, [kv, workspace, key, holdKey, readAttempt]);
 
   const write = async (work: () => Promise<void>) => {
     if (!loaded || writing.current || !live.current) return;
@@ -91,17 +100,20 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     if (live.current) { setSaved(next); setRestored(false); }
   };
   const availableDraft = held?.consumesDraft && saved?.id === held.original ? undefined : saved;
+  const matchesDraft = (copy: SavedDraft) => draft === copy.text && encodeMentions(draft, picked) === encodeMentions(copy.text, copy.picked);
   const saveDraft = () => write(async () => {
-    if (chat.canWrite && draft.trim()) await replace({ v: 1, id: crypto.randomUUID(), text: draft, picked });
+    const { text, picked } = currentDraft.current;
+    if (chat.canWrite && text.trim()) await replace({ v: 1, id: crypto.randomUUID(), text, picked });
   });
   const discardDraft = () => write(async () => {
     if (!availableDraft) return;
     await replace(undefined);
-    if (live.current && draft === availableDraft.text) { setDraft(""); setPicked([]); setQuery(null); }
+    if (live.current && matchesDraft(availableDraft)) { editDraft("", []); setQuery(null); }
   });
   const close = () => { if (!writing.current) onClose(); };
   const dismissRefusal = async (clientId: string) => {
-    if (dismissing || !live.current) return;
+    if (dismissal.current || writing.current || !loaded || !live.current) return;
+    dismissal.current = true;
     setDismissing(true); setProblem(undefined);
     try {
       if (!await chat.dismissRefusal(clientId)) {
@@ -111,13 +123,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       }
     } catch {
       if (live.current) setProblem("Mini couldn't dismiss this refusal. Reopen chat to check it.");
-    } finally { if (live.current) setDismissing(false); }
+    } finally { dismissal.current = false; if (live.current) setDismissing(false); }
   };
   const editable = loaded && !busy;
   const useSavedDraft = () => {
     if (!live.current || !editable || writing.current || !chat.canWrite || !availableDraft || draft.length) return;
-    setDraft(availableDraft.text);
-    setPicked(availableDraft.picked);
+    editDraft(availableDraft.text, availableDraft.picked);
     setQuery(null);
     setRestored(true);
     input.current?.focus();
@@ -143,7 +154,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.items.length]);
 
   const typed = (el: HTMLTextAreaElement) => {
-    setDraft(el.value);
+    editDraft(el.value);
     setRestored(false);
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
@@ -151,10 +162,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const pick = (p: Person) => {
     const el = input.current;
     if (!el || !query) return;
-    const caret = el.selectionStart ?? draft.length;
-    const next = `${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`;
-    setDraft(next);
-    setPicked((x) => (x.some((y) => y.address === p.address) ? x : [...x, p]));
+    const { text, picked } = currentDraft.current;
+    const caret = el.selectionStart ?? text.length;
+    const next = `${text.slice(0, query.start)}@${p.name} ${text.slice(caret)}`;
+    editDraft(next, picked.some(person => person.address === p.address) ? picked : [...picked, p]);
     setQuery(null);
     const at = query.start + p.name.length + 2;
     setTimeout(() => { el.focus(); el.setSelectionRange(at, at); }, 0);
@@ -199,13 +210,15 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     }
   });
   const submit = () => write(async () => {
-    const body = encodeMentions(draft, picked).trim();
+    const { text, picked } = currentDraft.current;
+    const encoded = encodeMentions(text, picked);
+    const body = encoded.trim();
     if (!chat.canWrite || !body || held) return;
     let attempt: HeldSend | undefined;
     if (saved && kv && workspace && key && holdKey && chat.conversation && chat.me) {
-      const submitted: SavedDraft = { v: 1, id: crypto.randomUUID(), text: draft, picked };
+      const submitted: SavedDraft = { v: 1, id: crypto.randomUUID(), text, picked };
       attempt = { v: 1, attemptId: submitted.id, conversation: chat.conversation.id, author: chat.me, original: saved.id, submitted,
-        consumesDraft: draft === saved.text && encodeMentions(saved.text, saved.picked).trim() === body };
+        consumesDraft: text === saved.text && encoded === encodeMentions(saved.text, saved.picked) };
       if (await kv.compareExchange?.(holdKey, undefined, attempt, workspace) !== true) {
         throw new Error("Reopen this chat to check the previous send before sending again.");
       }
@@ -216,18 +229,20 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       setHeld(attempt);
     }
     if (!live.current) return;
-    setDraft(""); setPicked([]); setQuery(null);
+    editDraft("", []); setQuery(null);
     void chat.send(body, attempt?.attemptId).then(async outcome => {
       if (attempt && outcome) await settle(attempt, outcome);
     }).catch(() => { if (live.current && attempt) setProblem("Mini couldn't confirm this send. Check its status before sending again."); });
   });
   const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" && !e.shiftKey && e.repeat) { e.preventDefault(); return; }
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(options[active]!); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
     if (e.key === "Escape") { e.preventDefault(); close(); }
   };
 
@@ -239,12 +254,16 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       </header>
       <ErrorNote error={chat.error} />
       {problem && <p role="alert" class="chat-note">{problem}</p>}
+      {readFailed && <div class="chat-note">
+        <p role="alert">This device could not read the saved draft.</p>
+        <Button type="button" size="sm" onClick={() => { setReadFailed(false); setReadAttempt(n => n + 1); }}>Retry reading draft</Button>
+      </div>}
       {held && !chat.refusals.some(row => row.clientId === held.attemptId) && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <p>This send is not confirmed. Copy your text or check Portal without sending again.</p>
         <textarea class="inp" aria-label="Unconfirmed chat send" rows={2} readOnly value={held.submitted.text} />
         <Button type="button" size="sm" disabled={!editable || chat.status !== "ready"} onClick={() => void checkSend()}>Check send</Button>
       </div>}
-      {availableDraft && <p role="status" class="chat-note">{(!chat.canWrite || draft === availableDraft.text) ? (restored ? "Saved draft restored to the message box. Not sent." : "Draft saved on this device") : "Draft has unsaved changes"}</p>}
+      {availableDraft && <p role="status" class="chat-note">{(!chat.canWrite || matchesDraft(availableDraft)) ? (restored ? "Saved draft restored to the message box. Not sent." : "Draft saved on this device") : "Draft has unsaved changes"}</p>}
       {chat.status === "loading" && <p class="chat-note"><Spinner /> Opening the chat</p>}
       {chat.status === "outside" && <p class="chat-note">You can read this chat once someone who edits the canvas adds you or mentions you.</p>}
       {chat.status === "ready" && (
@@ -275,10 +294,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
           <p>Not sent. Portal refused this message because the chat was read-only. Only you can copy this text on this device.</p>
           <textarea class="inp" aria-label="Refused message text" rows={2} readOnly
             value={segments(row.body).map(s => "mention" in s ? `@${chat.names[s.mention] ?? s.mention}` : s.text).join("")} />
-          <Button type="button" size="sm" disabled={dismissing} onClick={() => void dismissRefusal(row.clientId)}>Dismiss refused message</Button>
+          <Button type="button" size="sm" disabled={dismissing || !editable} onClick={() => void dismissRefusal(row.clientId)}>Dismiss refused message</Button>
         </div>)}
       </section>}
-      {chat.status === "ready" && chat.canWrite && availableDraft && draft !== availableDraft.text &&
+      {chat.status === "ready" && chat.canWrite && availableDraft && !matchesDraft(availableDraft) &&
         <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
           <p id={savedHint}>Use saved draft fills an empty message box. It does not send.</p>
           <textarea class="inp" aria-label="Saved unsent chat draft" aria-describedby={savedHint} rows={2} readOnly value={availableDraft.text} />
