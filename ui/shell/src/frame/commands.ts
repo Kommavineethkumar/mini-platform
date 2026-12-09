@@ -55,7 +55,7 @@ import { columnSlots } from "../state/layout";
 import { announce } from "../state/announce";
 import { focusView } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
-import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
+import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } from "./nextThingCommands";
@@ -330,6 +330,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(WORKSPACE)) return switchToWorkspace(name.slice(WORKSPACE.length));
   // "Layouts I had" (labs.recall; frame/recallCommands.ts): bring back a recorded layout.
   if (name.startsWith(RECALL_PREFIX)) return runRecallCommand(name);
+  // "Things I had" (labs.recall): open one remembered view again, found by what stood beside it.
+  if (name.startsWith(RECALL_THING_PREFIX)) return runRecallThingCommand(name);
   // Mise en place (labs.mise; frame/miseCommands.ts): set a desk up, or put the panes back.
   if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
   // The next thing (labs.nextthing; frame/nextThingCommands.ts).
