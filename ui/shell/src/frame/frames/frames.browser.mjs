@@ -986,7 +986,8 @@ CASES.poster = async (page, width) => {
   // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
   if (width >= 900) {
     const vp = page.viewportSize();
-    await page.setViewportSize({ width: 1000, height: 400 });
+    for (const tall of [400, 300]) {
+    await page.setViewportSize({ width: 1000, height: tall });
     await twoFrames(page);
     const short = await page.evaluate(() => {
       const run = document.querySelector('.po-run');
@@ -999,9 +1000,13 @@ CASES.poster = async (page, width) => {
       const shown = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= limit + 1; }).length;
       document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove());
       run.dispatchEvent(new Event('scroll'));
-      return { shown, h: Math.round(box.height) };
+      const foot = document.querySelector('.po-foot')?.getBoundingClientRect();
+      const dock = document.querySelector('.po-dock')?.getBoundingClientRect();
+      return { shown, h: Math.round(box.height), overlap: foot && dock ? Math.round(foot.bottom - dock.top) : 0 };
     });
-    if (short && short.shown < 1) problems.push(`Poster Tabs shows no full row at 1000x400 (list ${short.h}px tall)`);
+    if (short && short.shown < 1) problems.push(`Poster Tabs shows no full row at 1000x${tall} (list ${short.h}px tall)`);
+    if (short && short.overlap > 1) problems.push(`Poster foot overlaps the app blocks by ${short.overlap}px at 1000x${tall}`);
+    }
     if (vp) await page.setViewportSize(vp);
     await twoFrames(page);
   }

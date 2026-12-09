@@ -78,6 +78,10 @@
   font-size: var(--fs-meta); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; pointer-events: none;
 }
 :root[data-frame="poster"] .po-run[data-bare] .po-h { display: none; }
+/* When even bare no row fits, the list keeps room for one row and its "More" (the app blocks below give way) instead of shrinking to a
+   sliver that the "More" block would cover whole: the first row stays on screen and the rest scroll under it. */
+:root[data-frame="poster"] .po-body:has(.po-run[data-bare]) { flex: 1 0 auto; }
+:root[data-frame="poster"] .po-run[data-bare] { flex: 0 0 calc(var(--po-row) + 27px); }
 :root[data-frame="poster"] .po-grp { margin-bottom: var(--sp-5); }
 :root[data-frame="poster"] .po-h {
   margin: 0; padding: var(--sp-15) 0 var(--sp-1); border-top: 4px solid var(--k);
@@ -218,6 +222,13 @@
    44px (number over name, tight padding), which hands the list 120px more. */
 @media (min-width: 721px) and (max-height: 660px) {
   :root[data-frame="poster"] .po-field .po-blk { height: 44px; padding-block: var(--sp-1); }
+}
+/* Shorter than 540px nothing more can give: the list keeps its one row and "More", and the field itself scrolls, so the foot and the
+   app blocks stay clear of each other and everything stays reachable. */
+@media (min-width: 721px) and (max-height: 540px) {
+  :root[data-frame="poster"] .po-field { overflow-y: auto; scrollbar-width: none; }
+  :root[data-frame="poster"] .po-field::-webkit-scrollbar { display: none; }
+  :root[data-frame="poster"] .po-field > * { flex-shrink: 0; }
 }
 @media (max-width: 720px) {
   :root[data-frame="poster"] {
