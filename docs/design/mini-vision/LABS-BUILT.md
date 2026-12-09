@@ -24,7 +24,6 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
 | Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
-| Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent, or the same from the icon's or tab's menu; tap the tab in front; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
