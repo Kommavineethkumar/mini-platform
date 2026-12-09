@@ -135,7 +135,7 @@ const twoFingerSwipe = (dx) => page.evaluate((d) => {
 const roomsButton = () => page.locator(".tr-band-btn");
 const sheet = () => page.locator(".tr-sheet");
 const cardNames = async () => (await sheet().locator(".tr-card .tr-name").allInnerTexts()).map(flat);
-const currentCard = async () => flat(await sheet().locator('.tr-card[aria-current="true"] .tr-name').first().innerText().catch(() => ""));
+const currentCard = async () => flat(await sheet().locator('.tr-card[aria-current="true"] .tr-name').first().textContent().catch(() => ""));
 /** The sidebar peeks out as a sheet when the pointer rests on the left edge; a press on the band needs it away. */
 const clearSidebar = async () => {
   await page.mouse.move(520, 520);
@@ -202,7 +202,7 @@ try {
   await step("the Rooms button opens a sheet that says there are no rooms yet, saves this screen as a card, and Escape gives the focus back", async () => {
     await openSheet();
     assert.equal(await sheet().getAttribute("role"), "dialog");
-    assert.match(flat(await sheet().innerText()), /No rooms yet/);
+    assert.match(flat(await sheet().textContent()), /No rooms yet/);
     await sheet().getByRole("button", { name: "Save this screen" }).click();
     await until("a first room card", async () => (await cardNames()).length === 1);
     roomNotes = (await cardNames())[0];
@@ -302,9 +302,9 @@ try {
     await phone.locator("nav.m-tabs [role=tab]", { hasText: "Capture" }).click();
     await phone.locator("textarea").fill(LINE);
     await phone.locator(".sl-chip.unsure").first().waitFor();
-    assert.match(flat(await phone.locator(".sl-chip.unsure").first().innerText()), /Where: choose/);
+    assert.match(flat(await phone.locator(".sl-chip.unsure").first().textContent()), /Where: choose/);
     assert.equal(await phone.locator(".sl-send").isDisabled(), true, "Send sleeps while a chip is amber");
-    assert.match(flat(await phone.locator(".sl-why").innerText()), /Not sure about where/);
+    assert.match(flat(await phone.locator(".sl-why").textContent()), /Not sure about where/);
     await snap("labs-round12-a-sayland-amber", phone);
   });
 
@@ -316,11 +316,11 @@ try {
     notes = await frameWith('[data-mini-region="note-list"]');
     await phone.locator(".sl-pick button, .sl-pick .sl-chip", { hasText: roomNotes }).first().click();
     assert.equal(await phone.locator(".sl-chip.unsure").count(), 0);
-    assert.match(flat(await phone.locator(".sl-why").innerText()), /because you chose it/);
+    assert.match(flat(await phone.locator(".sl-why").textContent()), /because you chose it/);
     assert.equal(await phone.locator(".sl-send").isDisabled(), false);
     await phone.locator(".sl-send").click();
     await until("the line in Notes on the Mac", async () => (await notes.getByLabel("Note text").inputValue()).includes(LINE), 20000);
-    await until("the phone says it landed", async () => /Landed in .* › Notes/.test(flat(await phone.locator(".sl-item").first().innerText())), 45000);
+    await until("the phone says it landed", async () => /Landed in .* › Notes/.test(flat(await phone.locator(".sl-item").first().textContent())), 45000);
     await snap("labs-round12-a-sayland-landed-mac");
     await snap("labs-round12-a-sayland-landed", phone);
     await phone.locator(".sl-item").first().getByRole("button", { name: "Undo" }).click();
@@ -332,7 +332,7 @@ try {
     await phone.locator(".sl-chip.unsure").first().waitFor();
     await phone.locator(".sl-pick button, .sl-pick .sl-chip", { hasText: roomOther }).first().click();
     await phone.locator(".sl-send").click();
-    await until("the phone says it waits for its Room", async () => /wait|open/i.test(flat(await phone.locator(".sl-item").first().innerText())) && !/Sent to the Mac\.$/.test(flat(await phone.locator(".sl-item").first().innerText())), 45000);
+    await until("the phone says it waits for its Room", async () => /wait|open/i.test(flat(await phone.locator(".sl-item").first().textContent())) && !/Sent to the Mac\.$/.test(flat(await phone.locator(".sl-item").first().textContent())), 45000);
     assert.equal((await notes.getByLabel("Note text").inputValue()).includes("Check the pairing copy"), false, "it did not land in the wrong Room");
     await snap("labs-round12-a-sayland-waiting", phone);
     await phone.locator(".sl-item").first().getByRole("button", { name: "Undo" }).click();
