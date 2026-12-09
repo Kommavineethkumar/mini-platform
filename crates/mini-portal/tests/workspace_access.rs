@@ -320,6 +320,13 @@ fn a_requester_can_read_their_withdrawal_receipt_after_portal_restart() {
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0]["id"], again["request"]["id"]);
     assert_eq!(mine[0]["status"], "pending");
+    let history = listed["recentWithdrawals"].as_array().expect("requester withdrawal history");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0]["id"], id);
+    assert_eq!(history[0]["status"], "withdrawn");
+    assert_eq!(history[0]["workspaceName"], "Engineering");
+    assert!(history[0].get("decidedBy").is_none());
+    assert!(overview(&p, &c.w.org, &c.priya)["recentWithdrawals"].as_array().unwrap().is_empty());
     let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
     assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
 }

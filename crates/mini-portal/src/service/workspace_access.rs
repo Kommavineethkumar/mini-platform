@@ -67,14 +67,13 @@ pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
         }
     }
     let name_of = |id: &str| workspaces.iter().find(|w| w.id == id).map(|w| w.name.clone());
-    let mine_json: Vec<Value> = mine
-        .iter()
-        .map(|r| {
-            let mut v = request_json(r);
-            v["workspaceName"] = json!(name_of(&r.workspace_id));
-            v
-        })
-        .collect();
+    let named = |r: &WorkspaceAccessRequest| {
+        let mut v = request_json(r);
+        v["workspaceName"] = json!(name_of(&r.workspace_id));
+        v
+    };
+    let mine_json: Vec<Value> = mine.iter().map(named).collect();
+    let withdrawals: Vec<Value> = tx.recent_access_withdrawals(&org.id, &user.id)?.iter().map(named).collect();
     let mut to_decide = Vec::new();
     for r in tx.access_requests_pending_for_org(&org.id)? {
         let Some(w) = workspaces.iter().find(|w| w.id == r.workspace_id) else { continue };
@@ -87,7 +86,7 @@ pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
         v["requester"] = json!({"userId": who.id, "name": who.name, "email": who.email});
         to_decide.push(v);
     }
-    Ok(json!({"available": available, "mine": mine_json, "toDecide": to_decide}))
+    Ok(json!({"available": available, "mine": mine_json, "toDecide": to_decide, "recentWithdrawals": withdrawals}))
 }
 
 /// `POST /workspaces/{ws}/access-requests`: the caller asks to join. Asking again while one is pending answers with it.

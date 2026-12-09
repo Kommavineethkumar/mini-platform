@@ -63,6 +63,15 @@ impl WorkspaceAccessTx for SqliteTx<'_> {
             row,
         )
     }
+    fn recent_access_withdrawals(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
+        self.many(
+            "SELECT id, org_id, workspace_id, user_id, 'withdrawn', created_at, NULL, withdrawn_at
+             FROM workspace_access_withdrawal_receipts WHERE org_id = ?1 AND user_id = ?2
+             ORDER BY withdrawn_at DESC, id DESC LIMIT 20",
+            params![org_id, user_id],
+            row,
+        )
+    }
     fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
         self.one(
             &format!("SELECT {COLS} FROM workspace_access_requests WHERE workspace_id = ?1 AND user_id = ?2 AND status = 'pending'"),
