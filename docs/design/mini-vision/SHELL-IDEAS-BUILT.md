@@ -1126,3 +1126,33 @@ looked at against a real portal with a few hundred people yet).
   App.tsx (switch and mode), styles.css (`.sa*`), manifest.json (`labsSentenceApp`); `SIGNALS` exported from core/scaffold.ts so the
   words that chose the blueprint light its page. Shell: state/labs.ts, pages/settings/search.ts. Tests: apps/builder/test/
   sentenceApp.test.ts, sentenceApp.ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+
+## One surface (`apps.html#one-surface`; CRITIQUE row 3/5/2: Notion databases, Tana supertags, Obsidian Bases)
+- Switch: Settings › Labs › One surface (`labs.surface`), off by default. Core, because it spans apps. With it off, Notes and
+  Canvas behave exactly as before: the strip never shows and nothing is linked.
+- Built: Notes ↔ Canvas. Above an open note, "Put on a canvas" places the same note on the canvas open beside it (or opens
+  Canvas beside first) as a sticky, a live reference, not a copy. Edit it in either place and the other follows. The note
+  shows "Also on: Launch canvas" with "Open on Launch canvas"; a selected linked sticky shows "Also on: Notes" with "Open in
+  Notes". "Make a separate copy" in either place breaks the link and keeps both texts as they are.
+- Deleting never deletes elsewhere, and says so first: Notes' delete dialog says "It stays on Launch canvas, which no longer
+  follows this note." and the toast "Note moved to Trash. Still on Launch canvas."; deleting a linked sticky says "Removed from
+  this board only. It is still in Notes, which no longer follows this sticky."
+- How: the shell keeps which items are one object (keyed by a stable `obj_` id, with a revision per object and per place) in
+  this device's storage; each app keeps its own item as always and follows the object's text with a three-way merge, so a
+  change made in one place is never overwritten by an older one from the other, and the note or sticky being typed in is
+  left alone until it is saved. Text longer than a sticky holds (4000 characters) is refused, never cut. No new network calls,
+  no manifest change, nothing from the Rust host, and nothing an agent can call (the shell → app commands are shell-only).
+- Rules held in code: only notes and boards on this device take part (a team note or team board would carry the other app's
+  words to the team); not a view-only note or board, Trash, a conflict, a copy of a board or a full canvas, each refused in
+  words. Only the app that has an item in an object can change, open from or leave it, and the shell takes the app from the
+  sending frame, never from the message. Turning the lab off forgets every link.
+- Bridge: app → shell `surface.hello / put / edit / seen / unlink / open`, shell → app commands `surface.state` and
+  `surface.take` (CONTRACT § 5 "One surface").
+- Missing: the Team board as the third view ("Put on a board", a card whose column follows a status), dragging a note across
+  panes to place it, putting a sticky into Notes from the Canvas side, team workspaces and boards, keeping the link through
+  an Undo of a delete on the canvas (Undo brings the sticky back unlinked), links that survive turning the lab off, an agent
+  edit to a linked note reaching the canvas before Notes is next open, and a look in a running Mini.
+- Code: sdk/types/oneSurface.ts; sdk/js/src/oneSurface.ts (`mini.surface`); ui/shell/src/state/oneSurface.ts (pure),
+  state/oneSurfaceStore.ts (wired in frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts and App.tsx;
+  apps/canvas/src/surface.ts and App.tsx. Tests: sdk/js/test/oneSurface.test.ts, state/oneSurface.test.ts,
+  state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x).

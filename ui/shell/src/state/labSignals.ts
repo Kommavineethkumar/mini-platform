@@ -93,3 +93,6 @@ export const labGrow = signal(false);
 
 /** Recipes by doing (labs.recdo): Record, do a task once in Mini, Stop, and get a draft recipe of step cards to correct and save. */
 export const labRecdo = signal(false);
+
+/** One surface (labs.surface): a note and a canvas sticky as one object, each showing where else it lives. */
+export const labSurface = signal(false);

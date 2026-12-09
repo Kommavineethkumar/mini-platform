@@ -30,6 +30,9 @@ import { boardPicture } from "./boardPicture";
 import { COLLAB_LIMITS } from "@mini/types";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { placeSeams, seamShape } from "./seams";
+
+import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
+import { SURFACE_PARAM, boardWhere, deletedWords, stickyHeight, stickyShape, surfaceRefusal, surfaceShapeParam, textOfShape } from "./surface";
 import { type BoardRef, type Places, type PlaceState, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -660,6 +663,112 @@ export function App() {
     return () => { for (const off of offs) off(); };
   }, [room]);
 
+  // One surface (labs; src/surface.ts, CONTRACT § 5): a sticky here can be the same object as a note in Notes. The shell keeps the
+  // link on this device; the canvas takes a note the person puts here as a sticky, follows the object's text into it and sends
+  // its own edits back. With the lab off the shell sends nothing (or `{ on: false }`) and none of this shows.
+  const surfaceApi = (): typeof mini.surface | undefined => { try { return (mini as { surface?: typeof mini.surface }).surface; } catch { return undefined; } };
+  const [surf, setSurf] = useState<SurfaceState>({ on: false, objects: [] });
+  const surfRef = useRef(surf); surfRef.current = surf;
+  /** Per object, the text last agreed on; per sticky, text being written into it now; stickies seen on this board (to tell a delete). */
+  const surfSync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>(), present: new Set<string>(), board: "" });
+  /** A sticky a view param asked to show before the board had it. */
+  const wantShape = useRef<ShapeId | null>(null);
+  const surfaceNow = (): string | null => {
+    const r = roomRef.current;
+    return surfaceRefusal({ team: !!r && r.scope.kind !== "personal", copy: !!copyBoard, readOnly: !r || r.readOnly, status: r?.status ?? "loading", full: capacity(store.current.doc.size).state === "full" });
+  };
+  const showShape = (id: ShapeId): boolean => {
+    const b = store.current.bounds(id), st = stageRef.current;
+    if (!b) { wantShape.current = id; return false; }
+    wantShape.current = null;
+    const zoom = vpRef.current.zoom, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
+    setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
+    setSelection([id]);
+    return true;
+  };
+  useEffect(() => {
+    const first = (() => { try { return surfaceShapeParam(mini.view.params); } catch { return null; } })();
+    if (first) wantShape.current = first;
+    return mini.on("command", (c) => {
+      const { name, args } = c as { name?: string; args?: unknown };
+      const id = name === "view.params" ? surfaceShapeParam(args) : null;
+      if (id) showShape(id);
+    });
+  }, []);
+  useEffect(() => { if (wantShape.current && room) showShape(wantShape.current); }, [rs.entries, room]);
+  useEffect(() => {
+    const sf = surfaceApi();
+    if (!sf) return;
+    const offState = sf.onState((st) => setSurf(st));
+    const offTake = sf.onTake(async ({ text }) => {
+      // A board that is still opening gets a moment; anything else that stands in the way is said, never worked around.
+      for (let i = 0; i < 20 && (roomRef.current?.status ?? "loading") === "loading"; i++) await new Promise((res) => setTimeout(res, 250));
+      const no = surfaceNow();
+      const r = roomRef.current;
+      if (no || !r) return { refused: no ?? "The board is not open yet." };
+      const st = stageRef.current, v = vpRef.current;
+      const at = { x: v.x + (st?.clientWidth ?? 0) / 2 / v.zoom, y: v.y + (st?.clientHeight ?? 0) / 2 / v.zoom };
+      const { doc, tree } = store.current;
+      const id = `${client.current.id}:${++client.current.n}` as ShapeId;
+      if (!commit([{ op: "create", id, shape: stickyShape(doc, tree, at, text) }])) return { refused: "The board did not take it." };
+      surfSync.current.present.add(id);
+      setSelection([id]);
+      say("A note from Notes is on the board as a sticky. Edit it here or there: it is one note.");
+      return { place: { scope: r.scope.key, item: id, where: boardWhere(r.scope.label.project ?? r.scope.label.workspace), params: { [SURFACE_PARAM]: id } } };
+    });
+    return () => { offState(); offTake(); };
+  }, []);
+  // Ready for linked stickies once a board is open (and again for another board).
+  useEffect(() => { if (room) surfaceApi()?.hello(); }, [room]);
+  // Follow the object: a newer text from Notes goes into the sticky; an edit here goes back; a linked sticky deleted here leaves
+  // the object (the note stays, and the person is told so). The sticky being typed in is left alone until it is done.
+  useEffect(() => {
+    const sf = surfaceApi(), r = roomRef.current;
+    const sync = surfSync.current;
+    if (!r || sync.board !== r.scope.key) { sync.present.clear(); sync.board = r?.scope.key ?? ""; }
+    if (!sf || !surf.on || !r || copyBoard || r.scope.kind !== "personal" || r.status === "loading" || r.status === "closed") return;
+    const key = r.scope.key, doc = store.current.doc;
+    const gone: SurfaceView[] = [];
+    for (const o of surf.objects) for (const h of o.here) {
+      if (h.scope !== key) continue;
+      const t = textOfShape(doc, h.item);
+      if (t === undefined) { if (sync.present.has(h.item)) { sync.present.delete(h.item); gone.push(o); } continue; }
+      sync.present.add(h.item);
+      if (t === o.text) sync.base.set(o.id, o.text);
+    }
+    for (const o of gone) sf.unlink(o.id, "deleted");
+    if (gone.length) {
+      const where = [...new Set(gone.flatMap((o) => o.elsewhere.map((e) => e.where)))];
+      setToast(deletedWords(where)); say(deletedWords(where));
+      setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => !gone.includes(o)) }));
+      return;
+    }
+    if (r.readOnly) return;
+    const steps = surfaceSteps(surf.objects, key, (id) => textOfShape(doc, id), { ...sync, hold: (id) => editing === id });
+    if (!steps.length) return;
+    for (const st of steps) {
+      if (st.kind === "push") { sync.base.set(st.id, st.text); sf.edit(st.id, st.text); continue; }
+      if (st.kind === "seen") { sync.base.set(st.id, textOfShape(doc, st.item) ?? ""); sf.seen(st.id, st.rev); continue; }
+      const cur = doc.get(st.item as ShapeId);
+      sync.base.set(st.id, st.text); sync.applying.set(st.item, st.text);
+      if (cur && commit([{ op: "update", id: st.item as ShapeId, patch: { text: st.text, h: stickyHeight(st.text, cur.h) } }])) {
+        sf.seen(st.id, st.rev);
+        say("A linked sticky changed in Notes, and here too.");
+      } else sync.applying.delete(st.item);
+    }
+    setSurf((cur) => afterSteps(cur, steps));
+  }, [surf, rs.entries, room, editing]);
+  // The sticky the person is typing in has the last word: once they are done, the entries change and the effect above sends it.
+  useEffect(() => { const a = surfSync.current.applying; for (const [id, t] of a) if (textOfShape(store.current.doc, id) === t) a.delete(id); }, [rs.entries]);
+  const selectedLink = room && selection.length === 1 && selection[0] ? surfaceOf(surf, room.scope.key, selection[0]) : undefined;
+  const separateSticky = () => {
+    const link = selectedLink;
+    if (!link || !surfaceApi()?.unlink(link.id, "copy")) return;
+    const words = `Separate now: ${link.elsewhere.map((e) => e.where).join(", ") || "the other place"} keeps its own copy and no longer follows this sticky.`;
+    setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) }));
+    setToast(words); say(words);
+  };
+
   // Pinned boards in Mini's sidebar (Pins as places): a press shows the board, the menu goes back to the spot, keeps or forgets one, or unpins.
   useEffect(() => {
     const sb = sidebarApi();
@@ -986,6 +1095,14 @@ export function App() {
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} />}
       </header>
       <ErrorNote error={error} />
+      {surf.on && selectedLink && (
+        <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
+          <span>{alsoOnLine(selectedLink) || "Linked"}</span>
+          {selectedLink.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(selectedLink.id, e.app)}>Open in {e.appName}</Button>)}
+          <span class="grow" />
+          {!readOnly && <Button size="sm" kind="ghost" onClick={separateSticky} title="This sticky and the note keep their words and stop following each other">Make a separate copy</Button>}
+        </fieldset>
+      )}
       {cap.state !== "ok" && (
         <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
           {cap.state === "full" ? `This canvas is full: it holds ${cap.max} shapes. Delete some to add more.` : `This canvas holds ${count} of ${cap.max} shapes. Start another canvas for more.`}
