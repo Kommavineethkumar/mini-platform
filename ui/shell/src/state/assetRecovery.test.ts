@@ -13,7 +13,7 @@ function deps(o: Partial<RecoveryDeps> & { served?: string | null } = {}): Recov
     currentEntry: () => OLD,
     fetchIndex: async () => served ?? null,
     now: () => t,
-    storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v) },
+    storage: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) },
     reload: vi.fn(),
     ...o,
     mem,

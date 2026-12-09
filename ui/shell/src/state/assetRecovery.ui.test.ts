@@ -11,7 +11,7 @@ function deps(served: string | null): RecoveryDeps & { reload: ReturnType<typeof
     currentEntry: () => OLD,
     fetchIndex: async () => served,
     now: () => 5_000_000,
-    storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v) },
+    storage: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) },
     reload: vi.fn(),
   } as never;
 }
@@ -84,5 +84,45 @@ describe("main stylesheet", () => {
     expect(await p).toBe(false);
     expect(f.fresh().removed).toBe(true);
     expect(f.deadRaw.removed).toBeUndefined();
+  });
+});
+
+describe("chrome styles through the window being inactive", () => {
+  beforeEach(() => { resetAssetRecovery(); document.head.innerHTML = ""; document.documentElement.className = ""; });
+  const mk = (href: string) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.setAttribute("href", href); document.head.append(l); return l; };
+
+  it("puts back a stylesheet removed while the window was away, when it returns", () => {
+    const tb = mk("/assets/TopBand-AAA.css");
+    installAssetRecovery(deps(null));
+    tb.remove();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(document.head.querySelector('link[href="/assets/TopBand-AAA.css"]')).toBeTruthy();
+  });
+
+  it("puts back a lazily added stylesheet that went missing", async () => {
+    installAssetRecovery(deps(null));
+    const late = mk("/assets/Panes-AAA.css");
+    await new Promise((r) => setTimeout(r, 10));
+    late.remove();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.head.querySelector('link[href="/assets/Panes-AAA.css"]')).toBeTruthy();
+  });
+
+  it("enables a stylesheet that was disabled, when the scheme class changes while the window is inactive", async () => {
+    const sb = mk("/assets/Sidebar-AAA.css");
+    installAssetRecovery(deps(null));
+    sb.disabled = true;
+    document.documentElement.classList.toggle("dark");
+    await Promise.resolve(); await new Promise((r) => setTimeout(r, 0));
+    expect(sb.disabled).toBe(false);
+  });
+
+  it("keeps the theme-pack attributes and Liquid Glass classes it is not responsible for", () => {
+    const root = document.documentElement;
+    root.setAttribute("data-frame", "lamp"); root.classList.add("mini-vibrant", "mini-macos"); root.setAttribute("data-overlays-lifted", "");
+    mk("/assets/TopBand-AAA.css");
+    installAssetRecovery(deps(null));
+    window.dispatchEvent(new Event("blur")); root.classList.toggle("dark"); window.dispatchEvent(new Event("focus"));
+    expect([root.getAttribute("data-frame"), root.classList.contains("mini-vibrant"), root.classList.contains("mini-macos"), root.hasAttribute("data-overlays-lifted")]).toEqual(["lamp", true, true, true]);
   });
 });
