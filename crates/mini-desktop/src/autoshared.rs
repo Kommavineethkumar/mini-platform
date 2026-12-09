@@ -167,6 +167,8 @@ impl Shared {
         let now = Instant::now();
         let mut errors = Vec::new();
         let mut dom = false;
+        let mut grab = false;
+        let mut mark = false;
         self.registry.with_logs(page, |logs| {
             for ev in events {
                 match ev {
@@ -181,6 +183,8 @@ impl Shared {
                     }
                     HookEvent::Press => {}
                     HookEvent::Dom => dom = logs.dom_notice(now),
+                    HookEvent::Grab => grab = logs.grab_notice(now) || grab,
+                    HookEvent::Mark => mark = logs.mark_notice(now) || mark,
                 }
             }
         });
@@ -189,6 +193,18 @@ impl Shared {
             // A pending wait checks again at once (the Browser's `browser.wait_for`).
             if let Some(em) = self.emitter(page) {
                 em.emit("domChanged", json!({}));
+            }
+        }
+        if grab {
+            // Visible hands: the person grabbed the agent's cursor; the Browser pauses the run (CONTRACT § 3.1.1).
+            if let Some(em) = self.emitter(page) {
+                em.emit("overlayGrab", json!({}));
+            }
+        }
+        if mark {
+            // Gathered highlights: the person pressed one of their marks; the Browser asks which (`marks {take}`).
+            if let Some(em) = self.emitter(page) {
+                em.emit("marksPressed", json!({}));
             }
         }
         pressed

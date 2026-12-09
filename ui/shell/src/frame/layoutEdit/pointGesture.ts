@@ -1,0 +1,149 @@
+// "Change it by pointing" as a gesture (docs/design/mini-vision/settings.html#point): "Hover any part of Mini and press ⌘, (the Settings
+// shortcut): instead of the whole Settings window, only that part's settings open, in place." Ctrl+, off a Mac, and on touch the spec's
+// two-finger long press. Behind `labs.point` (state/labs.ts): with the lab off, ⌘, opens Settings exactly as before and nothing is
+// listened to.
+//
+// ⌘, still opens Settings whenever no part is being pointed at: the pointer has not moved over the window in the last few seconds
+// (a pointer resting where the person types is not pointing), it left the window, or the last thing it did was a click. While a part's
+// panel is open, ⌘, again opens Settings on that part's first row, so the whole window is one more press away.
+//
+// Inside an app frame the shell sees no pointer moves (frames are cross-origin), only the pointer entering the frame, and the frame
+// forwards ⌘, as `shell.key` (@mini/types/shellKeys). So over an app the part is the pane itself here; once pointing is on, an app
+// that names its parts (pointFrame.ts) is asked what is under the pointer, and ⌘, in such a part's panel opens the app's settings.
+import { openCore } from "../../state/store";
+import { canPoint, openAppSettings, openFramePart, openPart, openPartByGesture, openSetting, partOf, pointPhase, pointTarget, stopPointing, targetAt } from "./point";
+
+/** How long a hover counts as pointing after the pointer last moved. */
+export const HOVER_FRESH_MS = 4000;
+/** A two-finger long press: how long both fingers rest, and how far either may drift. */
+export const LONG_PRESS_MS = 550;
+export const PRESS_SLOP_PX = 10;
+/** After a long press opens a panel: how long the lifting fingers' click and context menu are swallowed. */
+const SWALLOW_MS = 800;
+
+/** Test hooks: the clock and the long press's delay. */
+export const pointGestureClock = { now: (): number => Date.now(), longPressMs: LONG_PRESS_MS };
+
+let hover: { x: number; y: number; at: number } | null = null;
+/** After a click: where it was. A move further than a few pixels from it counts as pointing again. */
+let pressedAt: { x: number; y: number } | null = null;
+
+/** The pointer is over (x, y) now. */
+export function noteHover(x: number, y: number): void {
+  if (pressedAt) {
+    if (Math.hypot(x - pressedAt.x, y - pressedAt.y) <= 4) return;
+    pressedAt = null;
+  }
+  hover = { x, y, at: pointGestureClock.now() };
+}
+/** Nothing is pointed at (the pointer left the window, or clicked). */
+export function clearHover(): void { hover = null; }
+
+/** The part being pointed at now, if any: under a pointer that moved over the window in the last few seconds. */
+export function hoveredPart(): HTMLElement | null {
+  if (!hover || pointGestureClock.now() - hover.at > HOVER_FRESH_MS) return null;
+  return targetAt(hover.x, hover.y);
+}
+
+/**
+ * The Settings shortcut (⌘, / Ctrl+,), pressed in the shell or forwarded from an app frame. Opens the part being pointed at when there
+ * is one, else Settings as always. What it did, for tests.
+ */
+export function settingsKey(): "part" | "settings" {
+  const ph = pointPhase.peek();
+  if (ph === "open") {
+    // A part inside an app frame: ⌘, again opens that app's own settings at the part's section.
+    const fp = openFramePart();
+    if (fp) { openAppSettings(fp.appId, fp.part.section, fp.part.row); return "settings"; }
+    const el = pointTarget.peek();
+    const first = el ? partOf(el)?.settings[0] : undefined;
+    if (first) { openSetting(first); return "settings"; }
+  } else if (ph === "pointing") {
+    const el = pointTarget.peek();
+    if (el?.isConnected) { openPart(el); return "part"; }
+  } else if (canPoint()) {
+    const el = hoveredPart();
+    if (el && openPartByGesture(el)) { hover = null; return "part"; }
+  }
+  if (pointPhase.peek() !== "off") stopPointing();
+  openCore("settings");
+  return "settings";
+}
+
+/** Clamp a point into an element's box, a little inside its edge (the pointer entering an app frame is reported at the edge). */
+function inside(el: Element, x: number, y: number): { x: number; y: number } {
+  const r = el.getBoundingClientRect();
+  return { x: Math.min(Math.max(x, r.left + 2), r.right - 2), y: Math.min(Math.max(y, r.top + 2), r.bottom - 2) };
+}
+
+/**
+ * Listen for the gesture: pointer moves (mouse and pen) to know what is hovered, and two-finger long presses on touch. Returns the
+ * uninstaller. PointHost (LayoutEditHost.tsx) installs it only while the lab is on, in the main window.
+ */
+export function installPointGesture(win: Window = window): () => void {
+  const doc = win.document;
+  const touches = new Map<number, { x0: number; y0: number; x: number; y: number }>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let swallowUntil = 0;
+  const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerType === "touch") {
+      const t = touches.get(e.pointerId);
+      if (!t) return;
+      t.x = e.clientX; t.y = e.clientY;
+      if (Math.hypot(t.x - t.x0, t.y - t.y0) > PRESS_SLOP_PX) cancel();
+      return;
+    }
+    noteHover(e.clientX, e.clientY);
+  };
+  const onOut = (e: PointerEvent) => {
+    if (e.pointerType === "touch") return;
+    const to = e.relatedTarget;
+    // Into an app frame: the frame's own document gets the moves from here on, so the pane under it is what is hovered.
+    if (to instanceof HTMLIFrameElement) { const p = inside(to, e.clientX, e.clientY); noteHover(p.x, p.y); return; }
+    if (to) return;
+    const out = e.clientX <= 0 || e.clientY <= 0 || e.clientX >= win.innerWidth - 1 || e.clientY >= win.innerHeight - 1;
+    if (out) { clearHover(); return; }
+    const under = doc.elementFromPoint?.(e.clientX, e.clientY);
+    if (under instanceof HTMLIFrameElement) { const p = inside(under, e.clientX, e.clientY); noteHover(p.x, p.y); }
+  };
+  const onDown = (e: PointerEvent) => {
+    if (e.pointerType !== "touch") { clearHover(); pressedAt = { x: e.clientX, y: e.clientY }; return; }
+    touches.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY });
+    cancel();
+    if (touches.size !== 2 || pointPhase.peek() !== "off" || !canPoint()) return;
+    timer = setTimeout(() => {
+      timer = null;
+      const [a, b] = [...touches.values()];
+      if (!a || !b || touches.size !== 2) return;
+      const el = targetAt((a.x + b.x) / 2, (a.y + b.y) / 2);
+      if (el && openPartByGesture(el)) swallowUntil = pointGestureClock.now() + SWALLOW_MS;
+    }, pointGestureClock.longPressMs);
+  };
+  const onUp = (e: PointerEvent) => { if (touches.delete(e.pointerId)) cancel(); };
+  // The fingers lifting after the panel opened must not press what was under them, nor open the system's context menu.
+  const swallow = (e: Event) => { if (pointGestureClock.now() < swallowUntil) { e.preventDefault(); e.stopPropagation(); } };
+
+  const o = { capture: true, passive: true } as const;
+  win.addEventListener("pointermove", onMove, o);
+  win.addEventListener("pointerdown", onDown, o);
+  win.addEventListener("pointerup", onUp, o);
+  win.addEventListener("pointercancel", onUp, o);
+  doc.addEventListener("pointerout", onOut, o);
+  win.addEventListener("click", swallow, true);
+  win.addEventListener("contextmenu", swallow, true);
+  return () => {
+    cancel(); touches.clear(); hover = null; pressedAt = null;
+    win.removeEventListener("pointermove", onMove, o);
+    win.removeEventListener("pointerdown", onDown, o);
+    win.removeEventListener("pointerup", onUp, o);
+    win.removeEventListener("pointercancel", onUp, o);
+    doc.removeEventListener("pointerout", onOut, o);
+    win.removeEventListener("click", swallow, true);
+    win.removeEventListener("contextmenu", swallow, true);
+  };
+}
+
+/** Test hook. */
+export function resetPointGestureForTests(): void { hover = null; pressedAt = null; pointGestureClock.now = () => Date.now(); pointGestureClock.longPressMs = LONG_PRESS_MS; }

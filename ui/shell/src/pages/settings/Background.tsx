@@ -1,13 +1,14 @@
 // Settings > General > Background (AK20, D27): keep Mini running with no window, and start Mini at login. Both default off; the
 // organization's `background.allow` locks both off. The words come from state/backgroundLogic.ts; the host decides what is true.
 import { useEffect } from "preact/hooks";
-import { Button, ErrorNote, Locked, Section, Toggle } from "@mini/kit";
+import { Button, ErrorNote, Locked, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
 import { backgroundOf, blocker, DOCK_HELP, islandView, ISLAND_KEY, keepView, KEEP_KEY, loginView, LOGIN_KEY, pauseLine, patchFor, WHAT_KEEPS_RUNNING, type BackgroundKey } from "../../state/backgroundLogic";
 import { useAction, useLoad } from "../common/hooks";
+import { ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { Setting, SettingGroup, SettingsSubsection } from "./SettingsUi";
 
 export function Background(props: { toast: PageProps["toast"] }) {
   const load = useLoad(async () => backgroundOf(await api.background()), []);
@@ -40,7 +41,9 @@ export function Background(props: { toast: PageProps["toast"] }) {
       : <Toggle label={label} on={!!v?.on} disabled={!v || v.disabled || act.busy} onChange={(next) => void set(key, next, next ? on : off)} />;
 
   return (
-    <Section title="Background" sub="Keep Mini working when its window is closed">
+    <SettingsSubsection title="Background" sub="Keep Mini working when its window is closed">
+      {/* STA-14: settings Mini could not read are not drawn as "Off". */}
+      {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its background settings" safe="Your background settings were not changed." /> : (
       <SettingGroup id="background">
         <Setting id="keep-running" title="Keep Mini running in the background" sub={keep?.on ? "On: Mini stays up with no window." : "Off: Mini quits with its last window."} help={<>{keep?.sub}{info?.keepRunning && !lock && <><br />{WHAT_KEEPS_RUNNING}{info.dock && <><br />{DOCK_HELP}</>}</>}</>}
           control={control(keep, "Keep Mini running in the background", KEEP_KEY, "Mini keeps running when you close its window.", "Mini quits with its last window.")} />
@@ -57,7 +60,8 @@ export function Background(props: { toast: PageProps["toast"] }) {
           </div>
         )}
       </SettingGroup>
-      <ErrorNote error={act.error ?? load.error} />
-    </Section>
+      )}
+      <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
+    </SettingsSubsection>
   );
 }

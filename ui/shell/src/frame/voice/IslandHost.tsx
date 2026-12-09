@@ -27,6 +27,7 @@ import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voi
 import { routeEnv } from "./routeEnv";
 import { fullScreen } from "../../state/fullScreen";
 import { checkMigration } from "./migration";
+import { escapeTalkMark } from "../../state/talkPointLive";
 
 /** The geometry's `desktop` (outside full screen, where they are hidden): the native window draws traffic lights over the top left, which only macOS does. */
 const desktop = !!(window as any).__MINI__?.token && (window as any).__MINI__?.platform === "macos";
@@ -145,7 +146,10 @@ export function IslandHost() {
       }
       const slotEl = document.querySelector(".island-slot");
       const slot = (slotEl ?? document.querySelector(".tb-center"))?.getBoundingClientRect() ?? null;
-      const r = dockRect(slot && { left: slot.left, width: slot.width, height: slotEl ? slot.height : undefined }, dock.value, winW.value, currentGeometry());
+      // The band's free stretch (between the sidebar button and the buttons on the right) is the pill's room.
+      const free = slotEl ? document.querySelector(".topband > .window-drag-space")?.getBoundingClientRect() : null;
+      const room = free && free.width > 0 ? { left: free.left + 4, right: free.right - 4 } : null;
+      const r = dockRect(slot && { left: slot.left, width: slot.width, height: slotEl ? slot.height : undefined }, dock.value, winW.value, currentGeometry(), room);
       w.dataset.box = "dock";
       w.style.clipPath = "";
       w.style.left = `${r.x}px`; w.style.top = `${r.y}px`; w.style.width = `${r.w}px`; w.style.height = `${r.h}px`;
@@ -223,6 +227,7 @@ export function IslandHost() {
       const card = dock.value.h > 48 && takeover.value === "rest" && presenter.value === "app";
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === "Escape" && !e.altKey && !mod && !e.shiftKey && !editable(e.target) && !paletteOpen.value) {
+        if (escapeTalkMark(e)) return true; // Talk and point (Labs): while there are marks, Esc takes the last one back first
         if (card) { const c = frameById(ISLAND_ITEM_ID); if (c?.ready) post(c, { type: "command", name: "island.collapse", args: {} }); return true; }
         if (up) { const c = frameById(ISLAND_ITEM_ID) ?? voiceFrame(); if (c?.ready) post(c, { type: "command", name: "voice.escape", args: {} }); return true; }
         return false;

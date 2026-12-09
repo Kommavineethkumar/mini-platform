@@ -26,7 +26,7 @@ export function useGallery() {
     return { listed, catalog };
   }, [appsSignal.value, catalogVersion.value]);
   const widgets = useMemo(() => galleryWidgets(appsSignal.value ?? [], data.data?.listed ?? [], data.data?.catalog ?? []), [appsSignal.value, data.data]);
-  return { widgets, loading: data.loading && !data.data, error: data.error && !data.data ? data.error : undefined, reload: data.reload, tree: tree.data };
+  return { widgets, loading: data.loading && !data.data, error: data.error && !data.data ? data.error : undefined, cause: data.error && !data.data ? data.cause : undefined, reload: data.reload, tree: tree.data };
 }
 
 const ORDER: WidgetSize[] = ["s", "m", "l", "xl"];
@@ -92,7 +92,7 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
 
 /** A grid of cards with the install-then-place flow. `onPlaced` fires after a widget was added (the page refreshes). */
 export function GalleryGrid({ widgets, tree, toast, onPlaced, empty }: {
-  widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string) => void; onPlaced?: () => void; empty?: { title: string; sub?: string };
+  widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string, action?: undefined, tone?: "error") => void; onPlaced?: () => void; empty?: { title: string; sub?: string };
 }) {
   const [busy, setBusy] = useState(false);
   const [flow, setFlow] = useState<{ target: InstallTarget; then: () => Promise<void> } | null>(null);
@@ -102,7 +102,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty }: {
     try {
       toast(await placeWidget({ widget: w, target: t, size }));
       onPlaced?.();
-    } catch (e) { toast(explain(e)); } finally { setBusy(false); }
+    } catch (e) { toast(explain(e), undefined, "error"); } finally { setBusy(false); }
   };
   const add = async (w: GalleryWidget, t: Target, size: WidgetSize) => {
     const pre = prerequisite(w);
@@ -110,7 +110,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty }: {
       const e = w.catalog as RichEntry;
       setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category }, then: () => place(w, t, size) });
     } else if (pre.kind === "enable") {
-      try { await api.enable(w.appId, true); } catch (e) { toast(explain(e)); return; }
+      try { await api.enable(w.appId, true); } catch (e) { toast(explain(e), undefined, "error"); return; }
       await place(w, t, size);
     } else await place(w, t, size);
   };

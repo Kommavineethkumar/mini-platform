@@ -33,18 +33,22 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   const pilot = latest?.pilots.find(p => p.workspaceId === workspace);
   const draftCurrent = pilot?.canReport === true && (pilot.check?.revision ?? 0) === draft?.revision;
   const probeId = useRef(0);
+  const probing = useRef(false);
   const [probe, setProbe] = useState<"checking" | "advertised" | "not-advertised" | "unverified">();
-  const resetProbe = () => { probeId.current++; setProbe(undefined); };
+  const resetProbe = () => { probeId.current++; probing.current = false; setProbe(undefined); };
   useEffect(() => mini.on?.("context", resetProbe), []);
   const checkPortal = async () => {
-    if (!active() || !draft || !draftCurrent || !fresh || sending.current || probe === "checking") return;
+    if (!active() || !draft || !draftCurrent || !fresh || sending.current || probing.current) return;
     const id = ++probeId.current;
+    probing.current = true;
     setProbe("checking");
     try {
       const advertised = await checkConnectedPilotPortal(account, org, workspace, draft.capability);
       if (active() && id === probeId.current) setProbe(advertised ? "advertised" : "not-advertised");
     } catch {
       if (active() && id === probeId.current) setProbe("unverified");
+    } finally {
+      if (id === probeId.current) probing.current = false;
     }
   };
   const patch = (next: Partial<Draft>) => { if (!sending.current && !needsRefresh) setDraft(d => d && { ...d, ...next }); };

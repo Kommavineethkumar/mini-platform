@@ -4,16 +4,19 @@
 // applies it through the same path as a saved layout (`replaceLayout`, which records an undo step first). With the lab
 // off nothing is recorded, read or searched, and the 20-step undo (state/layoutHistory.ts) is untouched either way.
 import { effect, signal } from "@preact/signals";
-import { labRecall } from "./labs";
+import { api } from "../api/client";
+import { coreLabsFrom, labRecall } from "./labs";
 import type { ShellLayout } from "./layout";
 import {
-  RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, noteRecall, parseRecall, pruneRecall, recallApps, recallToSaved, recallWhen, touchRecall,
-  type RecallEntry, type RecallRecord, type RecallWhere,
+  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
+  recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallWhere,
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
+import { thingLabel } from "./recallBeside";
+import { recallSubset, viewsOf } from "./recallMatch";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
-import { activeWorkspaceId, appById, contexts, isRuntimeWindow, itemTitle, layout, maxPanes, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, contexts, focusView, isRuntimeWindow, itemTitle, layout, maxPanes, openView, recordLayout, replaceLayout, toast, undoLayout } from "./store";
 import { orderedWorkspaces } from "./workspaceStepModel";
 
 function read(): RecallRecord {
@@ -66,11 +69,50 @@ function capture(l: ShellLayout, now: number): RecallEntry | null {
   return captureRecall(l, { maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id: newId(now) });
 }
 
-/** Forget every recorded layout on this device. Cannot be undone. */
+/**
+ * How many layouts are kept on this device, for the data receipt (state/receiptSources.ts). Read even with the lab off: the
+ * receipt says what is kept, and a record left from before the lab was turned off is still kept until it is forgotten. Read
+ * only: with the lab off nothing is loaded, recorded or searched.
+ */
+export function keptLayouts(now = Date.now()): readonly RecallEntry[] {
+  if (labRecall.peek()) return recallRecord(now).entries;
+  return pruneRecall(read(), now).entries;
+}
+
+
+// ------------------------------------------------------------------ "Not it" (the clue form)
+
+/** Layouts marked "Not it" in the clue form, by signature: they rank lower in later searches. Read only with the lab on. */
+export const recallNotIt = signal<NotItMarks>({});
+let notItLoaded = false;
+function ensureNotIt() {
+  if (notItLoaded) return;
+  notItLoaded = true;
+  try { const v = localStorage.getItem(NOT_IT_KEY); recallNotIt.value = v ? parseNotIt(JSON.parse(v), layoutRecall.peek()) : {}; } catch { recallNotIt.value = {}; }
+}
+/** The "Not it" marks search may read: none while the lab is off. */
+export function notItMarks(now = Date.now()): NotItMarks {
+  if (!labRecall.peek()) return {};
+  ensureLoaded(now);
+  ensureNotIt();
+  return recallNotIt.peek();
+}
+/** "Not it" on a result of the clue form: remembered on this device so the layout ranks lower next time. */
+export function noteNotIt(sig: string, now = Date.now()): void {
+  if (!labRecall.peek()) return;
+  const next = markNotIt(notItMarks(now), sig, now);
+  recallNotIt.value = next;
+  if (PREVIEW) return;
+  try { localStorage.setItem(NOT_IT_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
+}
+
+/** Forget every recorded layout on this device (and every "Not it" mark). Cannot be undone. */
 export function forgetLayoutHistory(): void {
   loaded = true;
+  notItLoaded = true;
   layoutRecall.value = emptyRecall;
-  try { localStorage.removeItem(RECALL_KEY); } catch { /* nothing stored */ }
+  recallNotIt.value = {};
+  try { localStorage.removeItem(RECALL_KEY); localStorage.removeItem(NOT_IT_KEY); } catch { /* nothing stored */ }
   standing = null;
 }
 
@@ -78,15 +120,45 @@ export function forgetLayoutHistory(): void {
  * "Bring back this layout": apply recorded entry `id` the way a saved layout is applied (`savedLayoutFor`, then
  * `replaceLayout`, which records an undo step so Undo layout change returns to what was on screen). Views whose app is
  * no longer installed are skipped and said so. False when the entry is gone or nothing of it can open here.
+ *
+ * `picks` ("Restore these" in the clue form) brings back only those views, numbered as `viewsOf` numbers them (columns left
+ * to right, then the dock), closed up left to right at their remembered widths, through the same undoable path.
  */
-export function restoreRecalled(id: string, now = Date.now()): boolean {
-  const e = recallRecord(now).entries.find((x) => x.id === id);
-  if (!e) { toast("That layout is no longer in your layout history.", { icon: "warn" }); return false; }
+export function restoreRecalled(id: string, now = Date.now(), picks?: readonly number[]): boolean {
+  const whole = recallRecord(now).entries.find((x) => x.id === id);
+  if (!whole) { toast("That layout is no longer in your layout history.", { icon: "warn" }); return false; }
+  const e = picks ? recallSubset(whole, picks) : whole;
+  if (!e) { toast("Pick at least one pane to bring back.", { icon: "warn" }); return false; }
   const r = savedLayoutFor(layout.peek(), recallToSaved(e), bundleEnv());
   if (r.layout === layout.peek()) { toast("Nothing in that layout can be opened here.", { icon: "warn" }); return false; }
   replaceLayout(r.layout, r.closed, r.focus);
   const left = r.skipped.length ? ` ${r.skipped.length === 1 ? "One app is" : `${r.skipped.length} apps are`} not installed and ${r.skipped.length === 1 ? "was" : "were"} left out.` : "";
-  toast(`Brought back ${recallApps(e, recallAppName)} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  const part = e !== whole ? ` (${e.panes.length + (e.dock ? 1 : 0)} of ${whole.panes.length + (whole.dock ? 1 : 0)} panes)` : "";
+  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  return true;
+}
+
+/**
+ * "Things I had" (state/recallBeside.ts): open one recorded view again, the thing found by what stood beside it. It opens
+ * as a new view beside the pane you are in (its kept site, note or file path; never page text), after an undo step, so
+ * "Undo" on the toast puts the panes back as they were. The same thing already on screen is only focused. False when the
+ * entry or its app is gone.
+ */
+export function openRecalledThing(id: string, index: number, now = Date.now()): boolean {
+  const e = recallRecord(now).entries.find((x) => x.id === id);
+  const v = e ? viewsOf(e)[index] : undefined;
+  if (!e || !v) { toast("That is no longer in your layout history.", { icon: "warn" }); return false; }
+  const label = thingLabel(v, recallAppName);
+  if (!appById.peek().get(v.appId)?.enabled) { toast(`${label} can't be opened here: its app is not installed.`, { icon: "warn" }); return false; }
+  const same = JSON.stringify(v.params ?? {});
+  const open = layout.peek().items.find((i) => i.appId === v.appId && i.viewId === v.viewId && JSON.stringify(recallParamsOf(i) ?? {}) === same);
+  if (open) { focusView(open.id); toast(`${label} is already open.`, { icon: "check" }); return true; }
+  const before = layout.peek();
+  recordLayout();
+  const opened = openView({ appId: v.appId, viewId: v.viewId, ...(v.params ? { params: { ...v.params } } : {}), placement: "beside", newInstance: true });
+  // Nothing changed on screen (it opened in a window of its own, or not at all): take back the undo step just added.
+  if (layout.peek() === before) { undoLayout(); return !!opened; }
+  toast(`Opened ${label}, from ${recallWhen(e.until, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
 }
 
@@ -132,7 +204,11 @@ export function wireLayoutRecall(): () => void {
     void activeWorkspaceId.value; // a workspace switch is a new place even when the arrangement matches
     onLayout(on, l, Date.now());
   });
-  const onStorage = (e: StorageEvent) => { if (e.key === RECALL_KEY && loaded) layoutRecall.value = read(); };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === RECALL_KEY && loaded) layoutRecall.value = read();
+    // "Not it" said in the floating palette (a window of its own on the same device) ranks lower here too.
+    if (e.key === NOT_IT_KEY && notItLoaded) { notItLoaded = false; ensureNotIt(); }
+  };
   if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
   dispose = () => {
     off();
@@ -144,11 +220,29 @@ export function wireLayoutRecall(): () => void {
   return dispose;
 }
 
+// ------------------------------------------------------------------ the floating palette
+
+/**
+ * The floating palette (`?palette=1`, a window of its own that stays alive while hidden) neither records nor follows
+ * every lab: each time it is shown it reads the `labs.recall` switch from the core settings and the record and "Not it"
+ * marks again from this device's storage, which the main window keeps current. Resolves once read; a failed read leaves
+ * the switch as it was (off at start).
+ */
+export async function refreshRecallForFloating(now = Date.now()): Promise<void> {
+  try { labRecall.value = coreLabsFrom((await api.coreSettings()) as Record<string, unknown>).recall === true; }
+  catch { /* offline or an older host: the switch stays as it is */ }
+  loaded = false;
+  notItLoaded = false;
+  if (labRecall.peek()) { ensureLoaded(now); ensureNotIt(); }
+}
+
 /** Tests: forget what this module holds in memory (not localStorage). */
 export function __resetRecallForTests(): void {
   dispose?.();
   stop();
   standing = null;
   loaded = false;
+  notItLoaded = false;
   layoutRecall.value = emptyRecall;
+  recallNotIt.value = {};
 }

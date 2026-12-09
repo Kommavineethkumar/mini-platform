@@ -86,6 +86,18 @@ describe("with the switch on", () => {
     expect(kv.m.size).toBe(0);
   });
 
+  it("never reads a page on the never-store list: built-in mail, bank and sign-in hosts, or a site the person chose", async () => {
+    await kv.set("browser.lookAgainNever", { v: 1, hosts: ["news.example"] });
+    for (const url of ["https://mail.google.com/mail/u/0/", "https://www.paypal.com/myaccount", "https://shop.example/checkout", "https://news.example/story"]) {
+      tabs.value = { ...tabs.value, tabs: [tab({ url })] };
+      const evaluate = page(url);
+      L.noteLoaded("t1", evaluate, 10);
+      await flush();
+      expect(evaluate).not.toHaveBeenCalled();
+    }
+    expect([...kv.m.keys()]).toEqual(["browser.lookAgainNever"]);
+  });
+
   it("skips sign-in pages, nearly empty pages and a page that moved on", async () => {
     L.noteLoaded("t1", page(undefined, `<form><input type="password"></form>${article()}`), 10);
     await flush();

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
-import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, Icon, IconButton, IconSwapButton, inShell, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
+import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, Icon, IconButton, IconSwapButton, inShell, Kbd, Pill, RewindScrubber, Select, Sheet, Spinner } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { fileIcon, fileTone, formatBytes, handOffPdf, previewOf, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview } from "./core";
@@ -19,10 +19,17 @@ type Filter = "all" | "files" | "folders" | "recent" | "blocked";
 
 export const APP_NAME = "Files";
 
-/** The shell title band names the open file (or folder); the app name and folder path ride along as the subtitle. */
+/** Shorten the middle of a long name, keeping the start and the end (the extension): a title band has a fixed width. */
+export function middleEllipsis(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const tail = Math.min(12, Math.floor((max - 1) / 3));
+  return `${text.slice(0, max - tail - 1)}…${text.slice(text.length - tail)}`;
+}
+
+/** The shell title band names the open file (or folder); the app name and folder path ride along as the subtitle. Both are capped: a very long name must not run under the window's own controls. */
 export function filesTitle(path: string, selection: string | null): [title: string, subtitle: string] {
   const title = selection ? basename(selection) : path ? basename(path) : "Workspace";
-  return [title, path ? `${APP_NAME} · ${path}` : APP_NAME];
+  return [middleEllipsis(title, 40), path ? `${APP_NAME} · ${middleEllipsis(path, 56)}` : APP_NAME];
 }
 
 /** The rewind timeline ends at the file as it is now; that end is never a checkpoint. */
@@ -84,6 +91,8 @@ export function App() {
   const [filter, setFilter] = useState<Filter>("all");
   const [recent, setRecent] = useState<string[]>([]);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
+  const bookmarkFlight = useRef(false);
+  const [bookmarkPending, setBookmarkPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState("");
@@ -99,6 +108,8 @@ export function App() {
     setDiskReview(null);
   }, []);
   const [checkpointOpen, setCheckpointOpen] = useState(initial?.checkpoints === true);
+  const creatingCheckpoint = useRef(false);
+  const [checkpointCreating, setCheckpointCreating] = useState(false);
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
   const [diffText, setDiffText] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
@@ -109,7 +120,12 @@ export function App() {
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
-  const [nameDialog, setNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
+  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
+  const activeNameDialog = useRef<typeof nameDialog>(null);
+  const setNameDialog = (next: typeof nameDialog) => {
+    activeNameDialog.current = next;
+    showNameDialog(next);
+  };
   const [nameValue, setNameValue] = useState("");
   const [namePending, setNamePending] = useState(false);
   const submittingName = useRef(false);
@@ -122,6 +138,9 @@ export function App() {
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
   const folderRequest = useRef(0);
   const previewRequest = useRef(0);
+  const readerFlights = useRef(new Set<string>());
+  const [readerOpening, setReaderOpening] = useState<ReadonlySet<string>>(new Set());
+  const readerKey = (file: string) => JSON.stringify([mini.context?.workspace, file]);
   const diffRequest = useRef(0);
   const checkpointListRequest = useRef(0);
   const narrow = isNarrowWidth || mini.view.slot === "sidebar-panel";
@@ -154,7 +173,7 @@ export function App() {
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
     } catch (e) { if (request === previewRequest.current) { setPreview(null); setError(explain(e)); } }
   }, [guard, closeDiskReview]);
-  const loadCheckpointList = useCallback(async (filePath?: string) => {
+  const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
     diffRequest.current++;
     restoreComparison.current = null;
@@ -163,9 +182,9 @@ export function App() {
     setInspectId(CURRENT_ID);
     try {
       const result = await api.checkpoints(filePath);
-      if (request === checkpointListRequest.current) setCheckpointRows(result.checkpoints);
+      if (request === checkpointListRequest.current && relevant()) setCheckpointRows(result.checkpoints);
     } catch (e) {
-      if (request === checkpointListRequest.current) setError(explain(e));
+      if (request === checkpointListRequest.current && relevant()) setError(explain(e));
     }
   }, []);
   const closeCheckpoints = () => {
@@ -255,9 +274,21 @@ export function App() {
   };
   const goBack = () => { const next = parent(path); setQuery(""); setSearchResult(undefined); void loadFolder(next); };
   const createCheckpoint = async () => {
+    if (creatingCheckpoint.current) return;
     if (!selection) { setError("Select a file before creating a checkpoint."); return; }
-    try { await api.createCheckpoint(selection, "Manual checkpoint"); await loadCheckpointList(selection); setCheckpointOpen(true); }
-    catch (e) { setError(explain(e)); }
+    const file = selection, workspace = mini.context?.workspace, view = previewRequest.current;
+    const current = () => view === previewRequest.current && workspace === mini.context?.workspace;
+    const beforeList = checkpointListRequest.current;
+    creatingCheckpoint.current = true;
+    setCheckpointCreating(true);
+    try {
+      await api.createCheckpoint(file, "Manual checkpoint");
+      if (!current() || beforeList !== checkpointListRequest.current) return;
+      const refreshed = checkpointListRequest.current + 1;
+      await loadCheckpointList(file, current);
+      if (current() && refreshed === checkpointListRequest.current) setCheckpointOpen(true);
+    } catch (e) { if (current() && beforeList === checkpointListRequest.current) setError(explain(e)); }
+    finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
   checkpointAction.current = createCheckpoint;
   const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => () => {}); else { setEdit(false); setDraft(rawText(preview) ?? ""); } };
@@ -273,12 +304,12 @@ export function App() {
   };
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
   const submitName = async () => {
-    if (!nameDialog || submittingName.current) return;
+    if (!nameDialog || activeNameDialog.current !== nameDialog || submittingName.current) return;
     submittingName.current = true;
     setNamePending(true);
     setNameError("");
     try {
-      const name = requireLeafName(nameValue);
+      const name = requireLeafName(nameRef.current?.value ?? nameValue);
       if (nameDialog.mode === "create") {
         const folder = nameDialog.target;
         const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
@@ -398,8 +429,19 @@ export function App() {
   const copyPath = () => (selection ? copyText(selection) : false);
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   const toggleBookmark = async () => {
-    try { const result = bookmarks.includes(path) ? await api.removeBookmark(path) : await api.addBookmark(path); setBookmarks(result.bookmarks); }
-    catch (e) { setError(explain(e)); }
+    if (bookmarkFlight.current) return;
+    bookmarkFlight.current = true;
+    setBookmarkPending(true);
+    const workspace = mini.context?.workspace;
+    try {
+      const result = bookmarks.includes(path) ? await api.removeBookmark(path) : await api.addBookmark(path);
+      if (workspace === mini.context?.workspace) setBookmarks(result.bookmarks);
+    } catch (e) {
+      if (workspace === mini.context?.workspace) setError(explain(e));
+    } finally {
+      bookmarkFlight.current = false;
+      setBookmarkPending(false);
+    }
   };
   const activate = (index: number) => {
     const row = shown[index]; if (row) selectEntry(row);
@@ -423,15 +465,28 @@ export function App() {
 
   /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
   const openInReader = async (file: string) => {
-    const outcome = await handOffPdf((req) => mini.intents.send(req).catch(() => null), `${WORKSPACE}/${file}`);
-    if (outcome === "unavailable") mini.ui.toast("Install Reader to read PDFs in Mini");
+    const key = readerKey(file);
+    const request = previewRequest.current;
+    const inOriginalWorkspace = () => readerKey(file) === key;
+    if (readerFlights.current.has(key)) return;
+    readerFlights.current.add(key);
+    setReaderOpening(new Set(readerFlights.current));
+    try {
+      const outcome = await handOffPdf((req) => inOriginalWorkspace()
+        ? mini.intents.send(req).catch(() => null)
+        : Promise.resolve({ ok: false, handler: null, status: "cancelled" }), `${WORKSPACE}/${file}`);
+      if (outcome === "unavailable" && inOriginalWorkspace() && previewRequest.current === request) mini.ui.toast("Install Reader to read PDFs in Mini");
+    } finally {
+      readerFlights.current.delete(key);
+      setReaderOpening(new Set(readerFlights.current));
+    }
   };
 
   const renderPreview = () => {
     if (!selection) return <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
     if (!preview) return <EmptyPanel fill kind="loading" title={`Reading ${basename(selection)}`} />;
     if (preview.kind === "pdf") return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
-      action={{ label: "Open in Reader", icon: "reader", onClick: () => void openInReader(selection) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
+      action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
     if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
@@ -440,9 +495,9 @@ export function App() {
   };
 
   const shell = inShell();
-  const rootSwitch = <label class="root-switch"><Icon name="folder" size={14} /><select aria-label="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(e) => { const next = e.currentTarget.value; void loadFolder(next); }}><option value="">Active workspace</option>{bookmarks.map((b) => <option key={b} value={b}>{b || "Workspace root"}</option>)}</select></label>;
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} onClick={() => void toggleBookmark()} /></>;
-  const crumbs = <><Button icon="chevron-left" label="Go to parent folder" size="sm" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
+  const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending} onClick={() => void toggleBookmark()} /></>;
+  const crumbs = <><IconButton icon="left" label="Go to parent folder" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
   const count = <span class="location-count">{shown.length} items</span>;
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
     {shell
@@ -452,7 +507,7 @@ export function App() {
         <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
     <div class="browser-body" data-mini-region="browser" data-mini-region-label="Browser">
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
-        <div class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => { if (e.currentTarget.value !== query) { setSearchResult(undefined); setQuery(e.currentTarget.value); } }} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><kbd>⌘P</kbd></div>
+        <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => { if (e.currentTarget.value !== query) { setSearchResult(undefined); setQuery(e.currentTarget.value); } }} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><Kbd>⌘P</Kbd></label>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</Chip>)}</div>
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
@@ -470,7 +525,7 @@ export function App() {
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="chevron-left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
         {edit && saveError && <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}<Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>}
         {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span class="mono">{formatBytes(preview.size)}</span>{preview.language && <span class="mono">{preview.language}</span>}</div>}
         <div class="preview-content" data-mini-region="preview/content" data-mini-region-label="Preview content">{renderPreview()}</div>
@@ -482,7 +537,7 @@ export function App() {
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
     {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "copy" ? "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
-    {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
+    {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}

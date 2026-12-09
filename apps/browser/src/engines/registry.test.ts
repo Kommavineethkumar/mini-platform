@@ -1,7 +1,12 @@
 import { expect, it, vi } from "vitest";
 const hostGet = vi.fn(async (): Promise<unknown> => null);
+let savedRules: Record<string, string> = {};
+const get = vi.fn(async (): Promise<unknown> => savedRules);
+const set = vi.fn(async (key: string, value: unknown) => {
+  if (typeof value === "object" && value) savedRules = value as Record<string, string>;
+});
 const listeners = new Map<string, (value: any) => void>();
-vi.mock("../mini", () => ({ engineAction: vi.fn(), hostGet, mini: { on: (event: string, fn: any) => { listeners.set(event, fn); return () => {}; }, kv: { get: async () => undefined, set: async () => {} } } }));
+vi.mock("../mini", () => ({ engineAction: vi.fn(), hostGet, mini: { on: (event: string, fn: any) => { listeners.set(event, fn); return () => {}; }, kv: { get, set } } }));
 const R = await import("./registry");
 it("updates progress and the global engine immediately from host events", () => {
   R.engines.value = [{ id: "chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: false, available: true }];
@@ -24,4 +29,29 @@ it("does not overwrite a newer progress event with a delayed engine list", async
   respond({ engines: [{ id: "chromium", download: { phase: "downloading", received: 10, total: 100 } }] });
   await loading;
   expect(R.engines.value[0]?.download?.received).toBe(90);
+});
+
+it("does not claim a site rule was saved when storage refuses, and allows a retry", async () => {
+  savedRules = { "other.example": "system" };
+  await R.loadRules();
+  set.mockRejectedValueOnce(new Error("Storage unavailable"));
+  await expect(R.saveRule("target.example", "chromium")).rejects.toThrow("Storage unavailable");
+  expect(R.siteRules.value).toEqual({ "other.example": "system" });
+  await R.saveRule("target.example", "chromium");
+  expect(R.siteRules.value).toEqual({ "other.example": "system", "target.example": "chromium" });
+  expect(savedRules).toEqual(R.siteRules.value);
+});
+
+it("merges queued site edits against persisted rules and ignores a stale load", async () => {
+  savedRules = { "existing.example": "system" };
+  let finish!: (value: unknown) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const stale = R.loadRules();
+  const first = R.saveRule("first.example", "chromium");
+  const second = R.saveRule("second.example", "firefox");
+  await Promise.all([first, second]);
+  finish({});
+  await stale;
+  expect(R.siteRules.value).toEqual({ "existing.example": "system", "first.example": "chromium", "second.example": "firefox" });
+  expect(savedRules).toEqual(R.siteRules.value);
 });

@@ -32,6 +32,11 @@
  *   {k:"p", ts:ms}   a press selects the owning pane and dismisses open shell menus (CONTRACT § 5)
  *   {k:"d", ts:ms}   the top document changed while a wait is pending (the agent's `watch`; the host drops it
  *                    unless that page is armed)
+ *   {k:"g", ts:ms}   the person pressed the agent's cursor (Visible hands: the overlay's press target, isolated
+ *                    world, dispatches ATTACH + ':grab' on a trusted press; the host drops it unless the page's
+ *                    overlay asked for presses)
+ *   {k:"m", ts:ms}   the person pressed one of their marks (Gathered highlights: the marks layer, isolated
+ *                    world, dispatches ATTACH + ':mark'; the host drops it unless the page's marks asked for presses)
  */
 (() => {
   'use strict';
@@ -62,6 +67,28 @@
       if (t - domAt < 50) return;
       domAt = t;
       try { post(JSONstringify({ n: NONCE, b: [{ k: 'd', ts: t }] })); } catch (_e) { /* the native side is gone */ }
+    }, true);
+  }
+  // A press on the agent's cursor (Visible hands): the overlay's press target dispatches ATTACH + ':grab'. Top document
+  // only, where the overlay is drawn; one notice per 300 ms is plenty for a press.
+  if (post && window === window.top) {
+    let grabAt = 0;
+    window.addEventListener(`${ATTACH}:grab`, () => {
+      var t = now();
+      if (t - grabAt < 300) return;
+      grabAt = t;
+      try { post(JSONstringify({ n: NONCE, b: [{ k: 'g', ts: t }] })); } catch (_e) { /* the native side is gone */ }
+    }, true);
+  }
+  // A press on one of the person's marks (Gathered highlights): the marks layer dispatches ATTACH + ':mark'. Which mark
+  // stays in the page agent's world; the host only learns that one was pressed.
+  if (post && window === window.top) {
+    let markAt = 0;
+    window.addEventListener(`${ATTACH}:mark`, () => {
+      var t = now();
+      if (t - markAt < 300) return;
+      markAt = t;
+      try { post(JSONstringify({ n: NONCE, b: [{ k: 'm', ts: t }] })); } catch (_e) { /* the native side is gone */ }
     }, true);
   }
   if (!post || window !== window.top || !(WANT_CONSOLE || WANT_NETWORK)) return;

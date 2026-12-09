@@ -2,6 +2,9 @@
 // Deleting your own recipe: the routines that run it are paused with a reason first, then the recipe goes; a refusal
 // leaves a message. And the Bot list does not call the Agent when it is not installed.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { Editor } from "../src/ui/Editor";
 import { mini } from "@mini/sdk";
 import { KEY, type Recipe, type Routine } from "../src/core";
 import { api, type RoutineRow } from "../src/ui/api";
@@ -46,4 +49,32 @@ describe("api.bots", () => {
     await expect(api.bots()).rejects.toThrow("Agent not available");
     expect(call).not.toHaveBeenCalled();
   });
+});
+it.each(["cancel", "delete"] as const)("does not repeat recipe deletion after %s", async action => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const fixture = { ...recipe, actions: [] };
+  let finish!: (value: number) => void;
+  const response = new Promise<number>(resolve => { finish = resolve; });
+  const remove = vi.spyOn(api, "deleteRecipe").mockReturnValue(response);
+  const done = vi.fn();
+  const originalUI = Object.getOwnPropertyDescriptor(mini, "ui") as PropertyDescriptor;
+  Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
+  const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement;
+  try {
+    await act(() => render(<Editor recipe={fixture} actions={[]} onClose={() => {}} onSaved={() => {}} onDeleted={done} />, root));
+    await act(() => button(root, "Delete recipe").click());
+    const dialog = root.querySelector('[role="dialog"][aria-label="Delete this recipe?"]') as Element;
+    expect(dialog).toBeTruthy();
+    const dialogButton = button(dialog, "Delete recipe");
+    const cancel = button(dialog, "Cancel");
+    await act(() => { if (action === "cancel") cancel.click(); dialogButton.click(); dialogButton.click(); });
+    expect(remove).toHaveBeenCalledTimes(action === "cancel" ? 0 : 1);
+    await act(async () => { finish(0); await response; });
+    expect(done).toHaveBeenCalledTimes(action === "cancel" ? 0 : 1);
+  } finally {
+    finish(0);
+    await act(() => render(null, root));
+    root.remove();
+    Object.defineProperty(mini, "ui", originalUI);
+  }
 });

@@ -8,6 +8,9 @@ import type { Tab } from "../core/types";
 import { bookmarks, history, settings, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
+import { TaskMarks } from "./AskMarks";
+import { LensRing } from "./EngineLens";
+import type { LensView } from "../lens";
 
 export interface OmniApi { focus(): void }
 
@@ -27,8 +30,9 @@ function useThrottled<T>(value: T, ms: number): T {
   return s.v;
 }
 
-export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
+export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
   tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
+  /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
   onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void; onSite(el: HTMLElement): void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -38,8 +42,21 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
   const [edited, setEdited] = useState(false);
   const [sel, setSel] = useState(0);
   const moved = useRef(false);
+  const committed = useRef(false);
   const url = tab?.url ?? "";
   const blank = !url || url === "mini://newtab";
+
+  // The lens turned (the engine of the shown tab changed): the ring pulses once, unless motion is reduced (styles.css).
+  const lensKey = lens ? `${tab?.id}:${lens.kind}` : "";
+  const lastLens = useRef(lensKey);
+  const [turned, setTurned] = useState(false);
+  useEffect(() => {
+    const prev = lastLens.current; lastLens.current = lensKey;
+    if (!lens || !prev || prev.split(":")[0] !== lensKey.split(":")[0] || prev === lensKey) return;
+    setTurned(true);
+    const t = setTimeout(() => setTurned(false), 700);
+    return () => clearTimeout(t);
+  }, [lensKey]);
 
   useEffect(() => { if (apiRef) apiRef.current = { focus: () => { input.current?.focus(); input.current?.select(); } }; return () => { if (apiRef) apiRef.current = null; }; }, []);
 
@@ -85,10 +102,13 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
   const sec = securityOf(url);
   const shown = focused ? text : fieldText(url);
 
-  const commit = (r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
-    const raw = text.trim();
-    input.current?.blur();
-    const c = resolveCommit(text, r, mods, settings.value.searchEngine, tab?.id);
+  const commit = (value: string, r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
+    const el = input.current;
+    if (!el || committed.current || !box.current?.contains(document.activeElement)) return;
+    committed.current = true;
+    const raw = value.trim();
+    el.blur();
+    const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
     if (!c) return;
     if (c.kind === "ask") onAsk(raw);
     else if (c.kind === "switch") onSwitch(c.tabId);
@@ -105,8 +125,10 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
       if (c) { e.preventDefault(); setText(c); setEdited(true); }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const pick = enterPick(text, rowsNow(), sel, moved.current, settings.value.searchEngine);
-      commit(pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
+      const value = input.current?.value ?? text;
+      const liveRows = value === text ? rowsNow() : listFor(value);
+      const pick = enterPick(value, liveRows, sel, moved.current && query === value, settings.value.searchEngine);
+      commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       if (open) { setEdited(false); } else { input.current?.blur(); }
       e.stopPropagation();
@@ -116,7 +138,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
   const lockLabel = sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
   return (
     <div ref={box} class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
-      <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}`}>
+      <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}${lens ? ` lens lens-${lens.kind}` : ""}${turned ? " lens-turn" : ""}`}>
         {focused || sec === "none" || blank
           ? <span class="omni-ind" aria-hidden="true"><Icon name={tab?.private && !focused ? "eyeoff" : "search"} size={13} /></span>
           : <button type="button" class={`omni-ind sec-${sec}`} aria-label={lockLabel} title={lockLabel} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onSite(e.currentTarget as HTMLElement)}>
@@ -127,7 +149,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
           aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
           class={focused ? "" : "idle"}
-          onFocus={(e) => { clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
+          onFocus={(e) => { committed.current = false; clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
           onBlur={() => {
             clearTimeout(blurTimer.current);
             blurTimer.current = setTimeout(() => { setFocused(false); setEdited(false); }, 120);
@@ -135,12 +157,15 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onKeyDown={onKey} />
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
-        {engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
+        {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
+        {tab && !focused && <TaskMarks tabId={tab.id} onOpen={onSite} />}
+        {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />
+          : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
           {rows.map((r, i) => (
-            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
+            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
               lead={r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label} />

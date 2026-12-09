@@ -10,6 +10,7 @@ import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
+import { chatKinFrom } from "./sidebar";
 import type { Controller, GoalModelReview, InspectorTab, UiState } from "./controller";
 import { BotFace } from "./BotFace";
 import { ChangesPane } from "./ChangesPane";
@@ -300,11 +301,13 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
       <details><summary>Individual step diffs</summary>
       {head("This run's edits")}
       {diffs.map((st) => {
-        const path = st.diff!.path;
+        const diff = st.diff;
+        if (!diff) return null;
+        const path = diff.path;
         const note = notes[path];
         return (
           <div key={st.id} class="ag-change" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
-            <DiffView diff={st.diff!} onOpenInEditor={(p, line) => void openInEditor(c, p, line)} />
+            <DiffView diff={diff} onOpenInEditor={(p, line) => void openInEditor(c, p, line, undefined, chatKinFrom(conv, s.runs, run))} />
             {kept(path) && (
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", flexWrap: "wrap", fontSize: "var(--fs-meta)" }}>
                 {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{note.text}</span>}
@@ -399,7 +402,7 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
                   <Icon name="doc" size={12} />
                   <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{f.path}</span>
                   <span class="muted num">{f.bytes.toLocaleString("en-US")} bytes · loaded {ago(f.loadedAt)}</span>
-                  <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => void openInEditor(c, f.path)} />
+                  <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => void openInEditor(c, f.path, undefined, undefined, chatKinFrom(conv, s.runs))} />
                 </li>
               ))}
             </ul>
@@ -486,21 +489,40 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
 }
 
 export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgroundTasks" | "set">; run: Run }) {
+  const latest = useRef(run);
+  latest.current = run;
+  const running = run.bgTasks?.some(task => task.state === "running");
   useEffect(() => {
+    if (!running) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
+    const current = () => !stopped && latest.current.id === run.id &&
+      latest.current.bgTasks?.some(task => task.state === "running");
     const refresh = async () => {
-      try { await c.refreshBackgroundTasks(run); } catch (e) { c.set({ error: errText(e) }); }
-      if (!stopped && run.bgTasks?.some(t => t.state === "running")) timer = setTimeout(() => void refresh(), 1000);
+      if (!current()) return;
+      try { await c.refreshBackgroundTasks(latest.current); }
+      catch (e) { if (current()) c.set({ error: errText(e) }); }
+      if (current()) timer = setTimeout(() => void refresh(), 1000);
     };
     void refresh();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [run.id]);
+  }, [run.id, running]);
   return <section aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
     <div><code>{task.command}</code> · {task.state}</div>
     <pre style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
     {task.state === "running" && <Button size="sm" onClick={() => void c.refreshBackgroundTasks(run, task.taskId).catch(e => c.set({ error: errText(e) }))}>Kill</Button>}
   </div>)}</section>;
+}
+
+/** The section tabs. A row that is wider than the panel scrolls; the open tab is kept in view so it never sits cut off at the edge. */
+function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; label: string }[]; tab: InspectorTab; onChange: (t: InspectorTab) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }); }, [tab]);
+  return (
+    <div ref={ref} class="ag-insp-tabs" style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
+      <Tabs label="Inspector sections" items={tabs} value={tab} onChange={onChange} />
+    </div>
+  );
 }
 
 /** The inspector: a column beside the thread, or (`sheet`) a panel over it on a narrow screen. */
@@ -516,9 +538,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={() => c.toggleInspector(false)} />}
       <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); c.toggleInspector(false); } }}>
         <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
-          <div style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
-            <Tabs label="Inspector sections" items={tabs} value={tab} onChange={(t) => c.toggleInspector(true, t)} />
-          </div>
+          <InspectorTabs tabs={tabs} tab={tab} onChange={(t) => c.toggleInspector(true, t)} />
           <IconButton icon="x" size={13} label="Close inspector" onClick={() => c.toggleInspector(false)} />
         </div>
         <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>

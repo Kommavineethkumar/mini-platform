@@ -35,7 +35,7 @@ export function MapPage(props: PageProps) {
   };
 
   if (tree.loading || !tree.data) return <Page><Body><Loading /></Body></Page>;
-  if (tree.error) return <Page><Body><ErrorState error={tree.error} onRetry={tree.reload} /></Body></Page>;
+  if (tree.error) return <Page><Body><ErrorState error={tree.error} cause={tree.cause} onRetry={tree.reload} title="Mini cannot load the map" safe="Nothing was changed. Mini was only reading your workspaces." /></Body></Page>;
   const groups = [...new Set(frames.map((f) => f.group))];
   const curTiles = current ? tilesOf(layouts.data?.[current.id], names) : [];
 
@@ -67,7 +67,7 @@ export function MapPage(props: PageProps) {
             </div>
             <div style={{ display: "flex", gap: 22 }}>
               <Stat size={26} n={curTiles.length} label={curTiles.length === 1 ? "view" : "views"} />
-              <Stat size={26} n={curTiles.filter((t) => t.slot === "pane").length} label="panes" />
+              <Stat size={26} n={curTiles.filter((t) => t.slot === "pane").length} label={curTiles.filter((t) => t.slot === "pane").length === 1 ? "pane" : "panes"} />
               <Stat size={26} n={current.projects.length} label={current.projects.length === 1 ? "project" : "projects"} />
             </div>
             <div>

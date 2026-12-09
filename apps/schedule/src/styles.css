@@ -52,12 +52,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .now::before { content: ""; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--danger); }
 
 .schedule-app .ev { position: absolute; box-sizing: border-box; padding: 1px var(--sp-05) 1px 1px; z-index: 1; }
-.schedule-app .ev-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: var(--sp-1) var(--sp-15); overflow: hidden; border: 0; border-left: 3px solid var(--k); border-radius: var(--r-sm); background: var(--k-wash); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; touch-action: none; }
+.schedule-app .ev-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: var(--sp-1) var(--sp-15); overflow: hidden; border: 0; border-left: 3px solid var(--k); border-radius: var(--r-sm); background: linear-gradient(var(--k-wash), var(--k-wash)), var(--ground); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; touch-action: none; }
 .schedule-app .ev-body:focus-visible, .schedule-app .card-open:focus-visible, .schedule-app .row-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.schedule-app .ev-time, .schedule-app .ev-meta { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.85; }
+.schedule-app .ev-time, .schedule-app .ev-meta { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .schedule-app .ev.xs .ev-body { flex-direction: row; align-items: center; gap: var(--sp-15); padding-block: 1px; }
 .schedule-app .ev.xs .ev-title { flex: 0 1 auto; }
-.schedule-app .ev.past .ev-body { opacity: 0.6; }
+/* The kind wash is translucent: it sits on --ground so hour lines don't run through the event text. A past event
+   fades its fill and stripe, not its text (opacity took the title to 2.7:1 and the time below that). */
+.schedule-app .ev.past .ev-body { background: linear-gradient(color-mix(in srgb, var(--k-wash) 45%, transparent), color-mix(in srgb, var(--k-wash) 45%, transparent)), var(--ground); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }
 .schedule-app .ev.live .ev-body { box-shadow: inset 0 0 0 1.5px var(--k); }
 .schedule-app .ev.dragging { z-index: 4; }
 .schedule-app .ev.dragging .ev-body { box-shadow: var(--pop-shadow); cursor: grabbing; }
@@ -70,8 +72,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-35) var(--sp-5); }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
-.schedule-app .row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) 0; border-left: 3px solid var(--k); border-bottom: 1px solid var(--hair); }
-.schedule-app .row.past { opacity: 0.6; }
+.schedule-app .row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) 0; border-radius: 0; border-left: 3px solid var(--k); border-bottom: 1px solid var(--hair); }
+.schedule-app .row.past { border-left-color: color-mix(in srgb, var(--k) 40%, transparent); }
+.schedule-app .row.past .row-open { color: var(--ink2); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .schedule-app .row-open { flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; padding: 7px var(--sp-2); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
 .schedule-app .row-open:hover { background: var(--row, var(--sel)); }
 .schedule-app .row-time { flex: none; width: 150px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
@@ -101,7 +105,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- other apps' dates: outlined, dashed, never an event */
 .schedule-app .show-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); }
 .schedule-app .show-row .lbl { color: var(--muted); font-size: var(--fs-sm); margin-right: var(--sp-05); }
-.schedule-app .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px dashed var(--muted); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.schedule-app .chip { display: inline-flex; align-items: center; gap: 5px; height: auto; min-height: var(--hit-sm); padding: 3px 9px; border: 1px dashed var(--muted); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .schedule-app .chip.on { border-style: solid; border-color: var(--hair2, var(--hair)); background: var(--fill2, var(--raised)); color: var(--ink); }
 .schedule-app .chip:hover { color: var(--ink); }
 .schedule-app .chip:focus-visible, .schedule-app .ov-body:focus-visible, .schedule-app .ov-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -124,6 +128,66 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .repeat-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .live-row { padding: var(--sp-05) 0; }
 
+/* ---------------------------------------------------------------- the day as a river (Labs: labsRiver) */
+/* Tasks and the plain-words list of free time on the left, the river on the right. Open water is the progress wash; a
+   stone is an event in its kind's colour; a narrow pulls the banks in where events overlap. 72px an hour (RIVER_PX). */
+.schedule-app .river-view { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 280px) 1fr; grid-template-rows: 1fr auto; }
+.schedule-app .river-side { grid-row: 1 / span 2; min-height: 0; overflow-y: auto; padding: var(--sp-2) var(--sp-25); border-right: 1px solid var(--hair); background: var(--side); }
+.schedule-app .river-side h2 { margin: var(--sp-2) 0 var(--sp-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.schedule-app .river-hint, .schedule-app .river-empty { margin: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .river-tasks, .schedule-app .river-free { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.schedule-app .river-task { display: flex; align-items: stretch; gap: var(--sp-05); }
+.schedule-app .river-task-pick { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1px var(--sp-15); padding: var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: grab; }
+.schedule-app .river-task-pick[aria-pressed="true"] { border-color: var(--accent); background: var(--sel); }
+.schedule-app .river-task-pick:disabled { cursor: default; opacity: 0.7; }
+.schedule-app .river-task.overdue .river-due { color: var(--danger-ink, var(--danger)); }
+.schedule-app .river-due { grid-column: 2; color: var(--muted); font-size: var(--fs-micro); }
+.schedule-app .river-task-open { flex: none; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
+.schedule-app .river-task-open:hover { color: var(--ink); background: var(--row, var(--sel)); }
+.schedule-app .river-free li { display: flex; flex-direction: column; gap: 1px; padding-left: var(--sp-15); border-left: 3px solid var(--progress); }
+.schedule-app .river-overlaps li { border-left-color: var(--warn-ink); }
+.schedule-app .river-free-say { font-size: var(--fs-sm); }
+.schedule-app .river-free-when { color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+
+.schedule-app .river-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-25) var(--sp-35) var(--sp-5) 0; }
+.schedule-app .river-body { position: relative; display: flex; }
+.schedule-app .river-gutter { flex: none; position: relative; width: 64px; }
+.schedule-app .river-channel { position: relative; flex: 1; min-width: 0; --bank: 14%; border-radius: var(--r-md); overflow: hidden; background: var(--progress-wash); }
+.schedule-app .river-water { position: absolute; inset: 0; pointer-events: none; background-image: repeating-linear-gradient(180deg, transparent 0 22px, color-mix(in srgb, var(--progress) 14%, transparent) 22px 24px); animation: river-flow var(--dur-loop-slow) var(--ease-linear) infinite; }
+@keyframes river-flow { from { background-position: 0 0; } to { background-position: 0 48px; } }
+/* Decorative flow stops under reduced motion, in a hidden frame, and when Mini's own setting says reduced. */
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .schedule-app .river-water { animation: none; } }
+:root[data-motion="reduced"] .schedule-app .river-water, :root[data-frame="hidden"] .schedule-app .river-water { animation: none; }
+
+.schedule-app .river-pool { position: absolute; left: 0; right: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-05) var(--sp-2); border-top: 1px dashed color-mix(in srgb, var(--progress) 30%, transparent); }
+.schedule-app .river-pool.past { background: color-mix(in srgb, var(--ground) 55%, transparent); }
+.schedule-app .river-pool.over { background: var(--sel); outline: 2px dashed var(--accent); outline-offset: -2px; }
+.schedule-app .river-pool-say { color: var(--progress-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.schedule-app .river-plan-here { padding: 1px var(--sp-15); border: 1px solid var(--accent); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-micro); cursor: pointer; }
+.schedule-app .river-channel.dragging .river-pool:not(.past) { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+
+.schedule-app .river-narrow { position: absolute; left: 0; right: 0; pointer-events: none; }
+.schedule-app .river-narrow .bank { position: absolute; top: 0; bottom: 0; width: var(--bank); background: var(--ground); }
+.schedule-app .river-narrow .bank.l { left: 0; border-right: 2px solid var(--warn-ink); border-radius: 0 var(--r-md) var(--r-md) 0; }
+.schedule-app .river-narrow .bank.r { right: 0; border-left: 2px solid var(--warn-ink); border-radius: var(--r-md) 0 0 var(--r-md); }
+.schedule-app .river-narrow-say { position: absolute; right: var(--sp-05); max-width: var(--bank); transform: translateY(-100%); color: var(--warn-ink); font-size: var(--fs-micro); text-align: right; pointer-events: none; }
+
+.schedule-app .river-stones { position: absolute; top: 0; bottom: 0; left: var(--bank); right: var(--bank); pointer-events: none; }
+.schedule-app .river-stone { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: var(--sp-05) var(--sp-15); overflow: hidden; border: 1px solid var(--k); border-radius: var(--r-md); background: var(--k-wash); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; pointer-events: auto; box-shadow: var(--card-shadow); }
+.schedule-app .river-stone.xs { flex-direction: row; align-items: center; gap: var(--sp-15); padding-block: 0; }
+.schedule-app .river-stone.past { border-style: dashed; color: var(--ink2); }
+.schedule-app .river-stone.live { border-width: 2px; }
+.schedule-app .river-stone-title { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; font-weight: var(--fw-semibold); }
+.schedule-app .river-stone-when { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.85; }
+.schedule-app .river-stone:focus-visible, .schedule-app .river-task-pick:focus-visible, .schedule-app .river-task-open:focus-visible, .schedule-app .river-plan-here:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.schedule-app .river-now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--danger); pointer-events: none; }
+.schedule-app .river-now span { position: absolute; right: var(--sp-1); transform: translateY(-50%); padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--danger); color: var(--on-accent); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+/* "Now" drifts down the day rather than jumping, unless motion is reduced. */
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .schedule-app .river-now { transition: top var(--dur-slow) var(--ease); } }
+
+.schedule-app .river-planned { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-25); border-top: 1px solid var(--hair); background: var(--raised); font-size: var(--fs-sm); }
+
 /* A pane or a narrow window: the search gives way first, then the agenda rows stack. */
 @media (max-width: 560px) {
   .schedule-app .grid { --gutter: 44px; }
@@ -135,6 +199,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .event-form .when-row { grid-template-columns: 1fr 1fr; }
   .event-form .when-row > :first-child { grid-column: 1 / -1; }
   .event-form .repeat-row { grid-template-columns: 1fr; }
+  /* The River in a pane: the tasks and free list sit above the river, and the banks pull in less. */
+  .schedule-app .river-view { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+  .schedule-app .river-side { grid-row: auto; max-height: 38vh; border-right: 0; border-bottom: 1px solid var(--hair); }
+  .schedule-app .river-gutter { width: 48px; }
+  .schedule-app .river-channel { --bank: 10%; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

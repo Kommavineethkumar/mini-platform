@@ -6,7 +6,7 @@
 // along and are told why they cannot add or vote.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, type Kv } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
+import { Button, ErrorNote, IconButton, Pill, Radio, Spinner, type CollabRoomState } from "@mini/kit";
 import {
   LIMITS, STAGES, STAGE_NAME, advance, ballotId, ballots, decisionProblem, hasPendingVoteEntries, ideaId, ideaProblem, newId, newSession, nextStage, ownSession,
   published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
@@ -157,7 +157,7 @@ function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected:
   return (
     <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (p.connected && !p.busy && title.trim()) void p.onStart(); }}>
       <label class="wk-field"><span>What should the team decide?</span>
-        <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
+        <input class="inp" value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
       </label>
       {!p.connected && <p class="chat-note" role="status">Reconnect before starting the workshop. Your title has not been shared.</p>}
       <Button type="submit" kind="primary" size="sm" disabled={!p.connected || p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
@@ -252,6 +252,8 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
 function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
   const { session: s, kv, storageKey, workspace } = p;
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  const [readProblem, setReadProblem] = useState<string | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
@@ -264,11 +266,12 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
 
   useEffect(() => {
     setDrafts(null);
+    setReadProblem(null);
     if (!kv) { setDrafts([]); return; }
     let live = true;
-    loadDrafts(kv, storageKey, workspace).then((d) => { if (live) setDrafts(d); }, (e) => { if (live) { setDrafts([]); setProblem(`Your drafts could not be read: ${explain(e)}`); } });
+    loadDrafts(kv, storageKey, workspace).then((d) => { if (live) setDrafts(d); }, (e) => { if (live) setReadProblem(`Your drafts could not be read: ${explain(e)}`); });
     return () => { live = false; };
-  }, [kv, storageKey, workspace]);
+  }, [kv, storageKey, workspace, readAttempt]);
 
   useEffect(() => {
     if (p.state.status !== "live") { checkedVote.current = false; setStalled(false); }
@@ -307,6 +310,11 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
     }))) setText("");
   };
   const remove = (ids: string[]) => save(store => removeDrafts(store, storageKey, workspace, ids));
+  if (readProblem) return <section class="wk-section" aria-label="Your workshop drafts">
+    <ErrorNote error={readProblem} />
+    <Button size="sm" kind="ghost" disabled={s.stage === "vote" && (p.readOnly || p.state.status !== "live")}
+      onClick={() => setReadAttempt(v => v + 1)}>{s.stage === "vote" ? "Retry loading and sharing drafts" : "Retry loading drafts"}</Button>
+  </section>;
   if (!drafts) return null;
   const mine = s.stage === "decide" || s.stage === "published"
     ? drafts.filter(d => !s.results?.some(r => r.idea === ideaId(s.id, d.id) && r.text === d.text && r.author.id === p.me.id))
@@ -332,7 +340,7 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
         {kv && (
           <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (!full) void add(); }}>
             <label class="wk-field"><span>Add an idea</span>
-              <textarea rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
+              <textarea class="inp" rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
                 aria-invalid={textProblem ? "true" : undefined} onInput={(e) => setText(e.currentTarget.value)} />
             </label>
             <Button type="submit" size="sm" disabled={full || saving || !!ideaProblem(text)}>Add idea</Button>
@@ -363,7 +371,7 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
         {mine.map((d, i) => <li key={d.id} class="wk-item">
           <label class="wk-field">
             <span>Unshared idea {i + 1}</span>
-            <textarea rows={2} value={d.text} readOnly />
+            <textarea class="inp" rows={2} value={d.text} readOnly />
           </label>
         </li>)}
       </ul>
@@ -377,7 +385,12 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
-  const [review, setReview] = useState<{ session: string; draft: Draft } | null>(null);
+  const [review, showReview] = useState<{ session: string; draft: Draft } | null>(null);
+  const activeReview = useRef<typeof review>(null);
+  const setReview = (next: typeof review) => {
+    activeReview.current = next;
+    showReview(next);
+  };
   const [discarding, setDiscarding] = useState(false);
   const discardPending = useRef(false);
   const [refresh, setRefresh] = useState(0);
@@ -391,7 +404,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
   const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
   const confirmDiscard = async () => {
-    if (!review || discardPending.current || review.session === p.session) return;
+    if (!review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
     discardPending.current = true;
     setDiscarding(true);
     setProblem(null);
@@ -406,7 +419,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
       setRefresh(v => v + 1);
     }
   };
-  if (page === null) return <Button size="sm" kind="ghost" disabled={discarding} onClick={() => changePage(0)}>View earlier drafts</Button>;
+  if (page === null) return <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={() => changePage(0)}>View earlier drafts</Button>;
   const titles = p.entries.map(ownSession).filter((s): s is Session => s !== null);
   return <section class="wk-section" aria-label="Earlier workshop drafts">
     <h3>Earlier workshop drafts</h3>
@@ -414,7 +427,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
     <ErrorNote error={problem} />
     {readFailed ? <>
       <ErrorNote error="Mini could not read your earlier drafts on this device." />
-      <Button size="sm" kind="ghost" disabled={discarding} onClick={() => {
+      <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={() => {
         setReadFailed(false);
         setRefresh(v => v + 1);
       }}>Retry earlier drafts</Button>
@@ -425,7 +438,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
       {drafts.map((d, i) => <div key={d.id}>
         <label class="wk-field">
           <span>Saved idea {i + 1}</span>
-          <textarea rows={2} value={d.text} readOnly />
+          <textarea class="inp" rows={2} value={d.text} readOnly />
         </label>
         {d.waiting
           ? <p class="chat-note">Mini could not confirm whether this idea was shared. Its local copy is kept.</p>
@@ -568,7 +581,7 @@ function BallotReceipt(p: { room: WorkshopRoom; me: string; workshop: string; se
     }
   };
   return <>
-    <Button kind="ghost" size="sm" disabled={checking} onClick={() => void check()}>Check counted ballot</Button>
+    <Button kind="ghost" size="sm" class="flush" disabled={checking} onClick={() => void check()}>Check counted ballot</Button>
     {note && <p class="chat-note" role="status">{note}</p>}
   </>;
 }
@@ -588,7 +601,9 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const [rows, setRows] = useState<FollowUpRow[]>(saved ? saved.followUps.map((f) => ({ title: f.title, assignee: f.assignee.id, due: f.due ?? "" })) : [blankRow()]);
   const [busy, setBusy] = useState(false);
   const [retryReady, setRetryReady] = useState<number>();
-  const [retryReview, setRetryReview] = useState(false);
+  const [retryReview, setRetryReview] = useState<symbol>();
+  const retryToken = useRef<symbol>();
+  const clearRetryReview = () => { retryToken.current = undefined; setRetryReview(undefined); };
   const active = useRef<WorkshopRoom | null>(p.room);
   active.current = p.room;
   useEffect(() => () => { active.current = null; }, []);
@@ -605,6 +620,14 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const problem = decisionProblem(d, results);
 
   const sending = useRef(false);
+  const draftRevision = useRef(0);
+  const freezing = useRef(false);
+  const [freezingDraft, setFreezingDraft] = useState(false);
+  const editDraft = (edit: () => void) => {
+    if (freezing.current) return;
+    draftRevision.current++;
+    edit();
+  };
   const reviewKey = (value: Decision) => JSON.stringify([
     value.idea, value.title, value.rationale, value.review, value.followUps.map(f => [f.title, f.assignee.id, f.assignee.name, f.due]),
   ]);
@@ -628,7 +651,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   };
   const check = async () => {
     if (sending.current || !base || !p.request || !pending || !saved) return;
-    p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); setRetryReview(false);
+    p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); clearRetryReview();
     try {
       const start = current();
       if (!live() || !start || start.session.publication?.state !== "publishing" ||
@@ -643,9 +666,12 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     } finally { sending.current = false; setBusy(false); }
   };
   const publish = async (retry = false) => {
-    if (sending.current || (pending && (!retry || !retryReview || retryReady === undefined))) return;
+    if (sending.current) return;
+    if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
+    if (retry) clearRetryReview();
     if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }
     if (problem) { p.onProblem(problem); return; }
+    const revision = draftRevision.current;
     p.onProblem(null); sending.current = true; setBusy(true);
     try {
       if (!live()) throw new Error("Reconnect to this workshop and review its current decision.");
@@ -654,12 +680,16 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
       if (!live() || !seen || seen.session.stage !== "decide" || readSession(p.room.entries())?.id !== s.id) {
         throw new Error("Reconnect to this workshop and review its current decision.");
       }
+      if (!retry && revision !== draftRevision.current) {
+        throw new Error("The decision draft changed. Review it and publish again.");
+      }
       const reviewed = reviewKey(d);
       if (seen.session.publication?.state === "publishing") {
         if (!pending || !retry || seen.entry.seq !== retryReady || !seen.session.decision || reviewKey(seen.session.decision) !== reviewed) {
           throw new Error("Another pane started publishing. Review that decision before retrying.");
         }
       } else {
+        freezing.current = true; setFreezingDraft(true);
         const claimed = await p.room.update(mine, publishing(seen.session, d, me, Date.now()), { ifSeq: seen.entry.seq });
         if (claimed.pending) throw new Error("Canvas hasn’t confirmed the reviewed decision. Nothing was sent to Teamboard.");
       }
@@ -670,16 +700,19 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
         throw new Error("The workshop changed. Review its current decision before trying again.");
       }
 
-      setRetryReady(undefined); setRetryReview(false);
+      setRetryReady(undefined); clearRetryReview();
       const out = await publishDecision(p.request, base, started.session, started.session.decision);
       await reconcile(started.entry.seq, out);
     } catch (e) {
       if (live()) p.onProblem(isCollabPermissionError(e) ? "Your role on this board is view-only, so you cannot publish." :
         `Publication not confirmed: ${explain(e)}`);
-    } finally { sending.current = false; setBusy(false); }
+    } finally {
+      sending.current = false; setBusy(false);
+      freezing.current = false; setFreezingDraft(false);
+    }
   };
 
-  const setRow = (i: number, patch: Partial<FollowUpRow>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const setRow = (i: number, patch: Partial<FollowUpRow>) => editDraft(() => setRows((current) => current.map((r, k) => (k === i ? { ...r, ...patch } : r))));
   if (pending && saved) {
     return (
       <section class="wk-section" aria-labelledby="wk-decide">
@@ -692,8 +725,8 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
             <p>Retry "{saved.title}" with these follow-ups?</p>
             <ul>{saved.followUps.map((f, i) => <li key={i}>{f.title} · {f.assignee.name}</li>)}</ul>
             <Button size="sm" disabled={busy} onClick={() => void publish(true)}>Confirm retry</Button>
-            <Button size="sm" disabled={busy} onClick={() => setRetryReview(false)}>Cancel retry</Button>
-          </section> : <Button size="sm" disabled={busy} onClick={() => setRetryReview(true)}>Review retry</Button>}
+            <Button size="sm" disabled={busy} onClick={clearRetryReview}>Cancel retry</Button>
+          </section> : <Button size="sm" disabled={busy} onClick={() => { setRetryReview(retryToken.current = Symbol()); }}>Review retry</Button>}
         </>}
       </section>
     );
@@ -702,32 +735,30 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     <section class="wk-section" aria-labelledby="wk-decide">
       <h3 id="wk-decide">Decision</h3>
       <form class="wk-form" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
-        <fieldset class="wk-field">
+        <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Chosen idea</legend>
           {results.map((r) => (
-            <label key={r.idea} class="wk-choice">
-              <input type="radio" name="wk-idea" checked={idea === r.idea} onChange={() => { setIdea(r.idea); if (!title || results.some((x) => x.text.slice(0, LIMITS.task) === title)) setTitle(r.text.slice(0, LIMITS.task)); }} />
-              <span>{r.text} ({plural(r.votes, "vote")})</span>
-            </label>
+            <Radio key={r.idea} name="wk-idea" checked={idea === r.idea} label={`${r.text} (${plural(r.votes, "vote")})`}
+              onChange={() => editDraft(() => { setIdea(r.idea); if (!title || results.some((x) => x.text.slice(0, LIMITS.task) === title)) setTitle(r.text.slice(0, LIMITS.task)); })} />
           ))}
         </fieldset>
-        <label class="wk-field"><span>Decision title</span><input value={title} maxLength={LIMITS.task} onInput={(e) => setTitle(e.currentTarget.value)} /></label>
-        <label class="wk-field"><span>Why (optional)</span><textarea rows={2} value={rationale} maxLength={LIMITS.rationale} onInput={(e) => setRationale(e.currentTarget.value)} /></label>
-        <label class="wk-field"><span>Review date (optional)</span><input type="date" value={review} onInput={(e) => setReview(e.currentTarget.value)} /></label>
-        <fieldset class="wk-field">
+        <label class="wk-field"><span>Decision title</span><input class="inp" value={title} maxLength={LIMITS.task} disabled={freezingDraft} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))} /></label>
+        <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => setRationale(e.currentTarget.value))} /></label>
+        <label class="wk-field"><span>Review date (optional)</span><input class="inp" type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => setReview(e.currentTarget.value))} /></label>
+        <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Follow-up tasks</legend>
           {rows.map((r, i) => (
             <section key={i} class="wk-row" aria-label={`Follow-up ${i + 1}`}>
-              <input aria-label={`Follow-up ${i + 1} title`} value={r.title} maxLength={LIMITS.task} placeholder="What needs doing" onInput={(e) => setRow(i, { title: e.currentTarget.value })} />
-              <select aria-label={`Follow-up ${i + 1} owner`} value={r.assignee} onChange={(e) => setRow(i, { assignee: e.currentTarget.value })}>
+              <input class="inp" aria-label={`Follow-up ${i + 1} title`} value={r.title} maxLength={LIMITS.task} placeholder="What needs doing" onInput={(e) => setRow(i, { title: e.currentTarget.value })} />
+              <select class="inp" aria-label={`Follow-up ${i + 1} owner`} value={r.assignee} onChange={(e) => setRow(i, { assignee: e.currentTarget.value })}>
                 <option value="">Owner…</option>
                 {people.map((x) => <option key={x.id} value={x.id}>{x.id === me.id ? `${x.name} (you)` : x.name}</option>)}
               </select>
-              <input type="date" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(e) => setRow(i, { due: e.currentTarget.value })} />
-              {rows.length > 1 && <IconButton icon="trash" label={`Remove follow-up ${i + 1}`} onClick={() => setRows(rows.filter((_, k) => k !== i))} />}
+              <input class="inp" type="date" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(e) => setRow(i, { due: e.currentTarget.value })} />
+              {rows.length > 1 && <IconButton icon="trash" label={`Remove follow-up ${i + 1}`} onClick={() => editDraft(() => setRows((current) => current.filter((_, k) => k !== i)))} />}
             </section>
           ))}
-          {rows.length < LIMITS.followUps && <Button size="sm" kind="ghost" onClick={() => setRows([...rows, blankRow()])}>Add follow-up</Button>}
+          {rows.length < LIMITS.followUps && <Button size="sm" kind="ghost" class="flush" onClick={() => editDraft(() => setRows((current) => [...current, blankRow()]))}>Add follow-up</Button>}
         </fieldset>
         {problem && <p class="chat-note" role="note">{problem}</p>}
         <Button type="submit" kind="primary" size="sm" disabled={busy || !!problem}>{busy ? "Publishing…" : "Publish decision and tasks"}</Button>

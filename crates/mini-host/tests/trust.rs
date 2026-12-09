@@ -532,8 +532,29 @@ async fn a_stained_call_asks_even_under_a_rule_and_takes_only_once_or_no() {
     let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", stain.clone()).await;
     assert_eq!(r["status"], "pending", "and only once: {r}");
 
+    // What the person washed earlier in the run is words on the card, never another choice.
+    let washed = json!({"from": ["mail.example"], "to": "evil.example", "washed": {"count": 2, "of": 3}});
+    let (_, r) = t.invoke_stained("work.edit.v1", json!({"path": "/w/b.txt", "text": "from the mail"}), "run_1", washed).await;
+    let c = t.card(r["request"].as_str().unwrap()).await;
+    assert_eq!(c["note"], "Has text from mail.example that would be sent to evil.example (you washed 2 of its 3 marked values earlier in this run)", "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    // The same app calling as itself (no task) is not an agent: its count is dropped, the stain stays.
+    let (_, r) = call(
+        "POST",
+        format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()),
+        &t.agent,
+        Some(json!({ "action": "work.edit.v1", "input": {"path": "/w/c.txt", "text": "from the mail"}, "stain": {"from": ["mail.example"], "washed": {"count": 1, "of": 1}} })),
+    )
+    .await;
+    if let Some(id) = r["request"].as_str() {
+        let c = t.card(id).await;
+        assert_eq!(c["note"], "Has text from mail.example that would be sent to another site", "{c}");
+    } else {
+        panic!("an app's stained call asks too: {r}");
+    }
+
     // an unclean stain is refused
-    for bad in [json!({"from": []}), json!({"from": ["Mail.Example"]}), json!({"from": ["a.example"], "extra": 1}), json!("mail.example")] {
+    for bad in [json!({"from": []}), json!({"from": ["Mail.Example"]}), json!({"from": ["a.example"], "extra": 1}), json!({"from": ["a.example"], "washed": {"count": 4, "of": 3}}), json!("mail.example")] {
         let (st, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", bad.clone()).await;
         assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
     }
@@ -781,6 +802,10 @@ async fn a_harness_yes_lives_with_its_agent_and_striking_it_ends_the_agent() {
     for kind in ["trust.created", "trust.revoked"] {
         assert!(acts.as_array().unwrap().iter().any(|a| a["kind"] == kind && a["detail"]["line"] == line_id.as_str()), "{kind}: {acts}");
     }
+    // The line ended with its process: `trust.ended` (TRUST-HOST.md Part 4).
+    let ended = acts.as_array().unwrap().iter().find(|a| a["kind"] == "trust.ended" && a["detail"]["line"] == line_id.as_str()).cloned();
+    let ended = ended.unwrap_or_else(|| panic!("trust.ended: {acts}"));
+    assert_eq!((&ended["detail"]["endsWith"], &ended["detail"]["struck"]), (&json!("session"), &json!(true)), "{ended}");
 
     // Struck after the turn (the default), mid-turn: the line shows struck until the turn ends, then the agent is not kept.
     let (_, line) = allowed("conv-c").await;
@@ -808,5 +833,161 @@ async fn a_harness_yes_lives_with_its_agent_and_striking_it_ends_the_agent() {
     assert_ne!(pids().last().unwrap(), &kept_pid, "a new agent took the turn");
     let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), None).await;
     assert_eq!(st, 404, "the line is gone with its agent: {r}");
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- Part 6: renew, keep, ended lines and export
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn renew_keeps_the_line_its_id_its_limits_and_its_uses() {
+    let t = T::start().await;
+    // an Always from a card, used twice
+    let id = t.asked("work.edit.v1", json!({"path": "/w/a"}), "run_1").await;
+    t.decide(&id, json!({"decision": "allow_always"})).await;
+    let line = t.lines().await.into_iter().find(|l| l["createdFrom"]["requestId"] == id.as_str()).unwrap();
+    let line_id = line["id"].as_str().unwrap().to_string();
+    t.runs("work.edit.v1", json!({"path": "/w/a"}), "run_1").await;
+    t.runs("work.edit.v1", json!({"path": "/w/b"}), "run_2").await;
+    assert_eq!(t.line(&line_id).await.unwrap()["uses"], 2);
+
+    // a low or medium line needs no sentence; the end is clamped as a lasting yes's is
+    let (st, p) = t.sh("POST", &format!("/api/v1/trust/{line_id}/renew/preview"), Some(json!({"expiresInMs": 400 * DAY}))).await;
+    assert_eq!((st, p["needsConfirm"].as_bool()), (200, Some(false)), "{p}");
+    let longest = if line["risk"] == "low" { 90 * DAY } else { 30 * DAY };
+    assert!(about(p["expiresAt"].as_i64().unwrap(), now_ms() + longest), "{p}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/renew"), Some(json!({"expiresInMs": 7 * DAY}))).await;
+    assert_eq!(st, 200, "{r}");
+    let l = &r["line"];
+    assert_eq!((l["id"].as_str(), l["uses"].as_u64(), l["givenAt"].as_i64()), (Some(line_id.as_str()), Some(2), line["givenAt"].as_i64()), "{l}");
+    assert!(about(l["expiresAt"].as_i64().unwrap(), now_ms() + 7 * DAY), "{l}");
+    assert_eq!(t.lines().await.iter().filter(|x| x["action"] == "work.edit.v1").count(), 1, "no second line");
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+    assert!(acts.as_array().unwrap().iter().any(|a| a["kind"] == "trust.renewed" && a["detail"]["line"] == line_id.as_str()), "{acts}");
+
+    // a pay line (ledger only): the sentence is typed back, and its cap is kept
+    let pay = json!({"who": "agent", "action": "work.pay.v1", "where": "shop.example", "kind": "pay", "risk": "high", "amountMax": {"value": 50, "currency": "GBP"}});
+    let (_, p) = t.sh("POST", "/api/v1/trust/lines/preview", Some(pay.clone())).await;
+    let mut typed = pay.clone();
+    typed["confirm"] = p["sentence"].clone();
+    let (_, r) = t.sh("POST", "/api/v1/trust/lines", Some(typed)).await;
+    let pay_id = r["line"]["id"].as_str().unwrap().to_string();
+    t.runs("work.pay.v1", json!({"amount": 5, "currency": "GBP", "url": "https://shop.example/c"}), "run_3").await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{pay_id}/renew"), Some(json!({}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("confirm_mismatch")), "{r}");
+    let sentence = r["error"]["detail"]["sentence"].as_str().unwrap().to_string();
+    assert_eq!(sentence, "Allow the agent to pay with work.pay.v1 at shop.example, up to 50.00 GBP a payment, for 7 days");
+    let (st, p) = t.sh("POST", &format!("/api/v1/trust/{pay_id}/renew/preview"), Some(json!({"expiresInMs": 90 * DAY}))).await;
+    assert_eq!((st, p["needsConfirm"].as_bool(), p["sentence"].as_str()), (200, Some(true), Some("Allow the agent to pay with work.pay.v1 at shop.example, up to 50.00 GBP a payment, for 30 days")), "{p}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{pay_id}/renew"), Some(json!({"confirm": sentence}))).await;
+    assert_eq!(st, 200, "{r}");
+    let l = &r["line"];
+    assert_eq!((l["id"].as_str(), l["uses"].as_u64()), (Some(pay_id.as_str()), Some(1)), "{l}");
+    assert_eq!(l["constraints"]["amountMax"], json!({"value": 50.0, "currency": "GBP"}), "{l}");
+    t.asked("work.pay.v1", json!({"amount": 60, "currency": "GBP", "url": "https://shop.example/c"}), "run_3").await;
+
+    // what renew refuses: an ask line, a struck line still in its end, and anyone but the shell
+    let (_, ask) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.save.v1", "decision": "ask"}))).await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/rule:{}/renew", ask["id"].as_str().unwrap()), Some(json!({}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_renewable")), "{r}");
+    t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), None).await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/renew"), Some(json!({}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("use_restore")), "{r}");
+    for p in [format!("/api/v1/trust/{pay_id}/renew"), format!("/api/v1/trust/{pay_id}/renew/preview"), "/api/v1/trust/keep".to_string()] {
+        let (st, _) = call("POST", format!("{}{p}", t.host.url()), &t.agent, Some(json!({"ids": [pay_id], "confirm": sentence}))).await;
+        assert!(st == 401 || st == 403, "{p} by an app: {st}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn keep_gives_a_line_with_no_end_an_end_in_place() {
+    let t = T::start().await;
+    let ws = json!({"kind": "workspace", "id": "ws_elsewhere"});
+    let (_, a) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.edit.v1", "decision": "allow"}))).await;
+    let (_, d) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.open.v1", "decision": "allow", "scope": ws}))).await;
+    let scoped = format!("rule:{}", d["id"].as_str().unwrap());
+    let (_, b) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.save.v1", "decision": "allow", "expiresAt": now_ms() + DAY}))).await;
+    let (_, c) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.purge.v1", "decision": "deny"}))).await;
+    let ids: Vec<String> = [&a, &b, &c].iter().map(|r| format!("rule:{}", r["id"].as_str().unwrap())).collect();
+    t.runs("work.edit.v1", json!({"path": "/w/a"}), "run_1").await;
+
+    let (st, r) = t.sh("POST", "/api/v1/trust/keep", Some(json!({"ids": [ids[0], ids[1], ids[2], "rule:nope", scoped], "days": 30}))).await;
+    assert_eq!(st, 200, "{r}");
+    let kept = r["kept"].as_array().unwrap();
+    assert_eq!(kept.len(), 2, "{r}");
+    let k = &kept[0];
+    assert_eq!((k["id"].as_str(), k["uses"].as_u64()), (Some(ids[0].as_str()), Some(1)), "{k}");
+    assert!(about(k["expiresAt"].as_i64().unwrap(), now_ms() + 30 * DAY), "{k}");
+    assert_eq!((kept[1]["id"].as_str(), kept[1]["scope"]["id"].as_str()), (Some(scoped.as_str()), Some("ws_elsewhere")), "{r}");
+    let reasons: Vec<(&str, &str)> = r["skipped"].as_array().unwrap().iter().map(|s| (s["id"].as_str().unwrap(), s["reason"].as_str().unwrap())).collect();
+    assert_eq!(reasons, [(ids[1].as_str(), "has_end"), (ids[2].as_str(), "not_a_yes"), ("rule:nope", "not_found")], "{r}");
+    let (_, rules) = t.sh("GET", "/api/v1/rules", None).await;
+    let rule = rules.as_array().unwrap().iter().find(|x| format!("rule:{}", x["id"].as_str().unwrap()) == scoped).unwrap().clone();
+    assert_eq!(rule["scope"], ws, "the same rule, its scope kept: {rule}");
+    t.runs("work.edit.v1", json!({"path": "/w/b"}), "run_2").await;
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+    assert_eq!(acts.as_array().unwrap().iter().filter(|a| a["kind"] == "trust.kept").count(), 2);
+
+    for (body, reason) in [(json!({"ids": []}), "bad_ids"), (json!({"ids": [ids[0]], "days": 31}), "bad_days"), (json!({"ids": [ids[0]], "days": 0}), "bad_days")] {
+        let (st, r) = t.sh("POST", "/api/v1/trust/keep", Some(body)).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some(reason)), "{r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ended_lines_are_listed_for_30_days_and_can_be_renewed_with_their_id_and_uses() {
+    let t = T::start().await;
+    let (_, r) = t
+        .sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.edit.v1", "decision": "allow", "expiresAt": now_ms() + 1_500})))
+        .await;
+    let line_id = format!("rule:{}", r["id"].as_str().unwrap());
+    t.runs("work.edit.v1", json!({"path": "/w/a"}), "run_1").await;
+    tokio::time::sleep(Duration::from_millis(1_700)).await;
+    t.asked("work.edit.v1", json!({"path": "/w/a"}), "run_2").await;
+    assert!(t.line(&line_id).await.is_none(), "not listed without include=ended");
+
+    let (st, r) = t.sh("GET", "/api/v1/trust?include=blocks,ended", None).await;
+    assert_eq!(st, 200, "{r}");
+    let ended: Vec<Value> = r["lines"].as_array().unwrap().iter().filter(|l| l["id"] == line_id.as_str()).cloned().collect();
+    assert_eq!(ended.len(), 1, "{r}");
+    let l = &ended[0];
+    assert_eq!((l["status"].as_str(), l["decision"].as_str(), l["uses"].as_u64()), (Some("ended"), Some("allow"), Some(1)), "{l}");
+    assert!(l["endedAt"].as_i64().unwrap() >= l["expiresAt"].as_i64().unwrap(), "{l}");
+    assert_eq!(r["lines"].as_array().unwrap().last().unwrap()["id"], line_id.as_str(), "ended lines come last");
+    let (_, r) = t.sh("GET", "/api/v1/trust?include=ended", None).await;
+    assert!(r["lines"].as_array().unwrap().iter().any(|l| l["id"] == line_id.as_str()), "{r}");
+
+    // Renew brings the same line back, with its id and its use count
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/renew"), Some(json!({"expiresInMs": 10 * DAY}))).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!((r["line"]["id"].as_str(), r["line"]["uses"].as_u64(), r["line"]["status"].as_str()), (Some(line_id.as_str()), Some(1), Some("active")), "{r}");
+    t.runs("work.edit.v1", json!({"path": "/w/a"}), "run_3").await;
+    let (_, r) = t.sh("GET", "/api/v1/trust?include=blocks,ended", None).await;
+    let same: Vec<&Value> = r["lines"].as_array().unwrap().iter().filter(|l| l["id"] == line_id.as_str()).collect();
+    assert_eq!((same.len(), same[0]["status"].as_str()), (1, Some("active")), "{r}");
+
+    // an ask line with an end is never deleted when its end comes: it keeps asking (Full mode would run it unasked)
+    let (_, r) = t
+        .sh("POST", "/api/v1/rules", Some(json!({"actorKind": "any", "actionPattern": "work.purge.v1", "decision": "ask", "expiresAt": now_ms() + 1_000})))
+        .await;
+    let ask_id = r["id"].as_str().unwrap().to_string();
+    t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "full"}))).await;
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    t.asked("work.purge.v1", json!({"path": "/w/x"}), "run_4").await;
+    let (_, rules) = t.sh("GET", "/api/v1/rules", None).await;
+    let kept = rules.as_array().unwrap().iter().find(|x| x["id"] == ask_id.as_str()).cloned().expect("the ask rule is kept");
+    assert_eq!((kept["decision"].as_str(), &kept["expiresAt"]), (Some("ask"), &Value::Null), "{kept}");
+
+    // export: every line, from the host, with no request ids
+    let id = t.asked("work.save.v1", json!({"path": "/w/s"}), "run_5").await;
+    t.decide(&id, json!({"decision": "allow_always"})).await;
+    let (st, x) = t.sh("GET", "/api/v1/trust/export", None).await;
+    assert_eq!((st, x["format"].as_str()), (200, Some("mini-trust.v1")), "{x}");
+    assert!(x["exportedAt"].as_i64().is_some() && x["device"]["name"].is_string(), "{x}");
+    assert!(x["lines"].as_array().unwrap().iter().any(|l| l["id"] == line_id.as_str()), "{x}");
+    assert!(!x.to_string().contains(&id), "no request ids in the file: {x}");
+    let (st, _) = call("GET", format!("{}/api/v1/trust/export", t.host.url()), &t.agent, None).await;
+    assert!(st == 401 || st == 403);
     t.host.stop().await.unwrap();
 }

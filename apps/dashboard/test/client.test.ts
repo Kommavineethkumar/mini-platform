@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityTitle, asDashError, explain, hasApp, parseActions, parseActivity, parseDecl, parseRequests, parseWidgets, widgetsFromApps } from "../src/client";
+import { NO_AGENT_ID, activityTitle, asDashError, explain, hasApp, parseActions, parseActivity, parseAgentId, parseDecl, parseRequests, parseWidgets, widgetsFromApps } from "../src/client";
 
 describe("widget declarations", () => {
   it("reads GET /api/v1/widgets", () => {
@@ -34,6 +34,22 @@ describe("other host data", () => {
   it("pending requests only", () => {
     const r = parseRequests([{ id: "r1", kind: "action", summary: "Run it", risk: "high", status: "pending", actor: { kind: "agent" }, createdAt: 5 }, { id: "r2", status: "allowed" }, { nope: 1 }]);
     expect(r).toEqual([{ id: "r1", kind: "action", summary: "Run it", risk: "high", appId: undefined, actorName: "Agent", createdAt: 5 }]);
+  });
+  it("reads the host card's Agent ID (Labs) and drops a malformed one", () => {
+    const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+    const row = (agentId?: unknown) => ({ id: "r1", kind: "action", summary: "Create a ticket", risk: "medium", status: "pending", actor: { kind: "agent" }, createdAt: 5,
+      detail: { card: { risk: "medium", ...(agentId === undefined ? {} : { agentId }) } } });
+    const [withId] = parseRequests([row({ text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" })]);
+    expect(withId.agentId).toEqual({ short: "agent/dev.mini.agent", text: SIGNS_IN });
+    expect(parseRequests([row()])[0]).not.toHaveProperty("agentId");
+    const OUTSIDE = "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only";
+    expect(parseAgentId({ text: OUTSIDE, server: "tickets", agent: "agent/dev.mini.agent", outside: true })).toEqual({ short: NO_AGENT_ID, text: OUTSIDE, outside: true });
+    for (const bad of ["agent/x", { text: SIGNS_IN, server: "tickets" }, { text: SIGNS_IN, server: 1, agent: "agent/x" }, { text: "", server: "tickets", agent: "agent/x" }]) {
+      expect(parseRequests([row(bad)])[0]).not.toHaveProperty("agentId");
+    }
+    // The risk and everything else read as before.
+    const { agentId: _id, ...rest } = withId;
+    expect(rest).toEqual(parseRequests([row()])[0]);
   });
   it("activity rows read well", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });

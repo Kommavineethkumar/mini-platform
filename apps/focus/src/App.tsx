@@ -89,6 +89,7 @@ export function App() {
   const [presetStatus, setPresetStatus] = useState<"loading" | "loaded" | "unavailable" | "stale">("loading");
   const refreshPresets = useRef<() => void>(() => {});
   const savePresetFlight = useRef<number>();
+  const presetChoiceRevision = useRef(0);
   const [savingPresetAt, setSavingPresetAt] = useState<number>();
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
@@ -108,6 +109,9 @@ export function App() {
   const startInFlight = useRef<number>();
   const [startingAt, setStartingAt] = useState<number>();
   const starting = startingAt === generation.current;
+  const controlInFlight = useRef<number>();
+  const [controllingAt, setControllingAt] = useState<number>();
+  const controlling = controllingAt === generation.current;
   async function loadDigest() {
     const version = generation.current;
     try {
@@ -157,6 +161,7 @@ export function App() {
       setError("Enter a name and 15–180 minutes.");
       return;
     }
+    const choiceAtSave = presetChoiceRevision.current;
     const added = { title: presetTitle.trim(), minutes };
     const next = [...presets, added];
     savePresetFlight.current = version;
@@ -164,7 +169,9 @@ export function App() {
     try {
       await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: workspace.current });
       if (!alive.current || version !== generation.current || draftWorkspace !== mini.context?.workspace) return;
-      setPresets(next); updateDraft({ chosen: added, presetTitle: "" }); setError("");
+      setPresets(next);
+      updateDraft({ ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added } : {}), presetTitle: "" });
+      setError("");
     } catch (e) {
       if (alive.current && version === generation.current && draftWorkspace === mini.context?.workspace) {
         const message = errorText(e);
@@ -272,13 +279,20 @@ export function App() {
     });
   };
   const controlTimer = (name: "pause" | "resume" | "cancel" | "complete") => {
-    if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
+    const version = generation.current;
+    if (controlInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
     const { startedAt, endsAt, status, remainingMs } = state.session;
     if (!startedAt || !endsAt) {
       invalidate.current();
       return;
     }
-    void act(name, { expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } });
+    controlInFlight.current = version;
+    setControllingAt(version);
+    void act(name, { expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } }).finally(() => {
+      if (controlInFlight.current !== version) return;
+      controlInFlight.current = undefined;
+      if (alive.current && generation.current === version) setControllingAt(undefined);
+    });
   };
   const toggle = () => controlTimer(paused ? "resume" : "pause");
   const savingPreset = savingPresetAt === generation.current;
@@ -303,9 +317,9 @@ export function App() {
         onExpire={() => invalidate.current()}
       />
       <div class="actions">
-        <button type="button" class="cta" onClick={toggle}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
-        <button type="button" class="sec-btn" onClick={() => controlTimer("complete")}><Icon name="check" size={13} />Finish early</button>
-        <button type="button" class="sec-btn quiet" onClick={() => controlTimer("cancel")}><Icon name="x" size={13} />Cancel</button>
+        <button type="button" class="cta" onClick={toggle} disabled={controlling}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
+        <button type="button" class="sec-btn" onClick={() => controlTimer("complete")} disabled={controlling}><Icon name="check" size={13} />Finish early</button>
+        <button type="button" class="sec-btn quiet" onClick={() => controlTimer("cancel")} disabled={controlling}><Icon name="x" size={13} />Cancel</button>
       </div>
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section class="stage-card setup" aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
@@ -316,7 +330,7 @@ export function App() {
         <input value={title} placeholder="Task or intention (optional)" readOnly={starting} onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
       {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
-        {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => updateDraft({ chosen: p })}>
+        {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }}>
           <span class="num">{p.minutes}m</span>
         </button>)}
       </div>}

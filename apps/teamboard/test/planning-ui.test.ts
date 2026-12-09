@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Teamboard v2 in the view: milestones, interactive blockers and the blocked-move gate, the timeline, and the high risk approval gate.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Milestone, Task } from "../src/core";
@@ -23,7 +23,7 @@ const sdk = vi.hoisted(() => {
         get: vi.fn(async (key: string) => (kv.has(key) ? JSON.parse(JSON.stringify(kv.get(key))) : undefined)),
         set: vi.fn(async (key: string, value: unknown) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
       },
-      ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+      ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
       on: (type: string, cb: (e: any) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
         must(handlers.get(type), "handlers.get(type)").add(cb);
@@ -138,6 +138,12 @@ const click = async (el: Element | null | undefined) => { expect(el, "element to
 const sheet = () => document.querySelector("aside.mini-sheet") as HTMLElement | null;
 const dialog = () => document.querySelector('[role="dialog"]:not(.mini-sheet)') as HTMLElement | null;
 const openTask = async (id: string) => { await click(host.querySelector(`[data-task="${id}"]`)); expect(sheet(), `sheet of ${id}`).toBeTruthy(); };
+
+// Transforming and loading the board's modules takes over a second on its own, and several times that when every
+// package's tests run at once; load them once here so that time does not count against the first test's timeout.
+beforeAll(async () => {
+  await Promise.all([import("../src/Board"), import("../src/TimelineView")]);
+}, 60_000);
 
 async function mount() {
   const { Board } = await import("../src/Board");
@@ -289,7 +295,7 @@ describe("milestones", () => {
 
     await click(button("New milestone", must(sheet(), "sheet()")));
     await type(document.getElementById("ms-title") as HTMLInputElement, "Beta");
-    await type(document.getElementById("ms-due") as HTMLInputElement, "2026-12-15");
+    await type(document.querySelector('[aria-label="Target date"]') as HTMLInputElement, "2026-12-15");
     await click(button("Add milestone", must(sheet(), "sheet()")));
     expect(must(sent("POST", /milestones$/)[0], "sent(\"POST\", /milestones$/)[0]").body).toEqual({ title: "Beta", dueDate: "2026-12-15" });
     expect(must(sheet(), "sheet()").textContent).toContain("Beta"); // back on the refreshed list
@@ -829,12 +835,12 @@ it("P110 checks the live assignee before opening a shared card in Agent", async 
   const task = must(tasks.find(t => t.id === "assigned-card"));
   task.assignee = "user:u2";
   await click(run("assigned-card"));
-  await vi.waitFor(() => expect(sdk.mini.ui.toast).toHaveBeenCalledWith("This task’s assignment changed. Review the current card before opening Agent."));
+  await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("This task’s assignment changed. Review the current card before opening Agent."));
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
   expect(sent("GET", /^tasks\/assigned-card$/)).toHaveLength(1);
 
   await click(run("other-card"));
-  await vi.waitFor(() => expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Only the assigned teammate can open this task in Agent."));
+  await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Only the assigned teammate can open this task in Agent."));
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
 
   // Showing the current assignment in the board starts nothing by itself.
@@ -854,7 +860,7 @@ it("P110 refuses to open an Agent draft on a failed fresh read", async () => {
   await mount();
   tasks = tasks.filter(t => t.id !== "assigned-card");
   await click(must(host.querySelector('[data-task="assigned-card"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run")));
-  await vi.waitFor(() => expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Could not verify the current task and assignee. Nothing was opened in Agent."));
+  await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Could not verify the current task and assignee. Nothing was opened in Agent."));
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
 });
 
@@ -867,6 +873,6 @@ it("P110 does not fall back to an ordinary Agent prompt when an older Portal lac
   });
   await mount();
   await click(must(host.querySelector('[data-task="old-review"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run")));
-  await vi.waitFor(() => expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal."));
+  await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal."));
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
 });

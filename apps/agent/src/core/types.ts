@@ -1,6 +1,7 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
-import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect } from "@mini/types";
+import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
 import type { MemoryConfig } from "./memory/config";
+import type { WashRecord } from "./stain-wash";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
 
@@ -156,6 +157,11 @@ export interface Step {
   outputChars?: number;
   /** Set when a mutating tool call was simulated rather than executed (`dryRun` / Bot Test Bench). */
   simulated?: boolean;
+  /**
+   * The host's invocation id of a call it ran (`InvokeResponse.invocation`). Its `action.invoke` activity row carries the same
+   * id, and names the Trust line that let it run without a card (TRUST-SPEC.md 5.9, "the mark left after a permission").
+   */
+  invocation?: string;
   /** The Browser did nothing because a page dialog is open (`blocked_by_dialog`); it does not count against the step limit. */
   blocked?: boolean;
   /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */
@@ -315,7 +321,13 @@ export interface Run {
   /** Files the run created or replaced (notes, documents), so deleting the chat can remove them (DC3). */
   files?: FileRecord[];
   /** What memory did for this run: items put in front of the model, and what was saved or proposed. */
-  memory?: { used: number; saved: number; proposed: number };
+  memory?: {
+    used: number;
+    saved: number;
+    proposed: number;
+    /** Notebook (labs, recorded only with it on): the notes put in front of the model for this run, so the notebook can show which lines it used. Ids only. */
+    ids?: string[];
+  };
   /** Act, plan or review (absent: act). */
   interactionMode?: InteractionMode;
   /** The plan a plan-mode run produced, or the approved plan an act-mode run executes. */
@@ -506,6 +518,8 @@ export interface Conversation {
   /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
   branches?: BranchInfo[];
   activeBranchId?: string;
+  /** Replay (labs): the last "Rewind to here", kept with the chat so "Undo rewind" still works after a reload. */
+  replayUndo?: ReplayUndoRecord;
   /** Context that stays in front of the model across compactions. */
   pinnedContext?: PinnedContextItem[];
   /** Allow / ask / deny rules that apply to this chat or bot. */
@@ -789,6 +803,29 @@ export interface RunCheckpoint {
 }
 
 /** A branch of a chat: its own thread and model history from the item it forked at. Nothing is deleted to make one. */
+/**
+ * Replay (labs): what "Undo rewind" needs to take a chat's last rewind back. Kept on the chat itself; dropped when Undo
+ * runs, when a branch it names is dropped, and when the person dismisses the note that it can no longer be undone.
+ */
+export interface ReplayUndoRecord {
+  /** The person's message the chat was rewound to just before. */
+  itemId: string;
+  /** The branch the rewind made (the chat's state right after it) and the one it set aside. */
+  branchId: string;
+  parentBranchId: string;
+  /** The chat kept no branch list before the rewind: Undo leaves it without one again. */
+  hadBranches: boolean;
+  /** Items in the chat right after the rewind: a message sent since grows it, and Undo is gone. */
+  itemCount: number;
+  /** The runs set aside; their checkpoints hold the copies Undo writes back. */
+  runIds: string[];
+  /** The files the rewind actually put back; absent until it has. */
+  changed?: string[];
+  /** How the toast names the message. */
+  text: string;
+  at: number;
+}
+
 export interface BranchInfo {
   id: string;
   label: string;
@@ -1051,8 +1088,11 @@ export interface AgentPlatform {
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   listTools(): Promise<ActionInfo[]>;
-  /** `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). */
-  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext): Promise<InvokeResponse>;
+  /**
+   * `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). `extra.stain` (Labs: Stain) says the input
+   * carries text read from other sites; the host then always asks, and offers only Allow once and Don't allow.
+   */
+  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse>;
   /**
    * Long-poll an approval request. An `allowed` answer carries the action's `result` when the host ran it, or says
    * `execution: "not_run"` only when the host's contract guarantees it did not; otherwise the action may have run (see
@@ -1076,6 +1116,8 @@ export interface AgentPlatform {
   store: KvStore;
   /** Person-wide storage (`storage.person`): absent when the host or the grant has none. */
   personStore?: KvStore;
+  /** Labs (Stain): the person's washes still in force for a run (its lead run's), so a stained call can tell the host. */
+  stainWashes?(runId: string): WashRecord | undefined;
   emit(ev: AgentEvent): void;
   /** Tell the host the task ended so "allow for this task" decisions stop applying. */
   endTask?(task: string): Promise<void>;
@@ -1793,6 +1835,11 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 
 // ---------------------------------------------------------------- Labs: Stain (core/stain.ts)
 
+/** What else goes with an `actions.invoke` (TRUST-HOST.md Part 2): a stained call's `stain`, in the shape the host accepts. */
+export interface InvokeExtra {
+  stain?: TrustStain;
+}
+
 export interface RunOptions {
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
@@ -1800,8 +1847,25 @@ export interface RunOptions {
   labsWakeLater?: boolean;
   /** Called after a bot run set or cancelled a wake-up, so Mini's host scheduler takes the change. */
   onBotWakesChanged?: () => Promise<void>;
+  /**
+   * Labs (Crew, off by default): how many sub-agents of one `delegate_parallel` call run at once, 1 to 4, counting the
+   * ones that take turns. Absent: the loop's own limit. It can only make a fan-out narrower, never wider.
+   */
+  fanoutConcurrency?: number;
 }
 export interface Step {
   /** Labs (Stain): this call would send text read from a web page out of Mini. Set before the call; the host's request for it is `request`. */
   stain?: import("./stain").StainFlag;
+}
+
+// ---------------------------------------------------------------- Labs: Customs, the wall (core/memory/customs.ts)
+
+export interface Step {
+  /**
+   * Labs (Customs): this read reached for a note kept in another Room. The run was given the customs note instead of the
+   * content; the UI shows a "Customs" chip whose press (the person's only) brings that one note into the run's Room.
+   * With `kind: "results"`, this chat holds tool results read in another Room, which the run did not see
+   * (core/customs-results.ts); the press lets them into the run's Room.
+   */
+  customs?: import("./memory/customs").CustomsStop;
 }

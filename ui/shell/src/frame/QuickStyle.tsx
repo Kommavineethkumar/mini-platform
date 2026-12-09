@@ -1,6 +1,6 @@
 // The Look panel (docs/design/quick-style/DESIGN.md): ⌘⇧L (Ctrl+Shift+L) anywhere in Mini opens a glass HUD under the top band's
 // right side (a bottom sheet in a narrow window) with live controls for the whole of Mini: Looks (named bundles), theme,
-// accent, density, text size, motion, a strip of switches, the sidebar, the pane arrangement and saved layouts, and a footer
+// accent, density, text size, (with the Materials lab) a tray of material swatches, motion, a strip of switches, the sidebar, the pane arrangement and saved layouts, and a footer
 // to the layout editor and Settings. Every control writes the same signal Settings › Appearance does; nothing waits for Apply.
 //
 // It is shell chrome: drawn in the kit's overlay root (never inside a layout-editor region, untouched by layout overrides),
@@ -9,9 +9,10 @@
 // Loaded on first use (frame/Overlays.tsx `QuickStyleMount`).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useFocusScope, useOverlayReady, type MotionPref, type TextSize } from "@mini/kit";
+import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useExit, useFocusScope, useOverlayReady, type MotionPref, type TextSize, Range } from "@mini/kit";
 import "./quickStyle.css";
 import { LayoutGlyph, SavedGlyph } from "./LayoutPicker";
+import { useVScrollCue } from "./paletteFit";
 import { occlude } from "../state/occlusion";
 import { closeQuickStyle } from "../state/quickStyle";
 import {
@@ -19,11 +20,13 @@ import {
 } from "../state/appearance";
 import { activeLook, allLooks, applyLookById, chooseMotion, resetAppearance, saveCurrentLook, textSizePref } from "../state/looks";
 import {
-  isRuntimeWindow, layout, maxPanes, motionPref, openCore, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, setTheme, sidebarCollapsed, sidebarHidden, sidebarTint,
+  isRuntimeWindow, layout, maxPanes, motionPref, openCore, paletteOpen, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, sidebarCollapsed, sidebarHidden, sidebarTint,
   sidebarTransparency, themePref, type ThemePref,
 } from "../state/store";
+import { frameOptionNote, frameSupports, type SidebarOption } from "./frames/capabilities";
+import { packById, themePackPref } from "../state/themePack";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
-import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
+import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import type { SidebarTint } from "../state/sidebarTint";
 import { columns, swapColumns, type Mode } from "../state/layout";
 import { ARRANGEMENT_PRESETS, activeArrangement, applyArrangement, applySavedLayout, isLayoutActive, layoutHint, savedLayouts } from "../state/savedLayouts";
@@ -31,8 +34,11 @@ import { openOnStage } from "../state/stageMode";
 import { layoutMode } from "../state/layoutModeModel";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, startEdit } from "../state/layoutEdit";
 import { announce } from "../state/announce";
+import { switchTheme } from "../state/themeWipeShell";
 import { AutoLookSection } from "./AutoLook";
 import { ThisAppSection } from "./ThisAppLook";
+import { MaterialSection } from "./MaterialTray";
+import { labMaterials } from "../state/labSignals";
 
 const THEMES: { value: ThemePref; label: string }[] = [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }];
 const TINTS: { value: SidebarTint; label: string; color: string }[] = [
@@ -194,6 +200,8 @@ function LayoutSection() {
 
 export function QuickStylePanel() {
   const ref = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  useVScrollCue(body);
   const [top, setTop] = useState(56);
   const ready = useOverlayReady();
   // Native pages step aside while the panel is open (CONTRACT § 5); held before the first paint.
@@ -217,7 +225,8 @@ export function QuickStylePanel() {
     const register = () => {
       if (!m || !el) return;
       off = m.open({ el, label: "Appearance and layout", close: (r) => {
-        if (r === "navigation" || r === "resize") { off?.("blur" as never); register(); return; }
+        // The palette opening is "navigation" too, but the two never share the screen (D-30): that one closes the panel.
+        if ((r === "navigation" || r === "resize") && !paletteOpen.peek()) { off?.("blur" as never); register(); return; }
         why = r;
         closeQuickStyle();
       } }) as (r?: never) => void;
@@ -231,12 +240,18 @@ export function QuickStylePanel() {
     };
   }, []);
   useFocusScope(ref, { onEscape: closeQuickStyle, trap: true, restore: false, first: '.qs-theme [aria-checked="true"]' });
+  useExit(ref); // closing leaves a fading copy (kit exit.ts, motion.css)
 
   const pref = motionPref.value;
   const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");
+  // A theme pack's frame draws its own side surface: the sidebar options it ignores are left out, and one line says
+  // why, as in Settings › Appearance (frame/frames/capabilities.ts, audit D-08).
+  const frame = packById(themePackPref.value)?.frame ?? "classic";
+  const can = (o: SidebarOption) => frameSupports(frame, o);
+  const sidebarNote = frameOptionNote(frame);
   const transparency = sidebarTransparency.value ?? 100;
   const collapsed = sidebarCollapsed.value || sidebarHidden.value;
-  const sbItems = [...SIDEBAR_LAYOUTS, ...(SIDEBAR_LAYOUTS.includes(sidebarLayout.value) ? [] : [sidebarLayout.value])].map((id) => ({ value: id, label: id === "thread" ? "Classic" : LAYOUTS.find((x) => x.id === id)?.label ?? id }));
+  const sbItems = [...SIDEBAR_LAYOUTS, ...(SIDEBAR_LAYOUTS.includes(sidebarLayout.value) ? [] : [sidebarLayout.value])].map((id) => ({ value: id, label: id === "thread" ? "Classic" : [...LAYOUTS, ...LAB_LAYOUTS].find((x) => x.id === id)?.label ?? id }));
   const canRevert = layoutEditSaved.value.enabled && hasSavedEdits.value;
   const coarse = document.documentElement.getAttribute("data-pointer") === "coarse";
   const editLayout = () => { closeQuickStyle(); setTimeout(startEdit, 0); }; // after focus is back where it was: edit mode returns it there
@@ -250,11 +265,13 @@ export function QuickStylePanel() {
           <span class="qs-grow" />
           <IconButton icon="x" label="Close" onClick={closeQuickStyle} />
         </div>
-        <div class="qs-body">
+        <div class="qs-body" ref={body}>
           <LooksRow />
 
+          {labMaterials.value && <MaterialSection />}
+
           <Section title="Theme" id="theme">
-            <RadioRow<ThemePref> class="qs-theme" label="Theme" value={themePref.value} items={THEMES} onChange={setTheme}
+            <RadioRow<ThemePref> class="qs-theme" label="Theme" value={themePref.value} items={THEMES} onChange={switchTheme}
               render={(it) => <><ThemeWire theme={it.value} /><span class="qs-cap">{it.label}</span></>} />
           </Section>
 
@@ -272,9 +289,9 @@ export function QuickStylePanel() {
               <Segmented<TextSize> label="Text size" value={textSizePref.value} onChange={setTextSize}
                 items={TEXT_SIZES.map((s) => ({ value: s.id, label: <><span aria-hidden="true" style={{ fontSize: textPx(A_PX[s.id]), fontWeight: "var(--fw-semibold)" }}>A</span><span class="sr-only">{s.label}</span></> }))} />
             </Row>
-            <Row label="Motion"><Segmented<MotionPref> label="Motion" value={pref} onChange={chooseMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} /></Row>
+            <Row label="Motion"><Segmented<MotionPref> label="Motion" value={pref} onChange={chooseMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} /></Row>
             <div class="qs-switches" role="group" aria-label="Switches">
-              <Switch label="Reduce motion" on={pref === "reduced"} onChange={(v) => chooseMotion(v ? "reduced" : "system")} />
+              <Switch label="Reduce motion" on={pref === "reduced" || pref === "off"} onChange={(v) => chooseMotion(v ? "reduced" : "system")} />
               <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={(v) => setTransparency(v ? "reduced" : "system")} hint="Menus, the palette and the sidebar turn solid" />
               <Switch label="Increase contrast" on={contrastPref.value === "more"} onChange={(v) => setContrast(v ? "more" : "system")} hint="Stronger borders and secondary text, solid surfaces" />
             </div>
@@ -283,15 +300,16 @@ export function QuickStylePanel() {
           <ThisAppSection />
 
           <Section title="Sidebar" id="sidebar">
-            <Row label="Layout"><Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={sbItems} /></Row>
-            <Row label="Width"><Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} /></Row>
-            <Row label="Tint">
+            {sidebarNote && <p class="qs-note">{sidebarNote}</p>}
+            {can("layout") && <Row label="Layout"><Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={sbItems} /></Row>}
+            {can("collapse") && <Row label="Width"><Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} /></Row>}
+            {can("colour") && <Row label="Tint">
               <RadioRow<SidebarTint> class="qs-swatches tint" label="Sidebar colour" value={sidebarTint.value} items={TINTS} onChange={setSidebarTint}
                 render={(it) => <span class={`qs-sw${it.value === "clear" ? " clear" : ""}`} aria-hidden="true" style={it.value === "clear" ? undefined : { background: TINTS.find((t) => t.value === it.value)!.color }} />} />
-            </Row>
-            {vibrantMac && (
+            </Row>}
+            {vibrantMac && can("transparency") && (
               <Row label="Glass">
-                <input class="qs-range" type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} />
+                <Range ariaLabel="Sidebar transparency" min={0} max={100} step={1} value={transparency} onInput={setSidebarTransparency} showValue={false} />
                 <span class="qs-val">{transparency}%</span>
               </Row>
             )}

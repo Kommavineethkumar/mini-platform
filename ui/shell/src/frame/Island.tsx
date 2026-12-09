@@ -2,13 +2,15 @@
 // Island app would (state/islandActivities.ts), and is what the person sees when that app is not installed, is turned off or has stopped
 // answering. When the Island app is live this renders only an empty slot (the app's box sits over it) and the shell's own "Mic in use" chip.
 import { useRef } from "preact/hooks";
-import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useExit, useFocusScope, textPx } from "@mini/kit";
 import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
 import { activityNow, activityState, buildPresented, routeAct } from "../state/islandActivities";
 import { audienceContext } from "../state/audience";
+import { glanceRequest } from "../state/glanceSafe";
+import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
 import { getPages } from "../state/pages";
@@ -90,7 +92,8 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
 
 function Card() {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, { onEscape: () => { islandOpen.value = false; } });
+  useFocusScope(ref, { onEscape: () => { islandOpen.value = false; }, trap: true });
+  useExit(ref); // closing leaves a fading copy that shrinks back toward the island (kit exit.ts, motion.css)
   const list = presented();
   const top = list[0] ?? null;
   const rows = list.filter((a) => !a.appId.startsWith("core"));
@@ -112,7 +115,7 @@ function Card() {
         {pending.map((r) => (
           <div class="isl-need" key={r.id}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
-            <span class="s"><b>Needs you:</b> {r.summary}</span>
+            <span class="s"><b>Needs you:</b> {glanceRequest({ summary: r.summary, actor: r.appId ? nameOf(r.appId) : "Mini", kindLabel: r.kind }, glanceAudience.value).text}</span>
             <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>
             <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>
           </div>

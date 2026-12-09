@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_LOG, MAX_PASSES, MAX_SNAPSHOT_BYTES, capped, emptyPaper, entryText, giverKeeps, holderMayEdit, holderSees, lendEnd, parsePaper, passPane,
-  revoke, serialisePaper, sweep, type PassInput, type PaperState,
+  MAX_LOG, MAX_PASSES, MAX_SNAPSHOT_BYTES, capped, emptyPaper, entryText, giverKeeps, holderMayEdit, holderRoomId, holderSees, isRoomHolder, lendEnd, markCleared, paneStanding,
+  parsePaper, passPane, placedLive, revoke, roomHolder, serialisePaper, sweep, undoGive, type PassInput, type PaperState,
+  askBack, askPending, canAskBack, holderWindowId, isWindowHolder, keepIt, returnGive, windowHolder, markLanded, onItsWay, rebindWindow,
 } from "./passingPaper";
 
 const pane = (key = "v1", title = "Venue shortlist") => ({ key, appId: "dev.mini.notes", viewId: "main", title });
@@ -189,5 +190,227 @@ describe("serialisation", () => {
     expect(back.passes[1]).toMatchObject({ canEdit: true });
     expect(must(back.passes[1]).revokedAt).toBeUndefined();
     expect(back.log).toHaveLength(1);
+  });
+});
+
+describe("on this device (a pass to a room)", () => {
+  const room = roomHolder({ id: "rm_bbbb2222", name: "Client Birch" });
+  const place = { roomId: "rm_bbbb2222", key: "c1", appId: "dev.mini.notes", viewId: "main", grew: true as const };
+  const from = { name: "Research", roomId: "rm_aaaa1111", key: "c0" };
+
+  it("names a room as a holder", () => {
+    expect(room).toEqual({ userId: "room:rm_bbbb2222", name: "Client Birch" });
+    expect(isRoomHolder(room)).toBe(true);
+    expect(isRoomHolder(priya)).toBe(false);
+    expect(holderRoomId(room)).toBe("rm_bbbb2222");
+    expect(holderRoomId(priya)).toBeNull();
+  });
+
+  it("keeps where the pane went and came from, and stays placed while the lend lasts", () => {
+    const r = pass(emptyPaper(), { mode: "lend", holder: room, place, from });
+    expect(r.pass.place).toEqual(place);
+    expect(r.pass.from).toEqual(from);
+    expect(placedLive(r.pass, T + 1)).toBe(true);
+    const v = revoke(r.state, r.pass.id, T + 5);
+    expect(placedLive(must(v.state.passes[0]), T + 6)).toBe(false);
+    // a pass to a person has no place
+    expect(placedLive(pass(emptyPaper(), { mode: "copy" }).pass, T)).toBe(false);
+  });
+
+  it("a lend given back by the holder ends as given back", () => {
+    const r = pass(emptyPaper(), { mode: "lend", holder: room, place, from });
+    const v = revoke(r.state, r.pass.id, T + 9, "holder");
+    expect(v.changed).toBe(true);
+    const p = must(v.state.passes[0]);
+    expect(p).toMatchObject({ revokedAt: T + 9, returned: true });
+    expect(lendEnd(p, T + 10)).toEqual({ at: T + 9, why: "returned" });
+    expect(v.state.log[0]).toMatchObject({ endedAt: T + 9, ended: "returned" });
+  });
+
+  it("a give can be undone once; then the pane is yours to pass again", () => {
+    const r = pass(emptyPaper(), { mode: "give", holder: room, place, from });
+    expect(paneStanding(r.state, "v1", T + 1).given).toBeDefined();
+    expect(revoke(r.state, r.pass.id, T + 2).changed).toBe(false);
+    const u = undoGive(r.state, r.pass.id, T + 3);
+    expect(u.changed).toBe(true);
+    const p = must(u.state.passes[0]);
+    expect(p.undoneAt).toBe(T + 3);
+    expect(holderSees(p, T + 4)).toBe(false);
+    expect(holderMayEdit(p, T + 4)).toBe(false);
+    expect(placedLive(p, T + 4)).toBe(false);
+    expect(u.state.log[0]).toMatchObject({ ended: "undone", endedAt: T + 3 });
+    expect(paneStanding(u.state, "v1", T + 4).given).toBeUndefined();
+    expect(undoGive(u.state, r.pass.id, T + 5).changed).toBe(false);
+    // a lend or a copy has no undo
+    const c = pass(emptyPaper(), { mode: "copy", holder: room, place });
+    expect(undoGive(c.state, c.pass.id, T + 1).changed).toBe(false);
+  });
+
+  it("marks a place cleared once", () => {
+    const r = pass(emptyPaper(), { mode: "lend", holder: room, place });
+    const m = markCleared(r.state, r.pass.id);
+    expect(must(m.passes[0]).place).toMatchObject({ cleared: true });
+    expect(markCleared(m, r.pass.id)).toBe(m);
+    expect(markCleared(m, "nope")).toBe(m);
+  });
+
+  it("stores and reads back place, from, given back and undone, and drops a malformed place", () => {
+    const g = ids();
+    let s = pass(emptyPaper(), { mode: "lend", holder: room, place, from }, T, g).state;
+    s = revoke(s, must(s.passes[0]).id, T + 1, "holder").state;
+    const give = passPane(s, { pane: pane("v2"), mode: "give", holder: room, place: { ...place, key: "dock", newDock: true }, from: { name: "your Loose panes" } }, T + 2, g);
+    if (!give.ok) throw new Error(give.message);
+    s = undoGive(give.state, give.pass.id, T + 3).state;
+    expect(parsePaper(serialisePaper(s), T + 4)).toEqual(s);
+    const raw = JSON.parse(serialisePaper(s)) as { passes: Record<string, unknown>[] };
+    raw.passes[0]!.place = { roomId: "rm_x", key: 3 };
+    raw.passes[0]!.from = { roomId: "rm_x" };
+    const back = parsePaper(JSON.stringify(raw), T + 4);
+    expect(must(back.passes[0]).place).toBeUndefined();
+    expect(must(back.passes[0]).from).toBeUndefined();
+  });
+});
+
+describe("asking for it back, and lending to a window (on this device)", () => {
+  const birch = roomHolder({ id: "rm_b", name: "Client Birch" });
+  const place = { roomId: "rm_b", key: "c1", appId: "dev.mini.notes", viewId: "main" };
+  const from = { name: "Research", roomId: "rm_r", key: "c0" };
+  const back = { roomId: "rm_r", key: "c1", appId: "dev.mini.notes", viewId: "main" };
+
+  it("a lend can be asked back once; the holder keeps it for now or gives it back, and nothing changes until then", () => {
+    const r = pass(emptyPaper(), { mode: "lend", holder: birch, place, from });
+    expect(canAskBack(r.pass, T)).toBe(true);
+    const a = askBack(r.state, r.pass.id, T + 1);
+    if (!a.changed) throw new Error(a.message);
+    const p = must(a.state.passes[0]);
+    expect(p.askedAt).toBe(T + 1);
+    expect(askPending(p, T + 2)).toBe(true);
+    expect(holderSees(p, T + 2)).toBe(true);
+    expect(canAskBack(p, T + 2)).toBe(false);
+    expect(askBack(a.state, r.pass.id, T + 3)).toMatchObject({ changed: false, message: "You already asked Client Birch. It is their answer now." });
+    const k = keepIt(a.state, r.pass.id, T + 4);
+    if (!k.changed) throw new Error(k.message);
+    expect(askPending(must(k.state.passes[0]), T + 5)).toBe(false);
+    expect(canAskBack(must(k.state.passes[0]), T + 5)).toBe(true);
+    expect(keepIt(k.state, r.pass.id, T + 6).changed).toBe(false);
+    // The owner's End lend still ends it at once, ask or no ask.
+    const again = askBack(k.state, r.pass.id, T + 7);
+    if (!again.changed) throw new Error(again.message);
+    const e = revoke(again.state, r.pass.id, T + 8);
+    expect(e.changed).toBe(true);
+    expect(askPending(must(e.state.passes[0]), T + 9)).toBe(false);
+  });
+
+  it("is never asked of a copy, a person (no network) or a give from no room", () => {
+    const c = pass(emptyPaper(), { mode: "copy", holder: birch, place, from });
+    expect(askBack(c.state, c.pass.id, T + 1)).toMatchObject({ changed: false, message: "A copy is Client Birch's own. Nothing stays linked, so it cannot be asked back." });
+    const person = pass(emptyPaper(), { mode: "lend" });
+    expect(canAskBack(person.pass, T)).toBe(false);
+    expect(askBack(person.state, person.pass.id, T + 1)).toMatchObject({ changed: false, message: "Asking a person for it back needs a network. Nothing was sent." });
+    const loose = pass(emptyPaper(), { mode: "give", holder: birch, place, from: { name: "your Loose panes" } });
+    expect(canAskBack(loose.pass, T)).toBe(false);
+    expect(askBack(loose.state, loose.pass.id, T + 1).changed).toBe(false);
+  });
+
+  it("a give goes back only when the holder hands it back, and then ends as given back", () => {
+    const g = pass(emptyPaper(), { mode: "give", holder: birch, place, from });
+    expect(revoke(g.state, g.pass.id, T + 1).changed).toBe(false);
+    const a = askBack(g.state, g.pass.id, T + 1);
+    if (!a.changed) throw new Error(a.message);
+    expect(holderSees(must(a.state.passes[0]), T + 2)).toBe(true);
+    const b = returnGive(a.state, g.pass.id, T + 3, back);
+    if (!b.changed) throw new Error(b.message);
+    const p = must(b.state.passes[0]);
+    expect(p).toMatchObject({ givenBackAt: T + 3, back });
+    expect(holderSees(p, T + 3)).toBe(false);
+    expect(placedLive(p, T + 3)).toBe(false);
+    expect(askPending(p, T + 4)).toBe(false);
+    expect(b.state.log[0]).toMatchObject({ endedAt: T + 3, ended: "returned" });
+    expect(returnGive(b.state, g.pass.id, T + 5, back).changed).toBe(false);
+    // given back, the pane is yours to pass again
+    expect(passPane(b.state, { pane: pane(), mode: "lend", holder: priya }, T + 6, ids()).ok).toBe(true);
+  });
+
+  it("names a window as a holder, and a lend, a give or a copy can go to a window", () => {
+    const w = windowHolder({ windowId: "win_2", name: "Notes window" });
+    expect(w).toEqual({ userId: "win:win_2", name: "Notes window" });
+    expect(isWindowHolder(w)).toBe(true);
+    expect(holderWindowId(w)).toBe("win_2");
+    expect(holderRoomId(w)).toBeNull();
+    const win = { windowId: "win_2", appId: "dev.mini.notes", viewId: "main" };
+    const r = pass(emptyPaper(), { mode: "lend", holder: w, window: win });
+    expect(r.pass.window).toEqual(win);
+    // a lend carries no params of its own (it follows its owner); a give or a copy carries the view as it was
+    expect(pass(emptyPaper(), { mode: "lend", holder: w, window: win, params: { note: "venues" } }).pass.window).toEqual(win);
+    const g = pass(emptyPaper(), { mode: "give", holder: w, window: { ...win, landedAt: T - 5 }, params: { note: "venues" } });
+    expect(g.pass.window).toEqual({ ...win, params: { note: "venues" } });
+    expect(onItsWay(g.pass, T)).toBe(true);
+    const c = pass(emptyPaper(), { mode: "copy", holder: w, window: win, params: { note: "x".repeat(MAX_SNAPSHOT_BYTES) } });
+    expect(c.pass.window).toEqual(win);
+    expect(onItsWay(c.pass, T)).toBe(true);
+  });
+
+  it("marks a give or a copy opened there, and a called-off one never opens", () => {
+    const w = windowHolder({ windowId: "win_2", name: "Notes window" });
+    const win = { windowId: "win_2", appId: "dev.mini.notes", viewId: "main" };
+    const g = pass(emptyPaper(), { mode: "give", holder: w, window: win });
+    const landed = markLanded(g.state, g.pass.id, T + 1);
+    expect(must(landed.passes[0]).window?.landedAt).toBe(T + 1);
+    expect(onItsWay(must(landed.passes[0]), T + 2)).toBe(false);
+    expect(markLanded(landed, g.pass.id, T + 3)).toBe(landed);
+    // a lend is never marked
+    const l = pass(emptyPaper(), { mode: "lend", holder: w, window: win });
+    expect(markLanded(l.state, l.pass.id, T + 1)).toBe(l.state);
+    // a copy on its way can be called off; it then never opens, and once opened it cannot be
+    const c = pass(emptyPaper(), { mode: "copy", holder: w, window: win });
+    const off = undoGive(c.state, c.pass.id, T + 1);
+    if (!off.changed) throw new Error(off.message);
+    expect(holderSees(must(off.state.passes[0]), T + 2)).toBe(false);
+    expect(markLanded(off.state, c.pass.id, T + 2)).toBe(off.state);
+    expect(must(off.state.log[0]).ended).toBe("undone");
+    expect(undoGive(off.state, c.pass.id, T + 3)).toMatchObject({ changed: false, message: "That copy was already called off." });
+    const opened = markLanded(c.state, c.pass.id, T + 1);
+    expect(undoGive(opened, c.pass.id, T + 2)).toMatchObject({ changed: false, message: "It already opened in Notes window. It is theirs now." });
+    // a copy that went nowhere on this device was never on its way
+    const q = pass(emptyPaper(), { mode: "copy" });
+    expect(undoGive(q.state, q.pass.id, T + 1)).toMatchObject({ changed: false, message: "A copy is theirs. It cannot be undone." });
+  });
+
+  it("follows a browser tab to its new window id after a reload", () => {
+    const w = windowHolder({ windowId: "browser:old", name: "Notes window" });
+    const win = { windowId: "browser:old", appId: "dev.mini.notes", viewId: "main", tab: "tab_x" };
+    const l = pass(emptyPaper(), { mode: "lend", holder: w, window: win });
+    const s = rebindWindow(l.state, l.pass.id, "browser:new");
+    expect(must(s.passes[0])).toMatchObject({ holder: { userId: "win:browser:new", name: "Notes window" }, window: { windowId: "browser:new", tab: "tab_x" } });
+    expect(rebindWindow(s, l.pass.id, "browser:new")).toBe(s);
+    expect(rebindWindow(s, "nope", "x")).toBe(s);
+  });
+
+  it("stores and reads back an ask, a kept answer, a give handed back and a window", () => {
+    const win = { windowId: "win_2", appId: "dev.mini.notes", viewId: "main" };
+    let s = pass(emptyPaper(), { mode: "lend", holder: windowHolder({ windowId: "win_2", name: "Notes window" }), window: win, from }).state;
+    const lendId = must(s.passes[0]).id;
+    s = (askBack(s, lendId, T + 1) as { state: PaperState }).state;
+    s = (keepIt(s, lendId, T + 2) as { state: PaperState }).state;
+    const g = passPane(s, { pane: pane("v2"), mode: "give", holder: birch, place, from }, T + 3, () => `g${Math.random()}`);
+    if (!g.ok) throw new Error(g.message);
+    s = (returnGive(g.state, g.pass.id, T + 4, back) as { state: PaperState }).state;
+    const read = parsePaper(serialisePaper(s), T + 5);
+    expect(read.passes[0]).toMatchObject({ window: win, askedAt: T + 1, keptAt: T + 2 });
+    // a give to a window keeps its tab, where it came from, its view and when it opened there; a lend keeps no view of its own
+    const gw = { windowId: "browser:a", appId: "dev.mini.notes", viewId: "main", tab: "tab_a", from: "win_1", fromTab: "tab_b", params: { note: "v" }, landedAt: T + 9 };
+    const raw2 = JSON.parse(serialisePaper(s)) as { passes: Record<string, unknown>[] };
+    raw2.passes.push({ ...raw2.passes[1], id: "gw", window: gw }, { ...raw2.passes[0], id: "lw", window: gw });
+    const read2 = parsePaper(JSON.stringify(raw2), T + 10);
+    expect(read2.passes.find((p) => p.id === "gw")?.window).toEqual(gw);
+    expect(read2.passes.find((p) => p.id === "lw")?.window).toEqual({ windowId: "browser:a", appId: "dev.mini.notes", viewId: "main", tab: "tab_a", from: "win_1", fromTab: "tab_b" });
+    expect(read.passes[1]).toMatchObject({ givenBackAt: T + 4, back });
+    // a malformed window or a give handed back with nowhere to go are dropped
+    const raw = JSON.parse(serialisePaper(s)) as { passes: Record<string, unknown>[] };
+    raw.passes[0]!.window = { windowId: "", appId: "x" };
+    raw.passes[1]!.back = { roomId: "rm_r" };
+    const bad = parsePaper(JSON.stringify(raw), T + 5);
+    expect(bad.passes[0]?.window).toBeUndefined();
+    expect(bad.passes[1]?.givenBackAt).toBeUndefined();
   });
 });

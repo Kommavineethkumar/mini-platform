@@ -1,6 +1,8 @@
 /* The frame layer (frame/layer/FrameLayer.tsx). No stacking context of its own: absolute, z-index auto, no
    transform/opacity/contain, so each host's z-index (geometry.ts `zFor`) takes part in the shell's stacking. */
-.frame-layer { position: absolute; inset: 0; pointer-events: none; }
+/* overflow: clip (no scroll container, no stacking context): a parked host keeps its last place, which can be past the window's
+   edge after a resize; unclipped it would make the shell scrollable, and a focus() elsewhere would scroll the whole window aside. */
+.frame-layer { position: absolute; inset: 0; pointer-events: none; overflow: clip; }
 .fl-host { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; pointer-events: auto; contain: strict; background: var(--ground); }
 .fl-host[data-hidden], .fl-host.fl-covered { visibility: hidden; content-visibility: hidden; }
 .fl-host > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }

@@ -129,7 +129,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     },
     handOff(launch) {
       if (agent === false) throw new Error("The Agent app is not installed. Install it from the Library, then try again.");
-      mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, params: launch.params });
+      mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, ...(launch.instance ? { instance: launch.instance } : {}), params: launch.params });
     },
     notify: (text) => mini.ui.toast(text),
     allowMic: () => mini.ui.openView({ app: "core", view: "library", params: { app: "dev.mini.voice", section: "permissions" } }),
@@ -142,7 +142,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       },
       play: createPlayer(),
       spareProvider: () => known[0]?.id,
-      onFail: (message) => mini.ui.toast(`Voice: ${message}${browserTts ? " Using the browser voice for this reply." : ""}`),
+      onFail: (message) => mini.ui.toastError(`Voice: ${message}${browserTts ? " Using the browser voice for this reply." : ""}`),
     }),
   };
   const packs = async () => readPacks(await mini.cap("speech", "catalog", {}));

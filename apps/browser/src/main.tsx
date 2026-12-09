@@ -7,7 +7,9 @@ import { mini, onViewParams, ready, viewInstance } from "./mini";
 import { handleViewParams } from "./viewHandoff";
 import { incomingPacketRevision, packetRevisionLink } from "./packetRevisionLink";
 import { quietToast } from "./live";
-import { boot } from "./state";
+import { boot, refreshTabs, tabs } from "./state";
+import { owners, pages } from "./pages";
+import { ownerOf } from "./core/ownership";
 import { ErrorNote } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
 import { loadEngines, loadRules } from "./engines/registry";
@@ -15,6 +17,12 @@ import { KV } from "./core/types";
 import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
 import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
 import { loadProfiles } from "./profiles";
+import { placeSeams, seamTabNote, watchSeams } from "./seams";
+import { watchPointParts } from "./pointParts";
+import { startXrayHold } from "./xrayHold";
+import { startAskArm } from "./askArm";
+import { startHighlightsLive } from "./highlightsLive";
+import { startDuplicate } from "./duplicate";
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
@@ -38,6 +46,14 @@ async function start() {
       incomingPacketRevision.value = revision;
       return;
     }
+    // Living seams (labs): "Go to where it came from" hands back `{ tabId, seam: true }`; a tab closed since, or
+    // shown in another pane now, is said rather than skipped or pulled over.
+    if (params && typeof params === "object" && (params as { seam?: unknown }).seam === true) {
+      await refreshTabs();
+      const me = viewInstance();
+      const note = seamTabNote(params, tabs.value.tabs, (id) => { const o = ownerOf(owners.value, id, Date.now()); return !!o && o !== me && !pages.value[id]?.wvId; });
+      if (note) { quietToast(note); return; }
+    }
     return handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered }).catch((e) => { quietToast((e as Error).message); throw e; });
   });
   try {
@@ -55,8 +71,15 @@ async function start() {
     ]);
     registerAgentActions();
     render(<Main />, root);
+    watchSeams();
+    placeSeams();
+    watchPointParts();
     startOrgPolicy();
     startSiteLayout();
+    startXrayHold();
+    startAskArm();
+    startHighlightsLive();
+    startDuplicate();
   } catch (e) {
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
   }

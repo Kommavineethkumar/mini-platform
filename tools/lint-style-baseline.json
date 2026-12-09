@@ -52,7 +52,7 @@
       "color": 35,
       "fontSize": 51,
       "radius": 11,
-      "spacing": 75,
+      "spacing": 74,
       "shadow": 28,
       "zIndex": 16
     },
@@ -146,11 +146,9 @@
       "spacing": 1
     },
     "apps/builder/src/studio.css": {
-      "color": 19,
       "fontSize": 2,
       "radius": 1,
       "spacing": 4,
-      "shadow": 1,
       "zIndex": 1
     },
     "apps/builder/src/styles.css": {
@@ -168,7 +166,7 @@
     },
     "apps/capital/src/styles.css": {
       "fontSize": 11,
-      "spacing": 15
+      "spacing": 14
     },
     "apps/checkin/src/styles.css": {
       "fontSize": 2,
@@ -201,7 +199,7 @@
     "apps/files/src/styles.css": {
       "fontSize": 10,
       "radius": 3,
-      "spacing": 15,
+      "spacing": 14,
       "shadow": 2
     },
     "apps/focus/src/styles.css": {
@@ -360,7 +358,7 @@
     "apps/portal/src/sections/Policies.tsx": {
       "fontSize": 4,
       "spacing": 4,
-      "shadow": 2
+      "shadow": 1
     },
     "apps/portal/src/sections/PolicyImpact.tsx": {
       "fontSize": 4,
@@ -407,11 +405,11 @@
       "zIndex": 1
     },
     "apps/reader/src/styles.css": {
-      "color": 64,
+      "color": 62,
       "fontSize": 19,
-      "radius": 8,
-      "spacing": 31,
-      "shadow": 8,
+      "radius": 7,
+      "spacing": 30,
+      "shadow": 7,
       "zIndex": 15
     },
     "apps/recipes/src/ui/styles.css": {
@@ -457,7 +455,7 @@
       "color": 1,
       "fontSize": 24,
       "radius": 9,
-      "spacing": 44,
+      "spacing": 42,
       "shadow": 15,
       "zIndex": 8
     },
@@ -487,10 +485,9 @@
       "color": 71
     },
     "apps/vault/src/styles.css": {
-      "color": 1,
       "fontSize": 15,
-      "radius": 7,
-      "spacing": 10,
+      "radius": 6,
+      "spacing": 9,
       "shadow": 2
     },
     "apps/voice/src/styles.css": {
@@ -503,7 +500,7 @@
     "ui/kit/src/components.tsx": {
       "color": 15,
       "radius": 3,
-      "spacing": 8,
+      "spacing": 7,
       "shadow": 5
     },
     "ui/kit/src/flow.css": {
@@ -570,7 +567,6 @@
       "fontSize": 5,
       "radius": 2,
       "spacing": 2,
-      "shadow": 5,
       "zIndex": 3
     },
     "ui/shell/src/frame/frames/frames.css": {
@@ -610,10 +606,10 @@
     "ui/shell/src/frame/frames/sheet/sheet.css": {
       "color": 38,
       "fontSize": 8,
-      "radius": 7,
-      "spacing": 6,
-      "shadow": 4,
-      "zIndex": 8
+      "radius": 6,
+      "spacing": 5,
+      "shadow": 3,
+      "zIndex": 7
     },
     "ui/shell/src/frame/frames/tint/tint.css": {
       "color": 66,
@@ -630,7 +626,7 @@
       "zIndex": 1
     },
     "ui/shell/src/frame/inbox.css": {
-      "fontSize": 6,
+      "fontSize": 5,
       "spacing": 1,
       "shadow": 1
     },
@@ -756,8 +752,7 @@
       "spacing": 1
     },
     "ui/shell/src/pages/common/ui.tsx": {
-      "radius": 1,
-      "spacing": 3
+      "spacing": 1
     },
     "ui/shell/src/pages/island/NotchIsland.tsx": {
       "color": 1
@@ -765,7 +760,7 @@
     "ui/shell/src/pages/island/island.css": {
       "color": 11,
       "radius": 8,
-      "spacing": 7
+      "spacing": 6
     },
     "ui/shell/src/pages/library/AppDetail.tsx": {
       "spacing": 1
@@ -807,7 +802,7 @@
       "color": 2
     },
     "ui/shell/src/pages/requests/index.tsx": {
-      "spacing": 4,
+      "spacing": 3,
       "shadow": 1
     },
     "ui/shell/src/pages/settings/Accounts.tsx": {
@@ -861,7 +856,7 @@
       "fontSize": 36,
       "radius": 15,
       "spacing": 29,
-      "shadow": 11,
+      "shadow": 10,
       "zIndex": 10
     },
     "ui/shell/src/state/appearance.ts": {
@@ -873,15 +868,12 @@
     "ui/shell/src/state/sidebarModel.ts": {
       "color": 21
     },
-    "ui/shell/src/state/themePack.ts": {
-      "color": 4
-    },
     "ui/shell/src/styles.css": {
       "color": 42,
       "fontSize": 12,
-      "radius": 5,
+      "radius": 4,
       "spacing": 19,
-      "shadow": 11,
+      "shadow": 10,
       "zIndex": 18
     }
   },

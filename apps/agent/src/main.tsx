@@ -1,4 +1,5 @@
 import { Empty, Spinner } from "@mini/kit";
+import { CABLE_IN, CABLE_UNDO } from "./core/cable";
 import { mini } from "@mini/sdk";
 import "./ui/agent.css";
 import { render } from "preact";
@@ -8,6 +9,9 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { publishSidebar } from "./ui/sidebar";
+import { watchSeams } from "./seams";
+import { watchPointParts } from "./pointParts";
+import { answerDuplicates } from "./duplicate";
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -23,10 +27,19 @@ async function boot() {
     return;
   }
   const view = init.view?.id ?? viewParam ?? "main";
+  // Change it by pointing: name the parts every view may show (the Run, Tasks and Stream views return early below).
+  watchPointParts();
   // A deliberately inert view: opening an accepted handoff never initializes a chat/controller or starts any work.
   if (view === "handoff-preview") {
     const { HandoffPreview } = await import("./ui/HandoffPreview");
     render(<HandoffPreview mini={mini} params={init.view?.params} />, root);
+    return;
+  }
+  // Labs · Stream: the workspace's notes as one timeline, with its companions. It reads and writes through the Notes app's
+  // actions and the Agent's own bot actions, so it needs no chat controller either.
+  if (view === "stream") {
+    const { StreamWithCompanions } = await import("./ui/stream/Companions");
+    render(<StreamWithCompanions mini={mini} />, root);
     return;
   }
   if (view === "agent-send-checks") {
@@ -52,7 +65,7 @@ async function boot() {
   const c = new Controller(mini, init);
   // Every view writes what it has unsent when hidden and lets go of it when the page goes (reload, close, a pane removed).
   bindViewLifecycle(c);
-  const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string };
+  const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string; studio?: boolean };
   const launch = parseLaunch(init.view?.params);
   if (view === "run") {
     const { RunView } = await import("./ui/RunView");
@@ -80,15 +93,27 @@ async function boot() {
   } else {
     render(<Chat c={c} />, root);
   }
+  // Living seams (labs): what lands in the message box from another pane, by kind only.
+  watchSeams();
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
   await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(launch) || !!params.conversationId });
   c.applyLaunch(launch);
+  // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
+  c.applyReplayParams(init.view?.params);
+  // Opened to manage a bot (Stream's companions): its Bot Studio, over its chat.
+  if (params.studio === true && params.conversationId && c.state.conv?.id === params.conversationId && c.state.conv.bot) c.openBotStudio(params.conversationId);
   c.watchHandoffs();
   publishSidebar(mini, c);
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });
+  // Patch cables (labs, core/cable.ts): only the shell sends these; a cable's text is a draft in the message box, never sent.
+  mini.handle(CABLE_IN, async (input: unknown) => c.cableIn(input));
+  mini.handle(CABLE_UNDO, async (input: unknown) => c.cableUndo(input));
+  // Passing paper (labs, src/duplicate.ts): only on the person's press of Copy does the shell ask for a copy of the chat in front;
+  // it is a new chat with the thread up to now, and no run starts. Only their second press after Undo asks to delete it.
+  answerDuplicates(mini, c);
 }
 
 void boot();

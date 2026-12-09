@@ -1,4 +1,4 @@
-import type { Context, Slot, EngineActionRequest, EngineActionResult, TabDragState } from "@mini/types";
+import type { Context, Slot, EngineActionRequest, EngineActionResult, RoomAskRefusal, TabDragState } from "@mini/types";
 import type { Bridge } from "./bridge";
 import type { Bounds } from "./webview";
 import { makeOcclude, type OccludeUi } from "./occlude";
@@ -24,6 +24,8 @@ export interface MiniUi extends OccludeUi, SelectionUi {
   /** Dynamic-island content: state is a short word ("working", "done", …). */
   island(state: string, text: string, progress?: number): void;
   toast(text: string, action?: string): void;
+  /** A toast for something that did not work ("Couldn't copy the link"): drawn with the failure icon and colour, not the neutral check mark. */
+  toastError(text: string): void;
   /** Ask the shell to open a view (of this app, or another installed app). */
   openView(opts: OpenViewOptions): void;
   engineAction(req: EngineActionRequest): Promise<EngineActionResult>;
@@ -39,7 +41,18 @@ export interface MiniUi extends OccludeUi, SelectionUi {
    * turn it on; the app learns nothing else.
    */
   askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" | "locked" | "error" }>;
+  /**
+   * Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows
+   * its own card naming the Room and the question; only the person's press there switches the window's Room and puts the
+   * question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}`
+   * (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes.
+   */
+  askInRoom(room: string, text: string): Promise<{ ok: true } | { ok: false; reason: RoomAskRefusal }>;
 }
+
+const ROOM_ASK_REASONS: readonly RoomAskRefusal[] = ["declined", "refused", "busy", "failed"];
+/** The person may leave the shell's card up a while; past this the ask counts as refused (an older shell never answers). */
+export const ROOM_ASK_TIMEOUT_MS = 15 * 60_000;
 
 const dragStops = new WeakMap<Bridge, () => void>();
 
@@ -50,6 +63,7 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
     setTitle: (title, subtitle) => bridge.post("setTitle", { title, ...(subtitle !== undefined ? { subtitle } : {}) }),
     island: (state, text, progress) => bridge.post("island", { state, text, ...(progress !== undefined ? { progress } : {}) }),
     toast: (text, action) => bridge.post("toast", { text, ...(action ? { action } : {}) }),
+    toastError: (text) => bridge.post("toast", { text, tone: "error" }),
     openView: (o) => {
       const { context, popout, ...rest } = o;
       bridge.post("openView", { ...rest, ...(popout ? { slot: "window" } : {}), ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });
@@ -92,6 +106,13 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
       // The person may take a while to answer.
       const r = (await bridge.request("developerMode.ask", {}, 10 * 60_000)) as any;
       return r.enabled === true ? { enabled: true } : { enabled: false, reason: r.reason === "locked" || r.reason === "error" ? r.reason : "declined" };
+    },
+    async askInRoom(room, text) {
+      try {
+        const r = (await bridge.request("room.ask", { room, text }, ROOM_ASK_TIMEOUT_MS)) as any;
+        if (r.ok === true) return { ok: true };
+        return { ok: false, reason: ROOM_ASK_REASONS.includes(r.reason) ? r.reason : "refused" };
+      } catch { return { ok: false, reason: "refused" }; }
     },
     async rect() {
       const r = (await bridge.request("requestRect")) as any;

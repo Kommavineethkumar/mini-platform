@@ -18,13 +18,14 @@ vi.mock("../src/ui/Redacted", () => ({ wireAudience: () => {} }));
 vi.mock("../src/ui/Suggested", () => ({ watchSuggestions: () => {}, wireSuggestions: () => {} }));
 vi.mock("../src/host", () => ({ createHost: () => ({}) }));
 vi.mock("../src/client", () => ({ explain: String, parseWidgets: () => [] }));
-vi.mock("../src/bridge", () => ({ createBridge: () => ({ onLibrary: () => {}, send: () => {} }), watchPortal: () => () => {} }));
+vi.mock("../src/bridge", () => ({ createBridge: () => ({ onLibrary: () => {}, onDashWrite: () => () => {}, send: () => {} }), watchPortal: () => () => {} }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: async () => ({}), kv: {}, settings: {}, context: { workspace: "ws-a" },
   on: (type: string, fn: (data: unknown) => void) => { h.listeners.set(type, fn); return () => h.listeners.delete(type); },
 } }));
 // The real Store's visibility bookkeeping (hidden while any reason holds; showing again pulls the inbox and re-asks for
 // widgets, throttled unless owed), with the host work it would do counted instead of done.
+vi.mock("../src/dashWriter", () => ({ DashWriter: class { visible() {} fromShell() {} } }));
 vi.mock("../src/store", () => ({ Store: class {
   calls = { load: 0, declsForced: 0, declsResume: 0, inbox: 0, owe: 0 };
   library = { value: [] as unknown[] };

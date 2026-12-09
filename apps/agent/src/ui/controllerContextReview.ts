@@ -1,7 +1,7 @@
 // The composer's context review (Prompt 35): preview what a run will read, remove items, launch; drafts are saved per
 // chat and re-checked against the current state when the chat is opened again. Nothing here refreshes or substitutes an
 // item: a draft that no longer matches has to be reviewed again before it can launch.
-import { clearContextDraft, loadContextDraft, previewContext, recheckDraft, reviewFrom, saveContextDraft, type ContextDraft } from "../core/context-preview";
+import { clearContextDraft, draftKey, loadContextDraft, previewContext, recheckDraft, reviewFrom, saveContextDraft, type ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
 import type { AgentPlatform, ContextAttachment, Conversation, Run, RunOptions } from "../core/types";
 import type { ContextReviewState, UiState } from "./uiState";
@@ -23,6 +23,16 @@ function toDraft(r: ContextReviewState): ContextDraft {
   return { text: r.text, attachments: r.attachments, preview: r.preview, removed: r.removed, savedAt: Date.now() };
 }
 
+const persisted = new WeakMap<ContextReviewState, ContextDraft>();
+const launching = new WeakSet<ContextReviewState>();
+const opening = new WeakMap<AgentPlatform, symbol>();
+
+function persist(h: ContextReviewHost, r: ContextReviewState): Promise<void> {
+  const draft = toDraft(r);
+  persisted.set(r, draft);
+  return saveContextDraft(h.platform, r.convId, draft);
+}
+
 async function build(h: ContextReviewHost, text: string, attachments: ContextAttachment[], conv: Conversation | undefined, removed: string[]): Promise<ContextReviewState> {
   const preview = await previewContext(h.platform, { text, attachments, conversation: conv, options: h.runOptions(conv?.id) });
   const ids = new Set(preview.items.map((x) => x.id));
@@ -32,14 +42,19 @@ async function build(h: ContextReviewHost, text: string, attachments: ContextAtt
 /** Open the review for what is in the composer now. */
 export async function openReview(h: ContextReviewHost, text: string): Promise<void> {
   const conv = h.state.conv;
+  const request = Symbol();
+  opening.set(h.platform, request);
+  let shown = h.state.contextReview;
+  const current = () => opening.get(h.platform) === request && openId(h) === conv?.id && h.state.contextReview === shown;
   if (!text.trim()) { h.set({ contextReview: { convId: conv?.id, text, attachments: [], preview: { scope: {}, destination: {}, items: [], denied: [], createdAt: 0 }, removed: [], error: "Type a message first: what the run reads depends on it." } }); return; }
   try {
     const r = await build(h, text, [...h.state.attachments], conv, []);
-    if (openId(h) !== conv?.id) return;
+    if (!current()) return;
+    shown = r;
     h.set({ contextReview: r });
-    await saveContextDraft(h.platform, r.convId, toDraft(r));
+    await persist(h, r);
   } catch (e) {
-    h.set({ error: `Could not preview the run's context: ${errText(e)}` });
+    if (current()) h.set({ error: `Could not preview the run's context: ${errText(e)}` });
   }
 }
 
@@ -50,38 +65,48 @@ export async function toggleItem(h: ContextReviewHost, id: string): Promise<void
   const removed = r.removed.includes(id) ? r.removed.filter((x) => x !== id) : [...r.removed, id];
   const next = { ...r, removed };
   h.set({ contextReview: next });
-  await saveContextDraft(h.platform, r.convId, toDraft(next)).catch(() => undefined);
+  await persist(h, next).catch(() => undefined);
 }
 
 /** Review again against what a run would read now (the person accepts the changes by looking at them). */
 export async function refreshReview(h: ContextReviewHost): Promise<void> {
   const r = h.state.contextReview;
   if (!r) return;
-  const conv = h.state.conv?.id === r.convId ? h.state.conv : undefined;
+  const conv = h.state.conv;
+  if (conv?.id !== r.convId) return;
+  let shown = r;
+  const current = () => openId(h) === r.convId && h.state.contextReview === shown;
   try {
     const next = await build(h, r.text, r.attachments, conv, r.removed);
-    if (openId(h) !== r.convId) return;
+    if (!current()) return;
+    shown = next;
     h.set({ contextReview: next });
-    await saveContextDraft(h.platform, next.convId, toDraft(next));
+    await persist(h, next);
   } catch (e) {
-    h.set({ contextReview: { ...r, error: `Could not preview the run's context: ${errText(e)}` } });
+    if (current()) h.set({ contextReview: { ...shown, error: `Could not preview the run's context: ${errText(e)}` } });
   }
 }
 
 /** Launch the reviewed message. A reopened draft that no longer matches must be reviewed again first. */
 export async function launchReview(h: ContextReviewHost, onProblem: ContextReview["onProblem"] = "block"): Promise<boolean> {
   const r = h.state.contextReview;
-  if (!r || r.error || !r.text.trim()) return false;
+  if (!r || r.error || !r.text.trim() || launching.has(r)) return false;
   if (r.recheck && !r.recheck.clean) { h.set({ contextReview: { ...r, notice: "Something changed since this review was saved. Review again before launching." } }); return false; }
-  const sent = await h.sendReviewed(r.text, r.attachments, reviewFrom(r.preview, r.removed, onProblem));
-  if (!sent) return false;
-  if (h.state.contextReview === r) h.set({ contextReview: undefined, attachments: h.state.attachments.filter((a) => !r.attachments.some((d) => sameAttachment(a, d))) });
-  await clearContextDraft(h.platform, r.convId).catch(() => undefined);
-  return true;
+  launching.add(r);
+  const draft = persisted.get(r);
+  try {
+    const sent = await h.sendReviewed(r.text, r.attachments, reviewFrom(r.preview, r.removed, onProblem));
+    if (!sent) return false;
+    if (h.state.contextReview === r) h.set({ contextReview: undefined, attachments: h.state.attachments.filter((a) => !r.attachments.some((d) => sameAttachment(a, d))) });
+    // An older Host or changed draft is left alone. Never fall back to an unconditional delete.
+    if (draft) await h.platform.store.compareExchange?.(draftKey(r.convId), draft, undefined).catch(() => undefined);
+    return true;
+  } finally { launching.delete(r); }
 }
 
 /** Close the review and forget its draft. */
 export async function discardReview(h: ContextReviewHost): Promise<void> {
+  opening.delete(h.platform);
   const r = h.state.contextReview;
   h.set({ contextReview: undefined });
   if (r) await clearContextDraft(h.platform, r.convId).catch(() => undefined);
@@ -101,7 +126,9 @@ export async function restoreReview(h: ContextReviewHost, convId: string | undef
   try {
     const fresh = await previewContext(h.platform, { text: draft.text, attachments: draft.attachments, conversation: conv, options: h.runOptions(convId) });
     if (gone()) return;
-    h.set({ contextReview: { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, recheck: recheckDraft(draft, fresh) } });
+    const restored = { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, recheck: recheckDraft(draft, fresh) };
+    persisted.set(restored, draft);
+    h.set({ contextReview: restored });
   } catch (e) {
     // A check that failed for a chat since left says nothing about the one now shown.
     if (gone()) return;
@@ -126,7 +153,7 @@ export async function reviewRunAgain(h: ContextReviewHost, run: Run): Promise<vo
     const notice = [why, hadAttachments ? "Its attachments are not kept in full: attach them again before launching if the run needs them." : ""].filter(Boolean).join(" ") || undefined;
     const next: ContextReviewState = { ...r, notice };
     h.set({ contextReview: next });
-    await saveContextDraft(h.platform, next.convId, toDraft(next));
+    await persist(h, next);
   } catch (e) {
     h.set({ error: `Could not preview the run's context: ${errText(e)}` });
   }

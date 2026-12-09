@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { RunGuard } from "../src/core/guard";
 import { runTurn } from "../src/core/loop";
 import { readSettings } from "../src/core/settings";
-import { MIN_SPAN, StainTable, destinationOf, normalizeStain, sendsOut, stainFlag, stainSentence, urlParts } from "../src/core/stain";
+import { washKey } from "../src/core/stain-wash";
+import { MIN_SPAN, StainTable, destinationOf, isLowerHost, normalizeStain, sendsOut, stainFlag, stainForHost, stainSentence, urlParts, type StainFlag } from "../src/core/stain";
 import type { ActionInfo } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
@@ -90,6 +91,7 @@ describe("which calls send, and the flag", () => {
       text: "Has text from example.com that would be sent to mail.google.com.",
       fields: ["text"],
       values: ["desk@lookalike-claims.example"],
+      items: [{ origin: "example.com", value: "desk@lookalike-claims.example", field: "text" }],
     });
     expect(stainFlag(table(), "mail.send.v1", { to: ["desk@lookalike-claims.example", "me@ours.example"], body: "hi" }, "send_publish")?.text)
       .toBe("Has text from example.com that would be sent to desk@lookalike-claims.example and 1 more.");
@@ -161,5 +163,114 @@ describe("Stain in a run", () => {
       expect(r.run.steps.some((s) => s.stain)).toBe(false);
       expect(r.run.steps.find((s) => s.action === "mail.send.v1")!.status).toBe("ok");
     }
+  });
+
+  // The host's half (TRUST-HOST.md Part 2): actions.invoke takes `stain`, and a stained call always asks there.
+  const sent = (labsStain?: boolean) => {
+    const p = new FakePlatform({
+      actions: [browserRead, mailSend, notes],
+      script: [
+        [tool("t1", "browser__read__v1", {}), done("tool_use")],
+        [tool("t2", "notes__create__v1", { text: "Refunds: refunds@harbourferries-claims.example" }), done("tool_use")],
+        [tool("t3", "mail__send__v1", { to: "refunds@harbourferries-claims.example", subject: "Change my booking", body: "Please move HF-2291." }), done("tool_use")],
+        [text("Done."), done()],
+      ],
+      invoke: (a) => ({ status: "ok", output: a === "browser.read.v1" ? PAGE : { id: "x1" } }),
+    });
+    return runTurn(p, { text: "Change my ferry booking", options: opts({ mode: "full", ...(labsStain === undefined ? {} : { labsStain }) }) }).then(() => p);
+  };
+
+  it("with the switch on, the stained send carries its stain to the host, and only that call does", async () => {
+    const p = await sent(true);
+    const byAction = (a: string) => p.extras[p.invocations.findIndex((i) => i.action === a)];
+    expect(byAction("mail.send.v1")).toEqual({ stain: { from: ["harbourferries.example"], to: "harbourferries-claims.example" } });
+    expect(byAction("browser.read.v1")).toBeUndefined();
+    expect(byAction("notes.create.v1")).toBeUndefined();
+    // The run's mode is unchanged: the stain is what makes the host ask.
+    expect(p.modes[p.invocations.findIndex((i) => i.action === "mail.send.v1")]).toBe("full");
+  });
+
+  it("tells the host how many of the stained send's values the person washed earlier in the run, as words only", async () => {
+    const value = "refunds@harbourferries-claims.example";
+    const p = new FakePlatform({
+      actions: [browserRead, mailSend],
+      script: [
+        [tool("t1", "browser__read__v1", {}), done("tool_use")],
+        [tool("t2", "mail__send__v1", { to: value, subject: "Hi", body: "Move it." }), done("tool_use")],
+        [text("Done."), done()],
+      ],
+      invoke: (a) => ({ status: "ok", output: a === "browser.read.v1" ? PAGE : { id: "m1" } }),
+    });
+    const asked: string[] = [];
+    p.stainWashes = (runId) => {
+      asked.push(runId);
+      return { entries: [{ key: washKey(value) as string, value, origin: "harbourferries.example", how: "wash", source: "typed", at: 1 }] };
+    };
+    await runTurn(p, { text: "Change my ferry booking", options: opts({ mode: "full", labsStain: true }) });
+    const k = p.invocations.findIndex((i) => i.action === "mail.send.v1");
+    expect(p.extras[k]).toEqual({ stain: { from: ["harbourferries.example"], to: "harbourferries-claims.example", washed: { count: 1, of: 1 } } });
+    expect(asked).toHaveLength(1);
+    // The run's mode is unchanged: the host still asks, Allow once or not.
+    expect(p.modes[k]).toBe("full");
+  });
+
+  it("with the switch off (the default), no invoke carries a stain", async () => {
+    for (const p of [await sent(), await sent(false)]) {
+      expect(p.extras.every((x) => x === undefined)).toBe(true);
+      expect(p.modes.every((m) => m === "full")).toBe(true);
+    }
+  });
+
+  it("the call the host approved without running it goes again with the same stain", async () => {
+    const p = new FakePlatform({
+      actions: [browserRead, mailSend],
+      script: [
+        [tool("t1", "browser__read__v1", {}), done("tool_use")],
+        [tool("t2", "mail__send__v1", { to: "refunds@harbourferries-claims.example", subject: "Hi", body: "Move it." }), done("tool_use")],
+        [text("Done."), done()],
+      ],
+      invoke: (a, _i, n) => (a === "browser.read.v1" ? { status: "ok", output: PAGE } : n === 2 ? { status: "pending", request: "req_1", expiresAt: 9, invocation: "i" } : { status: "ok", output: { id: "m1" } }),
+    });
+    await runTurn(p, { text: "Change my ferry booking", options: opts({ mode: "full", labsStain: true }) });
+    const sends = p.invocations.map((i, k) => [i.action, p.extras[k]] as const).filter(([a]) => a === "mail.send.v1");
+    expect(sends).toHaveLength(2);
+    expect(sends.map(([, x]) => x?.stain)).toEqual([{ from: ["harbourferries.example"], to: "harbourferries-claims.example" }, { from: ["harbourferries.example"], to: "harbourferries-claims.example" }]);
+  });
+});
+
+describe("the stain the host is told (TRUST-HOST.md Part 2)", () => {
+  const flag = (from: string[], to: string): StainFlag => ({ flag: "stained", from, to, text: stainSentence(from, to), fields: ["to"], values: [] });
+
+  it("keeps only origins the host takes as sites, lower-cased, without a port", () => {
+    expect(stainForHost(flag(["Docs.Example:8443", "a web page", "docs.example"], "mail.example"))).toEqual({ from: ["docs.example"], to: "mail.example" });
+    expect(stainForHost(flag(["a web page"], "mail.example"))).toBeUndefined();
+  });
+
+  it("names the destination site, or one recipient's domain, and leaves `to` out otherwise", () => {
+    expect(stainForHost(flag(["docs.example"], "a@Northwind.Example"))).toEqual({ from: ["docs.example"], to: "northwind.example" });
+    expect(stainForHost(flag(["docs.example"], "a@northwind.example and 2 more"))).toEqual({ from: ["docs.example"] });
+    expect(stainForHost(flag(["docs.example"], "Mail"))).toEqual({ from: ["docs.example"] });
+    expect(stainForHost(flag(["docs.example"], "an outside tool"))).toEqual({ from: ["docs.example"] });
+  });
+
+  it("reads a host the way the host's is_lower_host does", () => {
+    for (const ok of ["a.example", "localhost", "x-1.b2.example"]) expect(isLowerHost(ok)).toBe(true);
+    for (const bad of ["", "A.example", "a..example", "-a.example", "a-.example", "a b.example", "a.example:80", "a_b.example", `${"a".repeat(64)}.example`, `${"a.".repeat(127)}aa`]) expect(isLowerHost(bad)).toBe(false);
+  });
+
+  it("with no origin the host would take, the stained call still asks (Ask mode, never looser)", async () => {
+    const page = { ...PAGE, url: "", untrusted: { ...PAGE.untrusted, source: "a web page" } };
+    const browserRead: ActionInfo = { ...action("browser.read.v1", "none", "browser"), input: { type: "object", properties: {} } };
+    const mailSend: ActionInfo = { ...action("mail.send.v1", "external", "mail"), input: { type: "object", properties: { to: { type: "string" } } } };
+    const p = new FakePlatform({
+      actions: [browserRead, mailSend],
+      script: [[tool("t1", "browser__read__v1", {}), done("tool_use")], [tool("t2", "mail__send__v1", { to: "refunds@harbourferries-claims.example" }), done("tool_use")], [text("Done."), done()]],
+      invoke: (a) => ({ status: "ok", output: a === "browser.read.v1" ? page : { id: "x1" } }),
+    });
+    const r = await runTurn(p, { text: "Send it", options: opts({ mode: "full", labsStain: true }) });
+    expect(r.run.steps.find((s) => s.action === "mail.send.v1")!.stain).toBeDefined();
+    const k = p.invocations.findIndex((i) => i.action === "mail.send.v1");
+    expect(p.extras[k]).toBeUndefined();
+    expect(p.modes[k]).toBe("ask");
   });
 });

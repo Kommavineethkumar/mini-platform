@@ -2,10 +2,11 @@ name: build
 
 # Mini is one native binary. This builds it on macOS (Apple silicon), Linux and Windows, runs the tests that
 # do not need a window, and (Linux) the real desktop window under a virtual display.
+#
+# Started by hand (Actions > build > Run workflow), not on every push: one run is several hours of macOS and
+# Windows runner time, which a private repository's monthly Actions minutes cannot cover per merge. The quick
+# checks that guard every pull request and every merge to main are in ci.yml.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       old_ref:
@@ -252,11 +253,18 @@ jobs:
     name: Gate (macOS)
     runs-on: macos-15
     timeout-minutes: 120
+    # The runner context is not available in a job's env (GitHub rejects the whole file), so the two folders under
+    # the runner's temp directory are set by the first step instead.
     env:
-      GATE_LOG_DIR: ${{ runner.temp }}/gate-logs
-      MINI_SHOTS: ${{ runner.temp }}/gate-shots
       CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
     steps:
+      - name: Log and screenshot folders
+        run: |
+          {
+            echo "GATE_LOG_DIR=$RUNNER_TEMP/gate-logs"
+            echo "MINI_SHOTS=$RUNNER_TEMP/gate-shots"
+          } >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       # pnpm's version comes from "packageManager" in package.json.

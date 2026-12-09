@@ -11,8 +11,8 @@ export interface Palette {
   peers: string[];
 }
 
-const FILL_TOKENS: Record<Fill, [string, string]> = {
-  neutral: ["--raised", "--hair3"], accent: ["--sel", "--accent"], ok: ["--ok-wash", "--ok"], progress: ["--progress-wash", "--progress"],
+export const FILL_TOKENS: Record<Fill, [string, string]> = {
+  neutral: ["--raised", "--faint"], accent: ["--sel", "--accent"], ok: ["--ok-wash", "--ok"], progress: ["--progress-wash", "--progress"],
   danger: ["--danger-wash", "--danger"], private: ["--private-wash", "--private"], none: ["", ""],
 };
 

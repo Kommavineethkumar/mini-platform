@@ -2,9 +2,13 @@
 import { useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table, Toggle } from "@mini/kit";
 import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider, type ProviderQuotaWindow } from "../../api/client";
-import { modelsTick } from "../../state";
+import { contexts, modelsTick } from "../../state";
+import { labPremended } from "../../state/labSignals";
+import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
+import { keepFix, scopeOf } from "../common/fixKeep";
+import { hasModel } from "../onboarding/logic";
 import { useAction, useLoad, useWatch } from "../common/hooks";
-import { ErrorState, Loading } from "../common/ui";
+import { ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
@@ -27,6 +31,40 @@ export function Models(props: PageProps) {
     })) : []),
   ];
 
+  // Pre-mended: a route to a model no provider offers (the host keeps routes when a provider is removed) is staged back to
+  // the provider default (fixPlanners.ts). Judged only once providers, registrations and routing have all loaded.
+  const seen = labPremended.value && providers.data && registrations.data && routing.data
+    ? { routing: routing.data, providers: providers.data, registrations: registrations.data } : undefined;
+  const inOrg = !!contexts.value?.active?.org;
+  const updateRouting = async (change: (current: Record<string, string>) => Record<string, string>) => {
+    const next = change(await api.routing()); await api.saveRouting(next); routing.set(next);
+  };
+  // A fix that ran keeps its Undo on this device until its horizon, past leaving this page (fixKeep.ts), in this context only.
+  const scope = labPremended.value ? scopeOf(contexts.value?.active) : undefined;
+  const routeErr = seen && routingError(seen);
+  // A fix with several routes is tried on a copy of the routing as the host has it now (`read`) before Fix it turns on.
+  const routeFix = useStagedFix(seen && routeErr ? planFix(routeErr, { ...seen, inOrg, update: updateRouting, read: () => api.routing() }) : undefined, routeErr?.message,
+    keepFix("models.routing", scope, { update: updateRouting }));
+  // A task routed to a provider with no API key (the host refuses to call it) is staged onto another provider that is set up.
+  const keyErr = seen && modelKeyError(seen);
+  const keyFix = useStagedFix(seen && keyErr ? planFix(keyErr, { ...seen, inOrg, update: updateRouting, read: () => api.routing() }) : undefined, keyErr?.message,
+    keepFix("models.key", scope, { update: updateRouting }));
+  // No model connected (STA-16): with nothing that lets the agent think, a local runtime that answers with models is staged
+  // to connect (the host's 1-click connect). Looked for only when no provider is set up, outside an organisation.
+  const lookLocal = labPremended.value && !inOrg && providers.data?.length === 0;
+  const detected = useLoad(() => (lookLocal ? api.detected() : Promise.resolve(undefined)), [lookLocal]);
+  const local = useLoad(() => (lookLocal ? api.discoverProviders() : Promise.resolve(undefined)), [lookLocal]);
+  useWatch(() => modelsTick.value, () => { if (lookLocal) { void detected.reload(); void local.reload(); } });
+  const unconnected = lookLocal && providers.data && detected.data && local.data
+    ? { hasModel: hasModel(providers.data, detected.data), runtimes: local.data.runtimes } : undefined;
+  const connectErr = unconnected && connectError(unconnected);
+  const providerKeep = { list: () => api.providers(), remove: async (id: string) => { await api.deleteProvider(id); void providers.reload(); void routing.reload(); } };
+  const connectFix = useStagedFix(unconnected && connectErr ? planFix(connectErr, {
+    ...unconnected, inOrg,
+    connect: async (kind) => { const p = await api.autoConnectProvider({ kind }); void providers.reload(); return p; },
+    ...providerKeep,
+  }) : undefined, connectErr?.message, keepFix("models.connect", scope, providerKeep));
+
   const setRoute = async (key: string, model: string) => {
     const next = { ...(routing.data ?? {}) };
     if (model) next[key] = model; else delete next[key];
@@ -42,7 +80,8 @@ export function Models(props: PageProps) {
           help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
           control={<Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
-          {providers.error && !providers.data ? <ErrorState error={providers.error} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
+          {labPremended.value && connectFix && <ErrorState title="No model is connected" error={connectFix.message} safe="Apps that do not need a model keep working." fix={connectFix} />}
+          {providers.error && !providers.data ? <ErrorState error={providers.error} cause={providers.cause} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
             : providers.loading && !providers.data ? <Loading rows={3} />
             : (
               <Table<ModelProvider> rows={providers.data ?? []}
@@ -65,9 +104,13 @@ export function Models(props: PageProps) {
       <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} />
 
       <SettingGroup id="routing" title="Routing" sub="Which model handles what. A chat can override it.">
+        {labPremended.value && routeFix ? <ErrorState title="Some tasks are routed to a model that is gone" error={routeFix.message} fix={routeFix} />
+          : routeErr ? <ErrorState title="Some tasks are routed to a model that is gone" error={routeErr.message} todo="Pick a model for each task below." /> : null}
+        {labPremended.value && keyFix ? <ErrorState title="A task uses a provider with no key" error={keyFix.message} fix={keyFix} />
+          : keyErr ? <ErrorState title="A task uses a provider with no key" error={keyErr.message} todo="Pick a model from a provider that has a key below, or add the provider again with its key." /> : null}
         {routing.loading && !routing.data ? <Loading rows={3} /> : ROUTING_TASKS.map((t) => (
           <Setting id={`routing-${t.key}`} title={t.title} sub={t.sub}
-            control={<Select label={t.title} width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
+            control={<Select ariaLabel={t.title} width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
               options={[{ value: "", label: opts.length ? "Provider default" : "Add a provider first" }, ...opts]} />} />
         ))}
         <ErrorNote error={route.error ?? routing.error} />
@@ -172,7 +215,7 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
   return <SettingGroup id="detected" title="Detected on this Mac" sub="Coding agents you're signed in to, and API keys in your environment. Nothing is copied into the vault.">
     <Setting id="detected-rescan" title="Look again" sub={view?.locked ? "Mini is locked. Unlock it to use detected agents." : "Finds newly installed or signed-in agents."}
       control={<Button size="sm" icon="refresh" disabled={action.busy || view?.locked} onClick={async () => apply(await action.run(api.rescanDetected))}>Rescan</Button>} />
-    {detected.error && !view ? <ErrorState error={detected.error} onRetry={detected.reload} title="Mini cannot look for agents" />
+    {detected.error && !view ? <ErrorState error={detected.error} cause={detected.cause} onRetry={detected.reload} title="Mini cannot look for agents" safe="Nothing was connected or changed." />
       : detected.loading && !view ? <Loading rows={2} />
       : !view?.agents.length && !view?.envProviders.length ? <p class="muted" style={{ margin: "var(--sp-1) 0 var(--sp-3)" }}>No coding agents or API keys found.</p>
       : <>
@@ -270,7 +313,7 @@ function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "op
             if (await action.run(() => api.removeAcp(row.id)) !== undefined) await registrations.reload();
           }}>Remove</Button>
         </>} />
-      {row.status && <details style={{ margin: "0 0 var(--sp-3) var(--sp-4)" }}>
+      {row.status && <details style={{ margin: "0 0 var(--sp-3)" }}>
         <summary>Models and usage</summary>
         {row.status.authMethodsOffered && !row.canSignIn && <p>Use the agent’s own sign-in flow on the runtime host.</p>}
         {!!row.status.models.length && <p>{row.status.models.join(", ")}</p>}

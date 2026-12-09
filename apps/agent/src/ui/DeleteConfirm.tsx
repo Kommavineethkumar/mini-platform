@@ -5,7 +5,7 @@ import { Button, Checkbox } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { readSettings } from "../core/settings";
 import type { ConversationSummary } from "../core/types";
-import { toast } from "./common";
+import { toast, toastError } from "./common";
 import type { Controller, DeletePreview } from "./controller";
 
 const NOTHING: DeletePreview = { learned: [], removable: [], kept: [] };
@@ -43,6 +43,7 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
   const loading = preview === undefined;
   const [forgetMemory, setForgetMemory] = useState(readSettings(c.mini.settings).memoryConfig.forgetWithChat);
   const [deleteFiles, setDeleteFiles] = useState(false);
+  const choices = useRef({ forgetMemory, deleteFiles });
   useEffect(() => {
     let live = true;
     void c.deletePreview(cv.id).catch(() => null).then((p) => {
@@ -57,9 +58,13 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
   const del = async () => {
     if (loading || submitted.current) return;
     submitted.current = true;
+    const cleanup = {
+      forgetMemory: !!preview?.learned.length && choices.current.forgetMemory,
+      deleteFiles: !cv.bot && !!preview?.removable.length && choices.current.deleteFiles,
+    };
     onClose();
     try {
-      const r = await c.remove(cv.id, { forgetMemory: !!preview?.learned.length && forgetMemory, deleteFiles: !cv.bot && !!preview?.removable.length && deleteFiles });
+      const r = await c.remove(cv.id, cleanup);
       const bits = [
         r.forgotten ? `forgot ${count(r.forgotten, "note")}` : "",
         r.filesDeleted ? `deleted ${count(r.filesDeleted, "file")}` : "",
@@ -69,7 +74,7 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
       if (bits.length) toast(c, `${w.done}: ${bits.join(", ")}.`);
       else if (cv.bot) toast(c, `${w.done}.`);
     } catch (e) {
-      toast(c, `${w.failed}: ${e instanceof Error ? e.message : String(e)}. Retry deletion if cleanup started.`);
+      toastError(c, `${w.failed}: ${e instanceof Error ? e.message : String(e)}. Retry deletion if cleanup started.`);
     }
   };
   const { learned, removable, kept } = preview ?? NOTHING;
@@ -79,11 +84,11 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
       {loading && <div class="muted" role="status">Checking related notes and files…</div>}
       {preview === null && <div class="muted" role="status">Mini couldn’t check related notes or files. Optional cleanup won’t run.</div>}
       {learned.length > 0 && (
-        <Checkbox checked={forgetMemory} onChange={setForgetMemory} label={`Forget the ${count(learned.length, "thing")} only this chat taught the agent`} />
+        <Checkbox checked={forgetMemory} onChange={(v) => { choices.current.forgetMemory = v; setForgetMemory(v); }} label={`Forget the ${count(learned.length, "thing")} only this chat taught the agent`} />
       )}
       {removable.length > 0 && cv.bot && <div class="muted">Bot-created files are kept; delete them separately if needed.</div>}
       {removable.length > 0 && !cv.bot && (
-        <Checkbox checked={deleteFiles} onChange={setDeleteFiles} label={`Also delete the ${count(removable.length, "file")} the agent made (${removable.slice(0, 3).map((f) => f.title).join(", ")}${removable.length > 3 ? ", …" : ""})`} />
+        <Checkbox checked={deleteFiles} onChange={(v) => { choices.current.deleteFiles = v; setDeleteFiles(v); }} label={`Also delete the ${count(removable.length, "file")} the agent made (${removable.slice(0, 3).map((f) => f.title).join(", ")}${removable.length > 3 ? ", …" : ""})`} />
       )}
       {kept.length > 0 && (
         <div class="muted">{count(kept.length, "file")} the agent wrote {kept.length === 1 ? "stays where it is: it" : "stay where they are: they"} replaced something or can't be removed from here.</div>

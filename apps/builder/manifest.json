@@ -54,6 +54,29 @@
       }
     }
   ],
+  "settings": [
+    {
+      "key": "labsSetupTalk",
+      "type": "boolean",
+      "title": "Labs: Set up by talking",
+      "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFirstLook",
+      "type": "boolean",
+      "title": "Labs: First look",
+      "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSentenceApp",
+      "type": "boolean",
+      "title": "Labs: From sentence to app",
+      "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"
 }

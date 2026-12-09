@@ -6,11 +6,15 @@
 import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
-import { scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
+import { broughtWords } from "../core/memory/customs";
+import { heldReason, scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { plural, type Controller, type UiState } from "./controller";
+import { StainKept } from "./StainKeptList";
+import { StainSent } from "./StainSent";
+import { Notebook } from "./Notebook";
 
-type Tab = "items" | "suggested" | "tasks" | "faded" | "files" | "history";
+type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
 
 const daysLeft = (t: MemoryItem, now = Date.now()) => {
   const d = Math.max(0, Math.ceil(((t.expiresAt ?? now) - now) / 86_400_000));
@@ -80,11 +84,14 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
           <Pill>{it.digest ? (it.digest.period === "week" ? "Weekly digest" : "Daily digest") : typeWords(it.type)}</Pill>
           <Pill icon={it.scope === "person" ? "user" : it.scope === "project" ? "folder" : "note"}>{scopeWords(it.scope)}</Pill>
           {it.room && <Pill kind="neutral" icon="grid">{roomWords(it)}</Pill>}
+          {it.brought && <Pill kind="neutral" icon="lock">{broughtWords(it)}</Pill>}
           {it.pinned && <Pill icon="pin">Pinned</Pill>}
+          {it.struck ? <Pill kind="neutral" icon="minus">Struck out: not used</Pill> : null}
+          {!it.struck && readSettings(c.mini.settings).memoryConfig.hold && heldReason(it) ? <Pill kind="warn" icon="warn">Waiting for you in Notebook</Pill> : null}
           {it.author === "dream" && <Pill kind="neutral">Tidied</Pill>}
           {it.status === "dormant" && <Pill kind="neutral" icon="clock">Faded</Pill>}
           {it.status === "superseded" && <Pill kind="neutral">Replaced</Pill>}
-          {it.conflictWith?.length ? <Pill kind="warn" icon="alert">May disagree with another note</Pill> : null}
+          {it.conflictWith?.length ? <Pill kind="warn" icon="warn">May disagree with another note</Pill> : null}
         </div>
         <div class="mem-sub">{sourceLine(it, chat)}{it.type === "episode" ? ` · ${daysLeft(it)}` : ""}</div>
         {it.why && <div class="mem-sub">{it.why}</div>}
@@ -188,7 +195,9 @@ function History({ c, commits, tidying, why, open, onOpen }: { c: Controller; co
 
 export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const m = s.memory;
-  const [tab, setTab] = useState<Tab>("items");
+  // Notebook (labs): with the lab on, the sheet opens on the notebook.
+  const notebookOn = readSettings(c.mini.settings).labsNotebook;
+  const [tab, setTab] = useState<Tab>(notebookOn ? "notebook" : "items");
   const [note, setNote] = useState("");
   const noteRevision = useRef(0);
   const savingNote = useRef(false);
@@ -228,6 +237,9 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   useEffect(() => {
     if (m.open && scope === "person" && !m.personWide) setScope("workspace");
   }, [m.open, m.personWide]);
+  useEffect(() => {
+    if (!notebookOn && tab === "notebook") setTab("items");
+  }, [notebookOn, tab]);
   if (!m.open) return null;
   const cfg = readSettings(c.mini.settings);
   const off = !cfg.memory;
@@ -244,6 +256,9 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const live = m.items.filter((i) => i.status === "active" && i.type !== "episode");
   const tasks = m.items.filter((i) => i.type === "episode" && i.status !== "proposed");
   const faded = m.items.filter((i) => i.status === "dormant" || i.status === "superseded");
+  // Customs (labs): in a Room, what is typed here is kept in that Room, so the field says so.
+  const sheetRoom = typeof c.sheetRoom === "function" ? c.sheetRoom() : undefined;
+  const addHint = sheetRoom ? `One short line, kept in ${sheetRoom.name ?? "this room"}. Passwords and keys are refused.` : "One short line. Passwords and keys are refused.";
   const add = async () => {
     if (!note.trim() || savingNote.current) return;
     const revision = noteRevision.current;
@@ -287,6 +302,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         value={tab}
         onChange={setTab}
         items={[
+          ...(notebookOn ? [{ value: "notebook" as const, label: "Notebook" }] : []),
           { value: "items", label: `Remembered${live.length ? ` · ${live.length}` : ""}` },
           { value: "suggested", label: `Suggested${proposed.length ? ` · ${proposed.length}` : ""}` },
           { value: "tasks", label: `Tasks${tasks.length ? ` · ${tasks.length}` : ""}` },
@@ -305,14 +321,18 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       )}
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
-      ) : tab === "items" ? (
+      ) : tab === "notebook" && notebookOn ? (
+        <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} />
+      ) : tab === "items" || tab === "notebook" ? (
         <>
-          <Field label="Add something" value={note} onInput={value => { noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint="One short line. Passwords and keys are refused." />
+          <Field label="Add something" value={note} onInput={value => { noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
             <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
           </div>
           {list(live, "Remembered", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
+          <StainSent c={c} />
+          <StainKept c={c} />
         </>
       ) : tab === "suggested" ? (
         list(proposed, "Suggested", { title: "Nothing waiting", sub: "When the agent is not sure it should keep something, it asks here first." })

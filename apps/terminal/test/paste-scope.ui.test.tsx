@@ -7,10 +7,22 @@ import type { LiveHooks } from "../src/live";
 const fixture = vi.hoisted(() => ({
   panes: new Map<string, LiveHooks>(),
   settings: vi.fn(async () => {}),
+  spawn: vi.fn<() => Promise<{ id: string }>>(),
+  kill: vi.fn<(id: string) => Promise<void>>(),
+  sessions: [
+    { id: "one", customName: "First terminal", status: "running" },
+    { id: "two", customName: "Second terminal", status: "running" },
+  ],
   toast: vi.fn<(message: string) => void>(),
+  toastError: vi.fn<(message: string) => void>(),
   snapshot: vi.fn<(id: string) => Promise<{ text: string }>>(),
   visible: null as null | ((value: boolean) => void),
 }));
+
+const removeFixtureSession = (id: string) => {
+  const index = fixture.sessions.findIndex(s => s.id === id);
+  if (index >= 0) fixture.sessions.splice(index, 1);
+};
 
 vi.mock("@mini/sdk", () => ({
   mini: {
@@ -22,12 +34,12 @@ vi.mock("@mini/sdk", () => ({
       notify(true);
       return () => { fixture.visible = null; };
     },
-    pty: { snapshot: fixture.snapshot, list: async () => [
-      { id: "one", customName: "First terminal", status: "running" },
-      { id: "two", customName: "Second terminal", status: "running" },
-    ] },
+    pty: { snapshot: fixture.snapshot, spawn: fixture.spawn, list: async () => [...fixture.sessions],
+      kill: (id: string) => fixture.kill.getMockImplementation()
+        ? fixture.kill(id)
+        : Promise.resolve(removeFixtureSession(id)) },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
-    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast },
+    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: fixture.toastError },
     updateSettings: fixture.settings,
   },
 }));
@@ -38,7 +50,7 @@ vi.mock("../src/live", async (actual) => {
     shown = false;
     constructor(_: HTMLElement, private o: { hooks: LiveHooks }) {}
     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
-    term = { getSelection: () => "" };
+    term = { getSelection: () => "", cols: 80, rows: 24 };
     fullText() { return ""; }
     preloadFind() {}
     async find() { return true; }
@@ -62,8 +74,13 @@ afterEach(async () => {
   root.remove();
   fixture.panes.clear();
   fixture.settings.mockClear();
-  fixture.toast.mockClear();
+  fixture.toast.mockClear(); fixture.toastError.mockClear();
   fixture.snapshot.mockReset();
+  fixture.spawn.mockReset();
+  fixture.kill.mockReset();
+  fixture.sessions.splice(0, fixture.sessions.length,
+    { id: "one", customName: "First terminal", status: "running" },
+    { id: "two", customName: "Second terminal", status: "running" });
 });
 const dialog = () => document.querySelector('[role="dialog"]');
 const pasteButton = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(el => el.textContent === "Paste");
@@ -93,6 +110,65 @@ it.each(["tab", "hidden"])("dismisses a paste approval when Terminal changes %s"
   expect(await accepted).toBe(false);
   expect(valid()).toBe(false);
   expect(fixture.settings).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("keeps a split out of the newer selection (original pane closed: %s)", async (closeOriginal) => {
+  let release!: () => void;
+  const pending = new Promise<{ id: string }>((resolve) => {
+    release = () => {
+      fixture.sessions.push({ id: "three", customName: "Split session", status: "running" });
+      resolve({ id: "three" });
+    };
+  });
+  fixture.spawn.mockReturnValue(pending);
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  const split = root.querySelector<HTMLButtonElement>('button[aria-label^="Split right"]')!;
+  await act(() => split.click());
+  expect(fixture.spawn).toHaveBeenCalledTimes(1);
+  await act(() => tab()!.click());
+  expect(tab()?.getAttribute("aria-selected")).toBe("true");
+  if (closeOriginal) {
+    await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Close First terminal"]')!.click());
+    await vi.waitFor(() => expect(root.querySelectorAll('[role="tab"]')).toHaveLength(1));
+  }
+  await act(async () => { release(); await pending; });
+  await vi.waitFor(() => expect(fixture.panes.has("three")).toBe(true));
+  const tabs = [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
+  expect(tabs).toHaveLength(2);
+  const selected = tabs.find(t => t.getAttribute("aria-selected") === "true");
+  expect(selected?.textContent).toContain("Second terminal");
+  expect(selected?.querySelector(".tcount")).toBeNull();
+  if (closeOriginal) {
+    expect(tabs[1]?.textContent).toContain("Split session");
+    expect(fixture.toast).toHaveBeenCalledWith("The original pane is no longer available. Opened a new tab.");
+  } else {
+    expect(tabs[0]?.querySelector(".tcount")?.textContent).toBe("2");
+  }
+});
+
+it("sends one terminal close and allows an explicit retry after refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  fixture.kill.mockReturnValueOnce(pending).mockImplementation(async id => removeFixtureSession(id));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  const close = () => root.querySelector<HTMLButtonElement>('button[aria-label="Close First terminal"]')!;
+  try {
+    await act(() => { close().click(); close().click(); });
+    expect(fixture.kill).toHaveBeenCalledExactlyOnceWith("one");
+    await act(async () => { refuse(new Error("Fixture could not close the terminal")); await pending.catch(() => {}); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture could not close the terminal"));
+    expect(close()).not.toBeNull();
+    expect(fixture.kill).toHaveBeenCalledTimes(1);
+    await act(() => close().click());
+    await vi.waitFor(() => expect(close()).toBeNull());
+    expect(fixture.kill).toHaveBeenCalledTimes(2);
+    expect(tab()).toBeDefined();
+  } finally { refuse(new Error("Fixture cleanup")); }
 });
 
 it("starts a fresh Find when switching panes and rejects late background pane counts", async () => {
@@ -160,7 +236,7 @@ it("reports unavailable scrollback without exporting a blank file and permits a 
   try {
     await act(async () => { fixture.panes.get("one")!.onShortcut?.("export"); });
     expect(download).not.toHaveBeenCalled();
-    expect(fixture.toast).toHaveBeenCalledExactlyOnceWith("Could not read terminal output. Try exporting again.");
+    expect(fixture.toastError).toHaveBeenCalledExactlyOnceWith("Could not read terminal output. Try exporting again.");
     expect(fixture.snapshot).toHaveBeenCalledExactlyOnceWith("one");
     await act(async () => { fixture.panes.get("one")!.onShortcut?.("export"); });
     expect(fixture.snapshot).toHaveBeenCalledTimes(2);

@@ -17,6 +17,8 @@ import { toLayout } from "../../state/layout";
 import { openApp } from "../../state/launcher";
 import { AppFrame, frameSrc } from "../../frame/AppFrame";
 import { frameById } from "../../frame/bridge";
+import { parseAppMessage } from "../../state/bridgeMsg";
+import { answerLaunch } from "../../../../../apps/portal/src/answerLaunch";
 import { activityTick, catalogVersion, handleEvent, mcpTick, modelsTick, motionPref, rulesTick, runningTick, scheduleTick, vaultTick } from "../../state/store";
 import { Appearance } from "../settings/Appearance";
 import { SHORTCUTS, ShortcutsSheet, findShortcuts } from "../../frame/Overlays";
@@ -39,7 +41,7 @@ describe("motion follows the profile (PL-20)", () => {
     await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     const selected = () => root.querySelector('[role="tablist"][aria-label="Motion"] [aria-selected="true"]')?.textContent;
-    expect(selected()).toBe("Full");
+    expect(selected()).toBe("System"); // nothing chosen yet: Motion follows the system (D-05)
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.motion": "reduced" });
     handleEvent(ev("settings.changed"));
     await settle(250); // the store debounces settings reads
@@ -205,6 +207,26 @@ describe("workspace identity", () => {
     await frameById(firstId)?.handler({ type: "openView", app: "dev.test.other", view: "main" });
     expect(openAs).toHaveBeenCalledWith("token-3", expect.objectContaining({ appId: "dev.test.other" }));
 
+    // A resumed project frame can request the exact confirmed answer without a context switch.
+    openAs.mockClear();
+    const answerSnapshot = `snap_${"f".repeat(64)}`;
+    const params = { section: "shared", account: project.account, org: project.org, workspace: project.workspace, project: project.project, answerSnapshot };
+    const source = firstFrame instanceof HTMLIFrameElement ? firstFrame.contentWindow : null;
+    if (!source) throw new Error("Expected original project frame");
+    const packet = parseAppMessage({
+      source, origin: "http://localhost",
+      data: { mini: 1, type: "openView", app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true, params },
+    }, source, "http://localhost");
+    if (!packet) throw new Error("Portal answer launch was not accepted by the frame bridge");
+    await frameById(firstId)?.handler(packet);
+    expect(openAs).toHaveBeenCalledExactlyOnceWith("token-3", {
+      appId: "dev.mini.portal", viewId: "main", slot: "pane", newInstance: true, instance: undefined, params,
+    });
+    const forwarded = openAs.mock.calls[0]?.[1];
+    expect(answerLaunch(forwarded?.params, project)).toEqual({ id: answerSnapshot, org: project.org });
+    expect(answerLaunch(forwarded?.params, personal)).toBeUndefined();
+    expect(shell.contexts.value?.active).toEqual(personal);
+
     contextRead.mockResolvedValue(workspaceTree(project));
     await act(async () => { await shell.refreshContexts(); openApp(app); });
     expect(shell.focusedId.value).toBe(firstId);
@@ -328,6 +350,8 @@ describe("frame CSS for every platform", () => {
     expect(styles).toMatch(/@media \(max-width: 720px\)[\s\S]*\.tb-layouts \{ display: none; \}/);
     // Finger-sized rows come from the kit's density tokens (32 px under a mouse, --row's 40 under a finger), not a media query.
     for (const sel of [".sb-item", ".sb-loose", ".search-pill"]) expect(sidebar).toMatch(new RegExp(`\\${sel} \\{[^}]*min-height: max\\(32px, var\\(--row, 28px\\)\\)`));
+    // the loose-tabs label is a button: it takes the row's height, not its text's (15px at Text size Small)
+    expect(sidebar).toMatch(/\.sb-loose \.t \{[^}]*align-self: stretch/);
     expect(sidebar).not.toMatch(/@media \(pointer: coarse\)/);
     expect(sidebar).toMatch(/\.sidebar\.sheet \{ padding: 0; left: calc\(8px \+ var\(--safe-left\)\)/);
     expect(launcher).toMatch(/@media \(max-width: 720px\)[\s\S]*\.lc-panel \{[^}]*calc\(100 \* var\(--dvh\) - var\(--lc-top\) - 8px - var\(--bottom-inset\)\)/);

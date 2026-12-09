@@ -1502,7 +1502,38 @@ CREATE TABLE IF NOT EXISTS project_checkin_operations(
   PRIMARY KEY(org_id, project_id, author_id, operation_id));
 CREATE INDEX IF NOT EXISTS project_checkin_operations_project ON project_checkin_operations(project_id);
 "# },
+    Migration { name: "workspace_access_withdrawal_receipts", hooks: &[], sql: workspace_access::WITHDRAWAL_RECEIPTS },
+    Migration { name: "workspace_access_withdrawal_history_index", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS workspace_access_withdrawal_history
+ON workspace_access_withdrawal_receipts(org_id, user_id, withdrawn_at DESC, id DESC);
+"# },
+    Migration { name: "template_creation_operations", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS template_creation_operations(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  operation_id TEXT NOT NULL,
+  template_id TEXT UNIQUE REFERENCES templates(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(org_id, actor_id, operation_id));
+"# },
+    // The column is added by a hook, so the migration runs again harmlessly over a database that has it (a database from
+    // before names runs every later migration again).
+    Migration { name: "template_creation_closure", hooks: &[template_creation_closed_column], sql: "SELECT 1;" },
+    // An admin's yes on an agent request covers this one request (`once`) or the rest of its task (`task`), where the Mac's
+    // card offered a task yes (TRUST-SPEC.md 5.11, plan row 12). Never a lasting rule (T7). The column is added by a hook,
+    // so the migration runs again harmlessly over a database that has it.
+    Migration { name: "agent_request_allowed_for", hooks: &[agent_request_allowed_for_column], sql: "SELECT 1;" },
 ];
+
+fn template_creation_closed_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("template_creation_operations", "closed",
+        "ALTER TABLE template_creation_operations ADD COLUMN closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1) AND (closed=0 OR template_id IS NULL))")])
+}
+
+fn agent_request_allowed_for_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("agent_requests", "allowed_for",
+        "ALTER TABLE agent_requests ADD COLUMN allowed_for TEXT NULL CHECK(allowed_for IS NULL OR allowed_for IN ('once','task'))")])
+}
 
 fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {
     ensure_columns(c, &[("service_rehearsal_decisions", "feedback",
@@ -2418,7 +2449,7 @@ fn policy_row(r: &Row) -> rusqlite::Result<Policy> {
 }
 const AREQ_COLS: &str =
     "id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, \
-    decided_at, note, created_at, expires_at";
+    decided_at, note, created_at, expires_at, allowed_for";
 fn areq_row(r: &Row) -> rusqlite::Result<AgentRequest> {
     Ok(AgentRequest {
         id: r.get(0)?,
@@ -2434,6 +2465,7 @@ fn areq_row(r: &Row) -> rusqlite::Result<AgentRequest> {
         note: r.get(10)?,
         created_at: r.get(11)?,
         expires_at: r.get(12)?,
+        allowed_for: r.get(13)?,
     })
 }
 const AUDIT_COLS: &str =
@@ -4272,6 +4304,27 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
+    fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<super::TemplateCreation>> {
+        self.one(
+            "SELECT template_id, created_at, closed FROM template_creation_operations WHERE org_id=?1 AND actor_id=?2 AND operation_id=?3",
+            params![org, actor, operation],
+            |r| Ok(super::TemplateCreation { template_id: r.get(0)?, created_at: r.get(1)?, closed: r.get(2)? }),
+        )
+    }
+    fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO template_creation_operations(org_id, actor_id, operation_id, template_id, created_at) VALUES (?1,?2,?3,?4,?5)",
+            params![t.org_id, t.updated_by, operation, t.id, t.updated_at],
+        )?;
+        Ok(())
+    }
+    fn close_template_creation(&mut self, org: &str, actor: &str, operation: &str, at: i64) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO template_creation_operations(org_id, actor_id, operation_id, created_at, closed) VALUES (?1,?2,?3,?4,1)",
+            params![org, actor, operation, at],
+        )?;
+        Ok(())
+    }
     fn insert_template(&mut self, t: &Template) -> MiniResult<()> {
         self.exec(
             "INSERT INTO templates(id, org_id, scope_kind, scope_id, name, items_json, updated_by, updated_at) \
@@ -4393,7 +4446,7 @@ impl Tx for SqliteTx<'_> {
     fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
         self.exec(
             "INSERT INTO agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, \
-             decided_by, decided_at, note, created_at, expires_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+             decided_by, decided_at, note, created_at, expires_at, allowed_for) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![
                 r.id,
                 r.org_id,
@@ -4407,7 +4460,8 @@ impl Tx for SqliteTx<'_> {
                 r.decided_at,
                 r.note,
                 r.created_at,
-                r.expires_at
+                r.expires_at,
+                r.allowed_for
             ],
         )?;
         Ok(())
@@ -4421,8 +4475,8 @@ impl Tx for SqliteTx<'_> {
     }
     fn update_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
         self.exec(
-            "UPDATE agent_requests SET status = ?2, decided_by = ?3, decided_at = ?4, note = ?5 WHERE id = ?1",
-            params![r.id, r.status.as_str(), r.decided_by, r.decided_at, r.note],
+            "UPDATE agent_requests SET status = ?2, decided_by = ?3, decided_at = ?4, note = ?5, allowed_for = ?6 WHERE id = ?1",
+            params![r.id, r.status.as_str(), r.decided_by, r.decided_at, r.note, r.allowed_for],
         )?;
         Ok(())
     }
@@ -7919,6 +7973,30 @@ mod tests {
         assert_eq!(has(&skipped), (0, 0));
         migrate(&skipped).unwrap();
         assert_eq!(has(&skipped), (5, 1));
+    }
+
+    /// What an admin's yes covers (`once` or `task`, plan row 12) is a column added by a hook: a request decided before it
+    /// reads as no answer (the Mac takes it as once), the column is added once however often the migration runs, and it
+    /// holds nothing but `once` or `task`. Nothing here can make a lasting rule.
+    #[test]
+    fn agent_requests_gain_what_an_allow_covers_and_older_rows_keep_none() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate_before(&c, "agent_request_allowed_for");
+        assert!(!columns_of(&c, "agent_requests").unwrap().iter().any(|n| n == "allowed_for"));
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, decided_at, note, created_at, expires_at)
+             VALUES('areq_old','o','u','Push to main','{}','high','allowed','admin','u',2,NULL,1,9);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        agent_request_allowed_for_column(&c).unwrap();
+        assert_eq!(columns_of(&c, "agent_requests").unwrap().iter().filter(|n| *n == "allowed_for").count(), 1);
+        let old: Option<String> = c.query_row("SELECT allowed_for FROM agent_requests WHERE id = 'areq_old'", [], |r| r.get(0)).unwrap();
+        assert_eq!(old, None);
+        c.execute_batch("UPDATE agent_requests SET allowed_for = 'task' WHERE id = 'areq_old';").unwrap();
+        assert!(c.execute_batch("UPDATE agent_requests SET allowed_for = 'always' WHERE id = 'areq_old';").is_err(), "an admin never makes a lasting yes");
     }
 
     /// A portal database written by version 5 (before `devices.approval`) is rewritten on open, and not twice.

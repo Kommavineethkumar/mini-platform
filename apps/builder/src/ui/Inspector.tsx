@@ -4,6 +4,7 @@ import type {
   VisualBlock,
   InstalledAction,
 } from "../core/visual";
+import { Button, ColorField, Range, Select, TextArea } from "@mini/kit";
 import { ActionInputs } from "./ActionInputs";
 export function Inspector({
   draft,
@@ -35,85 +36,52 @@ export function Inspector({
             ["handoffs", "Handoffs"],
           ] as const
         ).map(([key, title]) => (
-          <label>
-            {title}
-            <textarea
-              value={visual[key]}
-              onInput={(e) => change({ [key]: e.currentTarget.value })}
-            />
-          </label>
+          <TextArea
+            key={key}
+            label={title}
+            value={visual[key]}
+            onInput={(v) => change({ [key]: v })}
+          />
         ))}
       {current ? (
         <>
           <h4>{current.kind}</h4>
-          <label>
-            Content
-            <textarea
-              value={current.text}
-              onInput={(e) => update({ text: e.currentTarget.value })}
-            />
-          </label>
+          <TextArea
+            label="Content"
+            value={current.text}
+            onInput={(v) => update({ text: v })}
+          />
           <h4>Appearance</h4>
-          <label>
-            Accent color
-            <input
-              type="color"
-              value={current.color}
-              onInput={(e) => update({ color: e.currentTarget.value })}
-            />
-          </label>
+          <div class="insp-field">
+            <ColorField label="Accent color" value={current.color} onInput={(color) => update({ color })} />
+          </div>
           <h4>Layout</h4>
-          <label>
-            Spacing · {current.padding}px
-            <input
-              type="range"
-              min="0"
-              max="80"
-              value={current.padding}
-              onInput={(e) =>
-                update({ padding: Number(e.currentTarget.value) })
-              }
-            />
-          </label>
-          <label>
-            Alignment
-            <select
-              value={current.align}
-              onChange={(e) => {
-                const align = e.currentTarget.value;
-                if (align === "left" || align === "center" || align === "right")
-                  update({ align });
-              }}
-            >
-              {["left", "center", "right"].map((a) => (
-                <option>{a}</option>
-              ))}
-            </select>
-          </label>
+          <div class="insp-field">
+            <Range label="Spacing" value={current.padding} min={0} max={80} format={(v) => `${v}px`} onInput={(padding) => update({ padding })} />
+          </div>
+          <Select
+            label="Alignment"
+            value={current.align}
+            options={(["left", "center", "right"] as const).map((a) => ({ value: a, label: a }))}
+            onChange={(align) => update({ align })}
+          />
           <h4>Connect action / data</h4>
-          <label>
-            When this block runs
-            <select
-              value={current.action ?? ""}
-              onChange={(e) =>
-                update({ action: e.currentTarget.value, input: {} })
-              }
-            >
-              <option value="">Choose an installed app action</option>
-              {actions
+          <Select
+            label="When this block runs"
+            value={current.action ?? ""}
+            options={[
+              { value: "", label: "Choose an action" },
+              ...actions
                 .filter(
                   (a) =>
                     !draft.surfaces.includes("widget") ||
                     !["Metric", "List", "Chart"].includes(current.kind) ||
                     a.sideEffect === "none",
                 )
-                .map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.appName} · {a.title}
-                  </option>
-                ))}
-            </select>
-          </label>
+                .map((a) => ({ value: a.id, label: `${a.appName} · ${a.title}` })),
+            ]}
+            onChange={(action) => update({ action, input: {} })}
+          />
           {!actions.length && (
             <p class="muted">
               Open Builder inside Mini to connect your installed apps.
@@ -124,9 +92,7 @@ export function Inspector({
             value={current.input ?? {}}
             onChange={(input) => update({ input })}
           />
-          <button class="btn" onClick={onRemove}>
-            Remove block
-          </button>
+          <Button onClick={onRemove}>Remove block</Button>
         </>
       ) : (
         <p class="muted">

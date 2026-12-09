@@ -43,7 +43,8 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
-import { MemoryEngine, files as memoryFiles, forget, recall, remember, roomFields, roomOfContext, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { MemoryEngine, files as memoryFiles, forget, recall, remember, roomFields, roomOfContext, toolsRead, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { OWN_TOOLS } from "./core/tools";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
 import {
@@ -68,6 +69,7 @@ import {
   type ErrorClass,
   type HandoffTrust,
   type InteractionMode,
+  type InvokeResponse,
   type KvStore,
   type Mode,
   type RoleSpec,
@@ -87,6 +89,10 @@ import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from 
 import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { desiredWakeSchedules, isWakeTriggerId, markWakeFired, readAllWakes, readBotWakes, removeBotWake, wakeWindowFits, withWakeTrigger, type BotWake } from "./core/bot-wakes";
+import { STREAM_SWEEP_EVENT, STREAM_TOPIC, readPayload } from "./core/stream/companions";
+import { entriesFrom, NOTES_LIST_LIMIT } from "./core/stream/entries";
+import { streamOn } from "./core/stream/gate";
+import { sweepWanted, syncSweepSchedule, wakeCompanions } from "./core/stream/wake";
 import { MailWatcher } from "./core/mail-watch";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
@@ -407,12 +413,15 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   const run = runId ? await store.getRun(runId).catch(() => undefined) : undefined;
   const conv = run ? await store.getConversation(run.conversationId).catch(() => undefined) : undefined;
   const web = run ? [...new Set(run.sources.map((s) => hostOf(s.url)).filter(Boolean))].slice(0, 3) : undefined;
+  // Notebook (labs): what other tools the run had read when it saves, kept as provenance beside `web`.
+  const tools = run ? toolsRead(run.steps, OWN_TOOLS) : undefined;
   const who: Who = {
     author: kind === "external" ? "external" : kind === "user" ? "person" : "agent",
     runId,
     chatId: run?.conversationId,
     flagged: !!run?.guard?.flagged,
     ...(web?.length ? { web } : {}),
+    ...(tools?.length ? { tools } : {}),
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
   const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context)) };
@@ -597,6 +606,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
@@ -861,6 +871,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       research: roleSpec?.research ?? false,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
       contextWindow,
@@ -1000,7 +1011,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     }
     if (hostFire) {
       // a window that is not its own (a pinned cron comes round a year on) or one it already had: nothing runs
-      if (wake.firedAt !== undefined || !wakeWindowFits(wake, scheduledFor!)) {
+      if (wake.firedAt !== undefined || scheduledFor === undefined || !wakeWindowFits(wake, scheduledFor)) {
         await dropHostEntry();
         if (wake.firedAt === undefined) await removeBotWake(kv, conversationId, wakeId, Date.now()).catch(() => undefined);
         return withAliases({ fired: false, conversationId, triggerId: wakeId, reason: "not_found" });
@@ -1021,9 +1032,12 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   const configured = (firingConv.botTriggers ?? []).find((t) => t.id === input.triggerId);
   // the Agent itself (the host's scheduler, its view) firing one of the bot's schedules as configured
   const scheduleFire = !o.started && actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "schedule" && input.prompt === undefined;
+  // the Agent itself waking a Stream companion's own `stream.entry` trigger as configured (core/stream/wake.ts): like its own
+  // schedule, the owner's `schedule` row decides, the entry rides along as untrusted payload, and the bot keeps its own mode
+  const streamFire = !o.started && actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "event" && configured.eventTopic?.trim() === STREAM_TOPIC && input.prompt === undefined;
   // a schedule an app or an agent made is theirs when it fires: their rule, their words quoted, never the `schedule` row
-  const madeBy = scheduleFire ? configured?.createdBy : undefined;
-  const ownSchedule = o.started ? (o.started.source ?? "schedule") === "schedule" : scheduleFire && !madeBy;
+  const madeBy = scheduleFire || streamFire ? configured?.createdBy : undefined;
+  const ownSchedule = o.started ? (o.started.source ?? "schedule") === "schedule" : (scheduleFire || streamFire) && !madeBy;
   const caller = o.started ? o.started.caller : byOwner || ownSchedule ? undefined : madeBy ?? (actor?.kind === "app" && actor.appId ? `app:${actor.appId}` : actor?.kind ?? "unknown");
   const callerApp = o.started ? o.started.app : madeBy ? (madeBy.startsWith("app:") ? madeBy.slice(4) : undefined) : actor?.kind === "app" && actor.appId ? actor.appId : undefined;
   // A caller's idempotency key is its own (`<caller>/<key>`): another app that happens to use the same key neither has its
@@ -1069,7 +1083,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   }
   // what the rules say waits for the owner: kept on this device for their Start (the Work page), once per firing (a
   // schedule's trigger and due time, an app's idempotency key), never on the portal
-  if (!dryRun && !o.started && !byOwner && ruled.start === "owner") {
+  // a companion's wake that the rules hold for the owner is not queued: the next entry wakes it again (falls to waits_for_owner)
+  if (!dryRun && !o.started && !byOwner && !streamFire && ruled.start === "owner") {
     if (scheduleFire && configured) {
       const scheduledAt = scheduledFor ?? now;
       await queueScheduledRun(kv, { botId: conversationId, source: "schedule", triggerId: configured.id, label: configured.label, scheduledAt, results: ruled.results, ...(caller ? { caller } : {}), ...(callerApp ? { app: callerApp } : {}) }, now);
@@ -1343,6 +1358,39 @@ const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal",
 /** The device's offset from UTC as a view last said it (a worker's clock may be UTC). */
 const DEVICE_TZ_KEY = "device-tz";
 
+/**
+ * Wake the Stream companions (core/stream/wake.ts): with `payload` (the Stream view, right after its composer posted) for that
+ * one entry; without (the Agent's own host schedule) for every note made since each companion's cursor. Only the Agent itself
+ * may ask: anyone else's call is refused. With the lab off or no companion awake nothing fires, and the schedule takes itself
+ * away. Each firing is `fireBotTrigger` on the companion's own trigger, under the same ctx, so it is the Agent's own firing
+ * (`streamFire`); the replies it captures are written to the Agent's storage, never by the bot.
+ */
+async function streamWake(input: BotTriggerInput, ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fireBotTrigger>> & { companions?: number; replies?: number }> {
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (!(actor?.kind === "app" && actor.appId === AGENT_APP_ID)) throw Object.assign(new Error("Only the Agent wakes its Stream companions."), { code: "forbidden" });
+  let entry: ReturnType<typeof readPayload> = null;
+  if (input.payload !== undefined) {
+    const parsed = parseTriggerPayload(input.payload);
+    entry = parsed.ok ? readPayload(parsed.value) : null;
+    if (!entry) throw invalid("payload must be { noteId, text, createdAt }");
+  }
+  const kv = createWorkerPlatform(ctx).store;
+  const store = new AgentStore(kv);
+  const bots = await allBots(store);
+  const on = streamOn(ctx.settings as Record<string, unknown> | undefined);
+  if (!sweepWanted(on, bots)) {
+    if (!entry) await syncSweepSchedule((op, args) => ctx.cap("schedule", op, args), false).catch(() => undefined);
+    return { fired: false, conversationId: "", reason: on ? "no_companions" : "stream_off" };
+  }
+  const listNotes = async () => {
+    // a background read asks nobody: a read that needs a decision waits for the next sweep
+    const r = await ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action: "notes.list.v1", input: { limit: NOTES_LIST_LIMIT }, waitMs: 0 }).catch(() => undefined);
+    return r?.status === "ok" ? entriesFrom(r.output) : null;
+  };
+  const { fired, ...out } = await wakeCompanions({ kv, bots: async () => bots, listNotes, fire: (i) => fireBotTrigger(i, ctx), ...(ctx.deadlineAt ? { deadlineAt: ctx.deadlineAt } : {}), log: (...a) => ctx.log(...a) }, entry ? { entry } : {});
+  return { ...out, fired: fired > 0, conversationId: "" };
+}
+
 /** The bots on this device, read in full. */
 async function allBots(store: AgentStore): Promise<Conversation[]> {
   const list = (await store.listConversations()).filter((s) => s.bot);
@@ -1362,8 +1410,14 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
   // the bots are read after the host's entries are listed (see syncBotSchedules); with Labs: Wake me later on, the wake-ups
   // the bots set themselves are kept beside their schedules (turned off, they leave the host)
   const wakes = readSettings(ctx.settings).labsWakeLater;
-  const r = await syncBotSchedules(cap, () => allBots(store), offset, Date.now(), wakes ? { extra: async (bots) => desiredWakeSchedules(bots, await readAllWakes(kv, bots), offset) } : {});
-  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, ...(r.failed.length ? { failed: r.failed } : {}) };
+  let bots: Conversation[] = [];
+  const r = await syncBotSchedules(cap, async () => (bots = await allBots(store)), offset, Date.now(), wakes ? { extra: async (list) => desiredWakeSchedules(list, await readAllWakes(kv, list), offset) } : {});
+  // Stream's sweep: one entry of the Agent's own, while the lab is on and a companion is awake (core/stream/wake.ts)
+  const stream = await syncSweepSchedule(cap, sweepWanted(streamOn(ctx.settings as Record<string, unknown> | undefined), bots)).catch((e) => {
+    ctx.log("stream sweep not registered with the host", errMessage(e));
+    return "failed" as const;
+  });
+  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, streamSweep: stream, ...(r.failed.length ? { failed: r.failed } : {}) };
 }
 
 /** The same after a bot's triggers changed in the worker: a host without the scheduler (or a refused grant) only says so. */
@@ -1475,6 +1529,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: bot.botThinking ?? cfg.thinking,
       contextWindow,
@@ -1560,11 +1615,13 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     return { taskId, held: held ? { runId: held.runId, text: held.text, reviewed: { run: held.runId, hash: held.hash } } : null };
   }
   const reviewed = input?.reviewed;
-  if (op === "post" && (typeof input?.text !== "string" || typeof reviewed?.run !== "string" || !reviewed.run.trim()
-    || typeof reviewed.hash !== "string" || !/^[a-f0-9]{64}$/.test(reviewed.hash))) {
-    throw invalid("Read the current held report and provide its reviewed identity with the text.");
+  const hasReview = typeof reviewed?.run === "string" && !!reviewed.run.trim()
+    && typeof reviewed.hash === "string" && /^[a-f0-9]{64}$/.test(reviewed.hash);
+  if ((op === "post" && (typeof input?.text !== "string" || !hasReview))
+    || (op === "decline" && reviewed !== undefined && !hasReview)) {
+    throw invalid("Read the current held report and provide its reviewed identity.");
   }
-  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host);
+  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host, reviewed);
   return { taskId, ...out };
 }
 
@@ -1953,6 +2010,9 @@ export default {
 
   /** Fire one of a bot's triggers (or a webhook / event aimed at it); see `fireBotTrigger`. */
   async "agent.bot.trigger.v1"(input: BotTriggerInput, ctx: WorkerCtx) {
+    // the Agent itself waking its Stream companions (its own schedule, or the Stream view right after a post)
+    // (it names no bot: a firing aimed at one bot with that event name is an ordinary event firing)
+    if (typeof input?.event === "string" && input.event.trim() === STREAM_SWEEP_EVENT && !input.conversationId && !input.botId) return streamWake(input, ctx);
     return fireBotTrigger(input, ctx);
   },
 
@@ -2173,6 +2233,7 @@ export default {
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: conv.botThinking ?? cfg.thinking,
       contextWindow,

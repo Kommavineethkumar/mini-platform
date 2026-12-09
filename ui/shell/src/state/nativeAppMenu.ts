@@ -1,9 +1,9 @@
 // Dynamic native macOS `<App>` menu synchronization and command dispatch (Item 12).
 import { computed } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
-import { api, explain, type ShellApp } from "../api/client";
+import { api, type ShellApp } from "../api/client";
 import type { ViewItem } from "./layout";
-import { appById, closeView, focused, openCore, paletteOpen, paletteSeed, tearOff, toast } from "./store";
+import { appById, closeView, focused, openCore, paletteOpen, paletteSeed, tearOff, failToast, toast } from "./store";
 import { openLauncher } from "./launcher";
 import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
 import { notifyView } from "../frame/appCommand";
@@ -131,7 +131,7 @@ export async function runNativeAppMenuCommand(commandId: string, actions: readon
         toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
       }
     } catch (e) {
-      toast(explain(e), { icon: "warn" });
+      failToast(e);
     }
   }
 }

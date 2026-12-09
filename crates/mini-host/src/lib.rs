@@ -44,6 +44,7 @@ mod logs_api;
 pub mod mcp_client;
 pub mod metrics;
 mod acp_registration;
+mod agent_failure; // why a local agent failed, read from what it says
 mod agent_autoreg; // detected agents and env keys become providers by themselves
 pub mod agent_detect; // coding-agent CLIs installed here and whether they look signed in
 mod acp_registry;
@@ -76,10 +77,13 @@ pub mod sidebar;
 pub mod skills;
 pub mod state;
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
+pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
+pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
 pub mod updates;
+pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
 pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;
@@ -346,6 +350,7 @@ impl HostBuilder {
             moving: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             task_owners: Mutex::new(Default::default()),
+            guest_sessions: Mutex::new(Default::default()),
             acp_sessions: Default::default(),
             shell_token,
             cli_token,
@@ -368,6 +373,13 @@ impl HostBuilder {
         state.acp_sessions.harness().on_change(move |line| {
             if let Some(state) = me.upgrade() {
                 state.emit(mini_contract::Event::new("trust.changed", serde_json::json!({ "line": line })));
+            }
+        });
+        // A harness line ended with its agent's process: an activity row `trust.ended` (TRUST-SPEC.md 6.7).
+        let me = Arc::downgrade(&state);
+        state.acp_sessions.harness().on_ended(move |line| {
+            if let Some(state) = me.upgrade() {
+                crate::trust::harness_ended(&state, line);
             }
         });
         schedule_cap.bind(&state);

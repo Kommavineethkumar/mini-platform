@@ -2,12 +2,18 @@
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
-import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
+import { Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, doorwayLab, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom, useDoorway } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { tally, threads, type Note } from "./feedback";
+import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
+import { frameBoard } from "./boardBots";
+import { frameOf, pinTally, shapeName, threadsAt } from "./review";
+import { useReviewRoundSwitch } from "./useReview";
+import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
+import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
@@ -17,6 +23,14 @@ import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
 import { Layout, handleAt, hitTest, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { applyLinear, boxBounds, invert } from "./transform";
+import { annotateLab, queueKey, target } from "./annotate";
+import { sentKey } from "./agentReplies";
+import { AnnotateLayer } from "./AnnotateLayer";
+import { boardPicture } from "./boardPicture";
+import { COLLAB_LIMITS } from "@mini/types";
+import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
+import { placeSeams, seamShape } from "./seams";
+import { type BoardRef, type Places, type PlaceState, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
@@ -25,6 +39,15 @@ const messagesApi = (): MiniMessages | undefined => { try { return (mini as { me
 const kvApi = (): Kv | undefined => { try { return (mini as { kv?: Kv }).kv; } catch { return undefined; } };
 type Portal = { request<T>(account: string, method: string, path: string, body?: unknown): Promise<T> };
 const portalApi = (): Portal | undefined => { try { return (mini as { portal?: Portal }).portal; } catch { return undefined; } };
+/** Pins as places publish to Mini's sidebar (`shell.sidebar`, which the host checks); absent in an older Mini. */
+type Sidebar = { set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
+const sidebarApi = (): Sidebar | undefined => { try { return (mini as { sidebar?: Sidebar }).sidebar; } catch { return undefined; } };
+const workspaceNow = (): string => { try { return mini.context?.workspace ?? ""; } catch { return ""; } };
+const tell = (text: string) => { try { mini.ui.toast(text); } catch { /* a host without toasts */ } };
+/** The open board as a place: its scope's key, its name, and whose board it is. */
+const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: r.scope.label.project ?? r.scope.label.workspace, kind: r.scope.kind });
+/** Only the scope's own board is a place: a board in another room (a copy on this device) is not pinned or published. */
+const placeBoard = (r: CanvasRoom | null | undefined): r is CanvasRoom => !!r && r.name === CANVAS_ROOM;
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
@@ -49,6 +72,7 @@ const STATUS: Record<string, { kind: "ok" | "warn" | "neutral"; text: string }> 
 const loadChatPanel = () => import("./ChatPanel");
 const loadFeedbackPanel = () => import("./FeedbackPanel");
 const loadWorkshopPanel = () => import("./WorkshopPanel");
+const loadReviewPanel = () => import("./ReviewPanel");
 const panelCache = new WeakMap<() => Promise<unknown>, unknown>();
 const panelInflight = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
 
@@ -78,6 +102,8 @@ const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: M
 const layerName = (s: Shape) => (s.kind === "text" && s.text?.trim() ? `Text: ${(s.text.trim().split("\n")[0] ?? "").slice(0, 40)}` : KIND_NAME[s.kind]);
 
 export function App() {
+  /** A copy board this pane was opened on (Passing paper's Copy, duplicate.ts): a room on this device, or null for the shared board. */
+  const [copyBoard] = useState(() => { try { return copyBoardOf(mini.view.params); } catch { return null; /* not hosted yet */ } });
   const [room, setRoom] = useState<CanvasRoom | null>(null);
   const [error, setError] = useState<string | null>(null);
   const rs = useCollabRoom<Shape, Coords, CanvasRoom>(room);
@@ -92,15 +118,33 @@ export function App() {
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
   const [feedbackOpen, setFeedbackOpenState] = useState(false);
   const [workshopOpen, setWorkshopOpenState] = useState(false);
+  const [reviewOpen, setReviewOpenState] = useState(false);
   // One side panel at a time: the board keeps its width.
-  const only = (which: "chat" | "feedback" | "workshop") => { setChatOpenState(which === "chat"); setFeedbackOpenState(which === "feedback"); setWorkshopOpenState(which === "workshop"); };
+  const only = (which: "chat" | "feedback" | "workshop" | "review") => { setChatOpenState(which === "chat"); setFeedbackOpenState(which === "feedback"); setWorkshopOpenState(which === "workshop"); setReviewOpenState(which === "review"); };
   const setChatOpen = (on: boolean) => (on ? only("chat") : setChatOpenState(false));
   const setFeedbackOpen = (on: boolean) => (on ? only("feedback") : setFeedbackOpenState(false));
   const setWorkshopOpen = (on: boolean) => (on ? only("workshop") : setWorkshopOpenState(false));
+  const setReviewOpen = (on: boolean) => (on ? only("review") : setReviewOpenState(false));
   const [composeRequest, setComposeRequest] = useState(0);
   // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
   useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
+  /** Living seams (labs): what "Go to where it came from" does here (set each render below, once the board helpers exist). */
+  const seamActs = useRef<(params: unknown) => Promise<void>>(async () => {});
+  useEffect(() => mini.on("command", (c) => { if (c.name === "view.params") void seamActs.current((c as { args?: unknown }).args); }), []);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
+  // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
+  const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setAnnotateOn(annotateLab(s))), []);
+  // Doorway (Labs): the Canvas's own `labsDoorway` setting, followed live. On, teammates arrive and leave with motion,
+  // their pointers fly out of their chips and glide between updates; off, the stack and pointers are as before.
+  const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setDoorwayOn(doorwayLab(s))), []);
+  const door = useDoorway(rs.peers);
+  const chipAnchors = useRef(new Map<string, HTMLElement>());
+  const [commenting, setCommenting] = useState(false);
+  const [composeFor, setComposeFor] = useState<ShapeId | null>(null);
+  // Switched off, view only, or another board: nothing stays open for a shape that is not there to comment on.
+  useEffect(() => { setCommenting(false); setComposeFor(null); }, [annotateOn, room, rs.readOnly]);
 
   const roomRef = useRef<CanvasRoom | null>(null);
   /** The shapes and where they are on the canvas. Outside Preact state: pointer moves read it at 60 fps. */
@@ -120,6 +164,9 @@ export function App() {
   /** The text shape just made with the text tool: left empty, it goes again without an undo step of its own. */
   const fresh = useRef<ShapeId | null>(null);
   const spaceDown = useRef(false);
+  /** Comments to the Agent (Labs): `allowed` while the switch is on and I can edit; `picking` while a click on a shape opens the composer instead of selecting or dragging it. */
+  const annotating = useRef({ allowed: false, picking: false });
+  const annotPinsRef = useRef<HTMLDivElement>(null);
   const openGen = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -138,13 +185,17 @@ export function App() {
   const [messages] = useState(messagesApi);
   const chat = useCanvasChat(team ? messages : undefined, room?.scope, CANVAS_ROOM, rs.peers, rs.status === "live");
   const [collab] = useState(collabApi);
-  const feedback = useFeedbackRoom(collab, room);
+  // A copy board has no comments or versions of its own: the shared board's would point at its shapes, not the copy's.
+  const feedback = useFeedbackRoom(collab, copyBoard ? null : room);
   const fs = useCollabRoom<Note, never>(feedback.room);
   const views = useMemo(
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
     [fs.entries, rs.entries],
   );
-  const pins = useMemo(() => tally(views), [views]);
+  // Review round (Labs, off by default): with the switch off, none of it renders and markers stay on frames.
+  const reviewOn = useReviewRoundSwitch(mini);
+  const shapeExists = (id: ShapeId) => store.current.doc.has(id);
+  const pins = useMemo(() => (reviewOn ? pinTally(views, shapeExists) : tally(views)), [views, reviewOn]);
   const openThreads = useMemo(() => views.reduce((n, v) => n + (v.value.resolved && !v.pending ? 0 : 1), 0), [views]);
   const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
   const workshop = useWorkshopRoom(collab, room);
@@ -158,7 +209,56 @@ export function App() {
     ? `canvas-chat-draft:v1:${JSON.stringify([room.scope.key, chat.me, chat.conversation.id])}` : undefined;
   const draftWorkspace = mini.context?.workspace;
   const feedbackMod = useLazyPanel(loadFeedbackPanel, feedbackOpen && !!room);
+  // Tag a bot on the board (Labs, off by default): with the switch off this is inert.
+  const tagBotsSwitch = useTagBotsSwitch(mini);
+  const frameNameRef = useRef<(id: ShapeId) => string>(() => "a frame");
+  const tagBots = useBoardBots({
+    on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id),
+    board: (frame, pinned) => frameBoard(store.current, frame, pinned),
+  });
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
+  const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
+  // Review round's next version: the board's lineage of versions, and the one draft this device is waiting on or holding.
+  const versions = useVersionsRoom(collab, copyBoard ? null : room, reviewOn);
+  const vs = useCollabRoom<Version, never>(versions.room);
+  const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
+  const nextVersion = useNextVersion((action, input) => mini.call(action, input));
+  const [placing, setPlacing] = useState(false);
+  // Pins as places (place.ts): the boards pinned in this workspace, for the toolbar's Pin button.
+  const [pinnedKeys, setPinnedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
+  const placeTurn = useRef<Promise<unknown>>(Promise.resolve());
+  /** Only the newest sidebar publish is sent. */
+  const publishSeq = useRef(0);
+  /** The places last published, and how each pinned board stood then (to publish again only when the open board's changes). */
+  const placesRef = useRef<Places | null>(null);
+  const placeStates = useRef<ReadonlyMap<string, PlaceState>>(new Map());
+  const placeActs = useRef<{
+    refreshPlaces: () => Promise<unknown>; openPlace: (id: string) => Promise<boolean>; placeAction: (id: string, action: string) => Promise<unknown>;
+    publishPlaces: (p: Places) => Promise<void>; stateOf: (key: string, spot: unknown) => PlaceState;
+  } | null>(null);
+
+  // Passing paper's Copy (duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of this
+  // board; the copy is a new board on this device that nobody else sees. Only on their second press after Undo does the shell ask
+  // to delete it, and it is emptied only while every shape is as it was copied. The board on screen is only read.
+  const dupDeps = useRef<DuplicateDeps | null>(null);
+  dupDeps.current = {
+    refusal: () => { const r = roomRef.current; return !r || r.status === "loading" ? "The board is still opening." : r.status === "closed" ? "The board is closed." : null; },
+    source: () => { const r = roomRef.current; return r ? { doc: readRoom(r).doc, label: copyBoard ? "the copy" : r.scope.label.project ?? r.scope.label.workspace } : null; },
+    open: async (name) => {
+      const c = collabApi();
+      if (!c) throw new Error("This version of Mini cannot make a copy of the board.");
+      return c.room<Shape, Coords>(name, { validate: validShape, scope: "personal" });
+    },
+  };
+  const dupActs = useMemo(() => makeCanvasDuplicate(() => dupDeps.current as DuplicateDeps), []);
+  useEffect(() => {
+    // Optional: an older SDK, or a test double, may have no `duplicate`.
+    const dup = (mini as { duplicate?: typeof mini.duplicate }).duplicate;
+    const offDup = dup?.handle((req) => dupActs.duplicate(req)) ?? (() => {});
+    const offDiscard = dup?.onDiscard((req) => dupActs.discard(req)) ?? (() => {});
+    return () => { offDup(); offDiscard(); };
+  }, [dupActs]);
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
@@ -187,14 +287,15 @@ export function App() {
   /** Comment markers sit on their frame's top-right corner as drawn, so they follow a drag or resize as it happens. */
   const pinsRef = useRef<HTMLDivElement>(null);
   const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
-    const box = pinsRef.current;
-    if (!box) return;
     const layout = store.current, v = vpRef.current;
-    for (const el of Array.from(box.children) as HTMLElement[]) {
-      const id = el.dataset.frame as ShapeId, p = placed.get(id);
-      const b = p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id);
-      el.style.visibility = b ? "" : "hidden";
-      if (b) el.style.transform = `translate(${(b.x + b.w - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
+    // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
+    for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
+      for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
+        const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
+        const b = p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id);
+        el.style.visibility = b ? "" : "hidden";
+        if (b) el.style.transform = `translate(${(b.x + (right ? b.w : 0) - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
+      }
     }
   };
   const paint = () => {
@@ -421,6 +522,8 @@ export function App() {
     canvasRect.current = canvasEl.getBoundingClientRect();
     const screen = local(e), at = toWorld(screen), z = vpRef.current.zoom;
     const layout = store.current, sel = selRef.current;
+    // Comments to the Agent: no selecting or dragging; no mousedown either, so the canvas does not take focus back from the composer.
+    if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
     const only = sel.length === 1 ? sel[0] : undefined;
     const one = only === undefined ? undefined : layout.bounds(only);
     const handle = one && !readOnly ? handleAt(one, at.x, at.y, 6 / z) : null;
@@ -445,8 +548,8 @@ export function App() {
   };
 
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null, a = acts.current;
@@ -468,6 +571,8 @@ export function App() {
       if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length) { e.preventDefault(); a.removeSelection(); return; }
       if (e.key === "]") { a.reorderSelection("front"); return; }
       if (e.key === "[") { a.reorderSelection("back"); return; }
+      // Comments to the Agent (Labs): C opens the composer for the one selected shape.
+      if (k === "c" && annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); return; }
       const found = TOOLS.find((x) => x.key === k);
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };
@@ -487,10 +592,12 @@ export function App() {
       roomRef.current?.close();
       setRoom(null);
       try {
-        const r = await c.room<Shape, Coords>(CANVAS_ROOM, { validate: validShape });
+        // A copy board is the person's own room on this device, whatever scope the pane is in.
+        const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, copyBoard ? { validate: validShape, scope: "personal" } : { validate: validShape });
         if (gen !== openGen.current) { r.close(); return; }
         roomRef.current = r;
-        opened = { key: r.scope.key, person: r.scope.self?.id, role: r.scope.role };
+        const s0 = copyBoard ? c.scope() : r.scope;
+        opened = { key: s0.key, person: s0.self?.id, role: s0.role };
         // Before reading: the conversion shows at once, and nothing listens yet to hear it.
         convert(r);
         store.current = new Layout(reread(r));
@@ -499,7 +606,7 @@ export function App() {
         selRef.current = []; setSelectionState([]); setEditing(null);
         setError(null);
         setRoom(r);
-        try { mini.ui.setTitle("Canvas", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
+        try { mini.ui.setTitle("Canvas", copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         invalidate();
       } catch (e) { if (gen === openGen.current) setError(explain(e)); }
     };
@@ -553,6 +660,31 @@ export function App() {
     return () => { for (const off of offs) off(); };
   }, [room]);
 
+  // Pinned boards in Mini's sidebar (Pins as places): a press shows the board, the menu goes back to the spot, keeps or forgets one, or unpins.
+  useEffect(() => {
+    const sb = sidebarApi();
+    if (!sb) return;
+    const offs = [
+      sb.on("activate", async ({ id }) => ({ opened: (await placeActs.current?.openPlace(id)) ?? false })),
+      sb.on("action", ({ id, action }) => placeActs.current?.placeAction(id, action ?? "") ?? { done: false }),
+    ];
+    return () => { for (const off of offs) off(); };
+  }, []);
+  // A board opened (or another one): read which boards are pinned here and publish them.
+  useEffect(() => { if (placeBoard(room)) void placeActs.current?.refreshPlaces(); }, [room]);
+  // The open pinned board changed: publish again only when its kept spot came or went (a teammate deleted what it was on).
+  useEffect(() => {
+    const key = placeBoard(room) ? room.scope.key : undefined;
+    if (!key || !placesRef.current?.pins.some((p) => p.key === key && p.spot)) return;
+    const t = setTimeout(() => {
+      const acts = placeActs.current, places = placesRef.current;
+      const pin = places?.pins.find((p) => p.key === key);
+      if (!acts || !places || !pin) return;
+      if (acts.stateOf(key, pin.spot) !== placeStates.current.get(key)) void acts.publishPlaces(places);
+    }, 500);
+    return () => clearTimeout(t);
+  }, [rs.entries, room]);
+
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -590,14 +722,230 @@ export function App() {
   const frameNo = new Map<ShapeId, number>();
   for (const id of order) if (store.current.doc.get(id)?.kind === "frame") frameNo.set(id, frameNo.size + 1);
   const frameName = (id: ShapeId) => (frameNo.has(id) ? `Frame ${frameNo.get(id)}` : "a removed frame");
+  frameNameRef.current = frameName;
   const onlySelected = selection.length === 1 ? selection[0] : undefined;
   const focus = onlySelected !== undefined && frameNo.has(onlySelected) ? onlySelected : null;
   const canComment = !!feedback.room && !fs.readOnly;
   const commentOnFrame = () => { setFeedbackOpen(true); setComposeRequest((n) => n + 1); };
+  const canAnnotate = annotateOn && !readOnly;
+  annotating.current = { allowed: canAnnotate, picking: canAnnotate && commenting };
+  const describeShape = (id: ShapeId) => {
+    const s = store.current.doc.get(id), b = store.current.bounds(id);
+    if (!s || !b) return null;
+    const holder = frameOf(store.current.doc, store.current.tree, id);
+    return target(id, s, b, s.kind === "frame" ? frameName(id) : undefined, holder && holder !== id ? frameName(holder) : undefined);
+  };
+  /** Comments to the Agent: the board around the commented shapes, drawn for the Agent with each one outlined and numbered. */
+  const pictureOf = (marks: readonly { n: number; shape: ShapeId }[]) => {
+    const stage = stageRef.current, pal = palette.current ?? (stage ? readPalette(stage) : null);
+    return pal ? boardPicture(store.current, pal, marks) : null;
+  };
+  const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
+  const annotateSentKey = room ? sentKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
+  const pinName = (id: ShapeId) => (frameNo.has(id) ? frameName(id) : shapeName(store.current.doc.get(id)));
+  const reviewFrame = onlySelected !== undefined ? frameOf(store.current.doc, store.current.tree, onlySelected) : null;
+  /** Select a frame and bring it into view: where a version lives on the board. */
+  const showFrame = (id: ShapeId) => {
+    const b = store.current.bounds(id), s = stageRef.current;
+    if (!b) return;
+    setSelection([id]);
+    const w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
+    if (!w || !h) return;
+    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, b.w), (h - 80) / Math.max(1, b.h), vpRef.current.zoom)));
+    setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
+  };
+  // ------------------------------------------------------------------ pins as places (place.ts)
+  // A pinned board is a sidebar row with the place actions; its spot (view, zoom, selection) stays in Canvas's own storage
+  // on this device and is written only here, on the person's press. Going back sets the view and the selection, never an
+  // entry, so it never edits the board. No action reads or writes the spot, and nothing of it goes into the entry.
+  const inTurn = <T,>(fn: () => Promise<T>): Promise<T> => { const run = placeTurn.current.then(fn, fn); placeTurn.current = run.catch(() => {}); return run; };
+  const stageSize = () => ({ w: stageRef.current?.clientWidth ?? 0, h: stageRef.current?.clientHeight ?? 0 });
+  const boundsNow = (id: string) => store.current.bounds(id as ShapeId);
+  /** Zoom to fit, by another name (a bare `fit()` call reads to the linter as a focused test). */
+  const fitBoard = fit;
+  /** The open board, once it has loaded (a press from the sidebar can come while Canvas is still opening). */
+  const boardReady = async (): Promise<CanvasRoom | null> => {
+    for (let i = 0; i < 100; i++) {
+      const r = roomRef.current;
+      if (r && r.status !== "loading" && r.status !== "closed") return r;
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    return null;
+  };
+  /** How each pinned board stands: the open one is read from the board as it is now, the others say nothing new. */
+  const stateOf = (key: string, spot: unknown): PlaceState => {
+    const r = roomRef.current;
+    return placeStateOf(spot, placeBoard(r) && r.scope.key === key && r.status !== "loading" ? boundsNow : null);
+  };
+  /** Publish every pinned board to Mini's sidebar. Never fails: the sidebar is a view. */
+  const publishPlaces = async (places: Places) => {
+    const mine = ++publishSeq.current, sb = sidebarApi();
+    placesRef.current = places;
+    const states = new Map(places.pins.map((p) => [p.key, stateOf(p.key, p.spot)] as const));
+    placeStates.current = states;
+    if (!sb) return;
+    try { if (mine === publishSeq.current) await sb.set(sidebarEntries(places, (p) => states.get(p.key) ?? null)); } catch { /* the next change publishes again */ }
+  };
+  /** Read this workspace's places, show whether the open board is pinned, and publish them (only once something was ever pinned here). */
+  const refreshPlaces = () => {
+    const ws = workspaceNow(), kv = kvApi();
+    if (!kv || !ws) return Promise.resolve();
+    return inTurn(async () => {
+      let r: Awaited<ReturnType<typeof loadPlaces>>;
+      try { r = await loadPlaces(kv, ws); } catch { return; }
+      if (workspaceNow() !== ws) return;
+      setPinnedKeys(new Set(r.places.pins.map((p) => p.key)));
+      if (r.stored) await publishPlaces(r.places);
+    });
+  };
+  /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. */
+  const changePlaces = (change: (p: Places) => Places) => {
+    const ws = workspaceNow(), kv = kvApi();
+    return inTurn(async () => {
+      if (!kv || !ws) throw new Error("Canvas can't keep places here.");
+      const { places } = await loadPlaces(kv, ws);
+      if (workspaceNow() !== ws) throw new Error("The workspace changed. Try again.");
+      const next = change(places);
+      await savePlaces(kv, ws, next);
+      setPinnedKeys(new Set(next.pins.map((p) => p.key)));
+      await publishPlaces(next);
+      return next;
+    });
+  };
+  /** Where the person is on the open board now. */
+  const spotHere = () => spotAt(vpRef.current, stageSize(), selRef.current, store.current.doc.keys(), boundsNow);
+  /** The toolbar's Pin button: pinning keeps where the person is on the board, quietly, before the sidebar row is published. */
+  const togglePin = async () => {
+    const r = roomRef.current;
+    if (!placeBoard(r)) return;
+    const board = boardOf(r);
+    if (!pinnable(board.key)) { setToast("This board can't be pinned: its name is too long for the sidebar."); return; }
+    const was = pinnedKeys.has(board.key);
+    const spot = was ? null : spotHere();
+    try {
+      await changePlaces((p) => (was ? withoutPin(p, board.key) : withPin(p, board, spot)));
+      tell(was ? `Unpinned ${board.title}` : `Pinned ${board.title} to the sidebar`);
+    } catch (e) { setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`); }
+  };
+  /** A pinned board that is not the one open here: Canvas shows the board of where you are, and never switches by itself. */
+  const elsewhere = (id: string) => {
+    const title = placesRef.current?.pins.find((p) => p.key === id)?.title ?? "That board";
+    tell(`${title} is not the board open here. Open Canvas there to go back to it.`);
+  };
+  /** `sidebar.activate` on a pinned board: it is the board open here, or nothing opens. */
+  const openPlace = async (id: string): Promise<boolean> => {
+    const r = await boardReady();
+    if (!placeBoard(r)) return false;
+    if (r.scope.key !== id) { elsewhere(id); return false; }
+    return true;
+  };
+  /** The place actions on a pinned board's row (CONTRACT § 3.4), each the person's press in the sidebar. */
+  const placeAction = async (id: string, action: string): Promise<unknown> => {
+    if (action === "place") {
+      const r = await boardReady();
+      if (!placeBoard(r)) return { done: false };
+      if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
+      const ws = workspaceNow(), kv = kvApi();
+      let spot: unknown;
+      try { spot = kv && ws ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.key === id)?.spot : undefined; } catch { spot = undefined; }
+      // A drag, resize or marquee under way is the person's: going back waits for it rather than cut it short (text being
+      // typed is left to finish as their own edit when the canvas takes focus).
+      if (roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
+      if (!spot) return { done: true, found: "none" };
+      const at = resolveSpot(spot as Parameters<typeof resolveSpot>[0], stageSize(), boundsNow);
+      setSelection(at.sel as ShapeId[]);
+      if (at.vp) setViewport(at.vp, true); else fitBoard();
+      canvasRef.current?.focus();
+      const note = spotNote(at);
+      if (note) tell(note);
+      if (at.found === "moved") void refreshPlaces();
+      return { done: true, found: at.found };
+    }
+    if (action === "spot") {
+      const r = roomRef.current;
+      if (!placeBoard(r) || r.scope.key !== id || r.status === "loading") throw new Error("Open this board first, then remember a spot on it.");
+      if (!pinnedKeys.has(id)) throw new Error("Pin this board first: a pin is a place.");
+      const spot = spotHere(), board = boardOf(r);
+      await changePlaces((p) => (p.pins.some((x) => x.key === id) ? withPin(p, board, spot) : p));
+      tell(spot.sel.length ? `Mini will bring you back to this selection on ${board.title}` : `Mini will bring you back here on ${board.title}`);
+      return { done: true };
+    }
+    if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }
+    if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
+    return { done: false };
+  };
+  placeActs.current = { refreshPlaces, openPlace, placeAction, publishPlaces, stateOf };
+
+  // ------------------------------------------------------------------ living seams (seams.ts, labs)
+  // A copy or drag from the words of a shape being edited, or with the board in focus and a shape selected, names that shape
+  // (and the copy board, if this is one), ids only. "Go to where it came from" hands it back: the shape is selected and
+  // brought into view at the zoom the person has. Presence only, never an entry, so it never edits the board; it never
+  // switches boards, and a drag or resize under way is left alone.
+  useEffect(() => placeSeams(() => {
+    const m = mode.current;
+    if (m.kind === "editingText") return { board: copyBoard, shape: m.id };
+    const stage = stageRef.current, focused = document.activeElement;
+    const first = selRef.current[0];
+    return first && stage && focused && stage.contains(focused) ? { board: copyBoard, shape: first } : null;
+  }), [copyBoard]);
+  seamActs.current = async (params: unknown) => {
+    const want = seamShape(params, copyBoard);
+    if (!want) return;
+    if (want === "elsewhere") { tell("That came from another board, not the one open here."); return; }
+    const r = await boardReady();
+    if (!r || roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return;
+    const b = store.current.doc.has(want) ? boundsNow(want) : null;
+    if (!b) { tell("That shape is no longer on the board."); return; }
+    const { w, h } = stageSize(), zoom = vpRef.current.zoom;
+    setSelection([want]);
+    setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
+    canvasRef.current?.focus();
+  };
+
+  const draftNextVersion = (frame: ShapeId) => {
+    const brief = versionBrief(store.current.doc, store.current.tree, frame, views);
+    if (!brief) { setToast("This frame has no open comments for Mini to answer."); return; }
+    nextVersion.start(brief, () => store.current.doc);
+  };
+  const placeNextVersion = async () => {
+    const d = nextVersion.draft;
+    if (d?.status !== "ready" || placing) return;
+    setPlacing(true);
+    const { doc, tree } = store.current;
+    const r = await placeVersion({
+      doc, tree, proposal: d.proposal, me, now: Date.now(), round: roundOf(made, d.frame), count: doc.size,
+      nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId, commit: (ops) => commit(ops),
+      versions: versions.room, feedback: feedback.room,
+    });
+    setPlacing(false);
+    if ("frame" in r) { nextVersion.discard(); showFrame(r.frame); }
+    if (r.problem) setToast(r.problem);
+  };
+  const nextVersionPanel = (frame: ShapeId) => {
+    if (!reviewMod) return null;
+    const { doc, tree } = store.current;
+    const here = nextVersion.draft?.frame === frame ? nextVersion.draft : null;
+    const other = nextVersion.draft && !here && nextVersion.draft.status !== "problem";
+    const prior = made.get(frame);
+    const ready = here?.status === "ready" ? here.proposal : null;
+    const text = new Map(views.map((v) => [v.id, v.value.text]));
+    return (
+      <reviewMod.NextVersion frame={frame} label={frameLabel(doc.get(frame))} open={roundComments(views, frame).length}
+        chain={lineage(made, frame).map((id) => ({ id, label: frameLabel(doc.get(id)), exists: doc.get(id)?.kind === "frame" }))}
+        draft={here} busyElsewhere={!!other}
+        blocked={readOnly ? "Your access to this canvas is view only, so Mini cannot add a version to it." : !feedback.room || fs.readOnly ? "Comments are not open on this board yet." : null}
+        compare={ready ? compareProposal(doc, tree, ready) : prior ? compareVersion(doc, tree, prior) : null}
+        answers={ready ? ready.answers.map((a) => ({ comment: text.get(a.thread) ?? "", done: a.done, note: a.note })) : []}
+        placing={placing} onDraft={() => draftNextVersion(frame)} onPlace={() => void placeNextVersion()} onDiscard={nextVersion.discard} onShow={showFrame} />
+    );
+  };
+  const pinnedNow = placeBoard(room) && pinnedKeys.has(room.scope.key);
   return (
-    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined}>
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: t.label }))} value={tool} onChange={(t) => setTool(t)} />}
+        {canAnnotate && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed={commenting}
+          onClick={() => { setCommenting(!commenting); setComposeFor(null); }} />}
         <span class="group">
           <IconButton icon="trash" label="Delete" disabled={!hasSel} onClick={removeSelection} />
           <IconButton icon="up" label="Bring to front" disabled={!hasSel} onClick={() => reorderSelection("front")} />
@@ -610,6 +958,7 @@ export function App() {
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
           <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
           <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
+          {placeBoard(room) && kv && <IconButton icon="pin" label="Pin this board" title={pinnedNow ? "Unpin this board" : "Pin this board to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
         </span>
         <span class="group">
           {canComment && <Button size="sm" kind="ghost" icon="note" disabled={!focus} label={focus ? `Comment on ${frameName(focus)}` : "Comment on frame: select one frame first"} onClick={commentOnFrame}>Comment</Button>}
@@ -617,6 +966,9 @@ export function App() {
             <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={() => setFeedbackOpen(!feedbackOpen)}>
               Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
             </Button>
+          )}
+          {reviewOn && room && (
+            <Button size="sm" kind="ghost" icon="edit" pressed={reviewOpen} label="Inspect: edit the selected shape and comment on it" onClick={() => setReviewOpen(!reviewOpen)}>Inspect</Button>
           )}
           {team && (
             <Button size="sm" kind="ghost" icon="list" pressed={workshopOpen} label="Workshop" onClick={() => setWorkshopOpen(!workshopOpen)}>Workshop</Button>
@@ -629,8 +981,9 @@ export function App() {
         </span>
         <span class="grow" />
         {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
-        {team && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
-        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} />}
+        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
+        {team && !doorwayOn && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
+        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
       </header>
       <ErrorNote error={error} />
       {cap.state !== "ok" && (
@@ -643,7 +996,12 @@ export function App() {
           <canvas ref={canvasRef} tabIndex={0} role="img" aria-label={`Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => dispatch({ type: "up" })} onPointerCancel={() => dispatch({ type: "cancel" })}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
-          {rs.peers.map((p) => {
+          {doorwayOn ? door.items.map((it) => {
+            const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
+            return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
+              ? <DoorCursor key={it.key} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} leaving={it.phase === "leaving"} from={() => chipAnchors.current.get(it.key)} />
+              : null;
+          }) : rs.peers.map((p) => {
             const cx = p.cursor?.x, cy = p.cursor?.y;
             return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
               ? <PeerCursor key={p.session ?? p.id} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} />
@@ -652,12 +1010,17 @@ export function App() {
           <div ref={pinsRef} class="fb-pins">
             {[...pins].map(([id, t]) => (
               <button key={id} type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} aria-pressed={feedbackOpen && focus === id}
-                aria-label={`${frameName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
-                onClick={() => { setSelection([id]); setFeedbackOpen(true); }}>
+                aria-label={`${pinName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
+                onClick={() => { setSelection([id]); if (reviewOn && !frameNo.has(id)) setReviewOpen(true); else setFeedbackOpen(true); }}>
                 {t.open || t.total}
               </button>
             ))}
           </div>
+          {canAnnotate && annotateKey && (
+            <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey, ...(annotateSentKey ? { sent: annotateSentKey } : {}) } : undefined}
+              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
+              stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
+          )}
           {editing && editShape && (
             <textarea class="text-edit" aria-label="Text" value={draft} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
               style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
@@ -689,7 +1052,18 @@ export function App() {
           <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
-            composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)} />
+            composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)}
+            {...(tagBots.on ? { tagBots } : {})}
+            {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
+        )}
+        {reviewOpen && reviewOn && room && reviewMod && (
+          <reviewMod.ReviewPanel doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
+            frame={reviewFrame} frameName={frameName} me={me}
+            threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
+            comments={{ room: feedback.room, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries }}
+            onOpenComments={(f) => { setSelection([f]); setFeedbackOpen(true); }} onClose={() => setReviewOpen(false)}>
+            {reviewFrame && nextVersionPanel(reviewFrame)}
+          </reviewMod.ReviewPanel>
         )}
         {workshopOpen && team && workshopMod && (
           <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}

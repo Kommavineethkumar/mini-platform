@@ -20,6 +20,12 @@ export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
 /** Where stained text came from and where it would go (`detail.stain`, TRUST-HOST.md Part 2). */
 export interface CardStain { from: string[]; to?: string }
 
+/**
+ * A guest's card (TRUST-HOST.md Part 5, `card.guest`): the external agent entering a pane over MCP, the pane, the rule an Always
+ * makes there (`{appprefix}.*` for that agent only), and the MCP session the call came in.
+ */
+export interface CardGuest { agentId: string; pane: string; pattern: string; verb: "read" | "edit"; session?: string; sessionStartedAt?: number }
+
 export interface CardCell { text: string; sub?: string; source: "mini" | "agent"; unknown?: boolean }
 export interface UndoCell extends CardCell { state: UndoState; until?: number }
 export type OfferId = "once" | "task" | "always" | "deny";
@@ -55,7 +61,17 @@ export interface ApprovalCard {
    * host does not need to send it on the card.
    */
   stain?: CardStain;
+  /** A guest's card: the pane an Always would cover and the MCP session (TRUST-HOST.md Part 5). */
+  guest?: CardGuest;
+  /** Agent IDs (Labs): who an MCP tool call signs in to its `wag` server as. Information only; it never changes the offers. */
+  agentId?: CardAgentId;
 }
+
+/**
+ * Agent IDs on the card (Labs `labs.agentids`): "Signs in to tickets with its own agent ID (agent/dev.mini.agent)". `outside`:
+ * the agent works outside the server's workspace fence, so it gets no ID there.
+ */
+export interface CardAgentId { text: string; server: string; agent: string; subject?: string; workspaces?: string[]; outside?: boolean }
 
 // ---------------------------------------------------------------- risk (spec 5.3)
 
@@ -429,7 +445,10 @@ export function hostCard(r: Pick<ApprovalRequest, "detail">): ApprovalCard | und
   const offers = c.offers.filter((o): o is Offer => isRecord(o) && OFFER_IDS.includes(o.id as OfferId) && typeof o.label === "string"
     && DECISIONS_OF[o.id as OfferId].includes(o.decision as Decision));
   const flags = Array.isArray(c.flags) ? c.flags.filter((f): f is CardFlag => typeof f === "string") : [];
-  return { ...(c as unknown as ApprovalCard), offers, flags }; // the shape was checked field by field above
+  const { agentId, ...rest } = c;
+  const id = isRecord(agentId) && typeof agentId.text === "string" && typeof agentId.server === "string" && typeof agentId.agent === "string"
+    ? { agentId: agentId as unknown as CardAgentId } : {};
+  return { ...(rest as unknown as ApprovalCard), offers, flags, ...id }; // the shape was checked field by field above
 }
 
 /**
@@ -506,6 +525,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
   let boundIsSite = false;
   let preview: ApprovalCard["preview"];
   let narrow = false; // an unknown cell that limits offers to once
+  let guest: CardGuest | undefined;
   // The host names the place a task yes binds to (detail.bind); without it, a T· cell offers no task yes.
   const bind = bindFor(kind, bindOf(r), s);
   if (bind) { bound = bind.value; boundIsSite = bind.kind === "site"; }
@@ -599,6 +619,13 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       const place = s.where && s.where !== "*" ? s.where : undefined;
       where = cell(place ? `${App} · ${place}` : App, undefined, place ? {} : { unknown: true }, 60);
       undo = undoCell("undoable", "Closes when the task ends", "Revoke any time");
+      const who = whoOf(r);
+      const prefix = r.action?.split(".")[0];
+      if (who.kind === "external" && prefix) {
+        const verb = wordsOf(r.action ?? "").slice(1).some((w) => W_READ.has(w)) ? "read" : "edit";
+        what = cell(`Let ${who.name} ${verb} in ${App}`, r.summary || undefined);
+        guest = guestOf(r, App, `${prefix}.*`, verb);
+      }
       break;
     }
     case "credential": {
@@ -611,8 +638,8 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     }
     case "connect": {
       what = cell(`Connect ${whoOf(r).name} as a guest`);
-      where = cell("Mini · through MCP");
-      undo = undoCell("undoable", "Disconnect any time");
+      where = cell("Mini · lists apps only until you allow each pane", undefined, {}, 60);
+      undo = undoCell("undoable", "Revoke any time");
       break;
     }
     default: break;
@@ -629,7 +656,34 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     ...(blocked ? { blocked } : {}),
     flags, routedTo: r.routedTo, expiresAt: r.expiresAt,
     ...(r.via ? { via: r.via } : {}),
+    ...(guest ? { guest } : {}),
   };
+}
+
+/** A guest card's pane and session, for a card the host did not build (the host's `card.guest` has the same shape). */
+function guestOf(r: ApprovalRequest, pane: string, pattern: string, verb: CardGuest["verb"]): CardGuest | undefined {
+  const a = r.actor as ApprovalRequest["actor"] | undefined;
+  if (a?.kind !== "external" || r.via !== "mcp") return undefined;
+  const d = isRecord(r.detail) ? r.detail : {};
+  const started = typeof d.sessionStartedAt === "number" ? d.sessionStartedAt : undefined;
+  return { agentId: a.agentId, pane, pattern, verb, ...(r.task ? { session: r.task } : {}), ...(started !== undefined ? { sessionStartedAt: started } : {}) };
+}
+
+/** The line under a guest's buttons: "{agent} is waiting" (spec 5.6, "External agent enters a pane"). */
+export const guestWaiting = (c: Pick<ApprovalCard, "who">): string | undefined => (c.who.kind === "external" ? `${c.who.name} is waiting` : undefined);
+
+/** The time left before a request lapses, as the guest's waiting line says it: "4:05 left", "1 h 12 min left", "Ended". */
+export function waitLeft(expiresAt: number, now: number): string {
+  const s = Math.floor((expiresAt - now) / 1000);
+  if (s <= 0) return "Ended";
+  if (s >= 3600) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min left`;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
+}
+
+/** The words of the Guest badge: "Guest · {agent} · via MCP" (the channel only when the call came over one). */
+export function guestBadge(c: Pick<ApprovalCard, "who" | "via">): string | undefined {
+  if (c.who.kind !== "external") return undefined;
+  return `Guest · ${c.who.name}${c.via === "mcp" ? " · via MCP" : c.via === "cli" ? " · via CLI" : ""}`;
 }
 
 /**
@@ -722,7 +776,8 @@ export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean
 
 /** The reasons the host gives when it refuses a decision on a request (`invalid_input`, `detail.reason`). */
 export type DecideRefusalReason =
-  | "blocked" | "stained" | "lasting_needs_ledger" | "task_yes_not_offered" | "task_yes_needs_place" | "no_place_to_bind" | "where_not_a_parent";
+  | "blocked" | "stained" | "lasting_needs_ledger" | "task_yes_not_offered" | "task_yes_needs_place" | "no_place_to_bind" | "where_not_a_parent"
+  | "once_only_here" | "needs_full_card";
 
 /** A refused decision: what to say on the card, and the offers still left (Don't allow always among them). */
 export interface DecideRefusal { reason: DecideRefusalReason; text: string; keep: readonly OfferId[] }
@@ -738,6 +793,11 @@ const DECIDE_REFUSALS: Record<DecideRefusalReason, Omit<DecideRefusal, "reason">
   task_yes_needs_place: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
   no_place_to_bind: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
   where_not_a_parent: { text: "The place must be where this goes, or a folder or site that holds it. Pick another place.", keep: ALL_OFFERS },
+  // A surface outside the main window (menu bar, island, phone, Dashboard) asked for a task or lasting yes (spec 5.11, safety
+  // rule 7). The host's own words (dispatch.rs `check_surface`).
+  once_only_here: { text: "From here this can be allowed once or not at all. A longer yes is made in Mini's main window.", keep: ["deny", "once"] },
+  // The Dashboard shows a title only, so it may not allow at medium or high risk.
+  needs_full_card: { text: "Open this in Mini to see what it does before you allow it.", keep: ["deny"] },
 };
 
 /**
@@ -798,6 +858,10 @@ function objectOf(action: string): string {
 /** One sentence for a line, the same words on the scope sheet and in the ledger (spec 6.2 `sentenceFor`). */
 export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; kind: ActionKind; action: string; whereLabel: string }): string {
   const lead = l.decision === "allow" ? "Let" : l.decision === "ask" ? "Ask before" : "Never let";
+  // A guest's connection, and a guest's pane scope (TRUST-HOST.md Part 5): "Let Claude Code edit in Notes".
+  if (l.kind === "connect" && l.action === "connect" && l.decision === "allow") return `Let ${l.who} connect as a guest`;
+  const pane = /^([a-z0-9_-]+)\.\*$/i.exec(l.action);
+  if (l.kind === "guest" && pane && l.decision === "allow") return `Let ${l.who} edit in ${pane[1].charAt(0).toUpperCase()}${pane[1].slice(1)}`;
   const obj = objectOf(l.action);
   const verb = l.kind === "other" || obj.startsWith("anything") ? (obj.startsWith("anything") ? `do ${obj}` : `use ${obj}`) : `${VERB[l.kind]} (${obj})`;
   // "Anywhere" is said by the place chip beside the sentence; the sentence names a place only when there is one.

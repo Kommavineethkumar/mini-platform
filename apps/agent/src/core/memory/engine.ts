@@ -20,8 +20,10 @@ import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./file
 import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
+import { usableNote } from "./notebook";
 import { findReplaced, relate } from "./slots";
 import { inRoom, roomTag, sameRoom } from "./rooms";
+import { stopFor, stopOf, wordMatch, type CustomsStop } from "./customs";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
 import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
@@ -294,6 +296,15 @@ export class MemoryEngine {
     return this.visible(i, ctx) && inRoom(i, ctx.room);
   }
 
+  /**
+   * Notebook (labs): may the agent read this note? A line the person struck out never; with the lab on (`cfg.hold`), a
+   * line waiting for them (`heldReason`) not until they keep it. Applied to every read that reaches the agent (the prompt's
+   * blocks, recall, the files and their history, a tidy pass), never to the sheet, which shows the person everything.
+   */
+  private usable(i: MemoryItem): boolean {
+    return usableNote(i, this.cfg.hold);
+  }
+
   /** Fade, expire and drop what has run its course. Returns true when the shard changed. */
   private sweep(shard: Shard, now: number): boolean {
     const cfg = this.cfg;
@@ -442,7 +453,7 @@ export class MemoryEngine {
 
   private itemsOf(view: readonly Held[], ctx: MemoryContext, all?: boolean): MemoryItem[] {
     const out: MemoryItem[] = [];
-    for (const { shard } of view) for (const i of shard.items) if (this.seen(i, ctx) && (all || i.status === "active")) out.push(i);
+    for (const { shard } of view) for (const i of shard.items) if (this.seen(i, ctx) && (all || (i.status === "active" && this.usable(i)))) out.push(i);
     return out;
   }
 
@@ -458,13 +469,13 @@ export class MemoryEngine {
   }
 
   /** The commits of `locs`, newest first, cut to the lines about notes `ctx` can see now. `have` are shards already read. */
-  private async commitsOf(locs: readonly Loc[], ctx: MemoryContext, have: readonly Held[] = []): Promise<Commit[]> {
+  private async commitsOf(locs: readonly Loc[], ctx: MemoryContext, have: readonly Held[] = [], keep: (i: MemoryItem) => boolean = () => true): Promise<Commit[]> {
     const read = new Map(have.map((h) => [locKey(h.loc), h.shard]));
     const hists = await Promise.all(locs.filter((l) => histKey(l)).map(async (loc): Promise<History | undefined> => {
       const hist = await this.loadHist(loc);
       if (!hist?.commits.length) return undefined;
       const shard = read.get(locKey(loc)) ?? (await this.load(loc));
-      const seen = new Set(shard.items.filter((i) => this.seen(i, ctx)).map((i) => i.id));
+      const seen = new Set(shard.items.filter((i) => this.seen(i, ctx) && keep(i)).map((i) => i.id));
       return { head: {}, commits: hist.commits.map((c) => withChanges(c, c.changes.filter((x) => seen.has(x.itemId)))).filter((c) => c.changes.length) };
     }));
     return mergeLogs(hists.filter((h): h is History => !!h));
@@ -496,9 +507,10 @@ export class MemoryEngine {
    */
   async files(ctx: MemoryContext, o: { names?: TreeNames; all?: boolean } = {}): Promise<MemoryFile[]> {
     const view = await this.view(ctx);
-    const mine = this.itemsOf(view, ctx, true);
+    // What the agent reads as files: never a struck line, nor (Notebook lab) one still waiting for the person.
+    const mine = this.itemsOf(view, ctx, true).filter((i) => this.usable(i));
     const pages = this.pagesOf(view).filter((p) => pageValid(p.page, mine));
-    const items = o.all ? [...mine, ...(await this.allProjects(ctx))] : mine;
+    const items = o.all ? [...mine, ...(await this.allProjects(ctx)).filter((i) => this.usable(i))] : mine;
     return renderTree(items, { now: this.now(), tz: this.tz, names: o.names, pages });
   }
 
@@ -510,7 +522,7 @@ export class MemoryEngine {
     await this.migrate();
     const locs = this.visibleLocs(ctx);
     if (o.all) for (const p of await this.projects()) if (p !== ctx.project) locs.push({ scope: "project", id: p });
-    return this.commitsOf(locs, ctx);
+    return this.commitsOf(locs, ctx, [], (i) => this.usable(i));
   }
 
   /** Items of the other scopes in this workspace the sheet may show too: every project's. */
@@ -535,8 +547,83 @@ export class MemoryEngine {
 
   /** Ranked recall: BM25 on the words, nudged by recency, importance and how specific the scope is. */
   async recall(query: string, ctx: MemoryContext, o: RecallOptions = {}): Promise<Hit[]> {
-    const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => i.status === "active" || (o.includeDormant && i.status === "dormant"));
+    const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => (i.status === "active" || (o.includeDormant && i.status === "dormant")) && this.usable(i));
     return this.rank(query, pool, o, recallLimit(o.limit));
+  }
+
+  /**
+   * Customs (labs): the stop at the border for a read in a Room, or none. `query` is matched against every note the run
+   * could reach if there were no wall (`visible`, Rooms ignored); the run is stopped when a note kept in another Room holds
+   * clearly more of the question's words than anything its own Room has (`stopFor`). `id` is a read of one note by id. With no Room, never a stop.
+   * Returns where the note is kept and its id, never its text.
+   */
+  async across(ctx: MemoryContext, ask: { query?: string; id?: string }): Promise<CustomsStop | undefined> {
+    if (!ctx.room) return undefined;
+    const view = await this.view(ctx);
+    const pool: MemoryItem[] = [];
+    for (const { shard } of view) for (const i of shard.items) if (i.status === "active" && this.visible(i, ctx) && this.usable(i)) pool.push(i);
+    if (ask.id) {
+      const item = pool.find((i) => i.id === ask.id);
+      return item && !inRoom(item, ctx.room) ? stopOf(item) : undefined;
+    }
+    const question = contentSet(ask.query ?? "", "match");
+    if (!question.size) return undefined;
+    // On the words alone (`wordMatch`, `CUSTOMS_MARGIN`): recency, importance and pins rank recall, not which Room holds
+    // the answer. A digest stays out while its tasks answer for themselves, as in recall.
+    const hidden = shadowed(pool);
+    const hits = pool.filter((i) => !hidden.has(i.id)).map((item) => ({ item, ...wordMatch(question, searchText(item)) }));
+    return stopFor(hits.filter((h) => h.words > 0), ctx.room);
+  }
+
+  /**
+   * Customs (labs): the person brings one note from another Room into the run's Room (`ctx.room`), as a copy tagged with
+   * this Room; the original stays where it was. Only the person may: any other author is refused, and no action calls
+   * this (it is reached only from the Agent's UI, on a press of a customs stop). Recorded on the copy (`brought`), in the
+   * change log (an add by the person, so Undo takes the copy back) and as a commit in the notes' history.
+   */
+  async bringAcross(id: string, ctx: MemoryContext, who: Who): Promise<SaveResult> {
+    if (who.author !== "person") return { status: "refused", code: "invalid", reason: "Only the person can bring a note into this room." };
+    if (!ctx.room) return { status: "refused", code: "invalid", reason: "This chat is not in a room." };
+    await this.migrate();
+    return this.serial(async () => {
+      const now = this.now();
+      for (const loc of this.visibleLocs(ctx)) {
+        const shard = await this.load(loc);
+        const src = shard.items.find((i) => i.id === id && this.visible(i, ctx));
+        if (!src) continue;
+        if (!src.room || src.room === ctx.room || (src.status !== "active" && src.status !== "dormant")) return { status: "refused", code: "invalid", reason: "That note is not kept in another room." };
+        if (src.digest) return { status: "refused", code: "invalid", reason: "A digest is rebuilt from its tasks, so it cannot be brought across." };
+        // Brought before, or this Room already says the same: nothing to copy.
+        const nt = normalize(src.text);
+        const have = shard.items.find((i) => i.room === ctx.room && (i.status === "active" || i.status === "dormant") && (i.brought?.itemId === src.id || normalize(i.text) === nt));
+        if (have) return { status: "duplicate", item: have };
+        if (shard.items.reduce((n, i) => n + (i.digest ? 0 : 1), 0) >= this.cfg.maxItemsPerScope) return { status: "refused", code: "limit", reason: `Memory holds ${this.cfg.maxItemsPerScope} items in this scope; forget some first.` };
+        // History (design 6.6): a checkpoint of what changed since the last commit, then the copy as its own commit.
+        const hist = await this.loadHist(loc);
+        if (hist) {
+          const last = hist.commits.length ? hist.commits[hist.commits.length - 1].at : 0;
+          const by = [...new Set(shard.log.filter((e) => e.at >= last).map((e) => e.by))].sort().join(", ") || "agent";
+          commitTree(hist, this.tree(shard, now - 1, ctx), { id: this.newId(), at: now - 1, by });
+        }
+        const copy = this.make({
+          type: src.type, text: src.text, detail: src.detail, scope: loc.scope, scopeId: loc.id, author: "person",
+          source: { kind: "sheet", at: now, ...(ctx.chatId ? { chatId: ctx.chatId } : {}) }, chats: ctx.chatId ? [ctx.chatId] : [],
+          status: "active", now, ctx, importance: src.importance, aliases: src.aliases, about: src.about, room: roomTag(ctx),
+        });
+        copy.brought = { from: src.room, ...(src.roomName ? { fromName: src.roomName } : {}), itemId: src.id, at: now };
+        if (src.type === "episode") {
+          copy.kept = src.kept;
+          copy.expiresAt = src.expiresAt ?? now + (src.kept ? this.cfg.keptDays : this.cfg.episodeDays) * DAY;
+        }
+        shard.items.unshift(copy);
+        const entry: LogEntry = { id: this.newId(), at: now, op: "add", itemId: copy.id, by: "person" };
+        shard.log.push(entry);
+        if (hist) commitTree(hist, this.tree(shard, now, ctx), { id: entry.id, at: now, by: "person", message: `Brought from ${src.roomName ?? "another room"}` });
+        await this.store(loc, shard, hist ? { hist, aboutMe: true } : { aboutMe: true });
+        return { status: "saved", item: copy, undo: entry.id };
+      }
+      return { status: "refused", code: "invalid", reason: "That note is gone." };
+    });
   }
 
   rank(query: string, pool: MemoryItem[], o: RecallOptions, limit: number): Hit[] {
@@ -727,6 +814,7 @@ export class MemoryEngine {
       const source: Source = {
         kind: who.author === "person" ? "sheet" : who.author === "external" ? "external" : who.author === "import" ? "migration" : "run",
         at: now, ...(who.runId ? { runId: who.runId } : {}), ...(who.chatId ? { chatId: who.chatId } : {}), ...(who.web?.length ? { web: who.web.slice(0, 3) } : {}), ...(who.flagged ? { flagged: true } : {}),
+        ...(who.tools?.length ? { tools: who.tools.slice(0, 3) } : {}),
       };
       const item = this.make({ type, text, detail, scope: loc.scope, scopeId: loc.id, author: who.author, source, chats: who.chatId ? [who.chatId] : [], status, now, ctx, importance: clampInt(req.importance, 1, 5, 3), aliases, about });
       if (why) item.why = why;
@@ -846,6 +934,38 @@ export class MemoryEngine {
       shard.log.push({ id: this.newId(), at: this.now(), op: "pin", itemId: id, by: "person" });
       return true;
     }));
+  }
+
+  /**
+   * Notebook (labs): strike a line out, or take the strike back. A struck line stays for the person to read and is never
+   * put in front of the agent. Logged as an edit with what it was, so the sheet's Undo takes it back.
+   */
+  async strike(id: string, on: boolean, ctx: MemoryContext): Promise<string | undefined> {
+    return this.mutate(id, ctx, (shard, item) => {
+      if (item.status === "proposed" || item.status === "superseded" || !!item.struck === on) return undefined;
+      const now = this.now();
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      shard.log.push(e);
+      if (on) item.struck = now;
+      else delete item.struck;
+      return e.id;
+    });
+  }
+
+  /**
+   * Notebook (labs): the person keeps a line that was waiting for them, so the agent may use it from now on. Its words
+   * and provenance stay as they were; only the hold is lifted. Logged as an edit, so Undo puts it back on hold.
+   */
+  async keepHeld(id: string, ctx: MemoryContext): Promise<string | undefined> {
+    return this.mutate(id, ctx, (shard, item) => {
+      if (item.status !== "active" && item.status !== "dormant") return undefined;
+      if (item.cleared) return undefined;
+      const now = this.now();
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      shard.log.push(e);
+      item.cleared = now;
+      return e.id;
+    });
   }
 
   /** Keep a finished task 90 days (or let it lapse at 30 again). */
@@ -1018,7 +1138,7 @@ export class MemoryEngine {
     await this.migrate();
     const shards = await Promise.all(this.dreamLocs(ctx).map((loc) => this.load(loc)));
     // One compartment per pass (Customs, labs): the shared notes when there is no Room, else that Room's own.
-    return shards.flatMap((s) => s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx) && sameRoom(i, ctx.room)));
+    return shards.flatMap((s) => s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx) && sameRoom(i, ctx.room) && this.usable(i)));
   }
 
   /**
@@ -1063,7 +1183,8 @@ export class MemoryEngine {
         s.log.push({ id: this.newId(), at: now, op, itemId: item.id, by: "dream", run: o.run, ...(before ? { before } : {}) });
       const source = (src: MemoryItem[]): Source => {
         const web = [...new Set(src.flatMap((i) => i.source.web ?? []))].slice(0, 3);
-        return { kind: "run", at: now, runId: o.run, ...(web.length ? { web } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}) };
+        const tools = [...new Set(src.flatMap((i) => i.source.tools ?? []))].slice(0, 3);
+        return { kind: "run", at: now, runId: o.run, ...(web.length ? { web } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(tools.length ? { tools } : {}) };
       };
       /** A note that waits for a yes; accepting it replaces the notes it names (`accept`). */
       const propose = (h: { shard: Shard; changed: boolean }, op: DreamOp, src: MemoryItem[], text: string, aliases: string[] | undefined, why: string) => {
@@ -1217,10 +1338,11 @@ export class MemoryEngine {
       const src = op.from.map((id) => pool.get(id)).filter((i): i is MemoryItem => !!i);
       const one = src.every((i) => i.scope === src[0].scope && (i.scopeId ?? "") === (src[0].scopeId ?? ""));
       const web = [...new Set(src.flatMap((i) => i.source.web ?? []))].slice(0, 3);
+      const tools = [...new Set(src.flatMap((i) => i.source.tools ?? []))].slice(0, 3);
       const r = await this.save(
         { text: op.text, type: op.type, ...(one && src[0].scope !== "chat" ? { scope: src[0].scope } : {}), ...(op.aliases ? { aliases: op.aliases } : {}), importance: Math.max(...src.map((i) => i.importance)) },
         ctx,
-        { author: "dream", runId: o.run, ...(web.length ? { web } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(mode === "propose" ? { hold: `Tidying up: a broader note drawn from ${src.map((i) => `“${i.text.slice(0, 80)}”`).join(", ")}.` } : {}) },
+        { author: "dream", runId: o.run, ...(web.length ? { web } : {}), ...(tools.length ? { tools } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(mode === "propose" ? { hold: `Tidying up: a broader note drawn from ${src.map((i) => `“${i.text.slice(0, 80)}”`).join(", ")}.` } : {}) },
       );
       if (r.status === "saved") res.applied.push(op);
       else if (r.status === "proposed") res.proposed.push(op);

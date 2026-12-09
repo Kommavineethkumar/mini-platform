@@ -10,7 +10,7 @@ export interface AccessOption { workspaceId: string; name: string; approvers: st
 export interface AccessRequest { id: string; workspaceId: string; workspaceName: string; requesterId: string; requester: string; createdAt: number }
 /** One of the caller's own requests. It never says who decided: the portal keeps that for the audit log. */
 export interface MyAccessRequest { id: string; workspaceId: string; workspaceName: string; status: string; createdAt: number }
-export interface WorkspaceAccess { available: AccessOption[]; mine: MyAccessRequest[]; toDecide: AccessRequest[] }
+export interface WorkspaceAccess { available: AccessOption[]; mine: MyAccessRequest[]; recentWithdrawals?: MyAccessRequest[]; toDecide: AccessRequest[] }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -34,6 +34,10 @@ export function normWorkspaceAccess(raw: any): WorkspaceAccess {
       id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
       status: str(r.status) || "pending", createdAt: Number(r.createdAt) || 0,
     })),
+    ...(Array.isArray(raw?.recentWithdrawals) ? { recentWithdrawals: list(raw.recentWithdrawals)
+      .filter(r => str(r?.id) && str(r?.workspaceId) && r.status === "withdrawn")
+      .map(r => ({ id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
+        status: "withdrawn", createdAt: Number(r.createdAt) || 0 })) } : {}),
     toDecide: list(raw?.toDecide).filter((r) => str(r?.id)).map((r) => ({
       id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
       requesterId: str(r.requester?.userId), requester: str(r.requester?.name) || str(r.requester?.email) || "Someone",

@@ -16,6 +16,8 @@ import { HomeSummary } from "./HomeSummary";
 import { CollaborationInbox } from "./CollaborationInbox";
 import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
+import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
+import { FloorOnHome } from "./Floor";
 
 type News = { id: string; at: number; who?: string; title: string; body: string; kind: string; go?: () => void };
 
@@ -59,6 +61,8 @@ export function Home() {
     const [agent, listings] = await Promise.all([api.agentRequests(org, "pending"), api.pendingListings(org)]);
     return agent.length + listings.length;
   }, [org, canApprove], false, ["catalog"]);
+  // Policy you can read (Labs): the same published policy, as sentences.
+  const readable = usePolicyReadSwitch();
   const effective = useResource(() => api.effectiveTemplate(org, wsId || undefined), [org, wsId], false, ["catalog"]);
   const catalog = useResource(() => api.catalog({ org, workspace: wsId || undefined }), [org, wsId], false, ["catalog"]);
 
@@ -80,6 +84,7 @@ export function Home() {
       <HomeSummary orgName={s.org.name} people={headcount.data ?? undefined} workspaces={wsList.length} role={ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}
         approvals={canApprove ? waiting.data : undefined} onApprovals={canApprove ? () => s.go("approvals") : undefined} />
       <AccessNotices />
+      <FloorOnHome />
       {news.length > 0 && (
         <ul class="portal-list gap" aria-label="News from your organisation">
           {news.map((n) => (
@@ -98,6 +103,7 @@ export function Home() {
         </ul>
       )}
 
+      {readable && <PolicyYouCanRead policies={policy.data?.policies} orgName={s.org.name} />}
       <CollaborationInbox />
       <Section title="Your work" sub={tasks.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={tasks} rows={3}>

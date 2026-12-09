@@ -1,0 +1,77 @@
+// Typeset Reader (Labs): with the Browser's switch on, Reader reads the article for typesetting and shows the typeset page;
+// with it off, Reader reads and shows the article exactly as before.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { Main } from "./Main";
+import { ready as init } from "../mini";
+import { activeTab, boot, dispatch, settings } from "../state";
+import { fetchArticle, pages } from "../pages";
+
+vi.mock("../pages", async (orig) => ({ ...await orig<typeof import("../pages")>(), fetchArticle: vi.fn() }));
+
+const A = "https://typeset-fixture.invalid/essay";
+const article = {
+  url: A, title: "On the measure", text: "", byline: "", siteName: "", words: 500, minutes: 2, typeset: true as const, lang: "en",
+  notes: [{ id: "n1", label: "1", text: "Bringhurst, 1992.", kind: "footnote" as const }],
+  blocks: [{ t: "p" as const, text: "A line of sixty-six characters is widely regarded as ideal.", refs: [{ at: 10, note: "n1" }] }, { t: "p" as const, text: "More words." }],
+};
+let root: HTMLElement;
+let tabId: string;
+let sequence = 0;
+const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
+
+beforeEach(async () => {
+  vi.mocked(fetchArticle).mockReset();
+  await init(); await boot({ wipePrivate: false });
+  root = document.createElement("div");
+  document.body.append(root);
+  await act(async () => { render(h(Main, {}), root); });
+  tabId = `typeset-test-${++sequence}`;
+  await act(async () => { await dispatch({ type: "open", id: tabId, url: A, private: false, agent: false, activate: true, now: Date.now() }); });
+  expect(activeTab.value?.id).toBe(tabId);
+  await act(async () => { pages.value = { ...pages.peek(), [tabId]: { ...pages.peek()[tabId], loading: false, loadStart: 10 } }; });
+});
+afterEach(() => { render(null, root); root.remove(); settings.value = { ...settings.peek(), labsTypeset: false, labsZoom: false }; vi.restoreAllMocks(); });
+
+it("reads the article for typesetting and shows the typeset page with its notes in the margin", async () => {
+  settings.value = { ...settings.peek(), labsTypeset: true };
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+  await act(async () => { button("Reader mode")!.click(); });
+  expect(fetchArticle).toHaveBeenCalledWith(tabId, { typeset: true });
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
+  expect(root.querySelector(".ts-side")?.textContent).toContain("Bringhurst, 1992.");
+  expect(root.querySelector(".reader-in")).toBeNull();
+});
+
+it("leaves Reader as it was with the switch off", async () => {
+  vi.mocked(fetchArticle).mockResolvedValueOnce({ ...article, typeset: undefined, notes: undefined });
+  await act(async () => { button("Reader mode")!.click(); });
+  expect(fetchArticle).toHaveBeenCalledWith(tabId);
+  await vi.waitFor(() => expect(root.querySelector(".reader-in")).not.toBeNull());
+  expect(root.querySelector(".reader.typeset")).toBeNull();
+});
+
+it("scales the typeset page with the tab's zoom, as Cmd + does", async () => {
+  settings.value = { ...settings.peek(), labsTypeset: true };
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
+  const base = () => must(root.querySelector<HTMLElement>(".reader.typeset"), "typeset page").style.getPropertyValue("--ts-base");
+  expect(base()).toBe("19px");
+  await act(async () => { await dispatch({ type: "update", id: tabId, patch: { zoom: 1.5 } }); });
+  await vi.waitFor(() => expect(base()).toBe("28.5px"));
+  await act(async () => { await dispatch({ type: "update", id: tabId, patch: { zoom: 1 } }); });
+  await vi.waitFor(() => expect(base()).toBe("19px"));
+});
+
+it("gives the typeset page Pinch to shorten when that switch is on too", async () => {
+  settings.value = { ...settings.peek(), labsTypeset: true, labsZoom: true };
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
+  expect(root.querySelector(".reader.typeset .ts-zoom")).not.toBeNull();
+  settings.value = { ...settings.peek(), labsZoom: false };
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset .ts-zoom")).toBeNull());
+});

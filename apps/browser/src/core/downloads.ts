@@ -52,6 +52,14 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
 }
 
 export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !!d.path && /\.pdf$/i.test(d.name);
+
+/**
+ * The `open.file` data for opening a finished PDF in Reader. Kin: `kinFrom` names the tab it was downloaded in (that tab's
+ * sidebar id; the host stamps the Browser as the sender), never for a download from a private tab.
+ */
+export function downloadOpenData(d: Download): { path: string; mime: "application/pdf"; kinFrom?: string } {
+  return { path: d.path ?? "", mime: "application/pdf", ...(d.tabId && !d.private ? { kinFrom: d.tabId } : {}) };
+}
 const bytes = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : n >= 1000 ? `${(n / 1000).toFixed(1)} KB` : `${n} B`;
 
 export const inProgress = (list: Download[]) => list.filter((d) => d.state === "started").length;

@@ -36,14 +36,34 @@ export function appsStarting(prev: string, next: string): boolean {
   return (pids ? pids.split(",") : []).every((id) => after.includes(id));
 }
 
+/**
+ * The palette closing and nothing else: not a reason to end a menu. The only pop-up open then is the one that replaced the
+ * palette (D-30: a pop-up opening closes the palette), and ending it would leave neither on screen.
+ */
+export function paletteClosedOnly(prev: string, next: string): boolean {
+  const p = prev.split("|"), n = next.split("|");
+  return p[2] === "palette" && n[2] === "" && p.every((v, i) => i === 2 || v === n[i]);
+}
+
 export interface ShellHooks { nativeClick?: () => void; windowBlur?: () => void }
+
+const nativeFocusListeners = new Set<(why: "native-click" | "blur") => void>();
+/**
+ * Hear the desktop's `nativeClick()` and `windowBlur()` too (the person went into a native page, or the window lost the
+ * keyboard to one), for state other than menus: Living seams forgets an app's copy then. Returns the stop function.
+ */
+export function onNativeFocus(fn: (why: "native-click" | "blur") => void): () => void {
+  nativeFocusListeners.add(fn);
+  return () => { nativeFocusListeners.delete(fn); };
+}
 
 /**
  * Add the hooks the desktop calls on `window.__MINI_SHELL__`: `nativeClick()` (a native page was clicked: the shell gets no DOM
  * event for that) and `windowBlur()` (the window lost the keyboard to a native view without a `blur` event). Returns the object.
  */
 export function bindShellHooks(target: { __MINI_SHELL__?: ShellHooks & Record<string, unknown> }, close: CloseAll): ShellHooks {
-  const hooks: ShellHooks = { nativeClick: () => close("native-click"), windowBlur: () => close("blur") };
+  const tell = (why: "native-click" | "blur") => { for (const fn of [...nativeFocusListeners]) { try { fn(why); } catch { /* one listener must not stop the others */ } } };
+  const hooks: ShellHooks = { nativeClick: () => { close("native-click"); tell("native-click"); }, windowBlur: () => { close("blur"); tell("blur"); } };
   target.__MINI_SHELL__ = Object.assign(target.__MINI_SHELL__ ?? {}, hooks);
   return hooks;
 }

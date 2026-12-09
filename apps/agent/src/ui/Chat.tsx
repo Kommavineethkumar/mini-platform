@@ -1,10 +1,11 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
-import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
+import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
+import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
@@ -16,6 +17,10 @@ import { DitherBackdrop } from "./DitherBackdrop";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { pinChat, useThreadPlace } from "./chatPlace";
+import { ReplayButton, ReplayUndoToast } from "./Replay";
+import { replayLocked } from "./replayModel";
+import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 
@@ -122,7 +127,7 @@ function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: b
 }
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
-const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean }) {
+const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(it.text);
   const [busy, setBusy] = useState(false);
@@ -169,15 +174,16 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   return (
     <div class="msg-user-row">
       {versions && <TurnVersions c={c} v={versions} busy={!!running} />}
-      {canEdit && (
+      {(canEdit || replay !== undefined) && (
         <span class="msg-user-acts">
-          {typeof c.branchChatFromItem === "function" && (
+          {replay !== undefined && <ReplayButton c={c} itemId={it.id} locked={replay} />}
+          {canEdit && typeof c.branchChatFromItem === "function" && (
             <span class="ag-turn-actions" role="group" aria-label="Branch or fork from this message">
               <IconButton icon="branch" size={13} label="Branch from this message: try it another way and keep this thread" onClick={() => void c.branchChatFromItem(it.id, { edit: true })} />
               <IconButton icon="split" size={13} label="Fork into a new chat from this message" onClick={() => void c.forkChat(it.id)} />
             </span>
           )}
-          <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} />
+          {canEdit && <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} />}
         </span>
       )}
       <div class="msg-user">
@@ -196,6 +202,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   prev.it === next.it &&
   prev.canEdit === next.canEdit &&
   prev.busy === next.busy &&
+  prev.replay === next.replay &&
   prev.versions?.index === next.versions?.index &&
   prev.versions?.members.length === next.versions?.members.length &&
   (prev.versions === next.versions || !!prev.versions?.members.every((m, i) => m.id === next.versions?.members[i]?.id && m.label === next.versions?.members[i]?.label)),
@@ -287,7 +294,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
       <div ref={ref} role="menu" aria-label={`Actions for ${cv.title}`} class="rowmenu">
         {kind === "menu" && (
           <>
-            <button type="button" role="menuitem" class="mrow" onClick={done(() => c.pin(cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={done(() => pinChat(c, cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => { onClose(); c.startRename(cv.id); }}><span class="l"><Icon name="edit" size={13} />Rename</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
@@ -349,7 +356,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
       ) : (
         <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", padding: "0 0 0 var(--sp-2)", textAlign: "left" }}>
           {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
-          <span class="t">{cv.title}</span>
+          <span class="t" title={cv.title}>{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={10} />{branchCount}</span>}
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${cv.worktree.path} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
@@ -546,7 +553,7 @@ export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Con
     <div class="ag-branch-bar" role="group" aria-label="Branches of this chat" data-mini-region="branch-bar" data-mini-region-label="Branches">
       {origin && (
         <button type="button" class="ag-fork-badge" title={`Open the chat this was forked from: ${origin.title}`} disabled={!s.convs.some((x) => x.id === origin.conversationId)} onClick={() => void c.open(origin.conversationId)}>
-          <Icon name="split" size={11} />Forked from {origin.title}{conv.worktree && " · shares worktree"}
+          <Icon name="split" size={11} />Forked from <span class="ag-fork-name">{origin.title}</span>{conv.worktree && " · shares worktree"}
         </button>
       )}
       {branches.length > 1 && <Icon name="branch" size={12} color="var(--muted)" />}
@@ -597,6 +604,7 @@ export function Chat({ c }: { c: Controller }) {
   // The one bot sheet the chat owns: making a bot (blank, or from a template), or the settings of one bot, shown while
   // that bot's chat is open.
   const [studio, setStudio] = useState<{ make: string | undefined } | { settings: string } | null>(null);
+  const [scrub, setScrub] = useState<{ convId: string; laterFrom?: string; focus?: NonNullable<UiState["replayFocus"]> } | null>(null);
   const settingsOf = studio && "settings" in studio ? studio.settings : undefined;
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   // The palette and ⌘⇧W ask for this dialog through the controller.
@@ -609,6 +617,9 @@ export function Chat({ c }: { c: Controller }) {
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
   const scroll = useStickToBottom(tick);
+  // Pinch to shorten (labs, `labsZoom`): a pinch on the conversation shortens the finished replies and folds the steps.
+  const zoom = useChatZoom(c, convId);
+  const scroller = useCallback(() => scroll.current, []);
   const noModels = s.modelsLoaded && !s.models.length;
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;
@@ -642,6 +653,28 @@ export function Chat({ c }: { c: Controller }) {
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
   const v2 = typeof c.toggleInspector === "function";
+  // Replay (labs, `labsReplay`): "Rewind to here" on your messages and the Undo toast; absent while the lab is off.
+  const replay = conv && typeof c.replayEnabled === "function" && c.replayEnabled() ? replayLocked(s) : undefined;
+  // Replay's scrubber: open on this chat (and never while a run goes), with the item the preview dims the thread from.
+  const scrubbing = replay === false && page === "chat" && conv && scrub?.convId === conv.id ? scrub : null;
+  useEffect(() => { if (!scrubbing && scrub) setScrub(null); }, [!!scrubbing]);
+  // A step row's "See the world here" or "Rewind to here" opens the scrubber at its turn (only while nothing runs).
+  const focus = s.replayFocus;
+  useEffect(() => {
+    if (!focus) return;
+    c.set({ replayFocus: undefined });
+    if (replay !== false || page !== "chat" || !conv || focus.convId !== conv.id) return;
+    setScrub((cur) => ({ convId: conv.id, ...(cur?.convId === conv.id && cur.laterFrom ? { laterFrom: cur.laterFrom } : {}), focus }));
+  }, [focus?.n]);
+  // Pins as places: a pinned chat keeps the message the person was reading; going back puts the view there (only the view).
+  const itemIds = useMemo(() => items?.map((x) => x.id), [items]);
+  const placeNote = useThreadPlace({
+    convId, itemIds, start, active: page === "chat", tick, scroller,
+    mountFrom: (at) => { if (items && convId) setEarlier({ id: convId, n: Math.max(0, items.length - THREAD_WINDOW - at) }); },
+    showThread: () => setPage("chat"),
+  });
+  const laterIdx = scrubbing?.laterFrom && conv ? conv.items.findIndex((x) => x.id === scrubbing.laterFrom) : -1;
+  const later = (i: number) => replayLaterProps(laterIdx >= 0 && i >= laterIdx);
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
@@ -687,6 +720,7 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
+          {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
           {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
           {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
           <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
@@ -694,6 +728,7 @@ export function Chat({ c }: { c: Controller }) {
         </header>
         {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
           : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} /> : <>
+        {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
         {conv && <BranchBar c={c} s={s} conv={conv} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
@@ -708,7 +743,11 @@ export function Chat({ c }: { c: Controller }) {
           ) : noModels && !conv ? (
             <NoModels c={c} />
           ) : !conv ? null : (
+            <ZoomRegion level={zoom.level} onLevel={zoom.setLevel} condenser={zoom.condenser} label="Replies" target={scroller} class="ag-zoom">
             <div class="ag-thread" aria-live="polite">
+              {zoom.condenser && conv.items.some((it) => it.kind === "run") && (
+                <div class="ag-zoom-bar"><ZoomControl level={zoom.level} onLevel={zoom.setLevel} label="Reply length" /></div>
+              )}
               {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} onProfile={() => c.openBotProfile(conv.id)} />}
               {start > 0 && (
                 <div class="ag-earlier">
@@ -717,13 +756,13 @@ export function Chat({ c }: { c: Controller }) {
               )}
               {conv.items.map((it, i) => i < start ? null :
                 it.kind === "user" ? (
-                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} /></div>
+                  <div key={it.id} data-item={it.id} {...later(i)}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} /></div>
                 ) : it.kind === "note" ? (
-                  <div class="note-line" key={it.id} data-item={it.id} role="status"><span>{it.text}</span></div>
+                  <div class="note-line" key={it.id} data-item={it.id} role="status" {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
-                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}>
+                  <div key={it.id} data-item={it.id} {...later(i)}>
                     {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
-                    <LiveRunBody runId={it.runId} c={c} by={actor}
+                    <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
@@ -736,13 +775,16 @@ export function Chat({ c }: { c: Controller }) {
                   <Skeleton key={it.id} width="50%" />
                 ),
               )}
+              {placeNote && <div class="note-line" role="status" data-place-note=""><span>{placeNote}</span></div>}
             </div>
+            </ZoomRegion>
           )}
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
+        {replay !== undefined && page === "chat" && <ReplayUndoToast c={c} s={s} />}
       </main>
       {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}
       {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}

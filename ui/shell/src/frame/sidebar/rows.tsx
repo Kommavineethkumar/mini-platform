@@ -8,7 +8,11 @@ import { domainOf, keyOf, snoozeChoices, type Node, type SbEntry } from "../../s
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { Spark } from "./Spark";
-import { dropOnRow, endDrag, keyMove, leave, overRow, sbDrag, sbDrop, startDrag } from "./dnd";
+import { dropOnRow, endDrag, frontTab, keyMove, leave, overRow, pairTabs, pairTabWithAgent, sbDrag, sbDrop, startDrag, tabOf } from "./dnd";
+import { labPair } from "../../state/labSignals";
+import { canPair, tapPairTab } from "../../state/pair";
+import { AGENT_APP, BROWSER_APP } from "../../state/labs";
+import { askingAway, askingOf } from "../../state/askPulse";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
 export function Moon({ size = 13 }: { size?: number }) {
@@ -46,20 +50,31 @@ export function EntryIcon({ e, size = 16 }: { e: SbEntry; size?: number }) {
       {src ? <img src={src} alt="" width={size} height={size} draggable={false} />
         : e.kind === "tab" ? <Icon name="globe" size={size} color="var(--sb-label2)" />
         : <AppIcon src={api.iconUrl(e.appId)} size={size} fallback={glyph} />}
-      {e.state?.agent && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="var(--on-badge)" stroke={2} /></i>}
+      {e.state?.agent && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="var(--on-fb, var(--on-badge))" stroke={2} /></i>}
     </span>
   );
+}
+
+/**
+ * Labs, Ask from where it asked: the calm mark of a permission card waiting in a tab that is not in front (state/askPulse.ts). It
+ * pulses slowly, or stays still under reduced motion; its words name the site. A mark, not a button: the card answers.
+ */
+export function AskMark({ line, size = 11 }: { line: string; size?: number }) {
+  return <span class="sb-ask" role="img" aria-label={line} title={line}><Icon name="shield" size={size} /></span>;
 }
 
 /** Right-hand state of a row: spinner, audible, badge, unread dot. */
 function Meta({ e }: { e: SbEntry }) {
   const s = e.state ?? {};
+  const ask = askingAway(e);
+  const asking = askingOf(e) !== null;
   return (
     <>
       {e.spark && <Spark s={e.spark} />}
       {s.loading && <Spinner size={10} color={s.agent ? "var(--agent)" : "var(--sb-label2)"} />}
       {s.audible && <span class="sb-gly acc" title="Playing audio"><Icon name="speaker" size={13} /></span>}
-      {s.badge !== undefined && s.badge !== 0 && s.badge !== "" && <span class="sb-meta num">{s.badge}</span>}
+      {ask && <AskMark line={ask} />}
+      {!asking && s.badge !== undefined && s.badge !== 0 && s.badge !== "" && <span class="sb-meta num">{s.badge}</span>}
       {s.unread && !s.badge && <span class="sb-dot" role="img" aria-label="Unread" />}
     </>
   );
@@ -79,7 +94,8 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
   const kids = node.children;
   const closable = e.kind === "tab" || e.kind === "session";
   const sub = e.kind === "tab" ? domainOf(e.url) : e.subtitle;
-  const label = [e.title, sub, e.badge, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge ? `badge ${e.state.badge}` : "", pane ? PANE_LABEL[pane].toLowerCase() : "", metaLabel].filter(Boolean).join(", ");
+  const ask = askingOf(e);
+  const label = [e.title, sub, e.badge, ask && !e.selected ? ask : "", e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge && !ask ? `badge ${e.state.badge}` : "", pane ? PANE_LABEL[pane].toLowerCase() : "", metaLabel].filter(Boolean).join(", ");
   return (
     <>
       <div class={`sb-item${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
@@ -95,7 +111,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
         <button type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={label} title={sub ? `${e.title}\n${sub}` : e.title}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
           onKeyDown={(ev) => { if (keyMove(e, ev)) return; if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}
-          onClick={() => void sidebarCommand(e, "activate")}>
+          onClick={() => { if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate"); }}>
           <EntryIcon e={e} />
           <span class="t">{e.title}</span>
           <span class="sb-right">{meta}{pane && <PaneGlyph pane={pane} />}{e.badge && <Chip size="sm" class="sb-engine-badge" title={e.badge}>{e.badge}</Chip>}<Meta e={e} /></span>
@@ -149,10 +165,16 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   const e = m.e;
   const acts = e.actions ?? [];
   const kin = m.kin;
+  // Pair lab: the menu does what a tab's drag onto the Agent's icon or onto another tab does, so the keyboard can too. Never a private tab.
+  const pairTab = labPair.value && e.kind === "tab" && e.appId === BROWSER_APP && !e.redacted && !e.private;
+  const toAgent = pairTab && canPair(AGENT_APP);
+  const front = pairTab ? frontTab(e) : null;
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
       {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? "Hide kin" : "Show kin"}</MenuItem>}
+      {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
+      {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
       {acts.length > 0 && <MenuSep />}
       {acts.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); void sidebarCommand(e, "action", { action: a.id }); }}>{a.label}</MenuItem>)}
       {(snooze || e.kind === "tab") && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}

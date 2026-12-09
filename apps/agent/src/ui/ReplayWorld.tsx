@@ -1,0 +1,228 @@
+// Replay (labs, app setting `labsReplay`): the world at this step, inside the scrubber. For the turn being previewed, or
+// one of its tool steps the person picks, it shows read only what each file the chat changed looked like then (from the
+// kept checkpoint copies, through `Controller.replayWorld`), a small diff from then to how the chat left it, and the
+// tool steps up to there. It never writes: there is no button here that changes anything. Rewinding stays the
+// scrubber's own "Rewind to here", and that still works by turn. "Now" means how the chat's runs left each file; a file's
+// "Read the file now" reads it again from disk through the Agent's read path (`Controller.replayReadNow`, reads only)
+// and says plainly whether the disk still matches that.
+import { Button, Pill } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
+import type { Conversation } from "../core/types";
+import { DiffView } from "./DiffView";
+
+/** At most this many steps up to the cut are listed, newest last; the earlier ones are counted. */
+export const WORLD_STEPS_SHOWN = 12;
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const STATUS: Partial<Record<WorldStep["status"], string>> = { error: "failed", denied: "not allowed", stopped: "stopped", waiting: "waiting", running: "running" };
+
+/** What the view needs from the controller: a read of the world at a cut. Nothing that writes. */
+export interface WorldSource {
+  replayWorld(conv: Conversation, cut: WorldCut, cache?: WorldCache): Promise<WorldAt>;
+  /** A fresh read of one file from disk, compared with how the runs left it. Reads only; absent where it can't. */
+  replayReadNow?(conv: Conversation, label: string, cache?: WorldCache): Promise<DiskRead>;
+}
+
+export interface ReplayWorldProps {
+  c: WorldSource;
+  conv: Conversation;
+  /** The runs the controller holds: a new object when one changes, so the view reads again. */
+  runs: unknown;
+  /** The turn the scrubber previews (1-based). */
+  turn: number;
+  /** A step a step row of the run view opened Replay at (`WorldStep.id`); a new `n` picks it again. */
+  focusStep?: { turn: number; id: string; n: number };
+}
+
+/** "Rewrote it · changed src/a.ts", for a step's button and screen readers. */
+function stepText(s: WorldStep): string {
+  const bits = [s.title];
+  if (STATUS[s.status]) bits.push(STATUS[s.status]!);
+  if (s.simulated) bits.push("simulated");
+  if (s.files.length) bits.push(`changed ${s.files.join(", ")}`);
+  if (s.outside) bits.push("done outside Mini");
+  return bits.join(" · ");
+}
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+/** The disk does not hold what the runs left. */
+const DIFFERS: ReadonlySet<DiskRead["state"]> = new Set(["changed", "missing", "back"]);
+
+/** "Read the file now": one fresh read from disk, on the press, and what it found. */
+function DiskNow({ label, id, readNow }: { label: string; id: string; readNow: () => Promise<DiskRead> }) {
+  const [disk, setDisk] = useState<DiskRead | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [diffOpen, setDiffOpen] = useState(false);
+  const read = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      setDisk(await readNow());
+      setDiffOpen(false);
+    } catch (e) {
+      setError(`Mini could not read it now: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const differs = !!disk && DIFFERS.has(disk.state);
+  return (
+    <div class="ag-replay-world-disk" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-1)" }}>
+        <Button size="sm" kind="ghost" icon="refresh" describedBy={`${id}-l`} disabled={busy} onClick={() => void read()}
+          title="Read this file from disk now and compare it with how the runs left it. Nothing is written.">
+          {busy ? "Reading…" : disk ? "Read it again" : "Read the file now"}
+        </Button>
+        {differs && disk!.diff && (
+          <Button size="sm" kind="ghost" expanded={diffOpen} describedBy={`${id}-l`} onClick={() => setDiffOpen((v) => !v)}>
+            {diffOpen ? "Hide the difference on disk" : "Show the difference on disk"}
+          </Button>
+        )}
+      </div>
+      <div role="status" style={differs ? { color: "var(--warn-ink)" } : undefined}>
+        {disk ? `${disk.summary} Read at ${clock(disk.at)}.` : ""}
+      </div>
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {diffOpen && disk?.diff && (
+        <div role="group" aria-label={`${label}: from how the runs left it to the disk now`}>
+          <DiffView diff={disk.diff} collapsedLines={12} />
+          {disk.diff.complete === false && <span class="muted">Only part of the difference is shown.</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FileThen({ f, id, readNow }: { f: WorldFile; id: string; readNow?: () => Promise<DiskRead> }) {
+  const [diffOpen, setDiffOpen] = useState(false);
+  const [textOpen, setTextOpen] = useState(false);
+  const pill = f.state === "same" ? undefined : f.state === "changed" ? "warn" : f.state === "unknown" ? "neutral" : "agent";
+  return (
+    <li class="ag-replay-world-file" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
+        <span class="p" style={{ fontFamily: "var(--mono)", overflowWrap: "anywhere" }}>{f.label}</span>
+        {pill ? <Pill kind={pill}>{f.summary}</Pill> : <span class="muted">{f.summary}</span>}
+      </div>
+      {readNow && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
+      {(f.diff || f.then !== undefined) && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
+          {f.diff && (
+            <Button size="sm" kind="ghost" expanded={diffOpen} describedBy={`${id}-l`} onClick={() => setDiffOpen((v) => !v)}>
+              {diffOpen ? "Hide the change since" : "Show the change since"}
+            </Button>
+          )}
+          {f.then !== undefined && (
+            <Button size="sm" kind="ghost" expanded={textOpen} describedBy={`${id}-l`} onClick={() => setTextOpen((v) => !v)}>
+              {textOpen ? "Hide the file as it was" : "Show the file as it was"}
+            </Button>
+          )}
+          {!readNow && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
+        </div>
+      )}
+      {diffOpen && f.diff && (
+        <div role="group" aria-label={`${f.label}: from then to now`}>
+          <DiffView diff={f.diff} collapsedLines={12} />
+          {f.diff.complete === false && <span class="muted">Only part of the change is shown.</span>}
+        </div>
+      )}
+      {textOpen && f.then !== undefined && (
+        <pre tabIndex={0} aria-label={`${f.label} as it was, read only`} class="ag-replay-world-text"
+          style={{ margin: 0, padding: "var(--sp-15) var(--sp-2)", maxHeight: "16em", overflow: "auto", background: "var(--wash)", borderRadius: "var(--r-md)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {f.then || "(empty)"}
+        </pre>
+      )}
+      {readNow && <DiskNow label={f.label} id={id} readNow={readNow} />}
+    </li>
+  );
+}
+
+/** The world at the previewed turn, or at one of its steps: files as they were, the change since, and the steps so far. */
+export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps) {
+  // A picked step belongs to the turn it was picked in; a new turn starts at its end.
+  const [picked, setPicked] = useState<{ turn: number; id: string } | undefined>(focusStep ? { turn: focusStep.turn, id: focusStep.id } : undefined);
+  useEffect(() => { if (focusStep) setPicked({ turn: focusStep.turn, id: focusStep.id }); }, [focusStep?.n]);
+  const step = picked?.turn === turn ? picked.id : undefined;
+  const setStep = (id: string | undefined) => setPicked(id ? { turn, id } : undefined);
+  const [world, setWorld] = useState<WorldAt | undefined>(undefined);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+  // One cache of snapshot texts for this chat, so moving back and forth reads each kept copy once.
+  const cache = useMemo<WorldCache>(() => new Map(), [conv.id, conv.checkpoints]);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    const n = ++seq.current;
+    setBusy(true);
+    c.replayWorld(conv, { turn, ...(step ? { step } : {}) }, cache).then(
+      (w) => { if (n === seq.current) { setWorld(w); setError(""); setBusy(false); } },
+      (e: unknown) => { if (n === seq.current) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); } },
+    );
+  }, [c, conv, runs, turn, step, cache]);
+
+  // While the next point loads, the last one stays up (marked busy) rather than flickering away.
+  const at = world;
+  const where = at?.step ? `after “${at.step.title}” in turn ${at.turn}` : `after turn ${at?.turn ?? turn}`;
+  const shown = at ? at.steps.slice(-WORLD_STEPS_SHOWN) : [];
+  const earlier = at ? at.steps.length - shown.length : 0;
+  const pick = (id: string) => setStep(step === id ? undefined : id);
+  const stepButton = (s: WorldStep, later: boolean) => {
+    const current = at?.step ? s.id === at.step.id : !later && s === shown[shown.length - 1] && s.turn === at?.turn;
+    return (
+      <li key={s.id} class={later ? "muted" : undefined}>
+        <button type="button" class="ag-replay-world-step" aria-current={current ? "step" : undefined} aria-pressed={at?.step?.id === s.id}
+          title={later ? "After this point: look at the world after this step" : "Look at the world after this step"}
+          onClick={() => pick(s.id)}
+          style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline", width: "100%", textAlign: "left", background: current ? "var(--wash)" : "transparent", border: 0, borderRadius: "var(--r-sm)", padding: "var(--sp-1) var(--sp-15)", color: "inherit", font: "inherit", cursor: "pointer" }}>
+          <span class="muted" style={{ fontVariantNumeric: "tabular-nums", flex: "none" }}>{s.turn}</span>
+          <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{stepText(s)}{later ? " · after this point" : ""}</span>
+        </button>
+      </li>
+    );
+  };
+
+  return (
+    <section class="ag-replay-world" aria-labelledby="ag-replay-world-h" aria-busy={busy}
+      style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", minWidth: 0, paddingTop: "var(--sp-2)", borderTop: "var(--bw) solid var(--hair)" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "var(--sp-2)" }}>
+        <b id="ag-replay-world-h">The world {where}</b>
+        <span class="muted">Read only, from the copies this chat kept. Each file is compared with how the chat left it{c.replayReadNow ? "; Read the file now checks it on disk" : ""}.</span>
+      </div>
+      <div role="status" class="sr-only">{at ? `Showing files as they were ${where}.` : ""}</div>
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {at && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-3)" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+            <b id="ag-replay-world-steps">Steps up to here</b>
+            {at.steps.length || at.laterInTurn.length ? (
+              <>
+                {earlier > 0 && <span class="muted">{plural(earlier, "earlier step")} not shown.</span>}
+                <ol aria-labelledby="ag-replay-world-steps" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+                  {shown.map((s) => stepButton(s, false))}
+                  {at.laterInTurn.map((s) => stepButton(s, true))}
+                </ol>
+                {at.step ? (
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
+                    <Button size="sm" kind="ghost" onClick={() => setStep(undefined)}>Show the end of turn {at.turn}</Button>
+                    <span class="muted">Rewind to here still works by turn: it keeps all of turn {at.turn}.</span>
+                  </div>
+                ) : <span class="muted">Pick a step to see the files as they were right after it.</span>}
+              </>
+            ) : <span class="muted">No tool steps up to here.</span>}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+            <b id="ag-replay-world-files">Files then</b>
+            {at.files.length ? (
+              <ul aria-labelledby="ag-replay-world-files" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+                {at.files.map((f, i) => <FileThen key={f.label} f={f} id={`ag-replay-world-f${i}`}
+                  {...(c.replayReadNow ? { readNow: () => c.replayReadNow!(conv, f.label, cache) } : {})} />)}
+              </ul>
+            ) : <span class="muted">No kept file changes in this chat.</span>}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

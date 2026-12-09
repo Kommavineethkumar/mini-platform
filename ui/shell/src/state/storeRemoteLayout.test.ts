@@ -114,10 +114,14 @@ describe("device-local layout scope", () => {
   it("moving a view to another workspace reads the target from the environment's key", async () => {
     remoteWindow();
     mem.set("mini.relay.layout.env_abc.ws_2", JSON.stringify({ mode: "1", panes: [{ id: "v_ed", appId: "dev.mini.editor", viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null }));
+    // A Relay move holds a Web Lock on the destination key while it reads and writes it; Node has no navigator.locks.
+    const request = vi.fn(async (_key: string, work: () => Promise<void>) => work());
+    vi.stubGlobal("navigator", { userAgent: "vitest", locks: { request } });
     const s = await loadedStore("mrs_1");
     s.layout.value = { mode: 1, items: [{ id: "v_notes", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
     calls.length = 0;
     await s.moveToWorkspace("v_notes", "ws_2", "Second");
+    expect(request).toHaveBeenCalledWith("mini.relay.layout.env_abc.ws_2", expect.any(Function));
     const saved = mem.get("mini.relay.layout.env_abc.ws_2") ?? "";
     expect(saved).toContain("dev.mini.editor");
     expect(saved).toContain("dev.mini.notes");

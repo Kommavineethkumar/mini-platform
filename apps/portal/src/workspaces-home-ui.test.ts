@@ -205,3 +205,32 @@ it("sends one access request while pending and allows a separate retry after ref
   await findText("Requested");
   expect(writes()).toHaveLength(2);
 });
+
+it.each(["success", "refusal"])("keeps a late workspace access %s off the workspace detail", async (outcome) => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true;
+  state.askFails = outcome === "refusal";
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  state.accessHold = waiting;
+  mount();
+  await findText("Request goes to Priya Nair");
+  act(() => { for (const b of root.querySelectorAll("button")) if (b.textContent === "Dismiss") b.click(); });
+  expect(root.textContent).not.toContain("Request sent to Priya Nair");
+  expect(root.textContent).not.toContain("down");
+  click("Request access");
+  const writes = () => state.requests.filter(s => s === "POST /workspaces/platform/access-requests");
+  expect(writes()).toHaveLength(1);
+  click("Open");
+  await findText("at:workspaces:product");
+  const reads = () => state.requests.filter(s => s === "GET /orgs/acme/workspace-access");
+  const previousReads = reads().length;
+  await act(async () => { release(); await waiting; await new Promise(resolve => setTimeout(resolve, 10)); });
+  expect(root.textContent).not.toContain("Request sent to Priya Nair");
+  expect(root.textContent).not.toContain("down");
+  expect(reads()).toHaveLength(previousReads);
+  expect(writes()).toHaveLength(1);
+  click("All your workspaces");
+  await findText(outcome === "success" ? "Requested" : "Needs access");
+  expect(writes()).toHaveLength(1);
+});

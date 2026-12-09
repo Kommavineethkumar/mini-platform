@@ -4,6 +4,7 @@ import { currentEngine, engineAction, engineBusy, engineById, engines, saveRule,
 import { cancelEngineSwitch, dismissEngineProgress, pendingSwitches, requestEngine } from "../engines/switch";
 import { engineOfTab, reopenTab } from "../pages";
 import { quietToast } from "../live";
+import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged } from "../integrations";
 import type { Tab } from "../core/types";
 
 const bytes = (n?: number) => n == null ? "~197 MB" : `${Math.round(n / 1024 / 1024)} MB`;
@@ -13,6 +14,14 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
   const host = siteOf(tab.url);
   const here = engineOfTab(tab.id);
   const driving = tab.agent && tab.control !== "person";
+  const setSiteEngine = (engine: string | null) => {
+    const source = capturePageActionSource(tab.id);
+    onDone();
+    if (!source || source.url !== tab.url || source.private) { quietToast(pageActionChanged); return; }
+    void saveRule(host, engine).then(() => {
+      if (isCurrentPageActionSource(source)) return reopenTab(tab.id, { engine: null });
+    }).catch(error => { if (isCurrentPageActionSource(source)) report(error); });
+  };
   return <>
     <div class="sec-title">This tab · {shortName(engineById(here))}</div>
     {engines.value.map((engine) => <MenuItem key={engine.id} icon="cpu" disabled={!engine.available || driving || engine.id === here}
@@ -26,10 +35,8 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
     </div>)}
     {host && !tab.private && <>
       <MenuSep />
-      {engines.value.filter(usable).map((engine) => <MenuItem key={`site:${engine.id}`} icon="pin" disabled={driving} onClick={() => {
-        onDone(); void saveRule(host, engine.id).then(() => reopenTab(tab.id, { engine: null })).catch(report);
-      }}>Always open {host} in {shortName(engine)}</MenuItem>)}
-      {siteRules.value[host] && <MenuItem onClick={() => { onDone(); void saveRule(host, null).then(() => reopenTab(tab.id, { engine: null })).catch(report); }}>Clear site rule</MenuItem>}
+      {engines.value.filter(usable).map((engine) => <MenuItem key={`site:${engine.id}`} icon="pin" disabled={driving} onClick={() => setSiteEngine(engine.id)}>Always open {host} in {shortName(engine)}</MenuItem>)}
+      {siteRules.value[host] && <MenuItem onClick={() => setSiteEngine(null)}>Clear site rule</MenuItem>}
     </>}
     <MenuSep />
     {engines.value.filter(usable).map((engine) => <MenuItem key={`default:${engine.id}`} disabled={currentEngine.value === engine.id} onClick={() => {

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { App, CURRENT_ID, filesTitle, rewindItems } from "../src/App";
+import { App, CURRENT_ID, filesTitle, middleEllipsis, rewindItems } from "../src/App";
 import { contentHash } from "../src/core";
 
 const apiMocks = vi.hoisted(() => ({
@@ -480,6 +480,11 @@ describe("Files chrome in and out of Mini's shell", () => {
     expect(filesTitle("", null)).toEqual(["Workspace", "Files"]);
     expect(filesTitle("docs/specs", null)).toEqual(["specs", "Files · docs/specs"]);
     expect(filesTitle("docs", "docs/plan.md")).toEqual(["plan.md", "Files · docs"]);
+    const long = `${"a-very-long-name-".repeat(8)}final.md`;
+    const [title, subtitle] = filesTitle(`docs/${"deep/".repeat(20)}x`, `docs/${long}`);
+    expect(title.length).toBeLessThanOrEqual(40); expect(title.endsWith("final.md")).toBe(true); expect(title).toContain("…");
+    expect(subtitle.length).toBeLessThanOrEqual(64);
+    expect(middleEllipsis("short.md", 40)).toBe("short.md");
   });
 
   it("standalone keeps the folder toolbar and breadcrumb rows", async () => {
@@ -498,7 +503,7 @@ describe("Files chrome in and out of Mini's shell", () => {
     expect(bar).toBeTruthy();
     expect(host.querySelector(".location")).toBeNull();
     expect(bar.querySelector('nav[aria-label="Breadcrumbs"]')).toBeTruthy();
-    expect(bar.querySelector('[aria-label="Workspace folder"]')).toBeTruthy();
+    expect(bar.querySelector(".root-switch button")).toBeTruthy();
     expect(bar.querySelector('[aria-label="Open checkpoints"]')).toBeTruthy();
     expect(bar.textContent).toContain("1 items");
   });
@@ -577,4 +582,40 @@ it("restores a checkpoint once on repeated confirmation before repaint", async (
   }
   await vi.waitFor(() => expect(host.textContent).not.toContain("Restore this checkpoint?"));
   await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenLastCalledWith("Checkpoint restored"));
+});
+
+it("opens a PDF once while Reader is busy and allows a new explicit open afterward", async () => {
+  sdkMocks.send.mockClear();
+  let finish!: (value: { ok: boolean; handler: string | null }) => void;
+  sdkMocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document", size: 1 } });
+  await mount();
+  const open = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")) as HTMLButtonElement;
+  await act(() => { const button = open(); button.click(); button.click(); });
+  expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+  expect(open().disabled).toBe(true);
+  await act(async () => { finish({ ok: true, handler: "dev.mini.reader" }); });
+  await vi.waitFor(() => expect(open().disabled).toBe(false));
+  await act(async () => { open().click(); });
+  expect(sdkMocks.send).toHaveBeenCalledTimes(2);
+});
+
+it("does not try the legacy PDF handler after the workspace changes", async () => {
+  sdkMocks.send.mockClear();
+  sdkMocks.toast.mockClear();
+  let finish!: (value: { ok: boolean; handler: string | null; status: string }) => void;
+  sdkMocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document", size: 1 } });
+  const originalWorkspace = sdkMocks.currentWorkspace;
+  try {
+    await mount();
+    const open = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")) as HTMLButtonElement;
+    await act(() => { open().click(); });
+    sdkMocks.currentWorkspace = "another-workspace";
+    await act(async () => { finish({ ok: false, handler: null, status: "none" }); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+    expect(sdkMocks.toast).not.toHaveBeenCalled();
+  } finally {
+    sdkMocks.currentWorkspace = originalWorkspace;
+  }
 });

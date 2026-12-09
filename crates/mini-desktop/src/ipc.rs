@@ -45,6 +45,14 @@ fn is_id(s: &str, allow_slash: bool) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') || (allow_slash && c == '/'))
 }
 
+/// A native App menu item's id: an id that may also hold `:`, because the shell names the item for an app action
+/// `action:<action id>` (`ui/shell/src/state/nativeAppMenu.ts`). The menu hands the id back by its tag, never as a
+/// selector or a script, and `app_menu_command_script` quotes it as a JSON string.
+fn is_menu_item_id(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && s.len() <= 160 && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':'))
+}
+
 fn parse_window_request(v: &Value) -> MiniResult<WindowRequest> {
     let app_id = v.get("appId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("appId is not a valid app id."))?;
     let view_id = v.get("viewId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("viewId is not a valid view id."))?;
@@ -279,6 +287,8 @@ pub enum WindowOp {
     Title(String),
     /// Follow the shell's theme (macOS: the window's `NSAppearance`, so vibrancy and the traffic lights match).
     Appearance(Appearance),
+    /// The main window's ground: the scheme and the stage colour the shell paints, kept for the next start's first frame.
+    Ground { rgb: [u8; 3], dark: bool },
     /// Any shell window: show the main window (un-hide, un-minimize, focus).
     ShowMain,
     /// Shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the height stay.
@@ -806,7 +816,7 @@ fn parse_app_menu_items(v: &Value) -> MiniResult<Vec<AppMenuItem>> {
             out.push(AppMenuItem { id: String::new(), label: String::new(), shortcut: None, separator: true, enabled: true });
             continue;
         }
-        let id = item.get("id").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("menu item id is invalid."))?.to_string();
+        let id = item.get("id").and_then(|x| x.as_str()).filter(|s| is_menu_item_id(s)).ok_or_else(|| MiniError::invalid("menu item id is invalid."))?.to_string();
         let label = item.get("label").and_then(|x| x.as_str()).map(clean_text).filter(|s| !s.trim().is_empty()).ok_or_else(|| MiniError::invalid("menu item label is required."))?;
         let shortcut = item.get("shortcut").and_then(|x| x.as_str()).map(|s| s.chars().filter(|c| !c.is_control()).take(16).collect());
         let enabled = item.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
@@ -936,6 +946,15 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 Some("dark") => Ok(ShellIpc::Window(WindowOp::Appearance(Appearance::Dark))),
                 _ => Err(MiniError::invalid("appearance must be system, light or dark.")),
             },
+            Some("ground") => {
+                let rgb = v.get("value").and_then(|o| o.as_str()).and_then(crate::window_state::Ground::parse_hex).ok_or_else(|| MiniError::invalid("ground must be #rrggbb."))?;
+                let dark = match v.get("scheme").and_then(|o| o.as_str()) {
+                    Some("dark") => true,
+                    Some("light") => false,
+                    _ => return Err(MiniError::invalid("scheme must be light or dark.")),
+                };
+                Ok(ShellIpc::Window(WindowOp::Ground { rgb, dark }))
+            }
             Some("showMain") => Ok(ShellIpc::Window(WindowOp::ShowMain)),
             Some("stage") => match v.get("value").and_then(|o| o.as_str()) {
                 Some("strip") => {
@@ -1200,7 +1219,7 @@ mod tests {
         assert_eq!(parse(r#"{"type":"log","level":"warn","text":"a b"}"#).unwrap(), ShellIpc::Log { error: false, text: "a b".into() });
         assert_eq!(parse(r#"{"type":"log","level":"error","text":"x\ny"}"#).unwrap(), ShellIpc::Log { error: true, text: "x y".into() });
         let long = format!(r#"{{"type":"log","level":"warn","text":"{}"}}"#, "z".repeat(9000));
-        assert!(matches!(parse(&long), Err(_)), "over the message limit");
+        assert!(parse(&long).is_err(), "over the message limit");
         let capped = format!(r#"{{"type":"log","level":"warn","text":"{}"}}"#, "z".repeat(3000));
         match parse(&capped).unwrap() {
             ShellIpc::Log { text, .. } => assert_eq!(text.len(), MAX_LOG_TEXT),
@@ -1298,6 +1317,9 @@ mod tests {
         assert!(parse(r#"{"type":"viewport","w":0,"h":10}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"appearance","value":"dark"}"#).unwrap(), ShellIpc::Window(WindowOp::Appearance(Appearance::Dark)));
         assert!(parse(r#"{"type":"window","op":"appearance","value":"pink"}"#).is_err());
+        assert_eq!(parse(r##"{"type":"window","op":"ground","value":"#ebebea","scheme":"light"}"##).unwrap(), ShellIpc::Window(WindowOp::Ground { rgb: [235, 235, 234], dark: false }));
+        assert!(parse(r##"{"type":"window","op":"ground","value":"red","scheme":"light"}"##).is_err());
+        assert!(parse(r##"{"type":"window","op":"ground","value":"#ebebea"}"##).is_err());
     }
 
     #[test]
@@ -1639,6 +1661,20 @@ mod tests {
                 ],
             }
         );
+    }
+
+    #[test]
+    fn an_app_action_item_keeps_the_app_menu() {
+        // The shell names an app action's item `action:<action id>`: a menu with one must not be refused whole.
+        let ShellIpc::AppMenuSync { items, .. } = parse(r#"{"type":"menu.app","title":"Notes","items":[{"id":"action:notes.note.create.v1","label":"New note"},{"separator":true},{"id":"view.close","label":"Close View"}]}"#).unwrap() else { panic!("not a menu sync") };
+        assert_eq!(items[0].id, "action:notes.note.create.v1");
+        assert_eq!(items[2].id, "view.close");
+        for bad in [":lead", "a b", "a\"b", "a/b", "a<b"] {
+            let body = serde_json::json!({"type": "menu.app", "title": "T", "items": [{"id": bad, "label": "L"}]}).to_string();
+            assert!(parse(&body).is_err(), "{bad:?} is not a menu item id");
+        }
+        let long = format!("action:{}", "a".repeat(160));
+        assert!(parse(&serde_json::json!({"type": "menu.app", "title": "T", "items": [{"id": long, "label": "L"}]}).to_string()).is_err());
     }
 
     #[test]

@@ -19,13 +19,13 @@ const listed = { checks: [{ check, when: { rule: "Every Monday at 09:00 (Europe/
   { period: "2026-W45", scheduledFor: 0, status: "missed", trigger: "ledger", startedAt: 0, attempts: 0, duplicateWakes: 0 },
 ] }] };
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
-const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s)!;
+const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s) as HTMLButtonElement;
 
 it("shows when it runs, what each run gathered, what failed and who saw it", async () => {
   mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : {});
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
-  const text = host.textContent!;
+  const text = host.textContent ?? "";
   expect(text).toContain("Every Monday at 09:00 (Europe/Berlin)");
   expect(text).toContain("2026-11-30 08:00 UTC");
   expect(text).toContain("Seen by 1: Dev");
@@ -64,14 +64,14 @@ it("discards an old preview if the schedule is edited while it loads", async () 
     if (action === "checkin.check.list.v1") return { checks: [] };
     if (action === "checkin.check.preview.v1") {
       if (input?.time === "09:00") return new Promise(resolve => { finish = resolve; });
-      return previewFor(input!.time);
+      return previewFor(input?.time ?? "");
     }
     return {};
   });
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
   await act(() => { button("Preview").click(); });
-  const time = host.querySelector<HTMLInputElement>('input[placeholder="09:00"]')!;
+  const time = host.querySelector('input[placeholder="09:00"]') as HTMLInputElement;
   await act(() => {
     time.value = "11:30";
     time.dispatchEvent(new Event("input", { bubbles: true }));
@@ -119,7 +119,7 @@ it("does not carry a Weekly Check or a late approval into another signed-in acco
   mocks.call.mockImplementation(async (action: string) => {
     if (action === "checkin.check.list.v1") return nextAccount ? { checks: [] } : listed;
     if (action === "checkin.check.approve.v1") return new Promise(resolve => { finish = resolve; });
-    throw new Error("Unexpected call: " + action);
+    throw new Error(`Unexpected call: ${action}`);
   });
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
@@ -158,4 +158,42 @@ it("accepts one Weekly Check decision when Approve and Remove arrive before repa
     expect(button("Remove").disabled).toBe(false);
     expect(actions()).toHaveLength(1);
   } finally { await act(async () => { finish?.({}); }); }
+});
+
+it.each([
+  ["Run this week now", "manual", { run: { status: "awaiting_approval" } }, "Digest ready. Waiting for approval before publishing."],
+  ["Run this week now", "manual", { run: null, unknown: true }, "This check no longer exists."],
+  ["Retry", "retry", { run: { status: "failed" } }, "The check failed. See the run for details."],
+  ["Retry", "retry", { run: { status: "publishing" } }, "Publication is not confirmed yet."],
+  ["Retry", "retry", { run: { status: "published", publication: { updateId: "fixture" } } }, "Published to the project."],
+] as const)("shows the worker outcome for %s: %o", async (label, trigger, result, message) => {
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : result);
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => { button(label).click(); });
+  await flush();
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.run.v1")).toEqual([
+    ["checkin.check.run.v1", { checkId: "chk1", trigger }],
+  ]);
+});
+
+it("does not offer a second recurring check until the existing check list is known", async () => {
+  let refuse!: (error: Error) => void;
+  const delayed = new Promise<never>((_, reject) => { refuse = reject; });
+  mocks.call.mockReturnValueOnce(delayed).mockResolvedValueOnce(listed);
+  try {
+    await act(() => render(<CheckPanel ctx={ctx} />, host));
+    expect(host.textContent).toContain("Checking recurring schedules");
+    expect(button("Preview")).toBeUndefined();
+    await act(async () => { refuse(new Error("Fixture list unavailable")); await delayed.catch(() => {}); });
+    expect(host.textContent).toContain("Fixture list unavailable");
+    expect(button("Preview")).toBeUndefined();
+    const retry = button("Retry loading checks");
+    await act(() => { retry.click(); retry.click(); });
+    await flush();
+    expect(host.textContent).toContain("Every Monday at 09:00");
+    expect(button("Preview")).toBeUndefined();
+    expect(mocks.call.mock.calls).toEqual([["checkin.check.list.v1", {}], ["checkin.check.list.v1", {}]]);
+  } finally { refuse(new Error("Fixture cleanup")); }
 });

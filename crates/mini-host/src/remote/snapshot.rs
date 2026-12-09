@@ -389,6 +389,25 @@ pub(super) fn latest_relay_entry(state: &S) -> Option<(String, RelayShellEntry)>
         .map(|(k, v)| (k.clone(), v.clone()))
 }
 
+/// The phone's stacked form of a host card (spec 5.11): the four cells, title, risk and limits, without the preview. With
+/// Agent IDs (Labs) on, also the Agent ID line the full card shows, information only: never the full subject or the fence.
+fn phone_card(card: &Value) -> Value {
+    let cell = |c: &Value| json!({ "text": c["text"], "source": c["source"], "unknown": c["unknown"], "state": c["state"] });
+    let mut out = json!({
+        "title": card["title"], "risk": card["risk"], "kind": card["kind"],
+        "what": cell(&card["what"]), "where": cell(&card["where"]), "cost": cell(&card["cost"]), "undo": cell(&card["undo"]),
+        "blocked": card["blocked"], "flags": card["flags"], "note": card["note"],
+    });
+    if let (Some(a), Some(o)) = (card.get("agentId").filter(|a| a.is_object()), out.as_object_mut()) {
+        let mut id = json!({ "text": a["text"], "server": a["server"], "agent": a["agent"] });
+        if a["outside"] == Value::Bool(true) {
+            id["outside"] = Value::Bool(true);
+        }
+        o.insert("agentId".into(), id);
+    }
+    out
+}
+
 pub fn build_snapshot(state: &S) -> Result<Value, ApiError> {
     build_snapshot_for(state, None)
 }
@@ -523,6 +542,10 @@ pub(super) fn build_snapshot_in(
                         o.insert("allowText".into(), a.clone());
                     }
                 }
+            } else if let Some(card) = r.detail.get("card").filter(|c| c.is_object()) {
+                if let Some(o) = obj.as_object_mut() {
+                    o.insert("card".into(), phone_card(card));
+                }
             }
             obj
         })
@@ -615,4 +638,40 @@ pub(super) fn build_snapshot_in(
         "routines": routines,
         "recentActivity": activity_rows,
     }))
+}
+
+#[cfg(test)]
+mod phone_card_tests {
+    use super::phone_card;
+    use serde_json::json;
+
+    fn card() -> serde_json::Value {
+        let c = |t: &str| json!({ "text": t, "source": "host" });
+        json!({ "title": "Open a ticket", "risk": "medium", "kind": "action", "what": c("Open a ticket"), "where": c("tickets"),
+                "cost": c("Free"), "undo": c("Close it"), "preview": { "secret": "x" } })
+    }
+
+    #[test]
+    fn the_phone_card_keeps_the_agent_id_line_but_not_the_subject_or_fence() {
+        let mut full = card();
+        full["agentId"] = json!({ "text": "Signs in to tickets with its own agent ID (agent/dev.mini.agent)", "server": "tickets",
+            "agent": "agent/dev.mini.agent", "subject": "wimse://mini.example/agent/dev.mini.agent", "workspaces": ["Acme"] });
+        let out = phone_card(&full);
+        assert_eq!(out["agentId"]["text"], "Signs in to tickets with its own agent ID (agent/dev.mini.agent)");
+        assert_eq!(out["agentId"]["agent"], "agent/dev.mini.agent");
+        assert!(out["agentId"].get("subject").is_none() && out["agentId"].get("workspaces").is_none() && out["agentId"].get("outside").is_none());
+        assert!(out.get("preview").is_none(), "the preview stays off the phone");
+        assert_eq!(out["what"]["text"], "Open a ticket");
+    }
+
+    #[test]
+    fn an_outside_agent_is_marked_and_a_card_without_one_has_no_line() {
+        let mut full = card();
+        full["agentId"] = json!({ "text": "Gets no agent ID for tickets in this workspace", "server": "tickets", "agent": "agent/x", "outside": true });
+        assert_eq!(phone_card(&full)["agentId"]["outside"], true);
+        assert!(phone_card(&card()).get("agentId").is_none());
+        let mut odd = card();
+        odd["agentId"] = json!("not an object");
+        assert!(phone_card(&odd).get("agentId").is_none());
+    }
 }

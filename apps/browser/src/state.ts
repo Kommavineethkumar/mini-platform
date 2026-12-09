@@ -9,7 +9,7 @@ import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } fro
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { INTERNAL_SCHEME } from "./core/url";
 import { loadIcons } from "./icons";
-import { loadDownloads, loadSitePerms } from "./live";
+import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 import { loadThumbs } from "./thumbs";
 
@@ -42,6 +42,13 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsHands === "boolean") s.labsHands = raw.labsHands;
   if (typeof raw.labsLookAgain === "boolean") s.labsLookAgain = raw.labsLookAgain;
   if (typeof raw.labsAskWhere === "boolean") s.labsAskWhere = raw.labsAskWhere;
+  if (typeof raw.labsGathered === "boolean") s.labsGathered = raw.labsGathered;
+  if (typeof raw.labsZoom === "boolean") s.labsZoom = raw.labsZoom;
+  if (typeof raw.labsDownloads === "boolean") s.labsDownloads = raw.labsDownloads;
+  if (typeof raw.labsTypeset === "boolean") s.labsTypeset = raw.labsTypeset;
+  if (typeof raw.labsXray === "boolean") s.labsXray = raw.labsXray;
+
+  if (typeof raw.labsLens === "boolean") s.labsLens = raw.labsLens;
   return s;
 }
 
@@ -347,7 +354,7 @@ export async function boot(opts: { wipePrivate: boolean }) {
   const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) as string | undefined ?? null;
   tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev };
-  await Promise.all([loadHistory(), loadBookmarks(), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms()]);
+  await Promise.all([loadHistory(), loadBookmarks(), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms(), loadAskedFrom()]);
   noteSnoozed();
   ready.value = true;
 }

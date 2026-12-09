@@ -553,7 +553,8 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
     Ok(account_json(&acct))
 }
 
-fn hostname() -> String {
+/// This Mac's name as the Portal knows it (the device it registered).
+pub(crate) fn hostname() -> String {
     std::env::var("HOSTNAME")
         .ok()
         .or_else(|| {

@@ -1,4 +1,5 @@
 import { attachmentDisplayName } from "../core/launch";
+import { takeBack } from "../core/cable";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
@@ -12,11 +13,15 @@ import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, typ
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
 import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
+import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { lazyModule } from "./lazy";
+import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
+import { runningPlaceholder } from "./shadesModel";
+import { PortholeCard, usePorthole } from "./Porthole";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -25,6 +30,16 @@ const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").t
 
 function Menu({ children, onClose, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Keep the whole menu inside the pane: the trigger can sit near either edge of a narrow window.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const edge = 8;
+    const over = r.right - (window.innerWidth - edge);
+    const shift = over > 0 ? -over : r.left < edge ? edge - r.left : 0;
+    if (shift) el.style.transform = `translateX(${Math.round(shift)}px)`;
+  }, []);
   useEffect(() => {
     const el = ref.current;
     (el?.querySelector("button") as HTMLButtonElement | null)?.focus();
@@ -43,7 +58,7 @@ function Menu({ children, onClose, label, align = "left", width = 280, below }: 
   return (
     <>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />
-      <div ref={ref} role="menu" aria-label={label} style={{ position: "absolute", [below ? "top" : "bottom"]: "calc(100% + 6px)", [align]: 0, width, maxHeight: 360, overflow: "auto", borderRadius: "var(--r-xl)", background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: "var(--sp-15)", zIndex: 35, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+      <div ref={ref} role="menu" aria-label={label} style={{ position: "absolute", [below ? "top" : "bottom"]: "calc(100% + 6px)", [align]: 0, width, maxWidth: "calc(100vw - 16px)", maxHeight: 360, overflow: "auto", borderRadius: "var(--r-xl)", background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: "var(--sp-15)", zIndex: 35, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
         {children}
       </div>
     </>
@@ -161,10 +176,10 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   const info = EFFORT_INFO[effort];
   const options = modelOptions(s.models, s.modelProviders);
   return (
-    <span style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} onClick={() => setOpen(!open)}>
+    <span class="pick-model" style={{ position: "relative" }}>
+      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} title={cur ? `${modelLabel(cur)} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
         {hero && <Spark />}
-        {cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}
+        <span class="pick-label">{cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}</span>
         {hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>}
         <Icon name="down" size={hero ? 13 : 11} />
       </button>
@@ -400,7 +415,7 @@ function EnsembleChip({ c, s, compact, hero }: { c: Controller; s: UiState; comp
     <button type="button" class={`pick ensemble${on ? " on" : ""}${hero ? " hero-ib" : ""}`} aria-pressed={on} aria-label={compact || hero ? "Ensemble (2×2 verify)" : undefined}
       title={`Ensemble (2×2 verify): ${ENSEMBLE_INFO}${s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}`}
       onClick={() => c.setEnsemble?.(!on)}>
-      {hero ? <Icon name="users" size={19} stroke={1.3} /> : <><Icon name="users" size={12} />{compact ? "2×2" : "Ensemble"}</>}
+      {hero ? <Icon name="users" size={19} stroke={1.3} /> : <><Icon name="users" size={12} />{compact ? "2×2" : <span class="pick-text">Ensemble</span>}</>}
     </button>
   );
 }
@@ -558,6 +573,16 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const picker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const running = s.session.running;
+  // Labs: Shades (off by default): the box changes with the run (Shades.tsx).
+  const shades = useShades(c);
+  // Labs: Porthole (off by default): a card for the run, with its plan, where it acts, and Stop (Porthole.tsx).
+  const porthole = usePorthole(c);
+  const dict = useDictation((t) => {
+    edits.current++;
+    setText(t);
+    setCaret(t.length);
+    c.saveDraft(s.conv?.id, t);
+  });
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
@@ -588,6 +613,20 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     });
     return () => { live = false; };
   }, [convId, pre?.n]);
+  // Patch cables (labs): text a cable put here that the person took back from the shell's list comes out, if it is still here.
+  const back = s.takeBack;
+  useEffect(() => {
+    if (!back) return;
+    const el = ta.current;
+    const next = takeBack(el?.value ?? text, back.text);
+    if (next !== null) {
+      edits.current++;
+      setText(next);
+      setCaret(next.length);
+      c.saveDraft(convId, next);
+    }
+    c.tookBack(back.n, next !== null);
+  }, [back?.n]);
   const followUp = c.followUpDefault();
   const noModels = s.modelsLoaded && !s.models.length;
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
@@ -600,6 +639,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  `flip` is Alt+Enter: steer instead of queue, or the other way round. */
   const sendText = (value: string, { flip = false, fromBox = false }: { flip?: boolean; fromBox?: boolean } = {}) => {
     if (!value.trim() || s.failedSend || noModels) return;
+    if (fromBox && dict.listening) dict.abort();
     const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
     const submitted = value;
     const cmd = typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
@@ -826,8 +866,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, []);
   const notes = (
     <>
-      <TodoList items={c.todoItems()} />
-      {s.ensemble && (
+      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
+      {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
           <span><b>Ensemble on</b> for your next message. {ENSEMBLE_INFO}</span>
@@ -875,6 +915,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <BudgetCard c={c} s={s} />
       {s.error && <ErrorNote error={s.error} />}
       {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
+      {shades && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
     </>
   );
   const pickImages = () => picker.current?.click();
@@ -899,6 +940,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         </div>)}
       </section>}
       <div class="composer-inner">
+        {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
+          typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}
         {s.contextReview && <LazyContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />}
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}
@@ -913,10 +956,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         <div ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
+          {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span></div>}
-          {(s.attachments.length > 0 || compact) && (
+          {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
+              {shades && <ToolChips c={c} s={s} />}
               {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
             </div>
           )}
@@ -936,7 +981,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             rows={1}
             value={text}
             disabled={noModels}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
+            title={shades && running ? (followUp === "steer" ? "Steers the run: it stops what it is saying and takes this in. Alt+Enter queues instead." : "Sent when this run is done. Alt+Enter steers the run instead.") : undefined}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : shades && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
@@ -984,19 +1030,22 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           />
           <input ref={picker} type="file" accept={IMAGE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
-          <div class="bar" style={{ flexWrap: "wrap", rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
+          <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
             {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+            {shades && dict.listening ? <Listening d={dict} /> : <>
             {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
             {!hero && (
               <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
-                <Icon name="book" size={12} />Research
+                <Icon name="book" size={12} /><span class="pick-text">Research</span>
               </button>
             )}
             {!hero && <EnsembleChip c={c} s={s} compact={compact} />}
+            </>}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
+            {shades && !noModels && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
             {!running && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/") && (
               <Button size="sm" kind="ghost" title="See what this run will read, remove items, then launch" disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
             )}
@@ -1006,10 +1055,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               </button>
             )}
             <button type="button" class={`send${text.trim() ? "" : " empty"}`} aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
-              <Icon name="up" size={14} />
+              <Icon name="send" size={14} />
             </button>
           </div>
         </div>
+        {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
           <div class="hero-skills">
             <div class="hero-skills-h">Run a skill or ask anything</div>

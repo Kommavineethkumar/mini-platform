@@ -575,8 +575,8 @@ mod portal {
             std::thread::Builder::new()
                 .name(format!("mini-portal-{signal}"))
                 .spawn(move || {
-                    let Ok(mut it) = proxy.receive_signal(signal) else { return };
-                    while let Some(msg) = it.next() {
+                    let Ok(it) = proxy.receive_signal(signal) else { return };
+                    for msg in it {
                         if let Ok((_session, id, _ts, _opts)) = msg.body().deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>() {
                             if known.lock().unwrap_or_else(|e| e.into_inner()).contains(&id) {
                                 emit(Note::Fired { name: id, down });

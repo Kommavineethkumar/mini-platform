@@ -182,9 +182,10 @@ export interface CrossResult { workspace: string; hits: CrossHit[]; failed: stri
 
 /**
  * Search every installed source for `q` in `context`'s workspace (the host's active one when it is not given). Resolves
- * with what answered and the names of the sources that did not (never rejects).
+ * with what answered and the names of the sources that did not (never rejects). With `kinds` (the Reel lab's stop), only
+ * the sources for those kinds are asked; the others are not called at all.
  */
-export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context): Promise<CrossResult> {
+export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>): Promise<CrossResult> {
   const workspace = context?.workspace ?? "";
   const failed: string[] = [];
   const query = q.trim();
@@ -204,17 +205,19 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     return [];
   };
   const chatSearch = find(/^agent\.(conversations|chats)\.search(\.v\d+)?$/);
+  /** A source is asked only when its kind is wanted. */
+  const want = (k: CrossKind, a: ActionInfo | undefined) => (!kinds || kinds.has(k) ? a : undefined);
   const hits = await Promise.all([
-    call(byId.get("browser.tabs.list.v1"), {}, hitsFromTabs),
-    call(byId.get("browser.bookmarks.list.v1"), {}, hitsFromBookmarks),
-    call(byId.get("browser.history.search.v1"), { q: query, limit: 10 }, hitsFromHistory),
-    call(read("editor.files.recent.v1"), {}, hitsFromRecentFiles),
-    chatSearch ? call(chatSearch, { q: query, limit: 10 }, hitsFromConversations) : call(byId.get("agent.conversations.list.v1"), { limit: 100 }, hitsFromConversations),
-    call(read("notes.search.v1"), { query, limit: 8 }, hitsFromNotes),
-    call(read("files.search.v1"), { query, path: "", maxDepth: 4, byteBudget: 500000 }, hitsFromFiles),
-    call(read("teamboard.tasks.list.v1"), { query, limit: 8 }, hitsFromTasks),
-    call(read("recipes.list.v1"), { q: query }, hitsFromRecipes),
-    call(read("agent.bots.list.v1"), { q: query, limit: 8 }, hitsFromBots),
+    call(want("tab", byId.get("browser.tabs.list.v1")), {}, hitsFromTabs),
+    call(want("bookmark", byId.get("browser.bookmarks.list.v1")), {}, hitsFromBookmarks),
+    call(want("history", byId.get("browser.history.search.v1")), { q: query, limit: 10 }, hitsFromHistory),
+    call(want("recent", read("editor.files.recent.v1")), {}, hitsFromRecentFiles),
+    chatSearch ? call(want("chat", chatSearch), { q: query, limit: 10 }, hitsFromConversations) : call(want("chat", byId.get("agent.conversations.list.v1")), { limit: 100 }, hitsFromConversations),
+    call(want("note", read("notes.search.v1")), { query, limit: 8 }, hitsFromNotes),
+    call(want("file", read("files.search.v1")), { query, path: "", maxDepth: 4, byteBudget: 500000 }, hitsFromFiles),
+    call(want("task", read("teamboard.tasks.list.v1")), { query, limit: 8 }, hitsFromTasks),
+    call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
+    call(want("bot", read("agent.bots.list.v1")), { q: query, limit: 8 }, hitsFromBots),
   ]);
   return { workspace, hits: dedupe(hits.flat()), failed };
 }

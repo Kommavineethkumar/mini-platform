@@ -22,6 +22,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 #app { height: 100%; }
 button { font: inherit; color: inherit; }
 input, select, textarea { font: inherit; color: var(--ink); background: var(--field); border: 0; box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--r-sm); padding: 5px var(--sp-2); min-height: var(--field-h); min-width: 0; }
+select { appearance: none; -webkit-appearance: none; cursor: default; padding-right: var(--sp-8);
+  background-image: linear-gradient(45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%), linear-gradient(135deg, transparent 38%, var(--muted) 38% 62%, transparent 62%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%; background-size: 6px 6px, 6px 6px; background-repeat: no-repeat; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .muted { color: var(--muted); }
 .num { font-variant-numeric: tabular-nums; }
@@ -110,17 +113,17 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 /* ---------------------------------------------------------------- action sheet */
 .sheet { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
-.sheet.compact { flex-direction: row; align-items: center; flex: 1; overflow-x: auto; gap: var(--sp-2); scrollbar-width: none; }
+.sheet.compact { flex-direction: row; align-items: center; flex: 1; overflow-x: auto; gap: var(--sp-2); scrollbar-width: thin; }
 .sheet-head { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .sheet.compact .sheet-head { flex: none; flex-wrap: nowrap; }
 .sheet-desc { width: 100%; font-size: var(--fs-sm); }
 .sheet-fields { display: flex; flex-direction: column; gap: var(--sp-2); }
 .sheet.compact .sheet-fields { flex-direction: row; align-items: center; }
 .sheet.compact .field-label { display: none; }
-.sheet.compact input, .sheet.compact select { min-height: 26px; height: 26px; width: 150px; }
+.sheet.compact input, .sheet.compact select { min-height: var(--icon-hit); height: var(--icon-hit); width: 150px; }
 .sheet-confirm { margin: 0; color: var(--warn-ink); font-weight: var(--fw-medium); }
 .sheet-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
-.sheet.compact .sheet-actions { flex: none; }
+.sheet.compact .sheet-actions { flex: none; position: sticky; right: 0; padding-left: var(--sp-2); background: var(--bg); } /* Cancel and Run stay in view while the fields scroll */
 .field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .field.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-25); }
 .field-label { font-size: var(--fs-sm); color: var(--muted); }
@@ -189,7 +192,7 @@ textarea { resize: vertical; min-height: 64px; }
 .star.on { color: var(--agent); }
 .star.on svg { fill: currentColor; }
 .stepper { display: inline-flex; align-items: center; gap: var(--sp-05); background: var(--fill); border-radius: var(--r-md); padding: var(--sp-05); }
-.stepper button { width: 26px; height: 26px; border: 0; border-radius: var(--r-sm); background: var(--tb-pill); box-shadow: var(--pill-shadow); }
+.stepper button { width: 26px; height: var(--icon-hit); border: 0; border-radius: var(--r-sm); background: var(--tb-pill); box-shadow: var(--pill-shadow); }
 .stepper .num { min-width: 32px; text-align: center; }
 .opt-row select, .opt-row input { max-width: 180px; }
 
@@ -229,6 +232,16 @@ textarea { resize: vertical; min-height: 64px; }
 .req-exp { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .req-exp.soon { color: var(--warn-ink); }
 .req-btns { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
+.req-cells { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-15) var(--sp-25); margin: 0; }
+.req-cell { min-width: 0; }
+.req-cell dt { font-size: var(--fs-sm); color: var(--muted); }
+.req-cell dd { margin: 0; overflow-wrap: anywhere; }
+.req-cell.unknown dd { color: var(--warn-ink); }
+.req-note { margin: 0; font-size: var(--fs-sm); color: var(--warn-ink); }
+/* Agent IDs (Labs): who an MCP call signs in as, quietly under the cells. Information only. */
+.req-agent-id { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.req-agent-id[data-outside] { color: var(--warn-ink); }
+.req-hidden { margin: 0; font-size: var(--fs-sm); }
 .req-answer { display: flex; flex-direction: column; gap: var(--sp-2); }
 .req-text { display: flex; gap: var(--sp-15); }
 .req-text input { flex: 1; }
@@ -239,7 +252,7 @@ textarea { resize: vertical; min-height: 64px; }
 .sys { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
 .sys.compact { flex-wrap: nowrap; flex: none; }
 .seg { display: inline-flex; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--fill2); gap: var(--sp-05); flex: none; }
-.seg button { border: 0; background: none; height: 26px; padding: 0 var(--sp-25); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.seg button { border: 0; background: none; height: var(--icon-hit); padding: 0 var(--sp-25); border-radius: var(--r-md); font-size: var(--fs-sm); }
 .seg button.on { background: var(--tb-pill); box-shadow: var(--pill-shadow); font-weight: var(--fw-semibold); }
 .actv { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .actv.compact { flex-direction: row; align-items: center; flex: none; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xl); background: var(--fill); }

@@ -1,0 +1,23 @@
+/* Glance-safe (Labs): the band's audience chip and the away card (frame/GlanceSafe.tsx). Quiet while it is just you; the accent
+   wash of the Presenting chip once anyone else may be looking, so the state can't be forgotten. */
+.gl-chip { display: inline-flex; align-items: stretch; min-height: var(--hit-sm); border-radius: var(--r-pill); color: var(--muted); white-space: nowrap; }
+.gl-chip > button { border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--fs-meta); display: inline-flex; align-items: center; cursor: default; }
+.gl-chip-main { gap: var(--sp-1); padding: 0 var(--sp-15) 0 var(--sp-2); border-radius: var(--r-pill) 0 0 var(--r-pill); }
+.gl-chip-more { padding: 0 var(--sp-15) 0 var(--sp-05); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
+.gl-chip > button:hover { background: var(--hover); }
+.gl-chip > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.gl-chip:not([data-audience="you"]) { color: var(--agent-ink); background: var(--agent-wash); }
+.gl-chip:not([data-audience="you"]) > button:hover { background: color-mix(in srgb, var(--agent) 18%, transparent); }
+@media (max-width: 1000px) { .gl-chip-t { display: none; } }
+.gl-menu-head { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.gl-menu-why { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); color: var(--ink2); line-height: 1.4; }
+.gl-why-tag { display: inline-block; margin-right: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--hover); color: var(--muted); }
+
+.gl-away { position: fixed; inset: 0; z-index: 900; /* style-ok: under the lock screen (1000), above the window's overlays */
+  display: flex; align-items: center; justify-content: center; padding: var(--sp-6); background: var(--ground-solid); color: var(--ink); }
+.gl-away-card { display: flex; flex-direction: column; align-items: center; gap: var(--sp-25); width: min(360px, 100%); text-align: center; }
+.gl-away-time { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.gl-away-t { font-size: var(--fs-title); }
+.gl-away-line { font-size: var(--fs-body); color: var(--ink2); }
+.gl-away-note { font-size: var(--fs-meta); color: var(--muted); line-height: 1.4; }
+@media (forced-colors: active) { .gl-chip:not([data-audience="you"]) { border: 1px solid CanvasText; } }

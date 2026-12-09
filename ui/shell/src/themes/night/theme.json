@@ -11,6 +11,7 @@
       "narrow": "strip"
     },
     "frame": "lamp",
+    "backdrop": {"particles": "dust", "light": "top-left", "glow": 0.7, "shade": 0.6, "grain": 0.3},
     "tokens": {
       "light": {
         "ground": "#eaeff5",

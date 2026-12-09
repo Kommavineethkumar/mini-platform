@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { criticallyDamped as sdkCurve } from "../../../../../sdk/js/src/island";
 import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
-import { barClip, barRadius, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, stageClip } from "./geometry";
+import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, stageClip } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
 import { globalShortcut, markRegistered, shortcut, watchShortcut } from "./hostState";
 import { DEFAULT_SHORTCUT } from "./shortcut";
@@ -45,6 +45,25 @@ describe("geometry", () => {
     expect(dockRect({ left: 600, width: 200, height: 30 }, { w: 200, h: 30 }, 1440, g).y).toBe(9);
     expect(dockRect({ left: 600, width: 200, height: 44 }, { w: 200, h: 44 }, 1440, g).y).toBe(2);
     expect(dockRect(null, { w: 200, h: 30 }, 1440, g).y).toBe(9);
+  });
+  it("finds the widest pill that stays centred on the band between its buttons", () => {
+    // 390 px window: the sidebar button ends at 106, the bell starts at 274; the bell's side is the tighter one.
+    expect(centredRoom({ left: 0, width: 390 }, { left: 108, right: 272 })).toBe(146);
+    expect(centredRoom({ left: 252, width: 1188 }, { left: 420, right: 1130 })).toBe(560);
+    expect(centredRoom({ left: 0, width: 390 }, { left: 220, right: 272 })).toBe(0);
+  });
+  it("keeps the docked pill between the band's buttons in a narrow window; the card below the band is not held to it", () => {
+    const g = geometry({ winW: 390, winH: 800, sbw: 0, desktop: false, sidebarFull: false });
+    const slot = { left: 135, width: 120, height: 30 };
+    const room = { left: 108, right: 272 }; // sidebar button ends at 106, the inbox bell starts at 274
+    // Unheld, a 520 px pill covers the whole band.
+    expect(dockRect(slot, { w: 520, h: 30 }, 390, g)).toMatchObject({ x: 8, w: 374 });
+    expect(dockRect(slot, { w: 520, h: 30 }, 390, g, room)).toMatchObject({ x: 108, w: 164 });
+    // A pill that fits stays centred on the slot.
+    expect(dockRect(slot, { w: 140, h: 30 }, 390, g, room)).toMatchObject({ x: 125, w: 140 });
+    // Very little room: the pill keeps a readable minimum and starts where the room does.
+    expect(dockRect(slot, { w: 520, h: 30 }, 390, g, { left: 150, right: 200 })).toMatchObject({ x: 150, w: 120 });
+    expect(dockRect(slot, { w: 470, h: 300 }, 390, g, room)).toMatchObject({ x: 8, w: 374 });
   });
   it("survives a tiny window", () => {
     const g = geometry({ winW: 300, winH: 20, sbw: 400, desktop: false, sidebarFull: false });

@@ -1,0 +1,76 @@
+// Downloads land (Labs, browse.html#downloads-land): the strip at the bottom of the pane where a finished download lands as a
+// card, and the shelf of recent ones. A card can be dragged into another pane or app (it carries the file's location, never the
+// address it came from), a PDF can be opened in Reader with the existing `open.file` intent, and the location can be copied:
+// every drag has buttons beside it. Nothing is opened or run on its own. The strip sits in the pane's flow under the page, so
+// it never covers a native page. With the Labs switch off it draws nothing.
+import { useEffect, useState } from "preact/hooks";
+import { Button, Icon, IconButton } from "@mini/kit";
+import { canOpenInReader, type Download } from "../core/downloads";
+import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
+import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfOpen, takeOffShelf } from "../landing";
+import { openDownloadInReader } from "../live";
+import { copyText } from "../tabActions";
+import { mini } from "../mini";
+
+export function DownloadLanding() {
+  const on = downloadsLandOn.value;
+  const cards = landed.value;
+  const open = shelfOpen.value;
+  const onShelf = shelf.value;
+  const [held, setHeld] = useState(false);
+  const oldest = cards[cards.length - 1]?.id;
+
+  // The oldest landed card settles onto the shelf after a while, but never while the pointer or focus is on the strip.
+  useEffect(() => {
+    if (!on || !oldest || held) return;
+    const t = setTimeout(() => settle(oldest), SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [on, oldest, held, cards.length]);
+
+  if (!on || (!cards.length && !open)) return null;
+  const rest = open ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
+  const count = onShelf.length;
+  return (
+    <section class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
+      onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocusCapture={() => setHeld(true)} onBlurCapture={() => setHeld(false)}>
+      <div class="dll-row" role="list">
+        {cards.map((d) => <LandCard key={d.id} d={d} fresh />)}
+        {rest.map((d) => <LandCard key={d.id} d={d} />)}
+        {open && !cards.length && !rest.length && <span class="dll-empty">The shelf is empty. Finished downloads land here.</span>}
+      </div>
+      <div class="dll-side">
+        <Button size="sm" kind="ghost" icon="box" expanded={open} onClick={() => { if (open) shelfOpen.value = false; else void openShelf(); }}>{open ? "Hide shelf" : count ? `Shelf · ${count}` : "Shelf"}</Button>
+        <IconButton icon="x" label="Close the downloads strip" size={13} onClick={closeStrip} />
+      </div>
+    </section>
+  );
+}
+
+function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
+  const payload = dragPayload(d);
+  const readable = canOpenInReader(d);
+  return (
+    <div class={`dll-card${fresh ? " fresh" : ""}`} role="listitem" draggable={!!payload} data-download={d.id}
+      title={payload ? `Drag ${d.name} into another pane or app` : d.name}
+      onDragStart={(e) => {
+        const dt = e.dataTransfer;
+        if (!payload || !dt) { e.preventDefault(); return; }
+        dt.effectAllowed = "copy";
+        for (const [type, value] of Object.entries(payload)) dt.setData(type, value);
+      }}
+      onDragEnd={(e) => { const effect = e.dataTransfer?.dropEffect; if (fresh && effect && effect !== "none") settle(d.id); }}>
+      <span class="dll-kind" aria-hidden="true">{kindOf(d.name)}</span>
+      <div class="dll-main">
+        <div class="dll-name">{d.name}</div>
+        <div class="dll-sub">{fresh ? <><Icon name="check" size={11} /> Landed · </> : null}{cardLine(d)}</div>
+      </div>
+      <div class="dll-acts">
+        {readable && <Button size="sm" kind="ghost" label={`Open ${d.name} in Reader`} onClick={() => void openDownloadInReader(d)}>Open</Button>}
+        {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => { if (await copyText(d.path!)) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location"); }} />}
+        {fresh
+          ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => settle(d.id)} />
+          : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => takeOffShelf(d.id)} />}
+      </div>
+    </div>
+  );
+}

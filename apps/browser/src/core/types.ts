@@ -1,4 +1,5 @@
 // Shared data model. Pure types, used by the UI and the worker.
+import type { Spot } from "./place";
 
 export interface Tab {
   id: string;
@@ -39,6 +40,12 @@ export interface Tab {
   profile?: string;
   /** Engine the person picked for this tab ("Reopen in Chromium"): `"system"` or an engine pack's id. Null/absent = the usual rules. */
   engine?: string | null;
+  /**
+   * Pins as places (core/place.ts): the page a pinned tab was pinned on, which it comes back to with "Back to …". Kept only on
+   * a pinned tab that is neither private nor the agent's; `settleHome` adds and drops it as the pin changes. `spot` is where the
+   * person was on that page when they last kept it (core/place.ts `Spot`), and `moved` says the page lost it when last opened.
+   */
+  home?: { url: string; title: string; spot?: Spot; moved?: boolean };
 }
 
 export interface Group { id: string; name: string; color: string; collapsed: boolean }
@@ -79,6 +86,19 @@ export interface Settings {
   labsLookAgain: boolean;
   /** Labs, Ask from where it asked (core/prompts.ts): a permission is answered Allow once, Allow for this task or Don't allow, under the address. Off by default. */
   labsAskWhere: boolean;
+  /** Labs, Gathered highlights (core/highlights.ts): mark passages in Reader and see them gathered beside the article. Off by default. */
+  labsGathered: boolean;
+  /** Labs, Pinch to shorten (ui/Reader.tsx, @mini/kit zoom): pinch an article in Reader to shorten it. Off by default. */
+  labsZoom: boolean;
+  /** Labs, Downloads land (core/landing.ts): a finished download lands as a card at the bottom of the pane, with a shelf of recent ones. Off by default. */
+  labsDownloads: boolean;
+  /** Labs, Typeset Reader (core/typeset.ts): Reader sets the article as a typeset page, notes in the margin, figures kept. Off by default. */
+  labsTypeset: boolean;
+  /** Labs, X-ray (core/xray.ts): site information lists the other sites this page sent requests to, as counts the engine keeps. Off by default. */
+  labsXray: boolean;
+
+  /** Labs, Engine as a lens (engines/lens.ts): a colour ring on the address says which engine draws this tab, and its lens turns it, remembered per site. Off by default. */
+  labsLens: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -92,6 +112,13 @@ export const DEFAULT_SETTINGS: Settings = {
   labsHands: false,
   labsLookAgain: false,
   labsAskWhere: false,
+  labsGathered: false,
+  labsZoom: false,
+  labsDownloads: false,
+  labsTypeset: false,
+  labsXray: false,
+
+  labsLens: false,
 };
 
 export const KV = {
@@ -100,22 +127,30 @@ export const KV = {
   private: "browser.private",
   history: "browser.history",
   bookmarks: "browser.bookmarks",
+  /** What recent bookmark imports added (ids only), so Moving day can take one back. */
+  bookmarkImports: "browser.bookmarkImports",
   settings: "browser.settings",
   /** Last main-view instance the person interacted with. */
   focus: "browser.focus",
   /** Time (ms) the person pressed Stop on an agent tab; agent actions are refused for a while after. */
   agentStop: "browser.agentStop",
   readerPrefs: "browser.readerPrefs",
+  /** Labs, Gathered highlights (core/highlights.ts): passages marked in Reader, by page. Never from private tabs. */
+  highlights: "browser.highlights",
   /** Which main view holds the page of each tab, so two Browser views never both place the same page. */
   owners: "browser.owners",
   /** Recent downloads (never from private tabs). */
   downloads: "browser.downloads",
+  /** Labs, Downloads land: the ids of downloads taken off the shelf (ids only, never names or paths; never private rows). */
+  downloadShelf: "browser.downloadShelf",
   /** Site icons by host: small data URLs the sidebar shows. */
   icons: "browser.icons",
   /** Tiny page thumbnails by tab (Stacks piles). */
   thumbs: "browser.thumbs",
   /** Remembered permission answers by origin. */
   sitePerms: "browser.sitePerms.v2",
+  /** Labs, Ask from where it asked: where on the page each remembered answer asked from (a control's name or a frame's site), by the same keys. */
+  askFrom: "browser.askFrom",
   /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
   closed: "browser.closed",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */

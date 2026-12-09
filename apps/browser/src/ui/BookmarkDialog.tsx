@@ -19,14 +19,17 @@ export function bookmarkedToast(title: string, folderName: string | null): strin
 export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | "folder-missing">; onClose: () => void }) {
   useOcclusion(true, "bookmark");
   const [name, setName] = useState(props.title);
+  const draft = useRef({ name: props.title, folder: NO_FOLDER });
   const [folder, setFolder] = useState<string>(NO_FOLDER);
   const folderMissing = folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder);
   const saving = useRef(false);
+  const composing = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const close = () => { if (!saving.current) props.onClose(); };
+  const close = () => { if (!saving.current && !composing.current) props.onClose(); };
   const save = async () => {
-    if (saving.current || folderMissing) return;
+    const { name, folder } = draft.current;
+    if (saving.current || composing.current || (folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder))) return;
     saving.current = true;
     setBusy(true);
     setError("");
@@ -44,8 +47,10 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
   return (
     <Dialog title="Add bookmark" width={360} onClose={close}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
-      <Field label="Name" value={name} onInput={setName} onEnter={save} disabled={busy} autoFocus />
-      <Select label="Folder" value={folder} onChange={(next) => { setFolder(next); setError(""); }} disabled={busy}
+      <div onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
+        <Field label="Name" value={name} onInput={(next) => { draft.current.name = next; setName(next); }} onEnter={save} disabled={busy} autoFocus />
+      </div>
+      <Select label="Folder" value={folder} onChange={(next) => { draft.current.folder = next; setFolder(next); setError(""); }} disabled={busy}
         options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
       {error && <ErrorNote error={error} />}
     </Dialog>

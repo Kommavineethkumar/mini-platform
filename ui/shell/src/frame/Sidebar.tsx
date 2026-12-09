@@ -9,7 +9,7 @@ import { SidebarStatus } from "./SidebarStatus";
 import { EnvironmentBadge } from "./EnvironmentMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useFocusScope } from "@mini/kit";
+import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useScrollEdges } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
@@ -20,9 +20,10 @@ import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLaunc
 import { sidebarApps } from "../state/launcherModel";
 import { setupDraft, type SetupApp } from "../state/setupDraft";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
-import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
+import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarAppScope, sidebarLayout, wireSidebar } from "../state/sidebar";
 import { wireGravity } from "../state/gravity";
+import { growTiles } from "../state/growStore";
 import { closeThisWindow } from "../state/popWindows";
 import { stepWorkspace } from "../state/workspaceStep";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
@@ -30,6 +31,9 @@ import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
 import { ThreadHeader, ThreadList } from "./sidebar/Thread";
 import { RoomsList } from "./sidebar/Rooms";
+import { JournalList } from "./sidebar/Journal";
+import { labJournal, labTape } from "../state/labs";
+import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
 import { entries, now } from "../state/sidebar";
@@ -40,7 +44,6 @@ import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SidebarWidgets } from "./sidebar/Widgets";
 import { wireWidgets } from "../state/widgets";
 import { windowDrag } from "./windowDrag";
-import { sbAnnounce } from "./sidebar/dnd";
 import { attention, useAppButton } from "./sidebar/appButton";
 import { AccountMenu } from "./sidebar/AccountMenu";
 import { Grip, type GripProps } from "./sidebar/Grip";
@@ -50,6 +53,8 @@ import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
 import { fullScreen } from "../state/fullScreen";
 import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, shellStageMode, stagedSidebarMode, wireStageMode } from "../state/stageMode";
+import { CairnChip } from "./Cairn";
+import { RehearseChip } from "./Rehearse";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
@@ -61,8 +66,9 @@ const TRAFFIC = !!MINI?.desktop && MINI.platform === "macos";
 // ---------------------------------------------------------------- sidebar menu (layouts)
 function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const cur = sidebarLayout.value;
+  const labs = LAB_LAYOUTS.filter((l) => (l.lab === "journal" && labJournal.value) || (l.lab === "tape" && labTape.value));
   const pick = (l: SidebarLayout) => () => { onClose(); setSidebarLayout(l, "window"); };
-  const ICON: Record<SidebarLayout, string> = { thread: "branch", rooms: "columns", browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe" };
+  const ICON: Record<SidebarLayout, string> = { thread: "branch", rooms: "columns", browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe", journal: "book", tape: "history" };
   const stage = shellStageMode.value;
   const strip = stage === "launcher-strip";
   const filled = shellSkin.value === "sidebar";
@@ -70,6 +76,8 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
     <Popover x={x} y={y} width={268} onClose={onClose} label="Sidebar">
       <div class="sb-mh">Sidebar layout</div>
       {LAYOUTS.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
+      {labs.length > 0 && <div class="sb-mh">Labs</div>}
+      {labs.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
       <MenuSep />
       <MenuItem icon="layers" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
       {!strip && !filled && <MenuItem icon="sidebar" onClick={() => { onClose(); sidebarCollapsed.value = true; }}>Collapse to a rail</MenuItem>}
@@ -120,12 +128,16 @@ function SidePanel() {
 function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolean }) {
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
+  const badge = useRef<HTMLSpanElement>(null);
+  useBump(badge, n); // a count that changes pops once (kit bump.ts)
   const btn = useAppButton(a);
+  // Apps that grow: a tiny size mark under the button, and the tile's sentence in its tooltip (empty with the lab off).
+  const grow = growTiles.value.get(a.id);
   return (
-    <span class="app-wrap">
-      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} {...btn.props}>
+    <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage}>
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} {...btn.props}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
-        {big && n ? <span class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
+        {big && n ? <span ref={badge} class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
       </button>
       <UpdateButton appId={a.id} class="upd-corner" />
       {btn.menu}
@@ -166,7 +178,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const scopeKey = detached && detachedSidebarScope.value === "app" && detachedAppIds!.length ? [...new Set(detachedAppIds)].sort().join("\n") : "";
   const scoped = scopeKey ? scopeKey.split("\n") : null;
   useLayoutEffect(() => { sidebarAppScope.value = scopeKey ? scopeKey.split("\n") : null; return () => { sidebarAppScope.value = null; }; }, [scopeKey]);
-  const lay = sidebarLayout.value;
+  // A lab layout chosen earlier shows the default while its lab is off; the choice is kept for when it is on again.
+  const lay: SidebarLayout = (sidebarLayout.value === "journal" && !labJournal.value) || (sidebarLayout.value === "tape" && !labTape.value) ? "thread" : sidebarLayout.value;
   const [menu, setMenu] = useState<Menu>(null);
   const [entryMenu, setEntryMenu] = useState<MenuAt | null>(null);
   const t = contexts.value;
@@ -180,7 +193,11 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const cancelResize = useRef<() => void>();
   const resizeFrom = useRef(sidebarWidth.peek());
   useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);
+  useExit(root); // the floating sheet fades away when it closes (motion.css: only .sidebar.sheet opts in)
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
+  // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
+  const listRef = useRef<HTMLElement>(null);
+  useScrollEdges(listRef, entries.value.length);
   useEffect(() => {
     if (!peek || (!menu && !entryMenu)) return;
     const onMenuBlur = (event: FocusEvent) => {
@@ -319,12 +336,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       {!rail && <PinnedLayouts />}
 
-      <nav class="sb-scroll" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+      <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
         {rail ? present(entries.value, now.value).filter((e) => e.kind === "tab").map((e) => (
           <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
             <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
           </button>
-        )) : lay === "thread" ? <ThreadList onMenu={onMenu} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+        )) : lay === "thread" ? <ThreadList onMenu={onMenu} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
       </nav>
 
       {!rail && <SidebarWidgets />}
@@ -345,6 +362,9 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <Icon name={scoped ? "window" : "layers"} size={12} /><span class="t">{scoped ? "App only" : "All apps"}</span><span class="alt">{scoped ? "Show all" : "App only"}</span>
         </button>
       )}
+      <CairnChip rail={rail} />
+      <RehearseChip rail={rail} />
+      {!rail && lay !== "tape" && <TimeRibbon />}
       <SidebarStatus rail={rail} />
       <div class="sb-foot" data-mini-region="shell.sidebar.footer" data-mini-region-label="Sidebar footer">
         <IconButton icon="agent" label="Agent" onClick={() => openOnStage(toAgent)} />
@@ -370,7 +390,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           onCollapse={() => { sidebarDetent.value = null; sidebarCollapsed.value = true; }} />
       )}
 
-      <span class="sr-only" role="status" aria-live="polite">{sbAnnounce.value}</span>
+      {/* Sidebar announcements (`sbAnnounce`) are the shell's polite region, mounted once in FrameOverlays: a second
+          region here made every polite sentence be read twice. */}
       {menu?.kind === "ctx" && <WorkspaceMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)} />}

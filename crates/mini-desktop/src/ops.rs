@@ -43,6 +43,10 @@ pub const OPS: &[&str] = &[
     "inspect",
     "overlay",
     "watch",
+    "origins",
+    "anchor",
+    "marks",
+    "stored",
     "setStorePolicy",
     // Prompt 33: delete every bit of site data of one project profile (the Browser, for the person)
     "clearStore",

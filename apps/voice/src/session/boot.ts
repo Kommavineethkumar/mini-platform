@@ -2,6 +2,8 @@
 // `voice.session`, and answers the shell's commands and the actions other apps invoke.
 import type { Mini } from "@mini/sdk";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
+import { parseTalkMarks, TALK_MARKS_COMMAND } from "@mini/types/talkPoint";
+import { parseSayIt, SAYIT_COMMAND } from "@mini/types/sayIt";
 import { VoiceController } from "../controller";
 import { readSettings } from "../core/settings";
 import type { VoiceSettings } from "../core/types";
@@ -36,6 +38,10 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   mini.handle("voice.escape", () => { if (ctl.open) ctl.end(); return { ok: true }; });
   mini.handle("voice.mute", () => { ctl.toggleMute(); return { ok: true }; });
   mini.handle("voice.end", () => { ctl.end(); return { ok: true }; });
+  // Talk and point (Labs): the shell's marks for the sentence being spoken; sent with the words when they go to the Agent.
+  mini.handle(TALK_MARKS_COMMAND, (a: unknown) => { ctl.setMarks(parseTalkMarks(a)); return { ok: true }; });
+  // Say it, see it (Labs): the shell's command bar takes the words while it is open; anything malformed gives them back to the Agent.
+  mini.handle(SAYIT_COMMAND, (a: unknown) => { ctl.setSayIt(parseSayIt(a)?.on === true); return { ok: true }; });
   mini.handle("voice.shortcutStatus", (a: unknown) => {
     const x = (a ?? {}) as { accelerator?: unknown; supported?: unknown; registered?: unknown; reason?: unknown };
     shortcut = { accelerator: text(x.accelerator, 64) || settings.current.shortcut, supported: x.supported !== false, registered: x.registered === true, ...(typeof x.reason === "string" && x.reason ? { reason: x.reason.slice(0, 200) } : {}) };

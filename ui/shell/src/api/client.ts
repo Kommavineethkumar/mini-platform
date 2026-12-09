@@ -2,9 +2,10 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
+import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { PREVIEW } from "../state/packPreview";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
@@ -88,6 +89,8 @@ export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   return { hostUrl: base, token };
 }
 
+/** An older host answered `GET /api/v1/trust` with 404: the ledger builds its lines from the rules, so do not ask again. */
+let trustUnsupported = false;
 export const hostUrl = () => base;
 export const shellToken = () => token;
 
@@ -429,7 +432,7 @@ export type SlimCapability = { id: CapabilityId; [constraint: string]: unknown }
  */
 export type SlimManifest = Pick<
   Manifest,
-  "id" | "name" | "version" | "publisher" | "description" | "icon" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar"
+  "id" | "name" | "version" | "publisher" | "description" | "icon" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro"
 > & { actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
 export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim" };
@@ -508,7 +511,7 @@ export const api = {
     q.set("view", "slim");
     return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
   },
-  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number }>("GET", `/api/v1/apps/${id}`),
+  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string } }>("GET", `/api/v1/apps/${id}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
   catalogWithStatus: async (): Promise<CatalogWithStatus> => {
     const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", "/api/v1/catalog?context=current&includeStatus=1");
@@ -554,6 +557,8 @@ export const api = {
       scope: app.scope, sha256: app.sha256, installedAt: app.installedAt, ok, error,
     }),
   uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
+  uninstallReviewed: (id: string, scope: string, review: string, purge: boolean) =>
+    req("POST", `/api/v1/apps/${encodeURIComponent(id)}/uninstall-reviewed`, { scope, review, purge }),
   /** End the app's running worker calls, terminals and tokens without turning it off (CR F5). */
   stopApp: (id: string) => req<{ id: string; stopped: { workerCalls: number; terminals: number; uiInvocations: number; tokens: number } }>("POST", `/api/v1/apps/${id}/stop`),
   /** Running sessions (terminals) of the apps in the active context (CR F4). */
@@ -602,10 +607,27 @@ export const api = {
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
   deleteRule: (id: string) => req("DELETE", `/api/v1/rules/${id}`),
   /** The Trust ledger's lines (TRUST-HOST.md "The read model"). An older host without it (404): `null`, and the ledger builds lines from the rules. */
-  trust: async (opts: { includeBlocks?: boolean } = {}): Promise<{ lines: TrustLine[] } | null> => {
-    try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${opts.includeBlocks ? "?include=blocks" : ""}`); }
+  trust: async (opts: { includeBlocks?: boolean; includeEnded?: boolean } = {}): Promise<{ lines: TrustLine[] } | null> => {
+    if (trustUnsupported) return null; // an older host answered 404 once: do not ask (and log a network error) again this session
+    const include = [opts.includeBlocks ? "blocks" : "", opts.includeEnded ? "ended" : ""].filter(Boolean).join(",");
+    try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${include ? `?include=${include}` : ""}`); }
+    catch (e) { if ((e as { status?: number })?.status === 404) { trustUnsupported = true; return null; } throw e; }
+  },
+  /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
+  trustExport: async (): Promise<TrustExport | null> => {
+    try { return await req<TrustExport>("GET", "/api/v1/trust/export"); }
     catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
+  /**
+   * Renew a line in place (TRUST-HOST.md Part 6): its id, limits and use count stay; a line that ended or ended while struck
+   * comes back. A line only the ledger may make needs the preview's sentence typed back (`confirm`), else `confirm_mismatch`.
+   */
+  renewTrust: (lineId: string, body: TrustRenewBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/renew`, body),
+  /** The renewed line's end, and the sentence to type back when `needsConfirm`. It changes nothing. */
+  previewRenewTrust: (lineId: string, body: Omit<TrustRenewBody, "confirm"> = {}) =>
+    req<TrustRenewPreview>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/renew/preview`, body),
+  /** Give yeses with no end an end in place (spec 6.11 "Keep 30 days"), keeping their limits. Lines that can't be kept are `skipped`. */
+  keepTrust: (body: TrustKeepBody) => req<TrustKeepResult>("POST", "/api/v1/trust/keep", body),
   /**
    * Strike a line: a rule or grant is removed with a 30-day tombstone, a task yes ends now. Org lines are refused. A harness line
    * (TRUST-HOST.md Part 3) ends its agent: `body.when` is `after_turn` (the host's default) or `now`; it can't be restored.
@@ -628,15 +650,33 @@ export const api = {
   },
   /** Make a line from the ledger, with the sentence typed back (`confirm`); refused with `reason: "confirm_mismatch"` if it differs. */
   createTrustLine: (body: TrustLineCreate) => req<{ line: TrustLine }>("POST", "/api/v1/trust/lines", body),
+  /**
+   * Earned leash (TRUST-HOST.md Part 4): widen a line one level, as its proposal says. `to` is the level the person saw on the
+   * card (refused with `proposal_changed` when it moved), `via` where they answered: only main, settings, ledger or requests.
+   */
+  acceptLeash: (lineId: string, body: LeashAnswerBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/accept`, body),
+  /** "Not now" on a proposal: the level stays, a widened line ends within 7 days, and Mini waits for 3 clean uses. */
+  declineLeash: (lineId: string, body: Pick<LeashAnswerBody, "via">) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/decline`, body),
+  /** Forgive a rewind of a step the line approved: the red tick becomes a ring and counts as clean. It never widens anything. */
+  forgiveLeash: (lineId: string, body: LeashForgiveBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/forgive`, body),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
   decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island") =>
     req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}) }),
   mcpServers: () => req<McpServersResponse>("GET", "/api/v1/mcp/servers"),
+  /** Agent IDs (Labs): the issuer, the documents to publish and the recent grants. */
+  agentIds: () => req<AgentIdsStatus>("GET", "/api/v1/mcp/agent-ids"),
+  setAgentIdsIssuer: (issuer: string | null) => req<AgentIdsStatus>("PUT", "/api/v1/mcp/agent-ids", { issuer }),
+  /** Rotate the Agent IDs key; `leaked` stops publishing the old key at once instead of after the grace period. */
+  rotateAgentIdsKey: (leaked = false) => req<AgentIdsStatus>("POST", "/api/v1/mcp/agent-ids/rotate", leaked ? { leaked: true } : {}),
+  /** Make the next Agent IDs key ahead of a rotation (published now, signs after the next planned rotation). */
+  prepareNextAgentIdsKey: () => req<AgentIdsStatus>("POST", "/api/v1/mcp/agent-ids/next", {}),
   mcpPut: (name: string, body: Record<string, unknown>) => req<McpServer>("PUT", `/api/v1/mcp/servers/${encodeURIComponent(name)}`, body),
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
   mcpAction: (name: string, action: "start" | "stop" | "enable" | "disable") => req<McpServer>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/${action}`),
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
+  /** The host's copy of the policy in force in one workspace (the same `GET /api/v1/policy`, for a context other than the current one). */
+  policyIn: (c: { account?: string; org?: string; workspace: string }) => req<OrgPolicyInfo>("GET", `/api/v1/policy${q({ account: c.account, org: c.org, workspace: c.workspace })}`),
   /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
   proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
@@ -724,6 +764,8 @@ export const api = {
   dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
   dpRestore: (file: string, secret: { passphrase?: string; recoveryKey?: string }) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret }),
   dpExport: () => req<Record<string, unknown>>("POST", "/api/v1/data/export", {}),
+  /** `GET /api/v1/history`: host-owned browsing history, newest first (the host caps `limit` at 1000). Read by the data receipt. */
+  historyList: (f: { since?: number; before?: number; limit?: number } = {}) => req<{ entries: { id: string; visitedAt?: number }[] }>("GET", `/api/v1/history${q(f as any)}`),
   clearBrowsingHistory: (b: { since?: number; agentOnly?: boolean } = {}) => req<{ cleared: number }>("POST", "/api/v1/data/clear-browsing", b),
   vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number }>("GET", "/api/v1/vault/status"),
   vaultUnlock: (passphrase?: string) => req("POST", "/api/v1/vault/unlock", { passphrase }),

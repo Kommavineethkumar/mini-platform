@@ -21,11 +21,14 @@ const world = vi.hoisted(() => ({
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
   listError: null as null | Error,
+  readMark: null as (() => Promise<void>) | null,
+  createGate: null as Promise<void> | null,
+  liveMessages: null as import("@mini/sdk").MiniMessages | null,
 }));
 
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
-  people: async () => [
+  people: async () => world.liveMessages ? null : [
     { userId: "amy", name: "Amy", email: "amy@acme.test" },
     { userId: "bea", name: "Bea Lund", email: "bea@acme.test" },
     { userId: "cal", name: "Cal", email: "cal@acme.test" },
@@ -42,6 +45,7 @@ vi.mock("./host", async (orig) => {
     async get(id: string) { call("get", id); const c = convOf(id); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
     async create(o: any) {
       call("create", o);
+      await world.createGate;
       const c = { id: `new_${world.convs.length}`, org: "org1", kind: o.kind, title: o.title, scope: o.scope ? { ...o.scope } : { kind: "org", id: "org1" }, members: ["user:amy", ...o.members], createdBy: "amy", createdAt: 1, head: 0, lastAt: 9e12, mine: [{ address: "user:amy", readSeq: 0, unread: 0 }], unread: 0 };
       world.convs.push(c);
       return c;
@@ -66,7 +70,7 @@ vi.mock("./host", async (orig) => {
           return stored;
         },
         subscribe(type: string, cb: Listener) { if (type === "message") handle.subs.add(cb); return () => handle.subs.delete(cb); },
-        async markRead(o: any) { call("markRead", id, o); },
+        async markRead(o: any) { call("markRead", id, o); await world.readMark?.(); },
         async members(o: any) {
           call("members", id, o);
           const c = convOf(id);
@@ -89,7 +93,7 @@ vi.mock("./host", async (orig) => {
     at(t: unknown) { world.target = t; return messages; },
   };
   const mini = {
-    messages,
+    get messages() { return world.liveMessages ?? messages; },
     context: { account: "acct", org: "org1", workspace: "acct/ws1" },
     on(type: string, cb: Listener) { const s = world.listeners.get(type) ?? new Set(); s.add(cb); world.listeners.set(type, s); return () => s.delete(cb); },
   };
@@ -100,7 +104,7 @@ const me = "user:amy" as Address;
 const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Message => ({ id: `${conversation}-m${seq}`, conversation, seq, from: "user:bea" as Address, body: `message ${seq}`, mentions: [], hops: 0, at: Date.UTC(2026, 10, 19, 9, 0, seq), ...o } as Message);
 
 function reset() {
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -223,6 +227,30 @@ describe("a thread", () => {
     expect(root.querySelector('[role="log"]')?.getAttribute("aria-label")).toBe("Messages in design");
   });
 
+  it("keeps unread until Portal acknowledges the read mark and retries only deliberately", async () => {
+    let refuse!: () => void;
+    const held = new Promise<void>((_, reject) => { refuse = () => reject(new Error("Fixture read mark unavailable")); });
+    void held.catch(() => {});
+    world.readMark = () => held;
+    await mount();
+    await open(/^Channel: design/);
+    const row = () => rowFor(/^Channel: design/);
+    const marks = () => world.calls.filter(([call]) => call === "markRead");
+    expect(marks()).toEqual([["markRead", "c1", { seq: 60 }]]);
+    expect(row().getAttribute("aria-label")).toContain("3 unread");
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(marks()).toHaveLength(1);
+    await act(() => refuse());
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal did not mark this conversation as read."));
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(marks()).toHaveLength(1);
+    expect(row().getAttribute("aria-label")).toContain("3 unread");
+    world.readMark = async () => {};
+    await act(() => { const retry = button(/^Retry read mark$/); retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(row().getAttribute("aria-label")).not.toContain("unread"));
+    expect(marks()).toEqual([["markRead", "c1", { seq: 60 }], ["markRead", "c1", { seq: 60 }]]);
+  });
+
   it("pages back to the start of the thread", async () => {
     await mount();
     await open(/^Channel: design/);
@@ -340,6 +368,53 @@ describe("new conversations", () => {
     expect(world.calls).toContainEqual(["create", { kind: "channel", title: "launch-room", scope: { kind: "project", id: "p1" }, members: ["user:bea"] }]);
   });
 
+  it("does not create a channel in the previous workspace when changing its destination and clicking immediately", async () => {
+    await mount();
+    await newOne();
+    await kind("Channel");
+    await type(dialog().querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')!, "project-only");
+    const select = dialog().querySelector("select")!;
+    const create = button(/^Create channel$/);
+    const calls = () => world.calls.filter(([call]) => call === "create");
+    await act(() => {
+      select.value = "project:p1";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      create.click();
+    });
+    expect(calls()).toEqual([]);
+    expect(dialog()).toBeTruthy();
+    await act(() => button(/^Create channel$/).click());
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(calls()).toEqual([["create", { kind: "channel", title: "project-only", scope: { kind: "project", id: "p1" }, members: [] }]]);
+  });
+
+  it("submits a new channel only once and keeps its form after a refusal", async () => {
+    let refuse!: () => void;
+    const waiting = new Promise<void>((_, reject) => { refuse = () => reject(new Error("Fixture creation refused")); });
+    void waiting.catch(() => {});
+    world.createGate = waiting;
+    await mount();
+    await newOne();
+    await kind("Channel");
+    const title = dialog().querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')!;
+    await type(title, "one-channel");
+    const create = button(/^Create channel$/), cancel = button(/^Cancel$/);
+    const calls = () => world.calls.filter(([call]) => call === "create");
+    await act(() => { create.click(); create.click(); cancel.click(); });
+    try {
+      expect(calls()).toEqual([["create", { kind: "channel", title: "one-channel", scope: { kind: "workspace", id: "ws1" }, members: [] }]]);
+      expect(dialog()).toBeTruthy();
+      expect(title.closest("fieldset")?.disabled).toBe(true);
+    } finally { await act(() => refuse()); }
+    await vi.waitFor(() => expect(dialog().textContent).toContain("Fixture creation refused"));
+    expect(title.value).toBe("one-channel");
+    expect(calls()).toHaveLength(1);
+    world.createGate = null;
+    await act(() => button(/^Create channel$/).click());
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(calls()).toHaveLength(2);
+  });
+
   it("refuses a remote address while the org does not exchange mail outside, and sends mail to it once it does", async () => {
     await mount();
     await newOne();
@@ -414,3 +489,99 @@ describe("members and links", () => {
 
 // The type checker sees the fake's shapes as the SDK's.
 export type _Shapes = [ChatMessage, Conversation, MailItem];
+
+it("sends the current Portal message only once and keeps text typed before confirmation", async () => {
+  let confirm!: (message: Message) => void;
+  const held = new Promise<Message>(resolve => { confirm = resolve; });
+  world.sendResult = () => held;
+  await mount();
+  await open(/^Direct message: Bea Lund/);
+  const field = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+  await type(field, "Old text");
+  const send = button(/^Send$/);
+  const input = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => {
+    input("The message I meant to send");
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    send.click();
+  });
+  try {
+    expect(world.calls.filter(([call]) => call === "send")).toEqual([["send", "c2", { body: "The message I meant to send" }]]);
+    await type(field, "My next draft");
+  } finally { await act(async () => { confirm(stored("c2", 2, { body: "The message I meant to send", from: me })); await held; }); }
+  await vi.waitFor(() => expect(items()).toContain("The message I meant to send"));
+  expect(field.value).toBe("My next draft");
+  expect(world.calls.filter(([call]) => call === "send")).toHaveLength(1);
+});
+
+const liveChannel = process.env.MINI_CHANNEL_PORTAL_FIXTURE;
+it.skipIf(!liveChannel)("creates the exact project channel once on a real disposable Portal", async () => {
+  const f = JSON.parse(liveChannel!) as {
+    base: string; org: string; workspace: string; project: string;
+    author: { id: string; token: string }; peer: { id: string; token: string }; control: { id: string; token: string };
+  };
+  const base = new URL(f.base);
+  expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
+  expect(base.pathname).toBe("/portal/v1");
+  expect(new Set([f.author.id, f.peer.id, f.control.id]).size).toBe(3);
+  const { makeMessages, MiniApiError } = await import("@mini/sdk");
+  type Kv = import("@mini/sdk").Kv;
+  const writes: unknown[] = [];
+  async function portal<T>(token: string, method: string, route: string, body?: unknown): Promise<T> {
+    const res = await fetch(f.base + route, {
+      method, redirect: "error", signal: AbortSignal.timeout(4000),
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new MiniApiError(data.error?.code, data.error?.message, res.status);
+    return data;
+  }
+  const store = new Map<string, unknown>();
+  const kv: Kv = {
+    async get<T>(key: string) { return store.get(key) as T | undefined; },
+    async set(key, value) { store.set(key, value); },
+    async delete(key) { store.delete(key); },
+    async list() { return [...store.keys()]; },
+  };
+  world.liveMessages = makeMessages({
+    kv, target: () => ({ account: "fixture", org: f.org }),
+    async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+      const proxy = new URL(path, base.origin);
+      expect(proxy.origin).toBe(base.origin);
+      expect(proxy.searchParams.get("account")).toBe("fixture");
+      expect(proxy.searchParams.get("org")).toBe(f.org);
+      proxy.searchParams.delete("account");
+      proxy.searchParams.delete("org");
+      const tail = proxy.pathname.slice("/api/v1/messages".length);
+      if (method === "POST" && tail === "/conversations") writes.push(body);
+      const route = tail === "/mailbox" ? "/mailbox" : tail;
+      return portal<T>(f.author.token, method, `/orgs/${f.org}${route}${proxy.search}`, body);
+    },
+  });
+  const role = "member";
+  const s = session();
+  await mount({ ...s, account: "fixture", me: { ...s.me, user: { ...s.me.user, id: f.author.id } },
+    org: { ...s.org, id: f.org, workspaces: [{ id: f.workspace, name: "W", role, projects: [{ id: f.project, name: "P", role }] }] },
+    people: [{ userId: f.peer.id, name: "Fixture teammate", email: "teammate@fixture.test", role, status: "active" }] } as Session);
+  await act(() => button(/^New$/).click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  await act(() => [...dialog.querySelectorAll("button")].find(b => b.textContent === "Channel")!.click());
+  await type(dialog.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')!, "Exact fixture channel");
+  await type(dialog.querySelector<HTMLInputElement>("#msg-new-members")!, `user:${f.peer.id}`);
+  const scope = dialog.querySelector("select")!;
+  await act(() => {
+    scope.value = `project:${f.project}`;
+    scope.dispatchEvent(new Event("change", { bubbles: true }));
+    button(/^Create channel$/).click();
+  });
+  expect(writes).toHaveLength(0);
+  await act(() => { const create = button(/^Create channel$/); create.click(); create.click(); });
+  await vi.waitFor(() => expect(root.querySelector(".msg-thread h2")?.textContent).toContain("Exact fixture channel"));
+  const read = (token: string) => portal<{ conversations: Conversation[] }>(token, "GET", `/orgs/${f.org}/conversations`);
+  const [author, peer, control] = await Promise.all([read(f.author.token), read(f.peer.token), read(f.control.token)]);
+  expect(writes).toEqual([expect.objectContaining({ kind: "channel", scope: { kind: "project", id: f.project } })]);
+  expect(author.conversations).toHaveLength(1);
+  expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0]!.id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
+  expect(control.conversations).toHaveLength(0);
+});

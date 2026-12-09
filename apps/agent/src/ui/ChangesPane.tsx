@@ -6,6 +6,7 @@ import type { GitDiff, GitStatus } from "@mini/types";
 import { shortPath } from "../core/worktree";
 import { commentsContext, prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope } from "./changes";
 import { openInEditor } from "./common";
+import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
 
@@ -172,7 +173,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                 onToggle={() => toggle(f.path)}
                 onStage={(on) => void act(() => c.gitStage([f.path], on, { repo: st!.repo }))}
                 onDiscard={() => setDiscard(f)}
-                onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`)} />
+                onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`, undefined, undefined, chatKinFrom(s.conv, s.runs))} />
             ))}
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}

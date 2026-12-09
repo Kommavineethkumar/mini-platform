@@ -10,6 +10,7 @@
       "working": "mark"
     },
     "frame": "ruler",
+    "backdrop": {"particles": "dust", "flow": "swirl", "density": 0.45, "light": "bottom-right", "glow": 0.5, "shade": 0.4, "grain": 0.2},
     "tokens": {
       "light": {
         "ground": "#ffffff",
@@ -24,7 +25,8 @@
         "hair": "#e4e4e8",
         "find": "#ffe24d",
         "on-find": "#0c0c0d",
-        "x-pale": "#c8c8cd"
+        "x-pale": "#c8c8cd",
+        "x-tick": "#949499"
       },
       "dark": {
         "ground": "#0b0b0c",
@@ -39,7 +41,8 @@
         "hair": "#26262b",
         "find": "#ffe24d",
         "on-find": "#0b0b0c",
-        "x-pale": "#55555e"
+        "x-pale": "#55555e",
+        "x-tick": "#666670"
       }
     }
   }

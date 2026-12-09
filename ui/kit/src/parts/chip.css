@@ -29,9 +29,11 @@
 .chip.mini-chip[data-tone="private"] { background: var(--private-wash); color: var(--private); }
 .chip.mini-chip[data-tone] .mini-chip-n { color: inherit; }
 
-/* Hover and press lay the shared state washes over whatever the chip's own fill is, so a tone keeps its colour. */
-button.mini-chip:not(:disabled):hover, .mini-chip-main:not(:disabled):hover, .mini-chip-x:not(:disabled):hover::before { background-image: linear-gradient(var(--hover), var(--hover)); }
-button.mini-chip:not(:disabled):active, .mini-chip-main:not(:disabled):active, .mini-chip-x:not(:disabled):active::before { background-image: linear-gradient(var(--press), var(--press)); }
+/* Hover and press lay the shared state washes over whatever the chip's own fill is, so a tone keeps its colour. Hover takes the
+   selected wash (--sel), which on the neutral fill shows at 1.12:1 or more in every pack, light and dark (the plain --hover
+   wash gave 1.08:1 in light); press adds the press wash on top of it, a step further again. */
+button.mini-chip:not(:disabled):hover, .mini-chip-main:not(:disabled):hover, .mini-chip-x:not(:disabled):hover::before { background-image: linear-gradient(var(--sel), var(--sel)); }
+button.mini-chip:not(:disabled):active, .mini-chip-main:not(:disabled):active, .mini-chip-x:not(:disabled):active::before { background-image: linear-gradient(var(--press), var(--press)), linear-gradient(var(--sel), var(--sel)); }
 
 /* On, untoned: the strong ink fill (a check mark beside it, so the state is not colour alone). The washes share the ink
    fill's polarity and would not show on it, so hover and press fade the pressed control instead. */

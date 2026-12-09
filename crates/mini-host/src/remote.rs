@@ -387,6 +387,7 @@ pub async fn execute_remote_command_for(
                 task: None,
                 wait_ms: 15_000,
                 stain: None,
+                claim: None,
             };
             let via = if via_paired { Some("remote") } else { None };
             let agent_prompt = is_agent_prompt_action(&req.action);
@@ -459,8 +460,10 @@ pub async fn execute_remote_command_for(
                 .map_err(|_| err(ErrorCode::InvalidInput, "Invalid request decision."))?;
             let note = cmd.get("note").and_then(Value::as_str).map(String::from);
             let answer = cmd.get("answer").cloned();
+            // A paired phone decides as the phone (or its lock screen): Allow once or Don't allow only (spec 5.11, S7).
+            let via = via_paired.then(|| if cmd.get("via").and_then(Value::as_str) == Some("lock") { "lock" } else { "phone" });
             let decided =
-                dispatch::decide_full(state, request_id, decision, None, note, answer, "user")?;
+                dispatch::decide_from(state, request_id, decision, None, note, answer, "user", via)?;
             state.remote.notify_changed();
             Ok(json!({ "ok": true, "status": "decided", "output": decided }))
         }

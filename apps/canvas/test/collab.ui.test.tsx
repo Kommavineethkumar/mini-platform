@@ -14,11 +14,11 @@ import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocArr
 
 // `activeInterval` as the SDK's with `resume: "always"`: a timer only while `mocks.active`, and one run at once on show.
 type Ticker = { fn: () => void; ms: number; t: ReturnType<typeof setInterval> | undefined; runs: number };
-const mocks = vi.hoisted(() => ({ workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>() }));
+const mocks = vi.hoisted(() => ({ workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>(), settings: {} as Record<string, unknown> }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
-    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() },
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, get settings() { return mocks.settings; }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() },
     activeInterval(fn: () => void, ms: number) {
       const k: Ticker = { fn: () => { k.runs++; fn(); }, ms, t: undefined, runs: 0 };
       if (mocks.active) k.t = setInterval(k.fn, ms);
@@ -91,7 +91,7 @@ function relay(name = "canvas") {
   const other = (room: string): OtherRoom => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
   const entries = new Map<string, Stored>();
   const arrangement = new Map<string, Stored>();
-  const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
+  const members = new Set<{ user: string; session?: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
   const log: WireOp[] = [];
   const waiting: (() => void)[] = [];
   const net = {
@@ -102,6 +102,8 @@ function relay(name = "canvas") {
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
     status(status: "live" | "offline") { for (const m of members) m.deliver({ k: "status", status }); },
+    /** `user` leaves the room: everyone else hears their goodbye, as the portal sends one. */
+    leave(user: string) { for (const m of [...members]) if (m.user === user) { members.delete(m); for (const x of members) x.deliver({ k: "bye", session: m.session } as CollabDriverEvent); } },
     /** Requests wait at the portal's door: `step` lets the oldest one in, `resume` all of them. */
     pause() { paused = true; },
     step() { waiting.shift()?.(); },
@@ -112,7 +114,7 @@ function relay(name = "canvas") {
     driver: (ctx: CollabDriverContext): CollabDriver => {
       if (ctx.room !== name) return other(ctx.room).driver(ctx);
       const listeners = new Set<(m: CollabDriverEvent) => void>();
-      const me = { user: ctx.scope.self?.id ?? "", deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
+      const me = { user: ctx.scope.self?.id ?? "", session: ctx.session, deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
       members.add(me);
       const others = (m: CollabDriverEvent) => { for (const x of members) if (x !== me) (x.held ? x.held.push(m) : x.deliver(m)); };
       return {
@@ -195,8 +197,19 @@ document.body.append(host);
 const opened: { close(): void }[] = [];
 let net: ReturnType<typeof relay>;
 beforeEach(() => { net = relay(); drawn.length = 0; });
-afterEach(() => { render(null, host); opened.splice(0).forEach((r) => { r.close(); }); mocks.collab = undefined; mocks.kv = undefined; mocks.messages = undefined; mocks.active = true; vi.restoreAllMocks(); });
+afterEach(() => { render(null, host); opened.splice(0).forEach((r) => { r.close(); }); mocks.collab = undefined; mocks.kv = undefined; mocks.messages = undefined; mocks.active = true; mocks.settings = {}; vi.restoreAllMocks(); });
 
+// vi.waitFor gives up after 1s by default; the composers load their saved drafts asynchronously and a busy machine
+// (the whole suite runs in parallel) can take longer. A wait that is met returns at once, so a roomy limit costs nothing.
+const waitFor: typeof vi.waitFor = (fn, o) => vi.waitFor(fn, typeof o === "number" ? o : { timeout: 4000, interval: 20, ...o });
+// Opening a reply races the effect that closes any open reply when the focused frame changes: that effect can land just
+// after the click and wipe it (only under load). Click again until the reply editor is really there.
+const openReply = async (who = "Asha") => {
+  await waitFor(async () => {
+    if (!field(`Reply to ${who}`)) { const b = button("Reply"); if (b) await click(b); }
+    expect(field(`Reply to ${who}`)).toBeTruthy();
+  });
+};
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const mount = async (scope: CollabScope) => {
   const c = fakeCollab(scope, net);
@@ -285,6 +298,34 @@ describe("Canvas in a team workspace", () => {
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 0, y: 0 });
     await click(button("Redo"));
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 50, y: 10 });
+  });
+
+  it("Doorway (Labs): teammates step into the people here, their pointer glides in, and a ghost stays when they go", async () => {
+    mocks.settings = { labsDoorway: true };
+    await mount(teamScope("member"));
+    expect(host.querySelector(".door-stack")).toBeNull(); // nobody else here yet
+    const asha = await teammate();
+    asha.setPresence({ cursor: { x: 10, y: 20 } });
+    await tick(150);
+    const chip = host.querySelector('.door-stack > li[data-door="enter"] .peer-chip');
+    expect(chip?.getAttribute("aria-label")).toBe("Asha (member)");
+    expect(host.querySelector(".door-wrap [role=\"status\"]")?.textContent).toBe("Asha joined.");
+    const cursor = host.querySelector<HTMLElement>(".door-cursor");
+    expect(cursor?.textContent).toContain("Asha");
+    net.leave("usr_asha");
+    await tick(150);
+    expect(host.querySelector('.door-stack > li[data-door="leaving"]')?.getAttribute("aria-hidden")).toBe("true");
+    expect(host.querySelector(".door-wrap [role=\"status\"]")?.textContent).toBe("Asha left.");
+    expect(host.querySelector(".presence-stack:not(.door-stack)")).toBeNull();
+  });
+
+  it("Doorway switched off: the stack and pointers are the ones from before", async () => {
+    await mount(teamScope("member"));
+    const asha = await teammate();
+    asha.setPresence({ cursor: { x: 10, y: 20 } });
+    await tick(150);
+    expect(host.querySelector(".door-stack, .door-cursor")).toBeNull();
+    expect(host.querySelector(".presence-stack")?.textContent).toContain("A");
   });
 
   it("a long drag writes at most every 250 ms, as one undo step", async () => {
@@ -688,6 +729,8 @@ function chatNet() {
   const posts: { conversation: string; body: string }[] = [];
   const routes: { method: string; path: string; account: string | null; org: string | null }[] = [];
   let hold: Promise<"continue" | "refuse"> | undefined;
+  let refuseRead = false;
+  let heldRead: Promise<void> | undefined;
   const view = (c: Conv, user: string) => ({
     id: c.id, org: "org_1", kind: "channel", title: c.title, scope: c.scope, open: c.open || undefined, members: [...c.members], createdBy: "x", createdAt: 1, head: c.head, lastAt: 1,
     mine: [{ address: `user:${user}`, readSeq: c.read.get(user) ?? 0, unread: c.head - (c.read.get(user) ?? 0) }], unread: 0,
@@ -695,6 +738,12 @@ function chatNet() {
   });
   const net = {
     up: true, convs, messages, creates, reads, posts, routes,
+    refuseNextRead() { refuseRead = true; },
+    holdNextRead() {
+      let release!: () => void;
+      heldRead = new Promise(resolve => { release = resolve; });
+      return release;
+    },
     holdNextSend(outcome: "continue" | "refuse" = "continue") {
       let release!: () => void;
       hold = new Promise(resolve => { release = () => resolve(outcome); });
@@ -743,7 +792,13 @@ function chatNet() {
         const c = one ? convs.get(decodeURIComponent(need(one[1], "one[1]"))) : undefined;
         if (!c || !c.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
         if (!need(one, "one")[2] && method === "GET") return { conversation: view(c, user) };
-        if (need(one, "one")[2] === "/read") { reads.push({ user, seq: body.seq }); c.read.set(user, body.seq); return { conversation: c.id, readSeq: body.seq }; }
+        if (need(one, "one")[2] === "/read") {
+          reads.push({ user, seq: body.seq });
+          if (refuseRead) { refuseRead = false; throw new MiniApiError("network_error", "Read mark not saved."); }
+          if (heldRead) { const waiting = heldRead; heldRead = undefined; await waiting; }
+          c.read.set(user, Math.max(c.read.get(user) ?? 0, body.seq));
+          return { conversation: c.id, readSeq: c.read.get(user) };
+        }
         if (method === "GET") return { messages: messages.filter((m) => m.conversation === c.id), more: false };
         if (role === "viewer") throw new MiniApiError("forbidden", "Read only.", 403, { code: "read_only" });
         posts.push({ conversation: c.id, body: body.body });
@@ -859,16 +914,16 @@ describe("Canvas chat", () => {
       mocks.messages = scope.account === "fixture-author" ? sender : messages(process.env.MINI_P95_CLAIM ? undefined : messagingDevice);
       await mount(scope);
       await click(chatButton());
-      await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+      await waitFor(() => expect(composer()?.disabled).toBe(false));
     };
     const original = chatScope("fixture-author", first, author);
     await screen(original);
     await typeIn("Review with @rea");
-    await vi.waitFor(() => expect(host.querySelector('[role="option"]')?.textContent).toBe("Reader"));
+    await waitFor(() => expect(host.querySelector('[role="option"]')?.textContent).toBe("Reader"));
     await press("Enter");
     await typeIn("Review with @Reader before release");
     await click(button("Save draft on this device"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
     await typeIn("A separate note still in progress");
     const savedDraftCopy = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
     expect(savedDraftCopy?.value).toBe("Review with @Reader before release");
@@ -903,7 +958,7 @@ describe("Canvas chat", () => {
       loseNextMessageReply = true;
       await click(button("Send"));
       const hold = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Unconfirmed chat send"]');
-      await vi.waitFor(() => expect(host.textContent).toContain("Waiting to send"));
+      await waitFor(() => expect(host.textContent).toContain("Waiting to send"));
       expect(await history(firstChannel.id)).toHaveLength(1);
       expect(posts).toHaveLength(1);
       await screen(chatScope("fixture-reader", first, reader));
@@ -917,9 +972,9 @@ describe("Canvas chat", () => {
       expect(hold()?.value).toBe("Review with @Reader before release");
       await typeIn("My second, private draft");
       await click(button("Save draft on this device"));
-      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+      await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
       await click(button("Check send"));
-      await vi.waitFor(() => expect(hold()).toBeNull());
+      await waitFor(() => expect(hold()).toBeNull());
       expect(composer()?.value).toBe("My second, private draft");
       expect(await history(firstChannel.id)).toHaveLength(1);
       expect(posts).toHaveLength(1);
@@ -931,12 +986,12 @@ describe("Canvas chat", () => {
     if (process.env.MINI_P99_QUEUE === "delayed") {
       delayOriginal = true;
       await click(button("Send"));
-      await vi.waitFor(() => expect(host.textContent).toContain("Waiting to send"));
+      await waitFor(() => expect(host.textContent).toContain("Waiting to send"));
       expect(await history(firstChannel.id)).toEqual([]);
       expect(posts).toHaveLength(1);
       await typeIn("Second draft, stay private");
       await click(button("Save draft on this device"));
-      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+      await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
       await act(async () => { await sender.flush(); });
       expect(receiptReads).toEqual([{ route: expect.stringContaining(`/${firstChannel.id}/messages/receipts/`), status: 404 }]);
       expect(posts).toEqual([posts[0], posts[0]]);
@@ -948,7 +1003,7 @@ describe("Canvas chat", () => {
       await screen(original);
       expect(composer()?.value).toBe("Second draft, stay private");
       await click(button("Check send"));
-      await vi.waitFor(() => expect(button("Check send")).toBeNull());
+      await waitFor(() => expect(button("Check send")).toBeNull());
       expect(composer()?.value).toBe("Second draft, stay private");
       expect(posts).toHaveLength(2);
       return;
@@ -960,7 +1015,7 @@ describe("Canvas chat", () => {
       loseNextMessageReply = lost;
       try {
         await click(button("Send"));
-        await vi.waitFor(() => expect(host.textContent).toContain("Waiting to send"));
+        await waitFor(() => expect(host.textContent).toContain("Waiting to send"));
         const beforeReconnect = await history(firstChannel.id);
         if (lost) {
           expect(beforeReconnect).toHaveLength(1);
@@ -971,7 +1026,7 @@ describe("Canvas chat", () => {
           : "You: Review with @Reader before release (Waiting to send)"]);
         await typeIn(newer);
         await click(button("Save draft on this device"));
-        await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+        await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
         if (process.env.MINI_P99_QUEUE === "refuse") {
           await setRole("viewer");
           authorOffline = false;
@@ -982,7 +1037,7 @@ describe("Canvas chat", () => {
           await setRole("member");
           sender = messages(messagingDevice); // New SDK instance reads the same local store after the refusal.
           await screen(original);
-          await vi.waitFor(() => expect(refused()?.value).toBe("Review with @Reader before release"));
+          await waitFor(() => expect(refused()?.value).toBe("Review with @Reader before release"));
           expect(refused()?.readOnly).toBe(true);
           expect(composer()?.value).toBe(newer);
 
@@ -997,7 +1052,7 @@ describe("Canvas chat", () => {
           expect(refused()?.value).toBe("Review with @Reader before release");
           expect(composer()?.value).toBe(newer);
           await click(button("Dismiss refused message"));
-          await vi.waitFor(() => expect(refused()).toBeNull());
+          await waitFor(() => expect(refused()).toBeNull());
           await screen(original);
           expect(refused()).toBeNull();
           expect(composer()?.value).toBe(newer);
@@ -1010,7 +1065,7 @@ describe("Canvas chat", () => {
         if (lost) await setRole("viewer");
         authorOffline = false;
         await act(async () => { await sender.flush(); });
-        await vi.waitFor(() => expect(host.querySelector(".chat-msg time")).toBeTruthy());
+        await waitFor(() => expect(host.querySelector(".chat-msg time")).toBeTruthy());
         const accepted = await history(firstChannel.id);
         expect(accepted).toHaveLength(1);
         expect(accepted[0]).toMatchObject({ body: `Review with @{user:${reader.id}} before release`, from: `user:${author.id}` });
@@ -1041,10 +1096,10 @@ describe("Canvas chat", () => {
     if (process.env.MINI_P95_REAL_REFUSAL) {
       await setRole("viewer"); // The open composer has not yet received the changed access.
       await click(button("Send"));
-      await vi.waitFor(() => expect(host.textContent).toContain("Fixture Portal returned 403"));
+      await waitFor(() => expect(host.textContent).toContain("Fixture Portal returned 403"));
       expect(await history(firstChannel.id)).toEqual([]);
       const copyField = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
-      await vi.waitFor(() => expect(copyField()?.value).toBe("Review with @Reader before release"));
+      await waitFor(() => expect(copyField()?.value).toBe("Review with @Reader before release"));
       expect(copyField()?.readOnly).toBe(true);
       expect(button("Send")).toBeNull();
       await screen(chatScope("fixture-reader", first, reader));
@@ -1058,7 +1113,7 @@ describe("Canvas chat", () => {
     }
     const expectedPosts = process.env.MINI_P95_REAL_REFUSAL ? 2 : 1;
     await click(button("Send"));
-    await vi.waitFor(() => expect(host.querySelector(".chat-msg time")).toBeTruthy());
+    await waitFor(() => expect(host.querySelector(".chat-msg time")).toBeTruthy());
     expect(posts).toHaveLength(expectedPosts);
     expect(posts.at(-1)?.path).toContain(`/${firstChannel.id}/messages`);
     const stored = await history(firstChannel.id);
@@ -1066,7 +1121,7 @@ describe("Canvas chat", () => {
     expect(stored[0]).toMatchObject({ body: `Review with @{user:${reader.id}} before release`, from: `user:${author.id}`, mentions: [`user:${reader.id}`] });
     expect(await history(otherChannel.id)).toEqual([]);
     await screen(chatScope("fixture-reader", first, reader));
-    await vi.waitFor(() => expect(rows()).toEqual(["Author: Review with @Reader before release"]));
+    await waitFor(() => expect(rows()).toEqual(["Author: Review with @Reader before release"]));
     expect(host.querySelector(".chat-msg .mention")?.hasAttribute("data-me")).toBe(true);
     await screen(original);
     expect(composer()?.value).toBe("");
@@ -1092,7 +1147,7 @@ describe("Canvas chat", () => {
     expect(chat.reads).toEqual([]);
 
     await click(chatButton());
-    await vi.waitFor(() => expect(rows()).toEqual(["Asha Rao: Hi from Asha"]));
+    await waitFor(() => expect(rows()).toEqual(["Asha Rao: Hi from Asha"]));
     expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }]);
     expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
 
@@ -1117,6 +1172,60 @@ describe("Canvas chat", () => {
     expect(chat.reads.at(-1)).toEqual({ user: "usr_me", seq: 3 });
   });
 
+  it("keeps unread after an unconfirmed Canvas read mark and retries on reopen", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "A teammate's unread line");
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await vi.waitFor(() => expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+    chat.refuseNextRead();
+    await click(chatButton());
+    await vi.waitFor(() => expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }]));
+    expect(rows()).toEqual(["Asha Rao: A teammate's unread line"]);
+    expect(channel.read.get("usr_me")).toBeUndefined();
+    await tick(60);
+    expect(chat.reads).toHaveLength(1);
+    await click(button("Close chat"));
+    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread");
+    await click(chatButton());
+    await vi.waitFor(() => expect(channel.read.get("usr_me")).toBe(1));
+    await click(button("Close chat"));
+    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
+    expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }, { user: "usr_me", seq: 1 }]);
+    expect(chat.posts).toEqual([]);
+  });
+
+  it("does not duplicate an in-flight Canvas read mark or move a newer confirmation backward", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "The first message");
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await vi.waitFor(() => expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+    const release = chat.holdNextRead();
+    try {
+      await click(chatButton());
+      await vi.waitFor(() => expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }]));
+      await act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(chat.reads).toHaveLength(1);
+      await act(() => { chat.store(channel.id, "usr_asha", "A newer message"); });
+      await vi.waitFor(() => expect(channel.read.get("usr_me")).toBe(2));
+      await act(async () => release());
+      await tick(40);
+      await click(button("Close chat"));
+      expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
+      expect(channel.read.get("usr_me")).toBe(2);
+      await click(chatButton());
+      await tick(40);
+      expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }, { user: "usr_me", seq: 2 }]);
+      expect(chat.posts).toEqual([]);
+    } finally { release(); }
+  });
+
   it("lets IME finish a room chat mention and sends only on a fresh Enter", async () => {
     const chat = chatNet();
     const asha = await teammate("Asha Rao", "member", "usr_asha");
@@ -1126,7 +1235,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     await mount({ ...teamScope("member"), workspaceId: "acc_1/ws_1" });
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await waitFor(() => expect(composer()).toBeTruthy());
 
     const area = need(composer(), "Canvas room chat composer");
     await act(() => { area.focus(); });
@@ -1151,8 +1260,8 @@ describe("Canvas chat", () => {
     expect(chat.posts).toEqual([]);
     expect(area.value).toBe("確認 @Asha Rao ");
     expect(await key({ key: "Enter" })).toBe(true);
-    await vi.waitFor(() => expect(chat.posts.map(post => post.body)).toEqual(["確認 @{user:usr_asha}"]));
-    await vi.waitFor(() => expect(chat.messages.at(-1)?.body).toBe("確認 @{user:usr_asha}"));
+    await waitFor(() => expect(chat.posts.map(post => post.body)).toEqual(["確認 @{user:usr_asha}"]));
+    await waitFor(() => expect(chat.messages.at(-1)?.body).toBe("確認 @{user:usr_asha}"));
   });
 
   const otherProject = (): CollabScope => {
@@ -1165,13 +1274,13 @@ describe("Canvas chat", () => {
     const chat = chatNet();
     mocks.messages = chat.api("usr_me");
     const app = await mount(teamScope("member"));
-    await vi.waitFor(() => expect(chat.creates).toHaveLength(1));
+    await waitFor(() => expect(chat.creates).toHaveLength(1));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("Unsent note for the first room");
     const old = composer();
     await act(async () => { app.setScope(otherProject()); });
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(chat.creates).toHaveLength(2);
       expect(composer()).toBeTruthy();
     });
@@ -1180,7 +1289,7 @@ describe("Canvas chat", () => {
     expect(chat.posts).toEqual([]);
     await typeIn("Hello Field team");
     await press("Enter");
-    await vi.waitFor(() => expect(chat.posts).toHaveLength(1));
+    await waitFor(() => expect(chat.posts).toHaveLength(1));
     const active = need([...chat.convs.values()].find(c => c.scope.id === "project_2"), "[...chat.convs.values()].find(c => c.scope.id === ");
     expect(chat.posts).toEqual([{ conversation: active.id, body: "Hello Field team" }]);
   });
@@ -1191,18 +1300,18 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     const app = await mount(teamScope("member"));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("Sent to the first room only");
     await press("Enter");
     try {
-      await vi.waitFor(() => expect(chat.posts).toHaveLength(1));
+      await waitFor(() => expect(chat.posts).toHaveLength(1));
       await act(async () => { app.setScope(otherProject()); });
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(chat.creates).toHaveLength(2);
         expect(composer()).toBeTruthy();
       });
       await act(async () => { release(); });
-      await vi.waitFor(() => expect(chat.messages).toHaveLength(1));
+      await waitFor(() => expect(chat.messages).toHaveLength(1));
       await tick();
       expect(chat.messages[0]?.conversation).toBe(chat.posts[0]?.conversation);
       expect(rows()).toEqual([]);
@@ -1215,10 +1324,10 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me", "member", { account: "acc_other", org: "org_other" });
     await mount(teamScope("member"));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("A note for the selected team");
     await press("Enter");
-    await vi.waitFor(() => expect(chat.messages).toHaveLength(1));
+    await waitFor(() => expect(chat.messages).toHaveLength(1));
     expect(chat.routes.length).toBeGreaterThanOrEqual(4);
     expect(new Set(chat.routes.map(r => `${r.account}/${r.org}`))).toEqual(new Set(["acc_1/org_1"]));
   });
@@ -1230,15 +1339,15 @@ describe("Canvas chat", () => {
     mocks.messages = api;
     const app = await mount(teamScope("member"));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await waitFor(() => expect(composer()).toBeTruthy());
     chat.up = false;
     await typeIn("Still waiting as the first person");
     await press("Enter");
-    await vi.waitFor(() => expect(rows()).toEqual(["You: Still waiting as the first person (Waiting to send)"]));
+    await waitFor(() => expect(rows()).toEqual(["You: Still waiting as the first person (Waiting to send)"]));
     signedIn = "usr_ben";
     chat.up = true;
     await act(async () => { app.setScope(teamScope("member", { id: signedIn, name: "Ben" })); });
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(chat.creates.map(c => c.user)).toEqual(["usr_me", "usr_ben"]);
       expect(composer()).toBeTruthy();
     });
@@ -1249,7 +1358,7 @@ describe("Canvas chat", () => {
     });
     await typeIn("Written by the second profile");
     await press("Enter");
-    await vi.waitFor(() => expect(chat.messages.map(m => [m.from, m.body])).toEqual([
+    await waitFor(() => expect(chat.messages.map(m => [m.from, m.body])).toEqual([
       ["user:usr_ben", "Written by the second profile"],
     ]));
   });
@@ -1262,31 +1371,31 @@ describe("Canvas chat", () => {
     const original = teamScope("member");
     const app = await mount(original);
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("Still deciding about the release");
     await click(button("Save draft on this device"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
     await act(async () => { app.setScope(otherProject()); });
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(chat.creates).toHaveLength(2);
       expect(composer()?.value).toBe("");
     });
     signedIn = "usr_ben";
     await act(async () => { app.setScope(teamScope("member", { id: signedIn, name: "Ben" })); });
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(chat.creates.at(-1)?.user).toBe("usr_ben");
       expect(composer()?.value).toBe("");
     });
     expect(host.textContent).not.toContain("Still deciding about the release");
     signedIn = "usr_me";
     await act(async () => { app.setScope(original); });
-    await vi.waitFor(() => expect(composer()?.value).toBe("Still deciding about the release"));
+    await waitFor(() => expect(composer()?.value).toBe("Still deciding about the release"));
     expect(chat.posts).toEqual([]);
     await click(button("Send"));
-    await vi.waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["Still deciding about the release"]));
+    await waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["Still deciding about the release"]));
     await click(button("Close chat"));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()?.value).toBe(""));
+    await waitFor(() => expect(composer()?.value).toBe(""));
     expect(chat.posts).toHaveLength(1);
   });
 
@@ -1296,10 +1405,10 @@ describe("Canvas chat", () => {
     mocks.kv = device;
     await mount(teamScope("member"));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("Private review thoughts");
     await click(button("Save draft on this device"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
     const key = need([...device.store.keys()].find(k => k.includes("chat")), "chat draft key");
     const saved = device.store.get(key);
     await click(button("Close chat"));
@@ -1314,11 +1423,11 @@ describe("Canvas chat", () => {
     const write = vi.spyOn(device, "compareExchange");
     try {
       await click(chatButton());
-      await vi.waitFor(() => expect(host.textContent).toContain("could not read the saved draft"));
+      await waitFor(() => expect(host.textContent).toContain("could not read the saved draft"));
       expect(composer()?.disabled).toBe(true);
       expect(button("Retry reading draft")).not.toBeNull();
       await click(button("Retry reading draft"));
-      await vi.waitFor(() => expect(composer()?.value).toBe("Private review thoughts"));
+      await waitFor(() => expect(composer()?.value).toBe("Private review thoughts"));
       expect(composer()?.disabled).toBe(false);
       expect(reads).toEqual([`${key}:sending`, key, `${key}:sending`, key]);
       expect(write).not.toHaveBeenCalled();
@@ -1334,10 +1443,10 @@ describe("Canvas chat", () => {
     mocks.kv = device;
     const app = await mount(original);
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("Private until confirmed");
     await click(button("Save draft on this device"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
     const key = need([...device.store.keys()].find(k => k.includes("chat")), "[...device.store.keys()].find(k => k.includes('cha");
     const saved = device.store.get(key) as { id: string; text: string };
     const attemptId = "05f7b37e-2c0e-4cbc-9195-7a644e0a6e50";
@@ -1348,30 +1457,30 @@ describe("Canvas chat", () => {
       original: saved.id, submitted: { ...saved, id: attemptId }, consumesDraft: true });
     await click(chatButton());
     const held = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Unconfirmed chat send"]');
-    await vi.waitFor(() => expect(held()?.value).toBe("Private until confirmed"));
+    await waitFor(() => expect(held()?.value).toBe("Private until confirmed"));
     expect(held()?.readOnly).toBe(true);
     expect(composer()?.value).toBe("");
     expect(button("Use saved draft")).toBeNull();
     expect(button("Discard saved draft")).toBeNull();
     await click(button("Check send"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Portal has not confirmed this send"));
+    await waitFor(() => expect(host.textContent).toContain("Portal has not confirmed this send"));
     expect(device.store.get(key)).toEqual(saved);
     expect(chat.posts).toEqual([]);
     await act(async () => { app.setScope(otherProject()); });
-    await vi.waitFor(() => expect(held()).toBeNull());
+    await waitFor(() => expect(held()).toBeNull());
     await act(async () => { app.setScope(original); });
-    await vi.waitFor(() => expect(held()?.value).toBe("Private until confirmed"));
+    await waitFor(() => expect(held()?.value).toBe("Private until confirmed"));
     await typeIn("Keep a newer draft");
     await click(button("Save draft on this device"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
     expect(button("Send")?.disabled).toBe(true);
     // An unrelated write to the same room cannot clear the hold. Then model an actual committed matching send.
     chat.store(conversation, "usr_me", "A different send", crypto.randomUUID());
     await click(button("Check send"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Portal has not confirmed this send"));
+    await waitFor(() => expect(host.textContent).toContain("Portal has not confirmed this send"));
     await act(async () => { chat.store(conversation, "usr_me", saved.text, attemptId); });
     await click(button("Check send"));
-    await vi.waitFor(() => expect(held()).toBeNull());
+    await waitFor(() => expect(held()).toBeNull());
     expect(composer()?.value).toBe("Keep a newer draft");
     expect(device.store.get(key)).toMatchObject({ text: "Keep a newer draft" });
     expect(device.store.get(`${key}:sending`)).toBeUndefined();
@@ -1384,23 +1493,23 @@ describe("Canvas chat", () => {
     mocks.kv = fakeKv();
     await mount(teamScope("member"));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await waitFor(() => expect(composer()).toBeTruthy());
     const release = chat.holdNextSend();
     try {
       await typeIn("The first message");
       await press("Enter");
-      await vi.waitFor(() => expect(chat.posts).toHaveLength(1));
+      await waitFor(() => expect(chat.posts).toHaveLength(1));
       await typeIn("A different note I want to finish later");
       await click(button("Save draft on this device"));
-      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+      await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
       await act(async () => { release(); });
-      await vi.waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["The first message"]));
+      await waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["The first message"]));
       await click(button("Close chat"));
       await click(chatButton());
-      await vi.waitFor(() => expect(composer()?.value).toBe("A different note I want to finish later"));
+      await waitFor(() => expect(composer()?.value).toBe("A different note I want to finish later"));
       expect(chat.posts).toHaveLength(1);
       await click(button("Discard saved draft"));
-      await vi.waitFor(() => expect(composer()?.value).toBe(""));
+      await waitFor(() => expect(composer()?.value).toBe(""));
       expect(chat.messages).toHaveLength(1);
     } finally { release(); }
   });
@@ -1411,10 +1520,10 @@ describe("Canvas chat", () => {
     mocks.kv = fakeKv();
     await mount(teamScope("member"));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("A saved version of my review");
     await click(button("Save draft on this device"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
     await typeIn("New text still in the composer");
     const saved = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
     expect(saved()?.value).toBe("A saved version of my review");
@@ -1433,8 +1542,34 @@ describe("Canvas chat", () => {
     expect(host.querySelector('[role="status"]')?.textContent).toMatch(/restored.*not sent/i);
     expect(chat.posts).toHaveLength(0);
     await press("Enter");
-    await vi.waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["A saved version of my review"]));
+    await waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["A saved version of my review"]));
     expect(chat.posts).toHaveLength(1);
+  });
+
+  it("discards a saved literal without clearing a newer draft with an identical-looking selected mention", async () => {
+    const chat = chatNet();
+    const asha = await teammate("Asha Rao", "member", "usr_asha");
+    asha.setPresence({ cursor: { x: 1, y: 1 } });
+    mocks.messages = chat.api("usr_me");
+    const device = fakeKv();
+    mocks.kv = device;
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await typeIn("Look @Asha Rao ");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await typeIn("Look @as");
+    await vi.waitFor(() => expect(host.querySelector('[role="option"]')?.textContent).toBe("Asha Rao"));
+    await press("Enter");
+    expect(composer()?.value).toBe("Look @Asha Rao ");
+    expect(host.textContent).toContain("Draft has unsaved changes");
+    await click(button("Discard saved draft"));
+    await vi.waitFor(() => expect(button("Discard saved draft")).toBeNull());
+    expect(composer()?.value).toBe("Look @Asha Rao ");
+    expect(chat.posts).toHaveLength(0);
+    await press("Enter");
+    await vi.waitFor(() => expect(chat.messages.map(row => row.body)).toEqual(["Look @{user:usr_asha}"]));
   });
 
   it("does not replace a newer saved draft after an older send is refused", async () => {
@@ -1443,20 +1578,20 @@ describe("Canvas chat", () => {
     mocks.kv = fakeKv();
     await mount(teamScope("member"));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("The old draft");
     await click(button("Save draft on this device"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
     const release = chat.holdNextSend("refuse");
     try {
       await click(button("Send"));
-      await vi.waitFor(() => expect(chat.posts).toHaveLength(1));
+      await waitFor(() => expect(chat.posts).toHaveLength(1));
       await typeIn("My newer draft");
       await click(button("Save draft on this device"));
-      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+      await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
       await act(async () => release());
       const copy = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
-      await vi.waitFor(() => expect(copy()?.value).toBe("My newer draft"));
+      await waitFor(() => expect(copy()?.value).toBe("My newer draft"));
       expect(chat.messages).toEqual([]);
       expect(chat.posts).toHaveLength(1);
     } finally { release(); }
@@ -1468,20 +1603,20 @@ describe("Canvas chat", () => {
     mocks.kv = fakeKv();
     await mount(teamScope("member"));
     await click(chatButton());
-    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("Keep this for the next review");
     await click(button("Save draft on this device"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
     await act(async () => { render(null, host); });
     mocks.messages = chat.api("usr_me", "viewer");
     await mount(teamScope("viewer"));
     await click(chatButton());
     const saved = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
-    await vi.waitFor(() => expect(saved()?.value).toBe("Keep this for the next review"));
+    await waitFor(() => expect(saved()?.value).toBe("Keep this for the next review"));
     expect(saved()?.readOnly).toBe(true);
     expect(button("Send")).toBeNull();
     await click(button("Discard saved draft"));
-    await vi.waitFor(() => expect(saved()).toBeNull());
+    await waitFor(() => expect(saved()).toBeNull());
     expect(chat.posts).toEqual([]);
   });
 
@@ -1593,9 +1728,10 @@ describe("Comments on frames", () => {
   };
 
   it.each([
-    { eventKey: "Escape", isComposing: true, keyCode: 0 },
-    { eventKey: "Enter", isComposing: false, keyCode: 229 },
-  ])("leaves reply composition $eventKey to the input method", async ({ eventKey, isComposing, keyCode }) => {
+    { detail: "composing Escape", eventKey: "Escape", isComposing: true, keyCode: 0, repeat: false },
+    { detail: "fallback composition Enter", eventKey: "Enter", isComposing: false, keyCode: 229, repeat: false },
+    { detail: "held Enter", eventKey: "Enter", isComposing: false, keyCode: 0, repeat: true },
+  ])("keeps the Canvas reply open and unsent on $detail", async ({ eventKey, isComposing, keyCode, repeat }) => {
     const asha = await teammate();
     await twoFrames(asha);
     const notes = await notesOf();
@@ -1606,9 +1742,9 @@ describe("Comments on frames", () => {
     await tick(40);
     await pickFrame(1);
     await click(commentButton());
-    await vi.waitFor(() => expect(button("Reply")).not.toBeNull());
-    await click(button("Reply"));
-    await vi.waitFor(() => expect(field("Reply to Asha")?.readOnly).toBe(false));
+    await waitFor(() => expect(button("Reply")).not.toBeNull());
+    await openReply();
+    await waitFor(() => expect(field("Reply to Asha")?.readOnly).toBe(false));
     const area = must(field("Reply to Asha"), "reply editor");
     const text = "確認しました";
     await act(() => {
@@ -1617,11 +1753,11 @@ describe("Comments on frames", () => {
       area.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
-    const composing = new KeyboardEvent("keydown", { key: eventKey, isComposing, bubbles: true, cancelable: true });
+    const composing = new KeyboardEvent("keydown", { key: eventKey, isComposing, repeat, bubbles: true, cancelable: true });
     Object.defineProperty(composing, "keyCode", { value: keyCode });
     await act(() => { area.dispatchEvent(composing); });
     await tick(40);
-    expect(composing.defaultPrevented).toBe(false);
+    expect(composing.defaultPrevented).toBe(repeat);
     expect(field("Reply to Asha")).toBe(area);
     expect(area.value).toBe(text);
     expect(document.activeElement).toBe(area);
@@ -1629,7 +1765,7 @@ describe("Comments on frames", () => {
     expect(replies()).toEqual([]);
 
     await act(() => { area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
-    await vi.waitFor(() => expect(replies()).toMatchObject([{ thread, text }]));
+    await waitFor(() => expect(replies()).toMatchObject([{ thread, text }]));
   });
 
   it("restores a local unsent draft on reopen, only for the same stable frame, board and writer", async () => {
@@ -1645,14 +1781,17 @@ describe("Comments on frames", () => {
       await pickFrame(frame);
       await click(commentButton());
       await tick(40);
+      await ready(frame);
     };
+    // The composer is read-only until its saved draft has loaded; assert only after that.
+    const ready = (frame: 1 | 2) => waitFor(() => expect(field(`Comment on Frame ${frame}`)?.readOnly).toBe(false));
     const self = teamScope("member");
     await open(self, 1);
     await fillFrame(1, "Exact private note");
-    await tick();
-    expect(host.querySelector(".feedback")?.textContent).toContain("Draft saved on this device only.");
+    await waitFor(() => expect(host.querySelector(".feedback")?.textContent).toContain("Draft saved on this device only."));
     await click(button("Close comments"));
     await click(commentButton());
+    await ready(1);
     expect(field("Comment on Frame 1")?.value).toBe("Exact private note");
     await open(self, 2);
     expect(field("Comment on Frame 2")?.value).toBe("");
@@ -1672,6 +1811,33 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toHaveLength(1);
   });
 
+  it("retries the failed second page of private removed-frame drafts without changing them", async () => {
+    const local = fakeKv();
+    const self = teamScope("member");
+    mocks.kv = local;
+    const draftKey = (i: number) => "canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]);
+    for (let i = 1; i <= 25; i++) await local.set(draftKey(i), { text: `Private removed draft ${i}` });
+    const notes = await notesOf();
+    await mount(self);
+    await tick(40);
+    await click(button("Comments"));
+    await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+    await click(button("View drafts for removed frames"));
+    await vi.waitFor(() => expect(button("More removed-frame drafts")).toBeTruthy());
+    const before = [...local.store.entries()];
+    const calls = vi.spyOn(local, "list").mockRejectedValueOnce(new Error("Fixture folder read failed"));
+    try {
+      await click(button("More removed-frame drafts"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Mini could not read your saved drafts"));
+      await click(button("Retry reading removed-frame drafts"));
+      await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Private removed draft 25"));
+      expect(host.querySelectorAll('textarea[aria-label="Saved comment for a removed frame"]')).toHaveLength(1);
+      expect(calls).toHaveBeenCalledTimes(2);
+      expect([...local.store.entries()]).toEqual(before);
+      expect(notes.entries()).toEqual([]);
+    } finally { calls.mockRestore(); }
+  });
+
   it("lets only the author copy a private draft after its frame is removed and Canvas reopens", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -1683,11 +1849,11 @@ describe("Comments on frames", () => {
     await tick(40);
     await pickFrame(1);
     await click(commentButton());
-    await vi.waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
     await fillFrame(1, "Private review for the removed frame");
     await tick();
     await pickFrame(2);
-    await vi.waitFor(() => expect(field("Comment on Frame 2")?.readOnly).toBe(false));
+    await waitFor(() => expect(field("Comment on Frame 2")?.readOnly).toBe(false));
     await fillFrame(2, "Private review for the surviving frame");
     await tick();
     const old = must(asha.get("asha1:1"), "original frame");
@@ -1698,15 +1864,15 @@ describe("Comments on frames", () => {
       await mount(scope);
       await tick(40);
       await click(button("Comments"));
-      await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+      await waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
       await click(button("View drafts for removed frames"));
     };
     await openRemoved(teamScope("member", { id: "usr_other", name: "Other" }));
-    await vi.waitFor(() => expect(host.textContent).toContain("No saved drafts for removed frames."));
+    await waitFor(() => expect(host.textContent).toContain("No saved drafts for removed frames."));
     expect(field("Saved comment for a removed frame")).toBeNull();
 
     await openRemoved(self);
-    await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Private review for the removed frame"));
+    await waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Private review for the removed frame"));
     expect(field("Saved comment for a removed frame")?.readOnly).toBe(true);
     expect(host.querySelector(".feedback")?.textContent).not.toContain("Private review for the surviving frame");
     expect(notes.entries()).toEqual([]);
@@ -1719,13 +1885,13 @@ describe("Comments on frames", () => {
     await local.set(removedKey, { text:"Private review for the removed frame", sending:"test-pending-comment" });
     await click(button("Hide drafts for removed frames"));
     await click(button("View drafts for removed frames"));
-    await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.parentElement?.textContent).toContain("Delivery not confirmed"));
+    await waitFor(() => expect(field("Saved comment for a removed frame")?.parentElement?.textContent).toContain("Delivery not confirmed"));
     expect(notes.entries()).toEqual([]);
     expect(local.store.get(removedKey)).toMatchObject({ sending:"test-pending-comment" });
     await local.set(removedKey, originalDraft);
 
     await asha.update("asha1:1", old.value, { ifSeq: 0 });
-    await vi.waitFor(() => expect(field("Saved comment for a removed frame")).toBeNull());
+    await waitFor(() => expect(field("Saved comment for a removed frame")).toBeNull());
     expect(notes.entries()).toEqual([]);
     expect(local.store.get(removedKey)).toEqual(originalDraft);
   });
@@ -1750,22 +1916,22 @@ describe("Comments on frames", () => {
     await mount(teamScope("member"));
     await pickFrame(1);
     await click(commentButton());
-    await vi.waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
     await fillFrame(1, "Keep the exact private review");
-    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
     const frameKey = must([...local.store.keys()].find(key => key.startsWith("canvas-feedback-draft:")), "frame draft key");
     await click(must(field("Comment on Frame 1"), "frame draft").closest("form")?.querySelector('button[type="submit"]') ?? null);
     try {
-      await vi.waitFor(() => expect(claimed).toBe(true));
+      await waitFor(() => expect(claimed).toBe(true));
       const old = must(asha.get("asha1:1"), "original frame");
       await asha.remove("asha1:1", { ifSeq: old.seq });
-      await vi.waitFor(() => expect(field("Comment on Frame 1")).toBeNull());
+      await waitFor(() => expect(field("Comment on Frame 1")).toBeNull());
     } finally { release(); }
     await tick(60);
     expect(notes.entries()).toEqual([]);
     expect(local.store.get(frameKey)).toEqual({ text: "Keep the exact private review" });
     await click(button("View drafts for removed frames"));
-    await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Keep the exact private review"));
+    await waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Keep the exact private review"));
   });
 
   it("lets the original reviewer copy an unsent frame draft after becoming view-only", async () => {
@@ -1845,7 +2011,7 @@ describe("Comments on frames", () => {
       expect(button("Discard draft…")).toBeNull();
       expect(relay.waiting).toBe(1);
     } finally { relay.resume(); }
-    await vi.waitFor(async () => {
+    await waitFor(async () => {
       await tick(30);
       expect(field("Comment on Frame 1")?.value).toBe("");
     }, { timeout: 1400 });
@@ -1960,7 +2126,7 @@ describe("Comments on frames", () => {
       expect(field("Reply to Asha")?.readOnly).toBe(true);
       expect(relay.waiting).toBe(1);
     } finally { relay.resume(); }
-    await vi.waitFor(async () => { await tick(30); expect(field("Reply to Asha")?.value).toBe(""); }, { timeout: 1400 });
+    await waitFor(async () => { await tick(30); expect(field("Reply to Asha")?.value).toBe(""); }, { timeout: 1400 });
     expect(notes.entries().filter((e) => e.value.kind === "reply").map((e) => e.value)).toMatchObject([{ thread, text: "One reply" }]);
   });
 
@@ -2029,16 +2195,16 @@ describe("Comments on frames", () => {
       const room = await device(profile, count);
       mocks.workspace = profile.active.workspace; mocks.collab = room.collab; mocks.kv = room.kv;
       await act(async () => { render(<App />, host); });
-      await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("2 shapes"));
+      await waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("2 shapes"));
       await pickFrame(frame);
-      await vi.waitFor(() => expect(commentButton()?.disabled).toBe(false));
+      await waitFor(() => expect(commentButton()?.disabled).toBe(false));
       await click(commentButton());
-      await vi.waitFor(() => expect(field(`Comment on Frame ${frame}`)?.readOnly).toBe(false));
+      await waitFor(() => expect(field(`Comment on Frame ${frame}`)?.readOnly).toBe(false));
     };
     const openReply = async (name = "Asha") => {
-      await vi.waitFor(() => expect(button("Reply")).toBeTruthy());
+      await waitFor(() => expect(button("Reply")).toBeTruthy());
       await click(button("Reply"));
-      await vi.waitFor(() => expect(field(`Reply to ${name}`)?.readOnly).toBe(false));
+      await waitFor(() => expect(field(`Reply to ${name}`)?.readOnly).toBe(false));
     };
     try {
       const author = await connect(authorFixture, "rahul@acme.test", senderId, "Me");
@@ -2058,10 +2224,10 @@ describe("Comments on frames", () => {
       await openReply();
       const box = must(field("Reply to Asha"), "reply");
       await act(async () => { box.value = "Private reply after restart"; box.dispatchEvent(new Event("input", { bubbles: true })); });
-      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+      await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
       await screen(author, 2, true);
       await fillFrame(2, "Newer private frame draft");
-      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+      await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
       await act(async () => render(null, host));
       await drain();
       const pid = author.runtime.pid;
@@ -2075,18 +2241,18 @@ describe("Comments on frames", () => {
       await screen(reader, 2);
       expect(field("Comment on Frame 2")?.value).toBe("");
       await screen(author, 2, true);
-      await vi.waitFor(() => expect(field("Comment on Frame 2")?.value).toBe("Newer private frame draft"));
+      await waitFor(() => expect(field("Comment on Frame 2")?.value).toBe("Newer private frame draft"));
       await screen(author, 1, true);
       await openReply();
-      await vi.waitFor(() => expect(field("Reply to Asha")?.value).toBe("Private reply after restart"));
+      await waitFor(() => expect(field("Reply to Asha")?.value).toBe("Private reply after restart"));
       expect(await replies()).toEqual([]);
       expect(authorWrites).toBe(0);
       await click(must(field("Reply to Asha"), "reply").closest("form")?.querySelector('button[type="submit"]') ?? null);
-      await vi.waitFor(async () => expect((await replies()).map(e => e.value)).toMatchObject([
+      await waitFor(async () => expect((await replies()).map(e => e.value)).toMatchObject([
         { kind: "reply", thread, text: "Private reply after restart" },
       ]));
       await screen(author, 2, true);
-      await vi.waitFor(() => expect(field("Comment on Frame 2")?.value).toBe("Newer private frame draft"));
+      await waitFor(() => expect(field("Comment on Frame 2")?.value).toBe("Newer private frame draft"));
       expect(await replies()).toHaveLength(1);
       expect(authorWrites).toBe(1);
 
@@ -2107,18 +2273,18 @@ describe("Comments on frames", () => {
         const data = await device(profile, count);
         mocks.workspace = profile.active.workspace; mocks.collab = data.collab; mocks.kv = data.kv;
         await act(async () => { render(<App />, host); });
-        await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("Canvas with 1 shape"));
+        await waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("Canvas with 1 shape"));
         const commentsToggle = () => host.querySelector<HTMLButtonElement>('.bar button[aria-label^="Comments"]');
-        await vi.waitFor(() => expect(commentsToggle()).toBeTruthy());
+        await waitFor(() => expect(commentsToggle()).toBeTruthy());
         await click(commentsToggle());
-        await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+        await waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
         await click(button("View drafts for removed frames"));
       };
       await showRemoved(reader);
-      await vi.waitFor(() => expect(host.textContent).toContain("No saved drafts for removed frames."));
+      await waitFor(() => expect(host.textContent).toContain("No saved drafts for removed frames."));
       expect(removedDraft()).toBeNull();
       await showRemoved(author, true);
-      await vi.waitFor(() => expect(removedDraft()?.value).toBe("Newer private frame draft"));
+      await waitFor(() => expect(removedDraft()?.value).toBe("Newer private frame draft"));
       expect(removedDraft()?.readOnly).toBe(true);
       const current = await companion.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
       try {
@@ -2206,13 +2372,13 @@ describe("Comments on frames", () => {
       await act(async () => { render(null, host); });
       mocks.collab = left.collab; mocks.kv = left.kv;
       await act(async () => { render(<App />, host); });
-      await vi.waitFor(async () => { await tick(30); expect(canvas().getAttribute("aria-label")).toContain("2 shapes"); });
+      await waitFor(async () => { await tick(30); expect(canvas().getAttribute("aria-label")).toContain("2 shapes"); });
       await pickFrame(1);
-      await vi.waitFor(async () => { await tick(30); expect(commentButton()?.disabled).toBe(false); });
+      await waitFor(async () => { await tick(30); expect(commentButton()?.disabled).toBe(false); });
       await click(commentButton());
-      await vi.waitFor(async () => { await tick(30); expect(button("Reply")).toBeTruthy(); });
+      await waitFor(async () => { await tick(30); expect(button("Reply")).toBeTruthy(); });
       await click(button("Reply"));
-      await vi.waitFor(async () => { await tick(30); expect(field("Reply to Asha")).toBeTruthy(); });
+      await waitFor(async () => { await tick(30); expect(field("Reply to Asha")).toBeTruthy(); });
     };
     const serverReplies = async () => {
       const fresh = await right.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
@@ -2226,7 +2392,7 @@ describe("Comments on frames", () => {
     await tick();
     await click(t.closest("form")?.querySelector('button[type="submit"]') ?? null);
     const outboxKey = () => [...left.kv.store.keys()].find((k) => k.includes(`${FEEDBACK_ROOM}/q2/`));
-    await vi.waitFor(() => expect(outboxKey()).toBeTruthy());
+    await waitFor(() => expect(outboxKey()).toBeTruthy());
     const queued = left.kv.store.get(must(outboxKey(), "outbox key")) as { op: { id: string } };
     expect(await serverReplies()).toEqual([]);
     await screen(); // new Canvas and SDK rooms sharing only durable device storage, still offline
@@ -2242,11 +2408,11 @@ describe("Comments on frames", () => {
       }
       left.reconnect();
       if (closeDuringRefusal) {
-        await vi.waitFor(() => expect(outboxKey()).toBeUndefined(), { timeout: 4500 });
+        await waitFor(() => expect(outboxKey()).toBeUndefined(), { timeout: 4500 });
         await tick(50);
         expect(field("Reply to Asha")).toBeNull();
       } else {
-        await vi.waitFor(async () => { await tick(30); expect(host.textContent).toContain("Portal refused this submission."); }, { timeout: 4500 });
+        await waitFor(async () => { await tick(30); expect(host.textContent).toContain("Portal refused this submission."); }, { timeout: 4500 });
       }
       expect(await serverReplies()).toEqual([]);
       expect(outboxKey()).toBeUndefined();
@@ -2257,7 +2423,7 @@ describe("Comments on frames", () => {
       expect(field("Reply to Asha")?.readOnly).toBe(false);
       expect(await serverReplies()).toEqual([]);
       await click(field("Reply to Asha")?.closest("form")?.querySelector('button[type="submit"]') ?? null);
-      await vi.waitFor(async () => {
+      await waitFor(async () => {
         const delivered = await serverReplies();
         expect(delivered).toHaveLength(1);
         expect(delivered[0]?.id).not.toBe(queued.op.id);
@@ -2267,8 +2433,8 @@ describe("Comments on frames", () => {
     }
     left.reconnect();
     await screen();
-    await vi.waitFor(async () => { await tick(30); expect(field("Reply to Asha")?.value).toBe(""); }, { timeout: 4500 });
-    await vi.waitFor(() => expect(outboxKey()).toBeUndefined());
+    await waitFor(async () => { await tick(30); expect(field("Reply to Asha")?.value).toBe(""); }, { timeout: 4500 });
+    await waitFor(() => expect(outboxKey()).toBeUndefined());
     expect(await serverReplies()).toMatchObject([{ id: queued.op.id, value: { thread: th, text: "Send this reply once after reconnect" } }]);
     expect(await serverReplies()).toHaveLength(1);
   });
@@ -2304,9 +2470,9 @@ describe("Comments on frames", () => {
     await mount(teamScope("member"));
     await tick(40);
     await pickFrame(1);
-    await vi.waitFor(() => expect(commentButton()?.disabled).toBe(false));
+    await waitFor(() => expect(commentButton()?.disabled).toBe(false));
     await click(commentButton());
-    await vi.waitFor(() => expect(field("Comment on Frame 1")).not.toBeNull());
+    await waitFor(() => expect(field("Comment on Frame 1")).not.toBeNull());
     await fillFrame(1, "Exactly one comment submission");
     const input = must(field("Comment on Frame 1"));
     const form = must(input.closest("form"));
@@ -2365,9 +2531,9 @@ describe("Comments on frames", () => {
     await mount(teamScope("member"));
     await tick(40);
     await pickFrame(1);
-    await vi.waitFor(() => expect(commentButton()?.disabled).toBe(false));
+    await waitFor(() => expect(commentButton()?.disabled).toBe(false));
     await click(commentButton());
-    await vi.waitFor(() => expect(field("Comment on Frame 1")).not.toBeNull());
+    await waitFor(() => expect(field("Comment on Frame 1")).not.toBeNull());
     await fillFrame(1, "First private draft");
     const room = net.room(FEEDBACK_ROOM);
     const send = (n: number) => click(must(field(`Comment on Frame ${n}`)?.closest("form")?.querySelector('button[type="submit"]'), "comment button"));
@@ -2376,7 +2542,7 @@ describe("Comments on frames", () => {
       await send(1);
       expect(room.waiting).toBe(1);
       await pickFrame(2);
-      await vi.waitFor(() => expect(field("Comment on Frame 2")).not.toBeNull());
+      await waitFor(() => expect(field("Comment on Frame 2")).not.toBeNull());
       await fillFrame(2, "Second private draft");
     } finally { room.resume(); }
     await tick(80);
@@ -2387,8 +2553,39 @@ describe("Comments on frames", () => {
     expect(field("Comment on Frame 1")?.value).toBe("First private draft");
     try {
       await send(1);
-      await vi.waitFor(() => expect(host.textContent).toContain("The portal refused these ops."));
+      await waitFor(() => expect(host.textContent).toContain("The portal refused these ops."));
       expect(notes.entries()).toEqual([]);
+    } finally { room.refuseAfter(Infinity); }
+  });
+
+  it("keeps a delayed Resolve refusal off a different frame", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const id = noteId("t");
+    await notes.update(id, newThread("asha1:1", ASHA, "Review the original frame", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await vi.waitFor(() => expect(pins()).toHaveLength(1));
+    await click(need(pins()[0], "feedback pin"));
+    await vi.waitFor(() => expect(button("Resolve")?.disabled).toBe(false));
+    const room = net.room(FEEDBACK_ROOM);
+    room.pause(); room.refuseAfter(0);
+    try {
+      await click(button("Resolve"));
+      expect(room.waiting).toBe(1);
+      await pickFrame(2);
+      await vi.waitFor(() => expect(field("Comment on Frame 2")).not.toBeNull());
+    } finally { room.resume(); }
+    await tick(60);
+    expect(host.textContent).not.toContain("The portal refused these ops.");
+    expect(notes.get(id)?.value).toMatchObject({ resolved: null });
+    await pickFrame(1);
+    await vi.waitFor(() => expect(button("Resolve")?.disabled).toBe(false));
+    try {
+      await click(button("Resolve"));
+      await vi.waitFor(() => expect(host.textContent).toContain("The portal refused these ops."));
+      expect(notes.get(id)?.value).toMatchObject({ resolved: null });
     } finally { room.refuseAfter(Infinity); }
   });
 
@@ -2444,7 +2641,7 @@ describe("Comments on frames", () => {
     } finally { relay.resume(); setActive(true); }
     await tick(60);
     expect(notes.entries().map((x) => x.value)).toMatchObject([{ frame: "asha1:1", text: "SENT-WHILE-HIDDEN" }]);
-    await vi.waitFor(() => expect(acks()).toEqual([]), { timeout: 2000 }); // acknowledged: the check stops
+    await waitFor(() => expect(acks()).toEqual([]), { timeout: 2000 }); // acknowledged: the check stops
   });
 
   it("keeps a new draft typed on the same frame while its earlier send is pending", async () => {

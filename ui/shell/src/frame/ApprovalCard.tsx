@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, textPx } from "@mini/kit";
 import {
-  CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, middleEllipsis, placeChoices, sentenceFor, stainNote,
+  CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, guestBadge, guestWaiting, middleEllipsis, placeChoices,
+  sentenceFor, stainNote, waitLeft,
   type ApprovalCard, type CardCell, type CardFlag, type Offer, type UndoCell,
 } from "../state/trustModel";
 
@@ -19,8 +20,11 @@ const FLAG_TEXT: Record<string, string> = {
   public: "Anyone can read it.",
   legacy_expired: "Your earlier yes for this has ended.",
 };
-/** Flags whose note is shown in the danger tone: each of them leaves only a one-time yes, or runs as administrator. */
-const DANGER_FLAGS = new Set<string>(["injection", "stained", "sudo"]);
+/**
+ * Flags whose note is shown in the danger tone: a page that steered the agent, or a call that runs as administrator. A stain
+ * is calmer (the warn tone, with the hatch the design gives a stained value): nothing is wrong yet, it is where text came from.
+ */
+const DANGER_FLAGS = new Set<string>(["injection", "sudo"]);
 
 /**
  * A flag's note. `stained` shows the host's note (`card.note`), or the same words built from the request's stain when the host
@@ -44,7 +48,7 @@ export function useClickGuard(card: ApprovalCard): boolean {
   return armed;
 }
 
-function Cell({ term, c, undo }: { term: string; c: CardCell; undo?: UndoCell }) {
+function Cell({ term, c, undo, extra }: { term: string; c: CardCell; undo?: UndoCell; extra?: ComponentChildren }) {
   return (
     <div class={`ac-cell${c.unknown ? " unknown" : ""}`}>
       <dt>{term}</dt>
@@ -55,7 +59,28 @@ function Cell({ term, c, undo }: { term: string; c: CardCell; undo?: UndoCell })
         </span>
         {c.sub && <span class="ac-sub">{c.sub}</span>}
         {c.source === "agent" && <span class="ac-from">as the agent says</span>}
+        {extra}
       </dd>
+    </div>
+  );
+}
+
+/**
+ * "{agent} is waiting" with the time left before the request lapses, and how long its MCP session has run (spec 5.6, "External
+ * agent enters a pane"). Ticks once a second while it is shown.
+ */
+function GuestWaiting({ card }: { card: ApprovalCard }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const line = guestWaiting(card);
+  if (!line) return null;
+  const started = card.guest?.sessionStartedAt;
+  const ran = started !== undefined ? Math.max(0, Math.floor((now - started) / 60_000)) : undefined;
+  return (
+    <div class="ac-waiting" role="status">
+      <span>{line}</span>
+      <span class="ac-waiting-left"><time dateTime={new Date(card.expiresAt).toISOString()}>{waitLeft(card.expiresAt, now)}</time></span>
+      {ran !== undefined && <span class="ac-waiting-session">MCP session · {ran < 1 ? "under a minute" : `${ran} min`}</span>}
     </div>
   );
 }
@@ -65,10 +90,10 @@ function Cell({ term, c, undo }: { term: string; c: CardCell; undo?: UndoCell })
  * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left.
  */
 export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string }) {
-  const who = card.who.kind === "external" ? `Guest · ${card.who.name}${card.via === "mcp" ? " · via MCP" : ""}` : card.who.name;
+  const who = guestBadge(card) ?? card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
-    <div class={`approval-card risk-${card.risk}`} role="group" aria-label={card.title}>
+    <div class={`approval-card risk-${card.risk}${card.who.kind === "external" ? " guest" : ""}`} role="group" aria-label={card.title}>
       <div class="ac-top">
         <span class={`ac-who ${card.who.kind}`}>{who}</span>
         {riskLabel && <span class="ac-class">{riskLabel}</span>}
@@ -76,14 +101,20 @@ export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard;
         <span class={`ac-risk ${card.risk}`}>{RISK_WORD[card.risk]}</span>
       </div>
       {card.because && <div class={`ac-because by-${card.because.by}`}>{card.because.text}</div>}
+      {card.who.kind === "external" && <GuestWaiting card={card} />}
       <dl class="ac-cells">
         <Cell term="What" c={card.what} />
-        <Cell term="Where" c={card.where} />
+        <Cell term="Where" c={card.where} extra={card.agentId && (
+          // Agent IDs (Labs): who the MCP call signs in as, said quietly. Information only: the buttons don't depend on it.
+          <span class={`ac-agent-id${card.agentId.outside ? " outside" : ""}`} title={card.agentId.subject ?? card.agentId.agent}>{card.agentId.text}</span>
+        )} />
         <Cell term="Cost" c={card.cost} />
         <Cell term="Undo" c={card.undo} undo={card.undo} />
       </dl>
       {card.blocked && <div class="ac-note danger" role="note">{card.blocked}</div>}
-      {card.flags.map((f) => [f, flagNote(card, f)] as const).filter(([, note]) => note).map(([f, note]) => <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}
+      {card.flags.map((f) => [f, flagNote(card, f)] as const).filter(([, note]) => note).map(([f, note]) => f === "stained"
+        ? <div key={f} class="ac-note warn ac-stain" role="note"><span class="ac-stain-mark" aria-hidden="true" /><span>{note}</span></div>
+        : <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}
       {refusal && <div class="ac-note warn ac-refused" role="alert">{refusal}</div>}
       {card.preview && (
         <pre class={`ac-preview ${card.preview.kind}`} tabIndex={0} aria-label="Exactly what will happen">
@@ -120,14 +151,21 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
   const max = offer.maxExpiryMs ?? 0;
   const choices = EXPIRY_CHOICES.filter((ms) => ms <= max);
   const [ms, setMs] = useState(offer.defaultExpiryMs && choices.includes(offer.defaultExpiryMs) ? offer.defaultExpiryMs : choices[choices.length - 1]);
-  const places = placeChoices(place, isSite);
+  // A guest's Always is the pane (TRUST-HOST.md Part 5): "Let {agent} edit in {pane}", with no place to pick.
+  const places = card.guest ? [] : placeChoices(place, isSite);
   const [where, setWhere] = useState(places[0] ?? place);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus(); }, []);
   const days = Math.round(ms / 86_400_000);
   const until = new Date(Date.now() + ms).toLocaleDateString([], { day: "numeric", month: "long" });
-  const sentence = `${sentenceFor({ decision: "allow", who: card.who.kind === "agent" ? "the agent" : card.who.name, kind: card.kind, action, whereLabel: where })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
-  const parent = where !== places[0] ? where : undefined;
+  // A guest's pane scope is bound to that one agent (constraints.agent), so it names the agent. Any other lasting yes is a
+  // rule keyed by the kind of caller, so the sentence names who it really covers, as the ledger will: an external agent's
+  // yes lets every external agent (CLI, MCP) do the same.
+  const external = card.who.kind === "external";
+  const who = card.who.kind === "agent" ? "the agent" : external && !card.guest ? "external agents" : card.who.name;
+  const said = card.guest ? { kind: "guest" as const, action: card.guest.pattern, whereLabel: "Anywhere" } : { kind: card.kind, action, whereLabel: where };
+  const sentence = `${sentenceFor({ decision: "allow", who, ...said })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
+  const parent = places.length && where !== places[0] ? where : undefined;
   return (
     <div class="ac-sheet" ref={ref} role="group" aria-label="Always for this">
       <div class="ac-sentence" aria-live="polite">{sentence}</div>
@@ -145,6 +183,9 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
           return <button key={c} type="button" role="radio" aria-checked={c === ms} class={`ac-chip${c === ms ? " on" : ""}`} onClick={() => setMs(c)}>{d} {d === 1 ? "day" : "days"}</button>;
         })}
       </div>
+      {external && card.who.name && card.who.name !== "external agents" && (
+        <div class="muted ac-who-note" style={{ fontSize: textPx(12) }}>This covers every external agent using the command line or MCP, not only {card.who.name}.</div>
+      )}
       <div class="muted" style={{ fontSize: textPx(12) }}>It ends by itself and never renews. You can strike it any time in Settings, Agent and access.</div>
       <div class="ac-sheet-row">
         <Button onClick={onCancel} disabled={busy}>Back</Button>

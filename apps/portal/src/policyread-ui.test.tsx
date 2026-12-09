@@ -1,0 +1,156 @@
+// @vitest-environment happy-dom
+// Policy you can read (Labs): members read the published policy as sentences on Home; an admin editing a policy sees the
+// same sentences rewrite themselves live, and editing changes only the form on screen (no request is sent until the
+// editor's own Save draft or Publish, which this feature does not touch).
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Policies } from "./sections/Policies";
+import { PolicyReadsAs, PolicyYouCanRead, usePolicyReadSwitch } from "./sections/PolicyRead";
+import { ConfirmHost, ToastHost } from "./kitx";
+import { SessionProvider, useBoot } from "./session";
+import { defaultValues, jsonToForm } from "./policy";
+
+const state = vi.hoisted(() => ({
+  settings: { labsPolicyRead: true } as Record<string, unknown>,
+  listeners: [] as ((s: Record<string, unknown>) => void)[],
+  writes: [] as { method: string; path: string }[],
+  agentPublished: { allowFull: false } as Record<string, unknown>,
+}));
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  return {
+    ...real,
+    hostStatus: async () => ({ portals: [] }),
+    mini: {
+      get settings() { return state.settings; },
+      on: (ev: string, fn: (s: Record<string, unknown>) => void) => { if (ev === "settings") state.listeners.push(fn); return () => {}; },
+      visible: true,
+      onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
+      activeInterval: () => () => {},
+      ui: { island: () => {} },
+      portal: {
+        async request(_: string, method: string, path: string) {
+          if (method !== "GET") { state.writes.push({ method, path }); return {}; }
+          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
+          if (path === "/orgs/acme/policies") return { policies: [{ area: "agent", published: { area: "agent", version: 2, isDraft: false, json: state.agentPublished, publishedAt: 1 }, draft: null }] };
+          return {};
+        },
+      },
+    },
+  };
+});
+
+const root = document.createElement("div");
+const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const panel = () => root.querySelector<HTMLElement>('section[aria-label="What members will read"]');
+const line = (id: string) => root.querySelector<HTMLElement>(`[data-sentence="${id}"]`);
+function Harness() {
+  const { boot } = useBoot("acct", "acme", { section: "policies", params: {} }, () => {});
+  if (boot.state !== "ready") return null;
+  return h(SessionProvider, { session: boot.session }, h(Policies, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+}
+
+beforeEach(() => { state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
+afterEach(() => { render(null, root); root.remove(); });
+
+describe("Policies editor with the lab on", () => {
+  it("reads the policy in force as sentences, then rewrites them live as the admin edits, sending nothing", async () => {
+    render(h(Harness, {}), root);
+    await vi.waitFor(() => expect(panel()).toBeTruthy());
+    expect(line("agent.allowFull")?.textContent).toContain("You can't use the agent's Full mode.");
+    expect(panel()!.textContent).toContain("Reads the same as the version in force.");
+
+    await flush();
+    const full = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Full mode"]')!;
+    expect(full.disabled).toBe(false);
+    await act(() => { full.click(); });
+    await flush();
+    expect(line("agent.allowFull")?.textContent).toContain("You may use the agent's Full mode");
+    expect(line("agent.allowFull")?.getAttribute("data-change")).toBe("looser");
+    expect(line("agent.allowFull")?.textContent).toContain("Was: You can't use the agent's Full mode.");
+    expect(panel()!.textContent).toContain("1 line looser than the version in force.");
+    expect(panel()!.textContent).toContain("Looser lines let members, or their agents, do more");
+
+    const read = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]')!;
+    await act(() => { read.click(); });
+    expect(line("agent.allowRead")?.getAttribute("data-change")).toBe("tighter");
+    expect(panel()!.textContent).toContain("1 line tighter, 1 line looser");
+
+    await flush();
+    expect(state.writes).toEqual([]);
+  });
+
+  it("is absent with the lab off, and appears when the Portal's setting turns on", async () => {
+    state.settings = {};
+    render(h(Harness, {}), root);
+    await vi.waitFor(() => expect(root.querySelector('button[role="switch"][aria-label="Full mode"]')).toBeTruthy());
+    await flush();
+    expect(panel()).toBeNull();
+    state.settings = { labsPolicyRead: true };
+    await act(() => { for (const fn of state.listeners) fn(state.settings); });
+    await flush();
+    expect(panel()).toBeTruthy();
+  });
+});
+
+describe("PolicyReadsAs", () => {
+  it("can narrow to only what changed", async () => {
+    const values = { ...jsonToForm("agent", { allowFull: false }).values, allowFull: true };
+    render(h(PolicyReadsAs, { area: "agent", publishedJson: { allowFull: false }, published: true, values, orgName: "Acme" }), root);
+    const before = root.querySelectorAll("[data-sentence]").length;
+    const only = [...root.querySelectorAll("button")].find((b) => b.textContent === "Only what changed")!;
+    await act(() => { only.click(); });
+    expect(root.querySelectorAll("[data-sentence]").length).toBe(1);
+    expect(before).toBeGreaterThan(1);
+  });
+
+  it("with nothing published, compares with Mini's defaults", () => {
+    render(h(PolicyReadsAs, { area: "dashboard", publishedJson: undefined, published: false, values: { ...defaultValues("dashboard"), startPage: "dashboard" }, orgName: "Acme" }), root);
+    expect(root.textContent).toContain("1 line tighter than Mini's defaults.");
+    expect(line("dashboard.startPage")?.textContent).toContain("Mini opens on the Dashboard for everyone.");
+  });
+});
+
+describe("PolicyYouCanRead on Home", () => {
+  const policies = {
+    dashboard: { version: 3, publishedAt: Date.UTC(2026, 11, 2, 10), publishedBy: { id: "u", name: "Priya Nair" }, json: { startPage: "dashboard" } },
+    agent: { version: 1, json: { domains: ["*.acme.com"] } },
+  };
+
+  it("shows what the organisation set, with what it changes for you and where it comes from", () => {
+    render(h(PolicyYouCanRead, { policies, orgName: "Acme" }), root);
+    const start = line("dashboard.startPage")!;
+    expect(start.textContent).toContain("Mini opens on the Dashboard for everyone.");
+    expect(start.textContent).toContain("For you: Your start page is fixed by your organisation");
+    expect(start.textContent).toContain("Acme · Dashboard policy v3, published");
+    expect(start.textContent).toContain("by Priya Nair");
+    expect(start.textContent).toContain("Enforced by the app on members' devices.");
+    expect(line("agent.domains")?.textContent).toContain("The agent may act only on *.acme.com.");
+    expect(line("agent.allowAsk")).toBeNull();
+    expect(root.textContent).toContain("2 things set");
+  });
+
+  it("can show Mini's defaults too, and says so plainly when nothing is set", async () => {
+    render(h(PolicyYouCanRead, { policies, orgName: "Acme" }), root);
+    const btn = [...root.querySelectorAll("button")].find((b) => b.textContent === "Show Mini's defaults too")!;
+    await act(() => { btn.click(); });
+    const all = [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Show all"));
+    await act(() => { all?.click(); });
+    expect(line("agent.allowAsk")?.textContent).toContain("Ask mode");
+    expect(line("models.allowedProviders")?.textContent).toContain("Mini's default · nothing published for models");
+    render(null, root);
+    render(h(PolicyYouCanRead, { policies: {}, orgName: "Acme" }), root);
+    expect(root.textContent).toContain("Acme has not set anything away from Mini's defaults.");
+  });
+});
+
+describe("usePolicyReadSwitch", () => {
+  it("reads as off when the host has no settings yet", () => {
+    let seen: boolean | undefined;
+    const Probe = () => { seen = usePolicyReadSwitch({ get settings(): Record<string, unknown> { throw new Error("not ready"); }, on: () => () => {} }); return null; };
+    render(h(Probe, {}), root);
+    expect(seen).toBe(false);
+  });
+});

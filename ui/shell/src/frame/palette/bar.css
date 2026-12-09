@@ -29,8 +29,60 @@
   margin-right: var(--sp-1);
 }
 
+/* Over a pane, only the other panes dim: the scrim stays clear (it still takes the click that closes the bar) and each
+   other pane on screen gets the scrim's shade, from its box (Palette.tsx, palette/barPanes.ts). */
+.pal-scrim.lens { background: transparent; }
+.pal-dim { position: absolute; background: var(--scrim-dark); pointer-events: none; }
+
 /* The pane the bar belongs to (Panes.tsx sets data-bar-anchor while the bar is open over it). */
 .pane[data-bar-anchor] {
   outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
   outline-offset: -1px;
 }
+
+/* The text selected when the bar opened (SRC-16): an attachment chip in the head, removed with its × or Backspace. */
+.pal-seed {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  box-shadow: inset 0 0 0 var(--bw) var(--hair);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+}
+.pal-seed-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-seed-x {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: var(--sp-05);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+}
+.pal-seed-x:hover { background: var(--hover); color: var(--ink); }
+
+/* Nothing in Mini matches (SRC-18): one line above the ask and the web search, not the large empty state. */
+.pal-empty.pal-nomatch { padding: var(--sp-2) var(--sp-25) var(--sp-1); text-align: left; font-size: var(--fs-sm); }
+
+/* A risky action's confirm step (SRC-06), in place of the Run row. */
+.pal-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-25);
+  border-radius: var(--r-md);
+  background: var(--warn-wash);
+  box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.pal-confirm-why { display: flex; gap: var(--sp-15); align-items: flex-start; font-size: var(--fs-sm); }
+
+/* Pinned commands (SRC-15): how often it was used, and Pin or Unpin, under the row's detail. */
+.pal-pin-line { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--fs-sm); }

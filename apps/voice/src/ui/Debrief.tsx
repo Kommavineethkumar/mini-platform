@@ -84,7 +84,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
             <div key={t.id} class="task-row">
               <LineRow text={t.text} included={t.included} onText={(x) => s.editLine("tasks", t.id, { text: x })} onInclude={(v) => s.editLine("tasks", t.id, { included: v })} />
               {t.assignee.heard && !t.assignee.member && <p class="muted" role="note">{t.assignee.note ?? `Heard "${t.assignee.heard}". Pick who it is, or leave it unassigned.`}</p>}
-              <select aria-label={`Assignee for ${t.text}`} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
+              <select class="inp" aria-label={`Assignee for ${t.text}`} disabled={st.projectPending} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
                 <option value="">Unassigned</option>
                 {d.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
@@ -110,13 +110,14 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
           <Toggle label="Include the transcript in what is shared" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />
 
           <label>Share to project
-            <select aria-label="Project" value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
+            <select class="inp" aria-label="Project" value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
               <option value="">Choose a project…</option>
               {(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
 
-          <Button disabled={!d.project} onClick={() => s.showPreview()}>Preview what will be shared</Button> <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
+          {st.projectPending && <p class="muted" role="status">Loading project members…</p>}
+          <Button disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button> <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
         </section>
       )}
 

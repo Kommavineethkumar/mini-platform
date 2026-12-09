@@ -359,3 +359,29 @@ describe("Spreads in a window too narrow for them", () => {
     expect(onViewMenu).not.toHaveBeenCalled();
   });
 });
+it.each(["composing", "IME key code", "held"] as const)("leaves the Reader page field focused during %s Enter", async mode => {
+  const onPage = vi.fn();
+  await mountBar({ onPage, pages: 40 });
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Page, of 40"]')!;
+  const enter = (options: KeyboardEventInit = {}) => new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options });
+  await act(() => {
+    input.focus();
+    input.value = "17";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    const event = enter(mode === "composing" ? { isComposing: true } : mode === "held" ? { repeat: true } : {});
+    if (mode === "IME key code") Object.defineProperty(event, "keyCode", { value: 229 });
+    input.dispatchEvent(event);
+  });
+  expect(onPage).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe("17");
+  await act(() => {
+    input.value = "23";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(enter());
+  });
+  expect(onPage).toHaveBeenCalledExactlyOnceWith(23);
+  expect(document.activeElement).not.toBe(input);
+});

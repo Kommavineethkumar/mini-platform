@@ -12,19 +12,22 @@ const say = (t: string) => [{ type: "text", text: t }, { type: "done", stopReaso
 const AGENT = { kind: "app", appId: "dev.mini.agent" };
 const MIN = 60_000;
 
+// biome-ignore lint/suspicious/noExplicitAny: a stand-in for the worker host, whose capability calls and replies are untyped here
+type Loose = any;
+
 /** A worker context with storage, a model and the host's `schedule` capability (entries kept as the host would list them). */
-function fakeCtx(respond: (args: any, n: number) => unknown = () => say("ok"), lab = true) {
+function fakeCtx(respond: (args: Loose, n: number) => unknown = () => say("ok"), lab = true) {
   const kv = new Map<string, unknown>();
   const host = new Map<string, HostEntry & Record<string, unknown>>();
-  const calls: { cap: string; op: string; args: any }[] = [];
+  const calls: { cap: string; op: string; args: Loose }[] = [];
   let n = 0;
-  const ctx: Record<string, any> = {
+  const ctx: Record<string, Loose> = {
     actor: { kind: "user" },
     context: { workspace: "local:ws_1" },
     settings: { defaultMode: "full", maxSteps: 25, memory: false, labsWakeLater: lab },
     log() {},
     async invoke() { throw new Error("use actions.invoke cap"); },
-    async cap(cap: string, op: string, args: any = {}) {
+    async cap(cap: string, op: string, args: Loose = {}) {
       calls.push({ cap, op, args });
       if (cap === "storage.kv" && op === "compareExchange") {
         const old = kv.get(args.key), expected = args.expected.present ? args.expected.value : undefined;
@@ -58,15 +61,15 @@ function fakeCtx(respond: (args: any, n: number) => unknown = () => say("ok"), l
   return { ctx, kv, host, calls, models, writes, store: createWorkerPlatform(ctx as never).store };
 }
 
-const fire = (ctx: Record<string, any>, botId: string, input: Record<string, unknown>, actor: unknown = AGENT) => worker["agent.bot.trigger.v1"]({ conversationId: botId, ...input } as never, { ...ctx, actor } as never) as Promise<any>;
-const sync = (ctx: Record<string, any>) => worker["agent.bot.work.v1"]({ op: "schedules", tzOffsetMinutes: 330 } as never, { ...ctx, actor: { kind: "user" } } as never) as Promise<any>;
+const fire = (ctx: Record<string, Loose>, botId: string, input: Record<string, unknown>, actor: unknown = AGENT) => worker["agent.bot.trigger.v1"]({ conversationId: botId, ...input } as never, { ...ctx, actor } as never) as Promise<Loose>;
+const sync = (ctx: Record<string, Loose>) => worker["agent.bot.work.v1"]({ op: "schedules", tzOffsetMinutes: 330 } as never, { ...ctx, actor: { kind: "user" } } as never) as Promise<Loose>;
 
-async function makeBot(ctx: Record<string, any>, patch: Record<string, unknown> = {}): Promise<string> {
+async function makeBot(ctx: Record<string, Loose>, patch: Record<string, unknown> = {}): Promise<string> {
   const out = (await worker["agent.bot.create.v1"]({ title: "Watcher", role: "Watches the build", mode: "ask", ...patch } as never, { ...ctx, actor: { kind: "user" } } as never)) as { conversationId: string };
   return out.conversationId;
 }
 
-const offered = (f: ReturnType<typeof fakeCtx>) => (f.models()[0]?.tools ?? []).map((t: any) => t.name) as string[];
+const offered = (f: ReturnType<typeof fakeCtx>) => (f.models()[0]?.tools ?? []).map((t: Loose) => t.name) as string[];
 const ids = () => { let n = 0; return (p: string) => `${p}${++n}`; };
 const wake = (id: string, at: number, extra: Partial<BotWake> = {}): BotWake => ({ id: `${WAKE_PREFIX}${id}`, at, note: "Check the build", createdAt: at - 60 * MIN, ...extra });
 
@@ -91,8 +94,8 @@ describe("wake-ups a bot sets itself (core)", () => {
     const list = await readBotWakes(kv, "b", now);
     expect(list.map((w) => w.note)).toEqual(["n1", "n2", "n3", "n4", "n5"]);
     expect(list.every((w) => w.id.startsWith(WAKE_PREFIX))).toBe(true);
-    expect(await cancelBotWake(kv, "b", list[0]!.id, now)).toBe(true);
-    expect(await cancelBotWake(kv, "b", list[0]!.id, now)).toBe(false);
+    expect(await cancelBotWake(kv, "b", list[0]?.id ?? "", now)).toBe(true);
+    expect(await cancelBotWake(kv, "b", list[0]?.id ?? "", now)).toBe(false);
     expect(await addBotWake(kv, "b", { at: now + 20 * MIN, note: "same minute" }, now, newId)).toMatchObject({ error: expect.stringContaining("already set") });
   });
 
@@ -129,8 +132,8 @@ describe("wake-ups a bot sets itself (worker)", () => {
     const list = await readBotWakes(f.store, id);
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ note: "See whether the build went green" });
-    const entry = f.host.get(botScheduleId(id, list[0]!.id));
-    expect(entry).toMatchObject({ action: "agent.bot.trigger.v1", input: { conversationId: id, triggerId: list[0]!.id }, spec: { kind: "cron" } });
+    const entry = f.host.get(botScheduleId(id, list[0]?.id ?? ""));
+    expect(entry).toMatchObject({ action: "agent.bot.trigger.v1", input: { conversationId: id, triggerId: list[0]?.id ?? "" }, spec: { kind: "cron" } });
 
     const off = fakeCtx(() => say("ok"), false);
     const other = await makeBot(off.ctx);

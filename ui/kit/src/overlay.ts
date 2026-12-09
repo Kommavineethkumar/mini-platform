@@ -40,11 +40,19 @@ export function setOverlayReady(fn: OverlayReady | null): void {
 }
 
 /**
- * For overlays that must never be seen behind a native page: false until the host says the pages are out of the way.
- * Costs nothing when no host is installed or there is nothing to wait for. A menu that is not ready yet keeps its
- * backdrop (so clicks are still caught) but is invisible, which is better than flashing behind a page.
+ * The longest an overlay stays invisible waiting for the host. On macOS the answer to `occlude` is one IPC round trip
+ * (the shell is lifted above the pages, or there are no pages to picture): well under 50 ms. Past this cap something
+ * is wrong (a hidden window, a stuck desktop), and a menu that is present but invisible is worse than one that shows.
  */
-export function useOverlayReady(): boolean {
+export const OVERLAY_READY_CAP_MS = 250;
+
+/**
+ * For overlays that must never be seen behind a native page: false until the host says the pages are out of the way,
+ * or `OVERLAY_READY_CAP_MS` has passed. Costs nothing when no host is installed or there is nothing to wait for.
+ * While it is false the overlay takes no pointer events (see `.mini-menu[data-ready="0"]`): an invisible menu must not
+ * swallow a click.
+ */
+export function useOverlayReady(capMs = OVERLAY_READY_CAP_MS): boolean {
   const [ok, setOk] = useState(() => !ready);
   // Declared after useOverlayHold in the overlay, so the hold is already requested when readiness is asked.
   useLayoutEffect(() => {
@@ -52,8 +60,9 @@ export function useOverlayReady(): boolean {
     let live = true;
     const p = ready?.();
     if (!p) { setOk(true); return; }
+    const t = setTimeout(() => { if (live) setOk(true); }, capMs);
     void p.then(() => { if (live) setOk(true); });
-    return () => { live = false; };
+    return () => { live = false; clearTimeout(t); };
   }, []);
   return ok;
 }

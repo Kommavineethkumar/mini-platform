@@ -2,6 +2,7 @@
 // the area of Mini or the computer they reach. Pure data over capabilityInfo; CapabilityMap.tsx draws it.
 import type { CapabilityRequest, Grant } from "@mini/types";
 import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
+import { clock, dayHeading } from "./format";
 
 /** One fixed tile: a capability id, its short name on the map and its icon. */
 export interface TouchTileDef { id: string; name: string; icon: string }
@@ -27,6 +28,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "net.fetch", name: "Network", icon: "globe" },
     { id: "host.webview", name: "Web pages", icon: "window" },
     { id: "model", name: "AI models", icon: "wand" },
+    { id: "condense", name: "Shorten text", icon: "wand" },
     { id: "portal.api", name: "Portal", icon: "org" },
   ] },
   { id: "people", name: "People and messages", tiles: [
@@ -54,6 +56,10 @@ export interface TouchLine {
   on: boolean;
   /** New in this update. */
   isNew?: boolean;
+  /** With isNew: "wider" when the installed version already asked for it and this one reaches further. */
+  change?: "new" | "wider";
+  /** An update review: the installed version asked for it and this one does not (drawn out of reach, marked Dropped). */
+  dropped?: boolean;
   autoGranted?: boolean;
   perUse?: boolean;
 }
@@ -65,6 +71,10 @@ export interface TouchTile extends TouchTileDef {
   /** Sensitive and lit: drawn amber. */
   amber: boolean;
   isNew: boolean;
+  /** New in this update because it reaches further than before (isNew is also set). */
+  wider: boolean;
+  /** Asked for by the installed version, not by this update. */
+  dropped: boolean;
   autoGranted: boolean;
   perUse: boolean;
   reason?: string;
@@ -82,24 +92,28 @@ const infoFor = (l: TouchLine | undefined, id: string): CapInfo =>
 export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {
   const byId = new Map(lines.map((l) => [l.id, l]));
   const tile = (d: TouchTileDef): TouchTile => {
-    const l = byId.get(d.id);
+    const raw = byId.get(d.id);
+    // A dropped line is not asked for: it draws as out of reach, only marked.
+    const l = raw?.dropped ? undefined : raw;
     const info = infoFor(l, d.id);
     const state: TileState = !l ? "dim" : l.on ? "lit" : "off";
-    return { ...d, state, amber: state === "lit" && info.sensitive, isNew: Boolean(l?.isNew), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, info, asked: Boolean(l) };
+    const isNew = Boolean(l?.isNew);
+    return { ...d, state, amber: state === "lit" && info.sensitive, isNew, wider: isNew && l?.change === "wider", dropped: Boolean(raw?.dropped), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, info, asked: Boolean(l) };
   };
   const areas: TouchArea[] = TOUCH_AREAS.map((a) => ({ id: a.id, name: a.name, tiles: a.tiles.map(tile) }));
-  const other = lines.filter((l) => !KNOWN.has(l.id));
+  const other = lines.filter((l) => !KNOWN.has(l.id) && !l.dropped);
   if (other.length) areas.push({ id: "other", name: "Other", tiles: other.map((l) => tile({ id: l.id, name: infoFor(l, l.id).title, icon: "box" })) });
   return areas;
 }
 
 /** The words a screen reader hears for a tile after its name and sentence. */
 export function tileStatus(t: TouchTile, mode: "review" | "installed"): string {
-  if (t.state === "dim") return "Out of reach.";
+  if (t.state === "dim") return t.dropped ? "Out of reach. This version no longer asks for it." : "Out of reach.";
   const parts: string[] = [];
   if (t.state === "off") parts.push("Off: it will not get this.");
   if (t.amber) parts.push("Sensitive.");
-  if (t.isNew) parts.push("New in this update.");
+  if (t.wider) parts.push("Reaches further in this update.");
+  else if (t.isNew) parts.push("New in this update.");
   if (t.perUse) parts.push("Asks you each time.");
   if (t.autoGranted) parts.push("Automatic.");
   if (t.reason) parts.push(`Why: ${t.reason.replace(/[.\s]+$/, "")}.`);
@@ -111,12 +125,23 @@ export function tileStatus(t: TouchTile, mode: "review" | "installed"): string {
 export function heldLines(asked: readonly CapabilityRequest[], grants: readonly Pick<Grant, "capability" | "decision" | "constraints">[]): TouchLine[] {
   const held = grants.filter((g) => g.decision !== "deny");
   const ids = [...new Set(held.map((g) => g.capability))];
-  return ids.map((id) => {
+  const lines: TouchLine[] = ids.map((id) => {
     const c = asked.find((x) => x.id === id);
     const g = held.find((x) => x.capability === id);
     return { id, constraints: c ? constraintsOf(c) : g?.constraints, reason: c?.reason, on: true };
   });
+  // The host grants these without a review and keeps no grant row for them, so an app that declares one can reach it
+  // even though the Granted table does not list it. Lit and marked Automatic; there is nothing to revoke.
+  const denied = new Set(grants.filter((g) => g.decision === "deny").map((g) => g.capability));
+  for (const c of asked) {
+    if (!AUTO_GRANTED.has(c.id) || denied.has(c.id) || ids.includes(c.id)) continue;
+    lines.push({ id: c.id, constraints: constraintsOf(c), reason: c.reason, on: true, autoGranted: true });
+  }
+  return lines;
 }
+
+/** Capabilities the host grants without asking (`AUTO_GRANTED` in mini-contract). */
+export const AUTO_GRANTED: ReadonlySet<string> = new Set(["storage.kv", "storage.docs", "notify", "shell.sidebar"]);
 
 /** The grants a press on a lit tile revokes: everything held for that capability (denials stay). */
 export const grantsToRevoke = <G extends Pick<Grant, "id" | "capability" | "decision">>(grants: readonly G[], id: string): G[] =>
@@ -124,3 +149,306 @@ export const grantsToRevoke = <G extends Pick<Grant, "id" | "capability" | "deci
 
 /** The tile name for a capability id (for toasts and labels). */
 export const tileName = (id: string): string => TOUCH_AREAS.flatMap((a) => a.tiles).find((t) => t.id === id)?.name ?? capabilityInfo(id).title;
+
+// ---------------------------------------------------------------- what an update adds (LIB-09)
+
+/**
+ * An update review's lines with the installed version's own asks folded in: what the old version asked for and this one
+ * does not comes back as a dropped line (drawn out of reach, marked). `previous` is the installed manifest's capability
+ * ids; without it (an older host or an app not in the list) nothing is marked dropped.
+ */
+export function withDropped(lines: readonly TouchLine[], previous?: readonly string[]): TouchLine[] {
+  if (!previous) return [...lines];
+  const asked = new Set(lines.map((l) => l.id));
+  const gone = [...new Set(previous)].filter((id) => !asked.has(id) && id !== "shell.sidebar");
+  return [...lines, ...gone.map((id) => ({ id, on: false, dropped: true }))];
+}
+
+/** What an update changes, by tile name: new access, access that reaches further, what it keeps, what it no longer asks. */
+export interface UpdateDiff { added: string[]; wider: string[]; kept: string[]; dropped: string[] }
+
+export function updateDiff(lines: readonly TouchLine[]): UpdateDiff {
+  const d: UpdateDiff = { added: [], wider: [], kept: [], dropped: [] };
+  for (const l of lines) {
+    const name = inSentence(tileName(l.id));
+    if (l.dropped) d.dropped.push(name);
+    else if (l.isNew && l.change === "wider") d.wider.push(name);
+    else if (l.isNew) d.added.push(name);
+    else d.kept.push(name);
+  }
+  return d;
+}
+
+/** A tile name inside a sentence: "Its own storage" reads "its own storage"; names like "AI models" keep their case. */
+const inSentence = (name: string): string => (/^Its own /.test(name) ? `i${name.slice(1)}` : name);
+
+/** "Vault", "Vault and Files", "Vault, Files and Git". */
+export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/**
+ * The diff in plain sentences, for above the map: "1.0.0 adds Vault and Browser data. Network reaches further. It already
+ * asked for Files and Terminal. It no longer asks for Git." `from` is the installed version, when known.
+ */
+export function diffSentences(d: UpdateDiff, to: string, from?: string): string[] {
+  const out: string[] = [];
+  const v = to ? `${to} ` : "This update ";
+  if (d.added.length) out.push(`${v}adds ${andList(d.added)}.`);
+  if (d.wider.length) out.push(`${andList(d.wider)} ${d.wider.length === 1 ? "reaches" : "reach"} further than before.`);
+  if (!d.added.length && !d.wider.length) out.push(`${v}asks for nothing new.`);
+  if (d.kept.length) out.push(`${from ? `${from} already asked for` : "It already asked for"} ${andList(d.kept)}.`);
+  if (d.dropped.length) out.push(`It no longer asks for ${andList(d.dropped)}.`);
+  return out;
+}
+
+/** What "Keep current" leaves behind, said once the review closes. `stays`: the offer came from Updates and is still listed there. */
+export function keepCurrentText(from: string | undefined, to: string, stays: boolean): string {
+  const still = from ? `Still on ${from}. Nothing was installed.` : "Nothing was installed.";
+  return stays ? `${still} ${to || "The update"} stays in Updates until you accept it.` : still;
+}
+
+/** The ready screen's line on what a just-installed app can reach, by tile name. */
+export function reachSentence(ids: readonly string[]): string {
+  const names = [...new Set(ids.filter((id) => id !== "shell.sidebar"))].map((id) => inSentence(tileName(id)));
+  return names.length ? `It can reach ${andList(names)}. Nothing else.` : "It reaches nothing outside itself.";
+}
+
+// ---------------------------------------------------------------- revoke from the map, and its undo (round three)
+
+/** How long a revoke from the map can be undone from the map: its toast and the tile's inline "Revoked · Undo". */
+export const TOUCH_UNDO_MS = 10_000;
+
+/** What the map needs of the api client to revoke and restore (the client itself in the app, a fake in tests). */
+export interface RevokeApi {
+  revokeGrant: (id: string) => Promise<unknown>;
+  revokeTrust: (lineId: string) => Promise<unknown>;
+  restoreTrust: (lineId: string) => Promise<unknown>;
+}
+
+/**
+ * One press on a lit tile, done. `struck`: the Trust lines (`grant:<id>`) the host keeps as tombstones, so the very same
+ * grants can be put back; `deleted`: grants removed for good (no tombstone). Undo exists only when nothing was deleted.
+ */
+export interface MapRevoke { capability: string; struck: string[]; deleted: string[]; undoable: boolean }
+
+/**
+ * Only an "always allow" the person gave on a request (`grantedBy: "request"`) is a Trust line the host can strike and
+ * restore with the same id, constraints, decision and end (crates/mini-host/src/trust.rs). A grant from the install or
+ * update review (`user`) or a linked dev folder (`dev`) has no restore: the host has no endpoint that grants it again
+ * outside a review, so deleting it cannot be undone from here.
+ */
+export const restorable = (g: Pick<Grant, "grantedBy">): boolean => g.grantedBy === "request";
+
+/**
+ * Revoke what a lit tile holds. Restorable grants go through the Trust ledger (a 30-day tombstone on the host); the rest,
+ * and every grant on a host without the ledger (it answers 404), through `DELETE /grants/{id}` as before.
+ */
+export async function revokeFromMap<G extends Pick<Grant, "id" | "capability" | "decision" | "grantedBy">>(api: RevokeApi, grants: readonly G[], id: string): Promise<MapRevoke> {
+  const struck: string[] = [];
+  const deleted: string[] = [];
+  for (const g of grantsToRevoke(grants, id)) {
+    if (restorable(g)) {
+      try { await api.revokeTrust(`grant:${g.id}`); struck.push(`grant:${g.id}`); continue; }
+      catch (e) { if ((e as { status?: number } | null)?.status !== 404) throw e; }
+    }
+    await api.revokeGrant(g.id);
+    deleted.push(g.id);
+  }
+  return { capability: id, struck, deleted, undoable: struck.length > 0 && deleted.length === 0 };
+}
+
+/**
+ * Undo a revoke from the map: put back exactly the lines that press struck, and nothing else. Restore never makes a new
+ * grant: the host re-inserts the stored one (same id and limits), and refuses one that ended while it was struck.
+ */
+export async function undoMapRevoke(api: Pick<RevokeApi, "restoreTrust">, r: MapRevoke): Promise<void> {
+  if (!r.undoable) throw new Error("This revoke cannot be undone here.");
+  for (const line of r.struck) await api.restoreTrust(line);
+}
+
+/** The plain sentence for a refused restore (the host's `detail.reason`), or the error's own message. */
+export function undoRefusal(e: unknown): string {
+  const reason = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason;
+  if (reason === "expired_while_struck") return "That permission ended while it was revoked, so it can't come back. The app will ask again when it needs it.";
+  if ((e as { status?: number } | null)?.status === 404) return "That permission can no longer be put back. The app will ask again when it needs it.";
+  return (e as { message?: string } | null)?.message || "Mini couldn't put that permission back.";
+}
+
+// ---------------------------------------------------------------- last used
+
+/** The activity rows the "Last used" line reads: the host logs a capability call (`capability.call`, action `cap:<id>.<op>`). */
+export interface UseRow { kind: string; action?: string; at: number; result: string }
+
+/**
+ * When each capability was last used, from the activity log. The host writes `capability.call` only for calls an agent
+ * makes (crates/mini-host/src/caps.rs), so this is "last used by an agent", never the app's own use.
+ */
+export function lastUsedByAgent(rows: readonly UseRow[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.kind !== "capability.call" || r.result !== "ok" || !r.action?.startsWith("cap:")) continue;
+    const rest = r.action.slice(4);
+    const dot = rest.lastIndexOf(".");
+    const cap = dot > 0 ? rest.slice(0, dot) : rest;
+    const seen = out[cap];
+    if (seen === undefined || seen < r.at) out[cap] = r.at;
+  }
+  return out;
+}
+
+/** "Last used by an agent: Today, 10:42" / "Yesterday, 09:05" / "Mon 3 Nov, 14:00". */
+export function lastUsedText(at: number, now = Date.now()): string {
+  return `Last used by an agent: ${dayHeading(at, now)}, ${clock(at)}`;
+}
+
+// ---------------------------------------------------------------- in plain words (the side list, screen 14)
+
+/** One line of the "In plain words" list beside the map: what the app could do with one lit capability. */
+export interface PlainLine {
+  id: string;
+  /** "Terminal Buddy could open terminal sessions on this Mac." */
+  text: string;
+  /** The app's own reason from its manifest, when it gave one that says more than the sentence. */
+  reason?: string;
+  /** Short notes in words, so nothing rests on colour alone: "Sensitive", "New in this update", "Asks you each time". */
+  notes: string[];
+  amber: boolean;
+  isNew: boolean;
+}
+
+/** "Open terminal sessions" reads "open terminal sessions" inside a sentence; "AI models" and "Mini's" keep their case. */
+const lowerFirst = (s: string): string => (/^[A-Z][a-z]/.test(s) && !/^Mini\b/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+const sentenceEnd = (s: string): string => `${s.trim().replace(/[.\s]+$/, "")}.`;
+
+/**
+ * The side list: one sentence per lit tile, in map order, from the capability catalogue's sentence (with the manifest's
+ * constraints) and the manifest's reason. `who` is the app's name ("It" without one). A review says what it could do,
+ * an installed app what it can do. Tiles switched off in the review and tiles out of reach have no line.
+ */
+export function plainWords(areas: readonly TouchArea[], mode: "review" | "installed", who?: string): PlainLine[] {
+  const subject = who?.trim() || "It";
+  const verb = mode === "installed" ? "can" : "could";
+  const out: PlainLine[] = [];
+  for (const t of areas.flatMap((a) => a.tiles)) {
+    if (t.state !== "lit") continue;
+    const notes: string[] = [];
+    if (t.amber) notes.push("Sensitive");
+    if (t.wider) notes.push("Reaches further in this update");
+    else if (t.isNew) notes.push("New in this update");
+    if (t.perUse) notes.push("Asks you each time");
+    if (t.autoGranted) notes.push("Automatic");
+    const reason = t.reason?.trim();
+    const same = reason && sentenceEnd(reason).toLowerCase() === sentenceEnd(t.info.sentence).toLowerCase();
+    out.push({
+      id: t.id,
+      text: `${subject} ${verb} ${lowerFirst(sentenceEnd(t.info.sentence))}`,
+      reason: reason && !same ? sentenceEnd(reason) : undefined,
+      notes, amber: t.amber, isNew: t.isNew,
+    });
+  }
+  return out;
+}
+
+/** The names of the tiles switched off in a review, for the list's last line ("Switched off: Terminal and Git."). */
+export const switchedOff = (areas: readonly TouchArea[]): string[] => areas.flatMap((a) => a.tiles).filter((t) => t.state === "off").map((t) => inSentence(t.name));
+
+// ---------------------------------------------------------------- used versus allowed (round eighteen)
+
+/** The window "Used versus allowed" counts over. */
+export const USE_WINDOW_DAYS = 30;
+const DAY = 86_400_000;
+
+/** What agents did with one capability inside the window. `ops` are the operations they called, most used first. */
+export interface CapUse { count: number; last: number; ops: string[] }
+
+/**
+ * Agent use of an app's capabilities over the last `USE_WINDOW_DAYS` days, from the activity log. The host writes a
+ * `capability.call` row only for calls an agent makes (crates/mini-host/src/caps.rs), never the app's own use, so this
+ * says what agents used and nothing about the app itself. `capped`: the read hit its limit, so counts are a floor.
+ */
+export interface AgentUse { since: number; byCap: Record<string, CapUse>; capped: boolean }
+
+export function agentUse(rows: readonly UseRow[], now = Date.now(), limit?: number): AgentUse {
+  const since = now - USE_WINDOW_DAYS * DAY;
+  const tally: Record<string, { count: number; last: number; ops: Map<string, number> }> = {};
+  for (const r of rows) {
+    if (r.kind !== "capability.call" || r.result !== "ok" || !r.action?.startsWith("cap:") || r.at < since || r.at > now + DAY) continue;
+    const rest = r.action.slice(4);
+    const dot = rest.lastIndexOf(".");
+    const cap = dot > 0 ? rest.slice(0, dot) : rest;
+    const op = dot > 0 ? rest.slice(dot + 1) : "";
+    if (!tally[cap]) tally[cap] = { count: 0, last: 0, ops: new Map() };
+    const t = tally[cap];
+    t.count++;
+    t.last = Math.max(t.last, r.at);
+    if (op) t.ops.set(op, (t.ops.get(op) ?? 0) + 1);
+  }
+  const byCap: Record<string, CapUse> = {};
+  for (const [cap, t] of Object.entries(tally)) byCap[cap] = { count: t.count, last: t.last, ops: [...t.ops.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([o]) => o) };
+  return { since, byCap, capped: limit !== undefined && rows.length >= limit };
+}
+
+/** When the app first held each capability it holds now: the oldest held grant's `createdAt`. */
+export function heldSince(grants: readonly Pick<Grant, "capability" | "decision" | "createdAt">[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const g of grants) {
+    if (g.decision === "deny" || typeof g.createdAt !== "number") continue;
+    const seen = out[g.capability];
+    if (seen === undefined || g.createdAt < seen) out[g.capability] = g.createdAt;
+  }
+  return out;
+}
+
+/**
+ * One lit tile against agent use: `used` in the window; `quiet` held since before the window and no agent used it;
+ * `fresh` held for less than the window and no agent used it yet; `unknown` no agent use and no grant date (automatic).
+ */
+export type UseState = "used" | "quiet" | "fresh" | "unknown";
+
+export function useStateOf(id: string, use: AgentUse, since: Readonly<Record<string, number>>): UseState {
+  if (use.byCap[id]?.count) return "used";
+  const held = since[id];
+  if (held === undefined) return "unknown";
+  return held <= use.since ? "quiet" : "fresh";
+}
+
+const times = (n: number, capped: boolean): string => `${capped ? "at least " : ""}${n} ${n === 1 ? "time" : "times"}`;
+
+/** The tile's line: "Used by an agent 3 times in 30 days, last Today, 10:42" / "No agent use in 30 days" / "No agent use yet". */
+export function useText(id: string, use: AgentUse, since: Readonly<Record<string, number>>, now = Date.now()): string {
+  const u = use.byCap[id];
+  if (u?.count) return `Used by an agent ${times(u.count, use.capped)} in ${USE_WINDOW_DAYS} days, last ${dayHeading(u.last, now)}, ${clock(u.last)}`;
+  const s = useStateOf(id, use, since);
+  return s === "fresh" ? "No agent use yet" : `No agent use in ${USE_WINDOW_DAYS} days`;
+}
+
+/** "Read, list" for the tile's tip: what agents called. */
+export const opsText = (u: CapUse | undefined): string => (u?.ops.length ? `Agents called: ${andList(u.ops.slice(0, 5))}${u.ops.length > 5 ? ` and ${u.ops.length - 5} more` : ""}` : "");
+
+/** The summary under the map: what agents used, what they didn't, and what Mini can't see. */
+export interface UseSummary { used: string[]; quiet: string[]; fresh: string[]; sentences: string[] }
+
+export function useSummary(areas: readonly TouchArea[], use: AgentUse, since: Readonly<Record<string, number>>, who?: string): UseSummary {
+  const name = who?.trim() || "this app";
+  const used: string[] = [];
+  const quiet: string[] = [];
+  const fresh: string[] = [];
+  let lit = 0;
+  for (const t of areas.flatMap((a) => a.tiles)) {
+    if (t.state !== "lit") continue;
+    lit++;
+    const s = useStateOf(t.id, use, since);
+    const n = inSentence(t.name);
+    if (s === "used") used.push(n);
+    else if (s === "quiet" && !t.autoGranted) quiet.push(n);
+    else if (s === "fresh" && !t.autoGranted) fresh.push(n);
+  }
+  const sentences: string[] = [];
+  if (!lit) return { used, quiet, fresh, sentences };
+  sentences.push(used.length
+    ? `In the last ${USE_WINDOW_DAYS} days, agents used ${andList(used)} through ${name}${use.capped ? " (counted from the latest calls only)" : ""}.`
+    : `In the last ${USE_WINDOW_DAYS} days, no agent used anything ${name} can reach.`);
+  if (quiet.length) sentences.push(`${andList(quiet)} ${quiet.length === 1 ? "was" : "were"} allowed more than ${USE_WINDOW_DAYS} days ago and no agent used ${quiet.length === 1 ? "it" : "them"} since.`);
+  if (fresh.length) sentences.push(`${andList(fresh)} ${fresh.length === 1 ? "was" : "were"} allowed recently and no agent has used ${fresh.length === 1 ? "it" : "them"} yet.`);
+  sentences.push(`Mini records what agents do, not what ${name} does on its own, so check before you revoke.`);
+  return { used, quiet, fresh, sentences };
+}

@@ -15,7 +15,7 @@ import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
-import { FrameField } from "../FrameField";
+import { FrameField, NAV_COLLAPSE_BELOW } from "../FrameField";
 import { InboxButton } from "../../Inbox";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -31,7 +31,12 @@ const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
 /** A kit menu, list or dialog layered over the page (found by role: they render through the kit's portal). */
 const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(",");
 const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
-const sideButton = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-tint-side-btn]");
+const sideButton = (): HTMLElement | null =>
+  [...document.querySelectorAll<HTMLElement>("[data-tint-side-btn]")].find((b) => !b.closest("[inert]") && b.getClientRects().length > 0) ?? null;
+/** The first control of the window's chrome that is drawn and not inert: where focus goes when the sidebar button cannot take it. */
+const liveChromeControl = (): HTMLElement | null =>
+  [...document.querySelectorAll<HTMLElement>(".shell .tint-strip button, .shell .pane-switch button")]
+    .find((b) => !b.closest("[inert], iframe, .pbody") && !(b as HTMLButtonElement).disabled && b.getClientRects().length > 0) ?? null;
 
 /** Whether the person has hidden the sidebar on a wide window. Kept for the session, so a frame remount keeps it. */
 const personHides = signal(false);
@@ -198,7 +203,20 @@ function Side() {
   useEffect(() => {
     if (!card) return;
     const a = document.activeElement;
-    if (inside.current && (!a || a === document.body || nav.current?.contains(a))) sideButton()?.focus();
+    if (!(inside.current && (!a || a === document.body || nav.current?.contains(a)))) return;
+    // The strip that carries the button is drawn by the pane layer, which may commit a frame or two after this one (on a narrow
+    // stage it also swaps to one pane with a switcher), so wait for a live button rather than dropping focus on <body>.
+    let tries = 0, raf = 0;
+    const hand = () => {
+      const now = document.activeElement;
+      if (now && now !== document.body && !nav.current?.contains(now)) return; // the person moved on
+      const btn = sideButton();
+      if (btn?.isConnected && !btn.closest("[inert]") && btn.getClientRects().length) { btn.focus(); return; }
+      if (++tries < 10) { raf = requestAnimationFrame(hand); return; }
+      liveChromeControl()?.focus();
+    };
+    hand();
+    return () => cancelAnimationFrame(raf);
   }, [card]);
   // Opened from the button: focus goes to the card's first control. Closed with focus inside it: focus goes back to the button.
   useEffect(() => {
@@ -281,11 +299,14 @@ function Side() {
         <div class="tint-top window-drag-space">
           {mode === "docked" && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         </div>
-        <AccountMenuButton class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>
+        <AccountMenuButton below class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>
           <Icon name="layers" size={16} stroke={1.6} />
           <span class="tint-lb">{context || name}</span>
+          <span class="tint-chev" aria-hidden="true"><Icon name="down" size={12} stroke={1.6} /></span>
         </AccountMenuButton>
-        <button ref={search} type="button" class="tint-item tint-search" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
+        {/* In the card, the palette takes focus and the card closes behind it, so Escape would find its opener inert: hand the focus the card's own way back, the sidebar button, to the palette first, which restores it. */}
+        <button ref={search} type="button" class="tint-item tint-search" aria-label="Search everything" title={`Search everything (${palette})`}
+          onClick={() => { if (card) sideButton()?.focus(); openPalette(); }}>
           <Icon name="search" size={16} stroke={1.6} />
           <span class="tint-lb">Search, open or ask</span>
           <kbd>{palette}</kbd>
@@ -360,7 +381,10 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
   // The sidebar button starts the first strip while the sidebar is not a column. On a narrow window the panes stack in the order
   // the shell draws them in (by id), so the first strip is the first of those, not the left column's.
   const stacked = layout.value.items.filter((i) => i.slot === "pane").map((i) => i.id).sort();
-  const first = mode === "narrow" && stacked.length > 0 ? stacked[0] === item.id : pos === "first" || (pos === undefined && !multi);
+  // When the stage is too narrow for its columns the shell draws only the shown one (with a switcher above it, so `pos` is unset);
+  // that pane is the first strip whatever its id, or no strip would carry the button.
+  const soleColumn = item.slot === "pane" && pos === undefined;
+  const first = mode === "narrow" && stacked.length > 0 ? stacked[0] === item.id || soleColumn : pos === "first" || (pos === undefined && !multi);
   const lead = first && mode !== "docked";
   const aside = multi && !focusedPane;
   // The page items and these two controls are the strip's right group, in this order: the items sit at the start of the group, so the
@@ -372,19 +396,24 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
           <Icon name="split" size={18} stroke={1.6} />
         </button>
       )}
-      <MoreActionsButton class="frame-hit tint-ib">
-        <Icon name="more" size={18} stroke={1.6} />
-      </MoreActionsButton>
+      {/* The menu is the focused app's. Offered in the other pane it would show that app's actions there, and a press moves the focus
+          and takes the button away before the menu opens: only the focused pane's strip carries it. */}
+      {!aside && (
+        <MoreActionsButton class="frame-hit tint-ib">
+          <Icon name="more" size={18} stroke={1.6} />
+        </MoreActionsButton>
+      )}
     </>
   );
   return (
     <div class="tint-strip" data-window-drag="" data-app={kind} data-lead-btn={lead ? "" : undefined} data-aside={aside ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
-      <div class="tint-start">
+      {/* The strip's three boxes fill it edge to edge, so their own ground is the strip's bare ground: it drags the window too. */}
+      <div class="tint-start window-drag-space">
         {lead && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         <Lead item={item} title={name} aside={aside} onPointerDown={onPointerDown} />
       </div>
-      <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools" itemsEnd={tools}
-        fallback={<>{/* always named: the lead's label only shows on hover, so a view titled like its app (Notes, Settings) would read as a bare glyph */}{title ? <span class="tint-ttl" title={title}>{title}</span> : null}<div class="tint-tools">{tools}</div></>} />
+      <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools window-drag-space" itemsEnd={tools} collapseBelow={NAV_COLLAPSE_BELOW}
+        fallback={<>{/* always named: the lead's label only shows on hover, so a view titled like its app (Notes, Settings) would read as a bare glyph */}{title ? <span class="tint-ttl window-drag-space" title={title}>{title}</span> : null}<div class="tint-tools window-drag-space">{tools}</div></>} />
     </div>
   );
 }

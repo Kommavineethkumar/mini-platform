@@ -50,6 +50,17 @@ export type Contrast = "system" | "more";
 export const CONTRAST_KEY = "appearance.contrast";
 export const CONTRAST_LS = "mini.contrast";
 export const isContrast = (v: unknown): v is Contrast => v === "system" || v === "more";
+// Bigger targets (`appearance.targets`: "default" | "large") writes `html[data-targets]`, which styles.css turns into the
+// finger-sized hit tokens even under a mouse; Colour filter (`appearance.colorFilter`: "none" | "greyscale") writes
+// `html[data-filter]`. Both came with Accessibility that previews (settings.html#access, labs.a11ypreview).
+export type Targets = "default" | "large";
+export const TARGETS_KEY = "appearance.targets";
+export const TARGETS_LS = "mini.targets";
+export const isTargets = (v: unknown): v is Targets => v === "default" || v === "large";
+export type ColorFilter = "none" | "greyscale";
+export const COLOR_FILTER_KEY = "appearance.colorFilter";
+export const COLOR_FILTER_LS = "mini.colorFilter";
+export const isColorFilter = (v: unknown): v is ColorFilter => v === "none" || v === "greyscale";
 
 /** White on every accent (4.5:1 or more, measured in appearance.test.ts). */
 export const ON_ACCENT = "#ffffff";
@@ -78,6 +89,8 @@ export const accentFromSettings = (s: unknown): Accent | null => fromSettings(s,
 export const densityFromSettings = (s: unknown): Density | null => fromSettings(s, DENSITY_KEY, isDensity);
 export const transparencyFromSettings = (s: unknown): Transparency | null => fromSettings(s, TRANSPARENCY_KEY, isTransparency);
 export const contrastFromSettings = (s: unknown): Contrast | null => fromSettings(s, CONTRAST_KEY, isContrast);
+export const targetsFromSettings = (s: unknown): Targets | null => fromSettings(s, TARGETS_KEY, isTargets);
+export const colorFilterFromSettings = (s: unknown): ColorFilter | null => fromSettings(s, COLOR_FILTER_KEY, isColorFilter);
 
 function readLocal<T>(key: string, ok: (v: unknown) => v is T, fallback: T): T {
   try { const v = JSON.parse(localStorage.getItem(key) ?? "null"); return ok(v) ? v : fallback; } catch { return fallback; }
@@ -88,6 +101,8 @@ export const accentPref = signal<Accent>(readLocal(ACCENT_LS, isAccent, "system"
 export const densityPref = signal<Density>(readLocal(DENSITY_LS, isDensity, "comfortable"));
 export const transparencyPref = signal<Transparency>(readLocal(TRANSPARENCY_LS, isTransparency, "system"));
 export const contrastPref = signal<Contrast>(readLocal(CONTRAST_LS, isContrast, "system"));
+export const targetsPref = signal<Targets>(readLocal(TARGETS_LS, isTargets, "default"));
+export const colorFilterPref = signal<ColorFilter>(readLocal(COLOR_FILTER_LS, isColorFilter, "none"));
 
 /** Write the choice onto <html> (no attribute for the defaults). */
 export function applyAppearance(accent: Accent, density: Density, transparency: Transparency = transparencyPref.peek(), doc: Document | undefined = typeof document === "undefined" ? undefined : document, contrast: Contrast = contrastPref.peek()): void {
@@ -100,7 +115,18 @@ export function applyAppearance(accent: Accent, density: Density, transparency: 
   if (transparency === "system") root.removeAttribute("data-transparency"); else root.setAttribute("data-transparency", transparency);
   if (contrast === "system") root.removeAttribute("data-contrast"); else root.setAttribute("data-contrast", contrast);
 }
-const applyAll = () => applyAppearance(accentPref.peek(), densityPref.peek(), transparencyPref.peek(), undefined, contrastPref.peek());
+/** Bigger targets and the colour filter onto <html> (no attribute for the defaults). */
+export function applyAccessAttrs(targets: Targets, filter: ColorFilter, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
+  let root: HTMLElement | undefined;
+  try { root = doc?.documentElement; } catch { root = undefined; }
+  if (!root || typeof root.setAttribute !== "function" || typeof root.removeAttribute !== "function") return;
+  if (targets === "default") root.removeAttribute("data-targets"); else root.setAttribute("data-targets", targets);
+  if (filter === "none") root.removeAttribute("data-filter"); else root.setAttribute("data-filter", filter);
+}
+const applyAll = () => {
+  applyAppearance(accentPref.peek(), densityPref.peek(), transparencyPref.peek(), undefined, contrastPref.peek());
+  applyAccessAttrs(targetsPref.peek(), colorFilterPref.peek());
+};
 
 // ---------------------------------------------------------------- saving and syncing
 /** How long a choice made in this window is left alone by older copies arriving from the host (its save is on the way). */
@@ -150,6 +176,18 @@ export function setContrast(c: Contrast): void {
   applyAll();
   choose(CONTRAST_KEY, CONTRAST_LS, c);
 }
+export function setTargets(t: Targets): void {
+  if (!isTargets(t)) return;
+  targetsPref.value = t;
+  applyAll();
+  choose(TARGETS_KEY, TARGETS_LS, t);
+}
+export function setColorFilter(f: ColorFilter): void {
+  if (!isColorFilter(f)) return;
+  colorFilterPref.value = f;
+  applyAll();
+  choose(COLOR_FILTER_KEY, COLOR_FILTER_LS, f);
+}
 
 /** The core settings were read (start, `settings.changed`, a reconnect): apply a saved choice that differs, unless one was just made here. */
 export function syncAppearance(settings: unknown): void {
@@ -161,6 +199,10 @@ export function syncAppearance(settings: unknown): void {
   if (t && t !== transparencyPref.peek() && !fresh(TRANSPARENCY_KEY)) { transparencyPref.value = t; writeLocal(TRANSPARENCY_LS, t); }
   const c = contrastFromSettings(settings);
   if (c && c !== contrastPref.peek() && !fresh(CONTRAST_KEY)) { contrastPref.value = c; writeLocal(CONTRAST_LS, c); }
+  const tg = targetsFromSettings(settings);
+  if (tg && tg !== targetsPref.peek() && !fresh(TARGETS_KEY)) { targetsPref.value = tg; writeLocal(TARGETS_LS, tg); }
+  const cf = colorFilterFromSettings(settings);
+  if (cf && cf !== colorFilterPref.peek() && !fresh(COLOR_FILTER_KEY)) { colorFilterPref.value = cf; writeLocal(COLOR_FILTER_LS, cf); }
   // Looks: an absent key keeps what this window has; a present one (even [] or junk, which reads as []) is the saved list.
   if (isObj(settings) && (LOOKS_KEY in settings || (isObj(settings.appearance) && "looks" in settings.appearance)) && !fresh(LOOKS_KEY)) {
     const l = looksFromSettings(settings);
@@ -177,7 +219,7 @@ export function onAppearanceSync(f: SyncHook): void { syncHooks.push(f); }
 // ---------------------------------------------------------------- Looks: named bundles of the appearance, no layout
 export type ThemeChoice = "light" | "dark" | "system";
 export type TextSizeChoice = "small" | "default" | "large" | "larger";
-export type MotionChoice = "system" | "full" | "reduced";
+export type MotionChoice = "system" | "full" | "reduced" | "off";
 export type Tint = "clear" | "orange" | "green" | "blue";
 export interface Look { id: string; name: string; theme: ThemeChoice; accent: Accent; density: Density; textSize: TextSizeChoice; motion: MotionChoice; tint: Tint }
 export const LOOKS_KEY = "appearance.looks";
@@ -186,7 +228,7 @@ export const LOOKS_MAX = 8;
 export const LOOK_NAME_MAX = 40;
 const THEMES: readonly string[] = ["light", "dark", "system"];
 const SIZES: readonly string[] = ["small", "default", "large", "larger"];
-const MOTIONS: readonly string[] = ["system", "full", "reduced"];
+const MOTIONS: readonly string[] = ["system", "full", "reduced", "off"];
 const TINTS: readonly string[] = ["clear", "orange", "green", "blue"];
 /** Shipped with Mini; they cannot be deleted. */
 export const BUILTIN_LOOKS: readonly Look[] = [
@@ -248,13 +290,15 @@ export function deleteLook(id: string): boolean {
 applyAll();
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("storage", (e: StorageEvent) => {
-    if (e.key !== ACCENT_LS && e.key !== DENSITY_LS && e.key !== TRANSPARENCY_LS && e.key !== CONTRAST_LS && e.key !== LOOKS_LS) return;
+    if (e.key !== ACCENT_LS && e.key !== DENSITY_LS && e.key !== TRANSPARENCY_LS && e.key !== CONTRAST_LS && e.key !== TARGETS_LS && e.key !== COLOR_FILTER_LS && e.key !== LOOKS_LS) return;
     let v: unknown = null;
     try { v = JSON.parse(e.newValue ?? "null"); } catch { /* not ours */ }
     if (e.key === ACCENT_LS) accentPref.value = isAccent(v) ? v : "system";
     else if (e.key === DENSITY_LS) densityPref.value = isDensity(v) ? v : "comfortable";
     else if (e.key === TRANSPARENCY_LS) transparencyPref.value = isTransparency(v) ? v : "system";
     else if (e.key === CONTRAST_LS) contrastPref.value = isContrast(v) ? v : "system";
+    else if (e.key === TARGETS_LS) targetsPref.value = isTargets(v) ? v : "default";
+    else if (e.key === COLOR_FILTER_LS) colorFilterPref.value = isColorFilter(v) ? v : "none";
     else userLooks.value = looksFromSettings({ [LOOKS_KEY]: v });
     applyAll();
   });

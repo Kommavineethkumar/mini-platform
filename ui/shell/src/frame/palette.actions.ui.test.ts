@@ -2,7 +2,7 @@
 // The palette lists the shell's own app actions on its first render (from the app rows the shell holds) and replaces them
 // with the host's full `GET /actions` list (descriptions, input schemas) when it arrives. `runUiInvoke` finds an action's
 // app in those same rows and asks the host only for an action they do not carry (an MCP tool).
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ShellApp } from "../api/client";
@@ -20,6 +20,10 @@ const HOST_ACTIONS = [
   ...APPS.flatMap((a) => a.manifest.actions.map((d) => ({ ...d, description: "full", appId: a.id, appName: a.manifest.name }))),
   { id: "mcp.tool.search", title: "Search", description: "mcp", sideEffect: "none", handler: "worker", appId: "mcp", appName: "MCP" },
 ];
+
+// Compile the store and the palette once before the tests: each test imports them afresh (modules reset after each), and
+// the first compile of the palette's graph can take longer than a test's time limit on a busy machine.
+beforeAll(async () => { await import("../state/store"); await import("./Palette"); }, 60_000);
 
 let root: HTMLElement | undefined;
 afterEach(() => {

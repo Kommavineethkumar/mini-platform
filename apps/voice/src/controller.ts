@@ -12,6 +12,7 @@ import { toSpeakable } from "./core/speechText";
 import { NoiseGate } from "./core/gate";
 import { acknowledgement, echoesSpoken, isNonSpeech, type Spoken } from "./core/narration";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
+import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
 import type { Tts } from "./platform/tts";
 import type { RecognitionCtor, WebSession } from "./platform/webspeech";
@@ -68,6 +69,8 @@ export const LEVELS = 96;
 export const IDLE_STOP_MS = 90_000;
 /** After Mini stops speaking its echo is still in the room: the gate stays raised this long. */
 export const ECHO_TAIL_MS = 1500;
+/** Interim transcripts kept per turn (with their times), to put Talk and point's mark numbers where they were made. */
+const MAX_SAMPLES = 400;
 
 class Failure extends Error {
   constructor(readonly error: VoiceError) { super(error.message); }
@@ -102,6 +105,14 @@ export class VoiceController {
   private rawSeen = false;
   private spoken: Spoken[] = [];
   private lastSpokeAt = -Infinity;
+  /** Talk and point (Labs): when this turn started listening, what was heard when, and the marks the shell says were made meanwhile. */
+  private turnAt = 0;
+  private samples: HeardSample[] = [];
+  private marks: TalkMark[] = [];
+  /** The Agent pane on screen the shell named for this turn's marked words (else they go to the side panel). */
+  private marksTo: TalkAgentTarget | undefined;
+  /** Say it, see it (Labs): the shell's command bar takes the words (`voice.sayit`); they are published as heard, never sent. */
+  private sayIt = false;
   /** The line Mini says while the agent works, for presenters that want to show it too. */
   narrationSink: ((line: string) => void) | null = null;
 
@@ -189,6 +200,7 @@ export class VoiceController {
   /** End the session now: stop recording and speaking. */
   end() {
     this.touch();
+    this.sayIt = false; // the bar's hold on the words lasts one session at most
     this.cancelAll();
     this.dispatch({ type: "close" });
   }
@@ -248,6 +260,10 @@ export class VoiceController {
       this.gate.enabled = settings.noiseGate;
       this.gate.newTurn(p.now());
       this.levels.fill(0);
+      this.turnAt = p.now();
+      this.samples = [];
+      this.marks = [];
+      this.marksTo = undefined;
       const onLevel = (v: number) => this.onLevel(v, mine);
       const onRaw = (v: number) => this.onRaw(v, mine);
       if (this.choice.engine === "server") {
@@ -258,7 +274,7 @@ export class VoiceController {
       } else {
         this.meter = await p.startMeter(settings.inputDevice, onLevel, onRaw);
         if (mine !== this.session) { this.meter?.stop(); this.meter = null; return; }
-        const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) { this.lastLoud = p.now(); this.heardSpeech = true; this.dispatch({ type: "interim", text: t }); } } });
+        const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) { this.lastLoud = p.now(); this.heardSpeech = true; this.sample(t); this.dispatch({ type: "interim", text: t }); } } });
         this.web = web;
         void web.done.then((r) => this.onWebDone(mine, r));
       }
@@ -366,19 +382,65 @@ export class VoiceController {
     const now = this.p.now();
     if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { this.dispatch({ type: "ready" }); this.level = 0; return; }
     this.dispatch({ type: "heard", text });
+    // Say it, see it: the command bar shows what the words would do and waits for the person; nothing goes to the Agent from here,
+    // nothing is said aloud, and the island rests in "ready" with the words still published as `heard` for the shell to read.
+    if (this.sayIt) { this.takeMarks(); this.level = 0; this.dispatch({ type: "ready" }); return; }
     this.narrate(text);
+    // Talk and point: with marks the words go to the Agent's panel with them (the headless ask takes no pictures); without, as always.
+    const to = this.marksTo;
+    const marks = this.takeMarks();
+    if (marks.length) {
+      const m = talkPointMessage(text, marks, this.samples);
+      return this.handOffToPanel(agentLaunch(m.prompt, m.attachments, to), mine, SAY.marked);
+    }
     if (this.p.ask && this.p.bots && this.p.getRun && this.p.target) return this.deliverAnswer(text, mine);
+    return this.handOffToPanel(agentLaunch(text), mine, SAY.sent);
+  }
+
+  /** Open the Agent panel with the message, wait a moment for its run to start, and say so. */
+  private async handOffToPanel(launch: AgentLaunch, mine: number, sent: string) {
     let before: Set<string> | null = null;
     try { before = new Set((await this.p.listRuns()).map((r) => r.id)); } catch { before = null; }
     if (mine !== this.session) return;
-    try { this.p.handOff(agentLaunch(text)); } catch (e) { return this.fail(explainSend(e)); }
+    try { this.p.handOff(launch); } catch (e) { return this.fail(explainSend(e)); }
     // "Thinking" lasts until the Agent has started a run (or a moment, when the Agent's runs cannot be listed).
     const [run] = await Promise.all([before ? this.waitForRun(before, mine) : Promise.resolve(undefined), this.p.sleep(SENDING_MIN_MS)]);
     if (mine !== this.session) return;
     // Runs could be listed but none started: the Agent did not take the message. Say so rather than claim success.
     const unconfirmed = before !== null && !run;
     this.dispatch({ type: "agent", status: run ? (run.status === "done" ? "done" : "running") : unconfirmed ? "unconfirmed" : "unknown" });
-    this.reply(unconfirmed ? SAY.unconfirmed : SAY.sent, "confirm");
+    this.reply(unconfirmed ? SAY.unconfirmed : sent, "confirm");
+  }
+
+  // ---------------------------------------------------------------- Talk and point (Labs)
+  /**
+   * The shell's current marks for this turn (`voice.marks`, @mini/types/talkPoint), or null to forget them. Only marks made since this
+   * turn started listening count, and only while its words are still to be sent: a late message about an earlier sentence is ignored.
+   */
+  setMarks(msg: TalkMarksMessage | null) {
+    const ph = this.s.phase;
+    if (ph !== "listening" && ph !== "thinking") return;
+    this.marks = msg ? msg.marks.filter((m) => m.at >= this.turnAt) : [];
+    this.marksTo = this.marks.length ? msg?.to : undefined;
+  }
+
+  /** The marks to send with this turn's words, timed from when Voice itself started listening; the next turn starts with none. */
+  private takeMarks(): TalkMark[] {
+    const out = this.marks.map((m) => ({ ...m, ms: Math.max(0, m.at - this.turnAt) }));
+    this.marks = [];
+    this.marksTo = undefined;
+    return out;
+  }
+
+  // ---------------------------------------------------------------- Say it, see it (Labs)
+  /** The shell's command bar takes (or gives back) the words of the turns that follow (`voice.sayit`, @mini/types/sayIt). */
+  setSayIt(on: boolean) { this.sayIt = on; }
+  /** The bar has the words (for tests and the session view). */
+  get sayItOn() { return this.sayIt; }
+
+  private sample(text: string) {
+    if (this.samples.length >= MAX_SAMPLES) this.samples.shift();
+    this.samples.push({ at: this.p.now(), text });
   }
 
   private interruptThinking() {

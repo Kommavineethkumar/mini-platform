@@ -24,7 +24,8 @@ export interface Plan {
   source: "agent" | "template";
 }
 
-const SIGNALS: { id: string; words: RegExp; why: string }[] = [
+/** The words that pick each blueprint, strongest first. Exported so "From sentence to app" can light the words that chose it. */
+export const SIGNALS: readonly { id: string; words: RegExp; why: string }[] = [
   { id: "botpack", words: /\b(bots?|persona|hand-?offs?|skill pack|assistant|agent that|autonomous)\b/gi, why: "it describes a bot or a skill for the agent" },
   { id: "watch", words: /\b(monitor(s|ing)?|uptime|endpoints?|ping|watchdog|health ?checks?|is (down|up)|goes down|outage)\b/gi, why: "it checks something on a schedule" },
   { id: "quick", words: /\b(snippets?|command palette|palette|clipboard|shortcuts?|copy (a|the|my))\b/gi, why: "it is a quick command" },
@@ -60,7 +61,7 @@ export function nsFromName(name: string, fallback: string): string {
   return w ?? fallback;
 }
 
-function widgetTitlesFor(bp: string, name: string): Record<string, string> {
+export function widgetTitlesFor(bp: string, name: string): Record<string, string> {
   if (bp === "live") return { open: `${name}: open`.slice(0, 60), done: `${name}: done`.slice(0, 60) };
   if (bp === "focus") return { today: `${name} today`.slice(0, 60) };
   return {};

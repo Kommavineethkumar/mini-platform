@@ -1,6 +1,6 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
@@ -14,7 +14,11 @@ import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { offerFromEntry } from "../../state/updatesModel";
+import { labGrow } from "../../state/labs";
+import { forgetGrow, growTiles, snoozeGrowNudge } from "../../state/growStore";
+import { loadUsage, usageInfo } from "../../state/usage";
 import "./library.css";
+import { Garden } from "./Garden";
 import { AppDetail } from "./AppDetail";
 import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
@@ -24,6 +28,10 @@ import { PublishDialog } from "./PublishDialog";
 import { MyListings } from "./MyListings";
 import type { PublishOutcome } from "./publish";
 import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
+
+type GrowView = "garden" | "list";
+const GROW_VIEW_KEY = "mini.grow.view";
+const readGrowView = (): GrowView => { try { return localStorage.getItem(GROW_VIEW_KEY) === "list" ? "list" : "garden"; } catch { return "garden"; } };
 
 export function LibraryPage(props: PageProps) {
   const tree = useContexts();
@@ -42,6 +50,11 @@ export function LibraryPage(props: PageProps) {
   const [publishDlg, setPublishDlg] = useState(false);
   const [listings, setListings] = useState<{ account?: string; outcome?: PublishOutcome } | undefined>();
   const toggle = useAction();
+  const growOn = labGrow.value;
+  const [growView, setGrowViewState] = useState<GrowView>(readGrowView);
+  const setGrowView = (v: GrowView) => { setGrowViewState(v); try { localStorage.setItem(GROW_VIEW_KEY, v); } catch { /* kept for this visit */ } };
+  // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
+  useEffect(() => { if (growOn && tab === "installed") void loadUsage(); }, [growOn, tab]);
 
   const appId = typeof p.appId === "string" ? p.appId : sub.startsWith("app/") ? sub.slice(4) : undefined;
   const refresh = () => { void catalog.reload(); void apps.reload(); };
@@ -59,7 +72,11 @@ export function LibraryPage(props: PageProps) {
   const entry = entries.find((e) => catalogKey(e) === selected);
 
   if (appId) {
-    return <AppSettings appId={appId} tree={tree.data} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
+    // "Change it by pointing" opens an app's settings at a section, with a row to light (frame/layoutEdit/pointFrame.ts).
+    const focus = typeof p.section === "string" ? { section: p.section, row: typeof p.row === "string" ? p.row : undefined, at: p.at } : undefined;
+    // A wilted tile's "Remove…" (Apps that grow) opens the app's own Uninstall confirmation; nothing is removed without its press.
+    const askUninstall = p.ask === "uninstall" ? (p.at ?? true) : undefined;
+    return <AppSettings appId={appId} tree={tree.data} focus={focus} askUninstall={askUninstall} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
       openApp={(id, view) => props.openApp(id, view)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }} />;
   }
 
@@ -67,7 +84,7 @@ export function LibraryPage(props: PageProps) {
   const update = (e: RichEntry) => {
     if (catalog.error) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
-    if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again."); return; }
+    if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again.", undefined, "error"); return; }
     setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, updating: cur,
       updateOffer: { version: e.version, expectedSource: e.source, expectedSha256: e.sha256 } });
   };
@@ -77,6 +94,7 @@ export function LibraryPage(props: PageProps) {
   const installedAll = dedupedApps(tree.data);
   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
 
+  const installedEmpty = <Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
   const body = () => {
     if (tab === "installed") {
       if (apps.loading && !apps.data) return <Loading />;
@@ -87,8 +105,15 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check catalogue again</Button>
           </div>}
           <ErrorNote error={toggle.error} />
+          {growOn && <fieldset class="grow-view"><legend class="sr-only">Show installed apps as</legend>
+            <Button size="sm" kind={growView === "garden" ? "" : "ghost"} pressed={growView === "garden"} onClick={() => setGrowView("garden")}>Garden</Button>
+            <Button size="sm" kind={growView === "list" ? "" : "ghost"} pressed={growView === "list"} onClick={() => setGrowView("list")}>List</Button>
+          </fieldset>}
+          {growOn && growView === "garden" ? (installedApps.length ? <Garden list={installedApps} tiles={growTiles.value} counting={usageInfo.value?.enabled !== false}
+            onOpen={openSettings} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })}
+            onNotNow={snoozeGrowNudge} onStartOver={forgetGrow} /> : installedEmpty) :
           <Table rows={installedApps}
-            empty={<Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />}
+            empty={installedEmpty}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
               { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}</span></span> },
@@ -101,17 +126,17 @@ export function LibraryPage(props: PageProps) {
               { key: "slots", title: "Appears as", render: ({ app: a }) => <span class="muted">{slotsOf(a).join(", ") || "Headless"}</span> },
               { key: "status", title: "Status", render: ({ app: a }) => { const s = blockedHostNotice(a) ? installedStatus(a) : noteOf(a)?.status ?? installedStatus(a); return <Pill kind={s.kind}>{s.text}</Pill>; } },
               { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
-            ]} />
+            ]} />}
           {installedAll.some((e) => e.installs.length > 1) && <p class="muted" style={{ fontSize: "var(--fs-sm)", margin: 0 }}>Some apps are installed more than once. Mini selects the most specific copy that is turned on. An incompatible copy stays selected but cannot run. Removing one copy never removes the others.</p>}
         </>
       );
     }
-    if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
+    if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
     if (catalog.loading && !catalog.data) return <Loading rows={5} />;
     if (!shown.length) {
       if (tab === "updates") {
         if (catalog.loading) return <Loading />;
-        if (catalog.error) return <ErrorState error={catalog.error} onRetry={catalog.reload} title="Mini couldn’t check for updates" safe="Your installed apps were not changed." />;
+        if (catalog.error) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini couldn’t check for updates" safe="Your installed apps were not changed." />;
         if (filtersActive) return <Empty icon="search" title="No updates match" sub="Try another search, scope or kind." />;
         if (unchecked.length || !catalog.data?.uncheckedUpdates) return <Empty icon="grid" title="No confirmed updates to show" />;
         return <Empty icon="check" title="Everything is up to date" sub="When an app has a new version, it shows here with any new permissions." />;
@@ -126,7 +151,7 @@ export function LibraryPage(props: PageProps) {
     <Page>
       <Body max={1180}>
         <PageHead icon="grid" title="Library" sub="Apps you can add to Mini"
-          right={<div style={{ display: "flex", gap: "var(--sp-2)" }}>
+          right={<div class="lib-actions" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", minWidth: 0, maxWidth: "100%" }}>
             <Button icon="upload" onClick={() => setFileDlg(true)}>Install from file...</Button>
             <Button icon="send" onClick={() => setPublishDlg(true)}>Publish...</Button>
             <Button icon="list" onClick={() => setListings({})}>My listings</Button>
@@ -214,7 +239,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
       <div class="lib-top">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={40} />
         <div class="lib-name">
-          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum`} onClick={onOpen}>{e.name}</button>
+          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum`} onClick={onOpen}><span class="lib-open-t">{e.name}</span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
         <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} tabIndex={tabIndex} />

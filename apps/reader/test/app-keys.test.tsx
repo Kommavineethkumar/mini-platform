@@ -325,6 +325,36 @@ const prepareNotesPage = async () => {
 const more = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
 const saveToNotes = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("to Notes"))!;
 
+it.each(["same page", "next page", "different PDF"])("keeps the reopened menu after clipboard refusal (%s)", async (destination) => {
+  await prepareNotesPage();
+  let refuse!: (reason: Error) => void;
+  const pending = new Promise<never>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(pending);
+  const copyItem = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("Copy citation"));
+  try {
+    await act(() => more().click());
+    await act(() => { copyItem()!.click(); });
+    expect(write).toHaveBeenCalledExactlyOnceWith("[Long, p. 1]");
+    if (destination !== "same page") await act(() => {
+      if (destination === "different PDF") {
+        session().state = { ...session().state, title: "Replacement PDF", generation: session().state.generation + 1 };
+      }
+      session().goto(2);
+    });
+    if (!copyItem()) await act(() => more().click());
+    expect(copyItem()).toBeDefined();
+    await act(async () => { refuse(new Error("Clipboard not available")); await pending.catch(() => {}); });
+    expect(copyItem()).toBeDefined();
+    if (destination === "same page") expect(host.textContent).toContain("[Long, p. 1]");
+    else expect(host.textContent).not.toContain("[Long, p. 1]");
+    expect(h.toasts).toEqual([]);
+  } finally {
+    refuse(new Error("Fixture cleanup"));
+    write.mockRestore();
+  }
+});
+
 it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
   await prepareNotesPage();
   let finish!: (value: { ok: boolean }) => void;
@@ -458,7 +488,8 @@ it("keeps Reader Find open and on the same match for composition or held Enter",
     await act(() => { expect(typeKey("Escape", {}, true).defaultPrevented).toBe(false); });
     expect(host.contains(input)).toBe(true);
     await act(() => { expect(typeKey("Enter").defaultPrevented).toBe(true); });
-    expect(count()).toBe("2 of 2");
+    // Stepping to the next match settles after the keydown returns; a loaded machine can take longer than act's flush.
+    await vi.waitFor(() => expect(count()).toBe("2 of 2"));
     await act(() => { typeKey("Escape"); });
     expect(host.contains(input)).toBe(false);
   } finally { search.mockRestore(); }

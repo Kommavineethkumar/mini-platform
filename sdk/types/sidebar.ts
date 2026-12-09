@@ -64,10 +64,17 @@ export type KinCheck = { ok: true; from?: KinLink[] } | { ok: false; error: stri
 
 const kinObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const utf8 = (s: string) => new TextEncoder().encode(s).length;
-/** The host's id rule: 1 to 200 bytes once trimmed, no control characters. */
+/**
+ * White space as the host trims it (Rust's `char::is_whitespace`, Unicode White_Space). Not the same as JavaScript's `trim`:
+ * it includes U+0085 (next line) and leaves out U+FEFF (byte order mark), which the host trims from link ids on its own.
+ */
+const HOST_WS = "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const TRIM_ENTRY_ID = new RegExp(`^[${HOST_WS}]+|[${HOST_WS}]+$`, "g");
+const TRIM_KIN_ID = new RegExp(`^[${HOST_WS}\\ufeff]+|[${HOST_WS}\\ufeff]+$`, "g");
+/** The host's id rule: 1 to 200 bytes once trimmed (white space and byte order marks), no control characters. */
 function kinId(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const s = v.trim();
+  const s = v.replace(TRIM_KIN_ID, "");
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
   return s && utf8(s) <= MAX_KIN_ID && !/[\u0000-\u001f\u007f-\u009f]/.test(s) ? s : null;
 }
@@ -82,7 +89,8 @@ export function checkEntryKin(entry: unknown): KinCheck {
   const v = entry.from;
   if (v === undefined || v === null) return { ok: true };
   if (!Array.isArray(v)) return { ok: false, error: "from must be a list of links" };
-  const self = typeof entry.id === "string" ? entry.id.trim() : "";
+  // The entry's own id, trimmed as the host trims it (`str::trim`: no byte order mark), for spotting a link to itself.
+  const self = typeof entry.id === "string" ? entry.id.replace(TRIM_ENTRY_ID, "") : "";
   const out: KinLink[] = [];
   const seen = new Set<string>();
   for (const k of v) {
@@ -106,4 +114,61 @@ export function checkEntryKin(entry: unknown): KinCheck {
   if (entry.private === true) return { ok: true };
   const from = out.slice(0, MAX_KIN_LINKS);
   return from.length ? { ok: true, from } : { ok: true };
+}
+
+// ---------------------------------------------------------------- Kin across apps: where a hand-off came from
+
+/**
+ * The field of a hand-off that names where it came from: the sending app's own sidebar entry id (a tab, a chat), in an
+ * `open.file` intent's data or in `openView` params. Optional and additive: an app that does not know it sends nothing.
+ * The sender names only the id. Who sent it comes from Mini, never from the sender: the host stamps an intent's `from`,
+ * and the shell turns `openView` params' `kinFrom` into `{ id, appId }` with the calling app's id (`stampKinSource`).
+ */
+export const KIN_SOURCE_FIELD = "kinFrom";
+
+const rec = (v: unknown): Record<string, unknown> | null => (kinObj(v) ? v : null);
+const without = (o: Record<string, unknown>, key: string): Record<string, unknown> => {
+  const out = { ...o };
+  delete out[key];
+  return out;
+};
+
+/**
+ * The shell's half, for `openView` params from an app frame: a `kinFrom` id becomes `{ id, appId }` with the calling app's
+ * id (whatever app the params claimed), a bad one is taken out, and an intent-shaped hand-off (`{ intent, data, from }`)
+ * that claims another sender keeps no `data.kinFrom`. The same value comes back when nothing changes.
+ */
+export function stampKinSource(params: unknown, callerAppId: string): unknown {
+  const p = rec(params);
+  if (!p) return params;
+  let out: Record<string, unknown> = p;
+  if (KIN_SOURCE_FIELD in p) {
+    const raw = p[KIN_SOURCE_FIELD];
+    const id = kinId(typeof raw === "string" ? raw : rec(raw)?.id);
+    const app = kinId(callerAppId);
+    out = id && app ? { ...p, [KIN_SOURCE_FIELD]: { id, appId: app } } : without(p, KIN_SOURCE_FIELD);
+  }
+  const data = rec(out.data);
+  if (typeof out.intent === "string" && data && KIN_SOURCE_FIELD in data && out.from !== callerAppId) {
+    out = { ...out, data: without(data, KIN_SOURCE_FIELD) };
+  }
+  return out;
+}
+
+/**
+ * The receiving app's half: the link a hand-off carries, as `opened` from the sender's entry, or null. Read from an intent
+ * (`{ intent, data: { kinFrom }, from }`, `from` stamped by the host) or from stamped view params (`{ kinFrom: { id, appId } }`).
+ * A bare id with no sender is not a link: the receiver cannot tell whose entry it names.
+ */
+export function kinSourceOf(params: unknown): KinLink | null {
+  const p = rec(params);
+  if (!p) return null;
+  const data = rec(p.data);
+  if (typeof p.intent === "string" && data && KIN_SOURCE_FIELD in data) {
+    const id = kinId(data[KIN_SOURCE_FIELD]), appId = kinId(p.from);
+    return id && appId ? { rel: "opened", id, appId } : null;
+  }
+  const s = rec(p[KIN_SOURCE_FIELD]);
+  const id = kinId(s?.id), appId = kinId(s?.appId);
+  return id && appId ? { rel: "opened", id, appId } : null;
 }

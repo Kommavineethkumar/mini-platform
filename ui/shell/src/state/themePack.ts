@@ -12,8 +12,12 @@
 import { computed, signal } from "@preact/signals";
 import { FRAME_OPTIONS, PACK_FRAMES, frameOptionAttrs, frameOptionCss, parseFrameOptions, type FrameOptions, type PackFrame } from "./frameOptions";
 export { PACK_FRAMES, type PackFrame };
-import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
+import { blendOver, clampLightness, contrastRatio, oklabLightness, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
+import { ACCENTS } from "./appearance";
 import { sanitizePackStyle } from "./packStyle";
+import { accentTextBound } from "./accentText";
+import { backdropFile, readBackdrop, type PackBackdrop } from "./backdrop";
+import { readWelcome, type PackWelcome } from "./rehearse";
 import dial from "../themes/dial/theme.json";
 import matte from "../themes/matte/theme.json";
 import night from "../themes/night/theme.json";
@@ -64,7 +68,19 @@ export const PACK_NARROWS = ["drawer", "sheet", "strip"] as const;
 export type PackNarrow = (typeof PACK_NARROWS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
 export type PackDensity = (typeof PACK_DENSITIES)[number];
-export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; light: PackPalette; dark: PackPalette }
+/**
+ * How a pack arrives when the Theme wipe lab sweeps it in (state/themeWipe.ts), all optional: which side the new look
+ * comes from (`point` opens a circle from where you clicked, or the middle), the line's colour as one of the pack's own
+ * tokens, and the handle on the line. Only words and token names, never a colour or CSS, so it cannot carry anything in.
+ */
+export const WIPE_FROMS = ["right", "left", "top", "bottom", "point"] as const;
+export type WipeFrom = (typeof WIPE_FROMS)[number];
+export const WIPE_HANDLES = ["square", "round", "none"] as const;
+export type WipeHandle = (typeof WIPE_HANDLES)[number];
+/** Tokens every pack has, that a wipe's line can be drawn in; a pack's own `x-` tokens are allowed when both modes give them. */
+export const WIPE_LINE_TOKENS = ["ink", "muted", "faint", "accent"] as const;
+export interface PackWipe { from?: WipeFrom; line?: string; handle?: WipeHandle }
+export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; /** The getting-started list (Rehearsal lab, state/rehearse.ts): its title and which of Mini's steps it holds; absent when the pack says nothing. */ welcome?: PackWelcome; light: PackPalette; dark: PackPalette }
 export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
 
 export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -87,10 +103,10 @@ const WITH_ALPHA = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14]];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const rgb = (hex: string): Rgb => { const c = parseColor(hex); if (!c) throw new Error(`${hex} is not a colour`); return c.rgb; };
+const rgbOf = (hex: string): Rgb => { const c = parseColor(hex); if (!c) throw new Error(`${hex} is not a colour`); return c.rgb; };
 const hex = (c: Rgb): string => `#${c.map((n) => Math.round(n * 255).toString(16).padStart(2, "0")).join("")}`; // the kit's channels run 0 to 1
 /** `a` moved `t` of the way towards `b`. */
-const mix = (a: string, b: string, t: number): string => hex(blendOver(rgb(b), t, rgb(a)));
+const mix = (a: string, b: string, t: number): string => hex(blendOver(rgbOf(b), t, rgbOf(a)));
 
 function readPalette(raw: unknown, mode: PackMode, errors: string[]): PackPalette | null {
   if (!isObj(raw)) { errors.push(`tokens.${mode} is missing`); return null; }
@@ -131,7 +147,7 @@ function checkContrast(p: PackPalette, mode: PackMode, errors: string[]): void {
     const r = contrastRatio(fg, bg);
     if (r < min) errors.push(`${mode}: ${fgName} ${fg} on ${bgName} ${bg} is ${r.toFixed(2)}:1, and it needs ${min}:1`);
   };
-  const dark = relativeLuminance(rgb(p.ground)) < relativeLuminance(rgb(p.ink));
+  const dark = relativeLuminance(rgbOf(p.ground)) < relativeLuminance(rgbOf(p.ink));
   if (dark !== (mode === "dark")) errors.push(`${mode}: the ground must be ${mode === "dark" ? "darker" : "lighter"} than the ink`);
   for (const s of surfaces) {
     const bg = p[s] as string;
@@ -153,7 +169,7 @@ export function parseThemePack(raw: unknown): PackResult {
   const errors: string[] = [];
   if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
   const t = raw.theme;
-  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "tokens"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe", "welcome"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
   const layout = readLayout(t.layout, errors);
   let frame: PackFrame = "classic";
   let options: FrameOptions = {};
@@ -173,14 +189,35 @@ export function parseThemePack(raw: unknown): PackResult {
   if (material !== "solid" && material !== "any") errors.push('theme.material must be "solid" or "any"');
   const radius = t.radius === undefined ? 1 : t.radius;
   if (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > PACK_RADIUS_MAX) errors.push(`theme.radius must be a number from 0 to ${PACK_RADIUS_MAX}`);
+  const backdrop = readBackdrop(t.backdrop, errors);
   const tokens = isObj(t.tokens) ? t.tokens : {};
   for (const k of Object.keys(tokens)) if (k !== "light" && k !== "dark") errors.push(`tokens.${k} is not a mode; give light and dark`);
   const light = readPalette(tokens.light, "light", errors);
   const dark = readPalette(tokens.dark, "dark", errors);
   if (light) checkContrast(light, "light", errors);
   if (dark) checkContrast(dark, "dark", errors);
+  const wipe = readWipe(t.wipe, light, dark, errors);
+  const welcome = readWelcome(t.welcome, errors);
   if (errors.length || !id || !light || !dark) return { ok: false, errors };
-  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, frame, options, style: style as string, light, dark } };
+  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), ...(welcome ? { welcome } : {}), frame, options, style: style as string, backdrop, light, dark } };
+}
+
+function readWipe(raw: unknown, light: PackPalette | null, dark: PackPalette | null, errors: string[]): PackWipe | null {
+  if (raw === undefined) return null;
+  if (!isObj(raw)) { errors.push("theme.wipe must be an object"); return null; }
+  const out: PackWipe = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === "from") { if ((WIPE_FROMS as readonly unknown[]).includes(v)) out.from = v as WipeFrom; else errors.push(`wipe.from must be one of ${WIPE_FROMS.join(", ")}`); }
+    else if (k === "handle") { if ((WIPE_HANDLES as readonly unknown[]).includes(v)) out.handle = v as WipeHandle; else errors.push(`wipe.handle must be one of ${WIPE_HANDLES.join(", ")}`); }
+    else if (k === "line") {
+      const own = typeof v === "string" && PACK_OWN.test(v);
+      if ((WIPE_LINE_TOKENS as readonly unknown[]).includes(v)) out.line = v as string;
+      else if (own && (!light || v in light.x) && (!dark || v in dark.x)) out.line = v;
+      else errors.push(own ? `wipe.line ${v} must be one of the pack's own tokens in both light and dark` : `wipe.line must be ${WIPE_LINE_TOKENS.join(", ")} or one of the pack's own x- tokens`);
+    }
+    else errors.push(`wipe.${k} is not part of a wipe`);
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 function readLayout(raw: unknown, errors: string[]): PackLayout {
@@ -207,6 +244,33 @@ const radii = (pack: ThemePack): Record<string, string> =>
   Object.fromEntries(RADII.map(([k, px]) => [`r-${k}`, `${Math.round(px * pack.radius * 100) / 100}px`]));
 const surfaces = (p: PackPalette): Record<string, string> =>
   ({ ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field });
+/** How light or dark the accent is drawn when it is text on this pack's surfaces (kit `--accent-text`; state/accentText.ts). */
+const accentBound = (p: PackPalette, mode: PackMode): Record<string, string> =>
+  ({ [mode === "light" ? "accent-text-max" : "accent-text-min"]: String(accentTextBound(mode, Object.values(surfaces(p)), p.accent)) });
+
+/** The kit's Increase contrast greys and how strong its hairline is there (tokens.css `[data-contrast="more"]`; themePack.test.ts keeps them equal). */
+export const KIT_CONTRAST_MORE = { light: { muted: "#3d3f48", faint: "#5a5c67", hair: 0.22 }, dark: { muted: "#c4c6ce", faint: "#a3a5ae", hair: 0.2 } } as const; // style-ok: the kit's own values, which a pack is measured against
+const alphaHex = (opaque: string, a: number): string => { const c = parseColor(opaque); return c ? `${hex(c.rgb)}${Math.round(a * 255).toString(16).padStart(2, "0")}` : opaque; };
+/** A colour that may carry transparency, as it is drawn on an opaque one. */
+const drawnOn = (c: string, bg: Rgb): Rgb => { const p = parseColor(c); return p ? blendOver(p.rgb, p.alpha, bg) : bg; };
+/**
+ * A pack under Increase contrast, in the shell. The two greys are whichever reads better on the pack's own surfaces, the
+ * kit's stronger ones or the pack's own (Poster's and Tint's are already past the kit's, and must not step back). A pack that
+ * draws its own hairline gets it at the kit's strength, in the pack's ink, unless its own is stronger still. A pack with no
+ * hairline of its own gets none here either: the kit's applies.
+ */
+export function packContrastMore(p: PackPalette, mode: PackMode): Record<string, string> {
+  const surf = surfaceRgbs(p);
+  const worst = (c: string) => Math.min(...surf.map((s) => contrastRatio(c, s)));
+  const kit = KIT_CONTRAST_MORE[mode];
+  const out: Record<string, string> = { muted: worst(p.muted) > worst(kit.muted) ? p.muted : kit.muted, faint: worst(p.faint) > worst(kit.faint) ? p.faint : kit.faint };
+  if (p.hair) {
+    const strong = alphaHex(p.ink, kit.hair);
+    const line = (c: string) => Math.min(...surf.map((s) => contrastRatio(drawnOn(c, s), s)));
+    out.hair = line(p.hair) > line(strong) ? p.hair : strong;
+  }
+  return out;
+}
 
 /**
  * A pack's tokens for one app frame (the `pack` message, CONTRACT § 5), under the same three rules as the stylesheet below:
@@ -218,16 +282,86 @@ export function packTokens(pack: ThemePack, mode: PackMode, opts: { liquid: bool
   return {
     ...radii(pack),
     ...(opts.liquid && pack.material === "any" ? {} : surfaces(p)),
-    ink: p.ink, ink2: p.ink2,
-    ...(opts.contrastMore ? {} : { muted: p.muted, faint: p.faint }),
+    ink: p.ink, ink2: p.ink2, ...accentBound(p, mode),
+    ...(opts.contrastMore ? ownStrongerGreys(p, mode) : { muted: p.muted, faint: p.faint }),
     ...p.x,
   };
+}
+/** Under Increase contrast an app frame keeps the kit's stronger greys; a pack's own grey is sent only where it is stronger still. */
+function ownStrongerGreys(p: PackPalette, mode: PackMode): Record<string, string> {
+  const more = packContrastMore(p, mode);
+  return { ...(more.muted === p.muted ? { muted: p.muted } : {}), ...(more.faint === p.faint ? { faint: p.faint } : {}) };
 }
 
 /** A pack's accent for one mode, in the shape of the `accent` message, or null when the pack names none. */
 export function packAccent(pack: ThemePack, mode: PackMode): { accent: string; onAccent: string } | null {
   const p = pack[mode];
   return p.accent && p.onAccent ? { accent: p.accent, onAccent: p.onAccent } : null;
+}
+
+const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const gam = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+/**
+ * Text on this accent the way tokens.css works it out (--on-accent on --accent-fill): white ink on the accent deepened in
+ * linear light to luminance .175 when white needs it; black ink on the accent as it is only when it is light (over .5).
+ */
+export function accentTextPair(c: Rgb): { onAccent: string; fill: string } {
+  const y = relativeLuminance(c);
+  if (y > 0.5) return { onAccent: "#000000", fill: hex(c) }; // style-ok: black ink on a light accent
+  const k = Math.min(1, 0.175 / Math.max(y, 0.0001));
+  return { onAccent: "#ffffff", fill: hex(c.map((n) => Math.min(1, Math.max(0, gam(lin(n) * k)))) as unknown as Rgb) }; // style-ok: white ink
+}
+/**
+ * An accent moved just far enough in OKLab lightness (hue and chroma kept; lighter on dark, darker on light) to keep 3:1 on
+ * every one of these surfaces, or null when it already does.
+ */
+function liftAccent(given: Rgb, surf: readonly Rgb[], mode: PackMode): Rgb | null {
+  const worst = (a: Rgb) => Math.min(...surf.map((s) => contrastRatio(a, s)));
+  if (worst(given) >= PACK_MARK_MIN) return null;
+  let L = oklabLightness(given), lifted = given;
+  const step = mode === "dark" ? 0.005 : -0.005;
+  while (worst(lifted) < PACK_MARK_MIN + 0.05 && L > 0.05 && L < 0.98) {
+    L += step;
+    lifted = clampLightness(given, mode === "dark" ? { min: L } : { max: L });
+  }
+  return lifted;
+}
+const surfaceRgbs = (p: PackPalette): Rgb[] => Object.values(surfaces(p)).map((c) => parseColor(c)?.rgb).filter((c): c is Rgb => !!c);
+
+/**
+ * The picker's accents (appearance.ts) are chosen against Classic's surfaces; a pack whose own surfaces sit closer to them
+ * (Pencil, Matte and Tint's raised in dark, D-33) would leave a selected tab, a toggle or a focus ring under 3:1. Such an
+ * accent is moved (liftAccent) just far enough, and text on it is white or black by contrast. Accents that pass are left
+ * exactly as they are. `own` is the pack's own accent, held to the same 3:1 on all of its surfaces, not only ground and raised.
+ */
+export function packAccentLifts(p: PackPalette, mode: PackMode): { id: string; accent: string; onAccent: string }[] {
+  const surf = surfaceRgbs(p);
+  const out: { id: string; accent: string; onAccent: string }[] = [];
+  const picks: [string, string][] = ACCENTS.filter((a) => a[mode]).map((a) => [a.id, a[mode]]);
+  if (p.accent) picks.push(["own", p.accent]);
+  for (const [id, c] of picks) {
+    const given = parseColor(c)?.rgb;
+    const lifted = given ? liftAccent(given, surf, mode) : null;
+    if (lifted) out.push({ id, accent: hex(lifted), onAccent: accentTextPair(lifted).onAccent });
+  }
+  return out;
+}
+
+/**
+ * The system accent cannot be listed ahead (macOS hands over whichever colour the person chose), so it is bounded instead: the
+ * kit draws it at an OKLab lightness capped at --accent-mark-max on light and floored at --accent-mark-min on dark
+ * (tokens.css), and this is the loosest bound that keeps the system blue at 3:1 on the pack's surfaces (macOS's other
+ * accents sit at or past its lightness, so the same bound carries them). Returns null when the system blue needs no bound here (nothing is written; the kit leaves it alone).
+ */
+export function systemAccentBound(p: PackPalette, mode: PackMode): number | null {
+  const surf = surfaceRgbs(p);
+  const blue = rgbOf(mode === "light" ? "#007aff" : "#0a84ff"); // style-ok: the system blues the bound is measured on
+  if (!liftAccent(blue, surf, mode)) return null;
+  let bound = mode === "light" ? 0.7 : 0.4;
+  const step = mode === "light" ? -0.01 : 0.01;
+  const holds = (b: number) => [blue].every((c) => Math.min(...surf.map((s) => contrastRatio(clampLightness(c, mode === "light" ? { max: b } : { min: b }), s))) >= PACK_MARK_MIN + 0.02);
+  while (!holds(bound) && bound > 0.2 && bound < 0.95) bound = Math.round((bound + step) * 100) / 100;
+  return bound;
 }
 
 /**
@@ -246,9 +380,27 @@ export function themePackCss(pack: ThemePack): string {
     const extra: Record<string, string> = {};
     if (p.hair) extra.hair = p.hair;
     if (p.find && p.onFind) { extra.find = p.find; extra["on-find"] = p.onFind; }
-    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...extra, ...p.x })}}`);
+    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...extra, ...p.x })}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
-    if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent })}}`);
+    // Increase contrast, chosen in Mini or asked for by the system: CSS cannot put a media query and a selector in one list,
+    // so the rule is written twice. The second carries the :not() so it out-ranks the greys just above while the system asks.
+    const more = decl(packContrastMore(p, mode));
+    rules.push(`${root}[data-contrast="more"]{${more}}`);
+    rules.push(`@media (prefers-contrast: more){${root}:not([data-contrast="more"]){${more}}}`);
+    // A pack's own accent and ink are a pair checked together (4.5:1), so the fill behind text is that accent as it is.
+    if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent, "accent-fill": p.accent })}}`);
+    for (const l of packAccentLifts(p, mode)) {
+      // A picked accent moved for this pack's surfaces takes the kit's ink and text fill (white on a deepened fill, tokens.css).
+      if (l.id === "own") {
+        // The pack's own ink stays while it still reads on the moved accent; otherwise the kit's rule (white on a deepened fill).
+        const moved = rgbOf(l.accent), ownInk = p.onAccent, declared = ownInk ? parseColor(ownInk)?.rgb : undefined;
+        const pair = ownInk && declared && contrastRatio(declared, moved) >= PACK_TEXT_MIN ? { onAccent: ownInk, fill: l.accent } : accentTextPair(moved);
+        rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": l.accent, "focus-ring": l.accent, "on-accent": pair.onAccent, "accent-fill": pair.fill })}}`);
+      }
+      else rules.push(`${root}[data-accent="${l.id}"]{${decl({ "sys-accent": l.accent, "focus-ring": l.accent })}}`);
+    }
+    const sys = systemAccentBound(p, mode);
+    if (sys !== null) rules.push(`${root}{${decl({ [mode === "light" ? "accent-mark-max" : "accent-mark-min"]: String(sys) })}}`);
   }
   // The pack’s own rules last, rebuilt from part names (state/packStyle.ts). Checked when the pack was read; a pack whose
   // text no longer passes (the dialect narrowed since it was saved) keeps its colours and loses its rules.
@@ -267,9 +419,19 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
   const wrote = frameMarks; // the data-fo-* marks the last call set, so a later call takes exactly those off
-  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...wrote]) root.removeAttribute(a); frameMarks = []; return; }
+  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); try { localStorage.removeItem(PACK_BOOT_LS); } catch { /* private mode */ } return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   frameMarks = paintPack(pack, root, style, wrote);
+  rememberBoot(pack, root, style);
+}
+
+/** localStorage key of the last pack drawn: its sheet and marks, for index.html to put on the page before the first paint. */
+export const PACK_BOOT_LS = "mini.packBoot";
+function rememberBoot(pack: ThemePack, root: HTMLElement, style: HTMLElement): void {
+  if (typeof root.getAttribute !== "function") return; // a stubbed DOM
+  const attrs: Record<string, string> = {};
+  for (const a of ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
+  try { localStorage.setItem(PACK_BOOT_LS, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
 }
 
 /**
@@ -293,6 +455,8 @@ export function paintPack(pack: ThemePack, root: HTMLElement, style: HTMLElement
   root.setAttribute("data-frame", pack.frame);
   const marks = frameOptionAttrs(pack.options, FRAME_OPTIONS[pack.frame]);
   for (const a of wrote) if (!(a in marks)) root.removeAttribute(a);
+  // A mark the page was loaded with (index.html writes the pack's marks before the bundle runs) is not in `wrote`.
+  if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-") && !(name in marks)) root.removeAttribute(name);
   for (const [a, v] of Object.entries(marks)) root.setAttribute(a, v);
   return Object.keys(marks);
 }
@@ -342,7 +506,7 @@ export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string,
     ...(p.find && p.onFind ? { find: p.find, "on-find": p.onFind } : {}),
     ...p.x,
   });
-  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), ...(pack.welcome ? { welcome: pack.welcome } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
 }
 
 /** Kept on this device only for now: the host has no core setting for it yet. */
@@ -430,7 +594,7 @@ function saveUserPacks(next: readonly ThemePack[]): void {
 /**
  * A mod: a theme file that says `"extends": "night"` and gives only what it changes. The pack it names (one that ships
  * with Mini, or one already added) is written out as a file and the mod's fields are laid over it: `tokens.light`,
- * `tokens.dark` and `layout` name by name, every other field whole. What comes out is an ordinary theme file with no
+ * `tokens.dark`, `layout` and `backdrop` name by name, every other field whole. What comes out is an ordinary theme file with no
  * `extends`, so it goes through every check, and a later change to the pack it came from does not reach it. The
  * surfaces the first pack left Mini to work out are fixed values by then: a mod that moves `ground` gives the others too.
  */
@@ -445,7 +609,10 @@ export function extendPack(raw: unknown): { ok: true; file: unknown } | { ok: fa
   const bt = isObj(b.tokens) ? b.tokens : {};
   const gt = given.tokens;
   const tokens = gt === undefined ? bt : isObj(gt) ? { ...gt, light: over(bt.light, gt.light), dark: over(bt.dark, gt.dark) } : gt;
-  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), tokens } } };
+  // A backdrop is laid over field by field too (state/backdrop.ts); its colours, mode by mode.
+  const bb = isObj(b.backdrop) ? b.backdrop : undefined, gb = given.backdrop;
+  const backdrop = isObj(bb) && isObj(gb) ? { ...bb, ...gb, ...(isObj(bb.colors) && isObj(gb.colors) ? { colors: { ...bb.colors, ...gb.colors } } : {}) } : over(bb, gb);
+  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), ...(backdrop === undefined ? {} : { backdrop }), tokens } } };
 }
 
 /**

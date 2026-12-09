@@ -54,9 +54,15 @@ pub fn own_of(state: &HostState, ctx: &Context) -> Own {
 
 // ---------------------------------------------------------------- copy helpers (spec 5.5)
 
-/// The message a stained card shows under its cells.
+/// The message a stained card shows under its cells, with what the person washed earlier in the run (words only).
 pub fn stain_note(s: &Stain) -> String {
-    format!("Has text from {} that would be sent to {}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
+    let washed = match s.washed {
+        Some(w) if w.count == w.of && w.of == 1 => " (you washed its marked value earlier in this run)".to_string(),
+        Some(w) if w.count == w.of => format!(" (you washed all {} of its marked values earlier in this run)", w.of),
+        Some(w) => format!(" (you washed {} of its {} marked values earlier in this run)", w.count, w.of),
+        None => String::new(),
+    };
+    format!("Has text from {} that would be sent to {}{washed}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
 }
 
 fn is_tok(c: char) -> bool {
@@ -425,6 +431,9 @@ pub struct CardInputs<'a> {
     pub def: Option<&'a ActionDef>,
     pub stain: Option<&'a Stain>,
     pub own: Option<&'a Own>,
+    /// Agent IDs (Labs): who an MCP tool call signs in to its server as (`McpHub::agent_id_for`). Shown on the card as
+    /// information only; it never changes the offers.
+    pub agent_id: Option<mini_contract::card::CardAgentId>,
 }
 
 /// The card for a request (spec 5.2). `None` for a question, and for a harness's own permission ask (spec step 10).
@@ -663,6 +672,12 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 Some(p) => cell(&format!("{app} · {p}"), None, false, 60),
                 None => cell(&app, None, true, 60),
             };
+            // "Let Claude Code edit in Notes" (spec 5.6): the guest, the verb and the pane; the action's own title under it.
+            if let Actor::External { name, .. } = &r.actor {
+                let verb = if side == Some(SideEffect::None) || verbs.iter().any(|w| READ_WORDS.contains(&w.as_str())) { "read" } else { "edit" };
+                let who = if name.is_empty() { "the agent" } else { name.as_str() };
+                what = cell(&format!("Let {who} {verb} in {app}"), title_word.as_deref(), false, 40);
+            }
             kind_undo = undo(UndoState::Undoable, "Closes when the task ends", Some("Revoke any time"));
         }
         ActionKind::Credential => {
@@ -677,9 +692,10 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             kind_undo = undo(UndoState::No, "Can't be undone", Some("The site receives the login"));
         }
         ActionKind::Connect => {
+            // TRUST-SPEC.md 7: what the tool list exposes after approval is unchanged; each pane still asks.
             what = known(&format!("Connect {} as a guest", who_of(r, None).name));
-            where_ = known("Mini · through MCP");
-            kind_undo = undo(UndoState::Undoable, "Disconnect any time", None);
+            where_ = cell("Mini · lists apps only until you allow each pane", None, false, 60);
+            kind_undo = undo(UndoState::Undoable, "Revoke any time", None);
         }
         ActionKind::Other => {}
     }
@@ -763,8 +779,28 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     }
     let title = middle_ellipsis(&safe_text(title.as_deref().unwrap_or(&what.text)), 60);
     // The because line quotes the person's own message that started the run (spec 5.5 rule 5); the host does not see it yet,
-    // so it states none rather than the model's words.
-    let because: Option<CardBecause> = None;
+    // so it states none rather than the model's words. A guest's own words for the call (MCP `_meta.reason`) are quoted as its
+    // claim, in its name and the quieter agent style, never in Mini's voice (TRUST-HOST.md Part 5).
+    let because: Option<CardBecause> = match (&r.actor, r.detail["claim"].as_str().map(str::trim).filter(|c| !c.is_empty())) {
+        (Actor::External { name, .. }, Some(claim)) => {
+            let who = if name.is_empty() { "The agent" } else { name.as_str() };
+            Some(CardBecause { text: format!("{who} says: \"{}\"", middle_ellipsis(&safe_text(claim), 120)), by: "agent".into() })
+        }
+        _ => None,
+    };
+    let guest = match (&r.actor, kind) {
+        (Actor::External { agent_id, .. }, ActionKind::Guest) if r.via.as_deref() == Some("mcp") => {
+            crate::guest::pane_prefix(&action).map(|prefix| mini_contract::card::CardGuest {
+                agent_id: agent_id.clone(),
+                pane: app.clone(),
+                pattern: format!("{prefix}.*"),
+                verb: if what.text.contains(" read in ") { "read".into() } else { "edit".into() },
+                session: r.task.clone(),
+                session_started_at: r.detail["sessionStartedAt"].as_i64().or_else(|| r.task.as_ref().map(|_| r.created_at)),
+            })
+        }
+        _ => None,
+    };
     Some(ApprovalCard {
         v: 1,
         kind,
@@ -785,6 +821,8 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         via: r.via.clone(),
         routed_to: r.routed_to.clone(),
         expires_at: r.expires_at,
+        guest,
+        agent_id: inp.agent_id.clone(),
     })
 }
 
@@ -988,6 +1026,8 @@ pub fn harness(r: &ApprovalRequest, call: &HarnessCall<'_>) -> ApprovalCard {
         via: r.via.clone(),
         routed_to: r.routed_to.clone(),
         expires_at: r.expires_at,
+        guest: None,
+        agent_id: None,
     }
 }
 
@@ -1028,6 +1068,7 @@ mod tests {
             view: None,
             reads: None,
             card: serde_json::from_value(card).ok(),
+            preview: None,
         }
     }
 
@@ -1065,7 +1106,7 @@ mod tests {
         }
         let actor = Actor::Agent { app_id: "dev.test.agent".into(), run_id: "run_1".into() };
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&d.id), None, "x".into(), detail, dispatch::risk_for(d.side_effect), task);
-        build(&r, &CardInputs { app: Some(a), def: Some(d), stain, own: Some(own) }).unwrap()
+        build(&r, &CardInputs { app: Some(a), def: Some(d), stain, own: Some(own), agent_id: None }).unwrap()
     }
 
     fn ids(c: &ApprovalCard) -> Vec<OfferId> {
@@ -1174,11 +1215,19 @@ mod tests {
     fn a_stained_call_has_the_flag_the_note_and_only_once() {
         let edit = def("files.write.v1", SideEffect::Local, json!({ "path": { "type": "string" }, "text": { "type": "string" } }), json!(null));
         let files = app("Files", vec![edit.clone()]);
-        let stain = Stain { from: vec!["mail.example".into()], to: Some("evil.example".into()) };
+        let stain = Stain { from: vec!["mail.example".into()], to: Some("evil.example".into()), washed: None };
         let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), Some(&stain), &Own::default());
         assert!(c.flags.contains(&CardFlag::Stained));
         assert_eq!(c.note.as_deref(), Some("Has text from mail.example that would be sent to evil.example"));
         assert_eq!(ids(&c), OD);
+        // What the person washed earlier in the run is words on the card only: the flag and the choices stay.
+        for (count, of, words) in [(1, 1, "you washed its marked value"), (2, 3, "you washed 2 of its 3 marked values"), (3, 3, "you washed all 3 of its marked values")] {
+            let washed = Stain { washed: Some(mini_contract::StainWashed { count, of }), ..stain.clone() };
+            let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), Some(&washed), &Own::default());
+            assert_eq!(c.note.as_deref(), Some(format!("Has text from mail.example that would be sent to evil.example ({words} earlier in this run)").as_str()));
+            assert!(c.flags.contains(&CardFlag::Stained));
+            assert_eq!(ids(&c), OD);
+        }
         // the same call unstained: the low-risk edit's full set
         let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), None, &Own::default());
         assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once, OfferId::Task, OfferId::Always]);
@@ -1300,5 +1349,109 @@ mod tests {
         let c = harness_card(&HarnessCall { agent: "Claude Code", harness: Some("claude"), agent_kind: "fetch", tool: Some("WebFetch"), input: Some(&url), lasting: true, ..HarnessCall::default() });
         assert_eq!((c.kind, c.what.text.as_str()), (ActionKind::Site, "Open docs.example.com"));
         assert_eq!(labels(&c), ["Don't allow", "Allow once", "Allow for this conversation"]);
+    }
+
+    // ---- Agent IDs (Labs): the identity an MCP tool call signs in with, as information only
+
+    fn wag_server(fence: Value) -> crate::mcp_client::ServerCfg {
+        let mut wag = json!({ "tokenUrl": "https://auth.example/token", "audience": "https://auth.example" });
+        if !fence.is_null() {
+            wag["workspaces"] = fence;
+        }
+        crate::mcp_client::parse_server("tickets", &json!({ "url": "https://mcp.example/mcp", "wag": wag })).unwrap()
+    }
+
+    fn ctx_in(ws: &str) -> Context {
+        Context { account: None, org: None, workspace: ws.into(), project: None }
+    }
+
+    fn names(id: &str) -> String {
+        match id {
+            "local:ws_work" => "Work".into(),
+            other => other.into(),
+        }
+    }
+
+    fn agent() -> Actor {
+        Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "run_1".into() }
+    }
+
+    #[test]
+    fn an_agents_call_to_a_wag_server_names_its_own_agent_id() {
+        let id = crate::mcp_client::agent_id_card(&wag_server(Value::Null), &agent(), Some(&ctx_in("local:ws_home")), Some("https://ids.example.com"), &names).unwrap();
+        assert_eq!(id.text, "Signs in to tickets with its own agent ID (agent/dev.mini.agent)");
+        assert_eq!((id.server.as_str(), id.agent.as_str()), ("tickets", "agent/dev.mini.agent"));
+        assert_eq!(id.subject.as_deref(), Some("wimse://ids.example.com/agent/dev.mini.agent"));
+        assert!(id.workspaces.is_empty() && id.outside.is_none());
+        let v = serde_json::to_value(&id).unwrap();
+        assert!(v.get("workspaces").is_none() && v.get("outside").is_none(), "{v}");
+        // No issuer yet: the line still names the agent, with no full subject.
+        assert!(crate::mcp_client::agent_id_card(&wag_server(Value::Null), &agent(), None, None, &names).unwrap().subject.is_none());
+        // The person, and Mini itself, sign in as Mini.
+        let me = crate::mcp_client::agent_id_card(&wag_server(Value::Null), &Actor::User, None, None, &names).unwrap();
+        assert_eq!(me.text, "Signs in to tickets as Mini (agent/mini)");
+        // An external agent gets its own ID too.
+        let ext = Actor::External { agent_id: "ag_1".into(), name: "Claude Code".into() };
+        assert_eq!(crate::mcp_client::agent_id_card(&wag_server(Value::Null), &ext, None, None, &names).unwrap().agent, "agent/external.ag_1");
+    }
+
+    #[test]
+    fn a_fenced_wag_server_names_its_fence_and_an_agent_outside_it_gets_no_id() {
+        let fenced = wag_server(json!(["local:ws_work"]));
+        let inside = crate::mcp_client::agent_id_card(&fenced, &agent(), Some(&ctx_in("local:ws_work")), Some("https://ids.example.com"), &names).unwrap();
+        assert_eq!(inside.text, "Signs in to tickets with its own agent ID (agent/dev.mini.agent), fenced to workspace Work");
+        assert_eq!(inside.workspaces, vec!["local:ws_work".to_string()]);
+        assert!(inside.outside.is_none());
+        let outside = crate::mcp_client::agent_id_card(&fenced, &agent(), Some(&ctx_in("local:ws_home")), Some("https://ids.example.com"), &names).unwrap();
+        assert_eq!(outside.text, "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only");
+        assert_eq!(outside.outside, Some(true));
+        assert!(outside.subject.is_none(), "no ID, so no subject");
+        // The person is not fenced.
+        let me = crate::mcp_client::agent_id_card(&fenced, &Actor::User, Some(&ctx_in("local:ws_home")), None, &names).unwrap();
+        assert_eq!(me.text, "Signs in to tickets as Mini (agent/mini)");
+        let two = wag_server(json!(["local:ws_work", "local:ws_lab"]));
+        let line = crate::mcp_client::agent_id_card(&two, &agent(), Some(&ctx_in("local:ws_lab")), None, &names).unwrap().text;
+        assert!(line.ends_with("fenced to workspaces Work and local:ws_lab"), "{line}");
+    }
+
+    #[test]
+    fn a_server_without_wag_and_agent_ids_off_give_no_line() {
+        let plain = crate::mcp_client::parse_server("files", &json!({ "url": "https://mcp.example/mcp" })).unwrap();
+        assert!(crate::mcp_client::agent_id_card(&plain, &agent(), None, None, &names).is_none());
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        let cfg = json!({ "mcpServers": {
+            "tickets": { "url": "https://mcp.example/mcp", "wag": { "tokenUrl": "https://auth.example/token", "audience": "https://auth.example" } },
+            "files": { "url": "https://files.example/mcp" },
+        } });
+        std::fs::write(state.mcp.path(), cfg.to_string()).unwrap();
+        let ctx = ctx_in("local:ws_home");
+        assert!(state.mcp.agent_id_for(&state, "mcp.tickets.create", &agent(), Some(&ctx)).is_none(), "Agent IDs off: no line");
+        state.store.setting_set(crate::wag::LAB_SETTING, &json!(true)).unwrap();
+        let on = state.mcp.agent_id_for(&state, "mcp.tickets.create", &agent(), Some(&ctx)).unwrap();
+        assert_eq!(on.text, "Signs in to tickets with its own agent ID (agent/dev.mini.agent)");
+        assert!(state.mcp.agent_id_for(&state, "mcp.files.read", &agent(), Some(&ctx)).is_none(), "not a wag server");
+        assert!(state.mcp.agent_id_for(&state, "notes.create.v1", &agent(), Some(&ctx)).is_none(), "not an MCP tool");
+    }
+
+    #[test]
+    fn the_agent_id_line_is_information_only() {
+        let send = def("mcp.tickets.create", SideEffect::External, json!({ "title": { "type": "string" } }), json!(null));
+        let a = app("Tickets", vec![send.clone()]);
+        let input = json!({ "title": "Printer on fire" });
+        let plain = card_for(&a, &send, input.clone(), Some("t1"), None, &Own::default());
+        let id = crate::mcp_client::agent_id_card(&wag_server(Value::Null), &agent(), None, None, &names);
+        let site = dispatch::site_for_action(&send, &input);
+        let detail = json!({ "input": input, "appName": a.manifest.name, "actionTitle": send.title, "where": site });
+        let actor = agent();
+        let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&send.id), None, "x".into(), detail, dispatch::risk_for(send.side_effect), Some("t1"));
+        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), stain: None, own: Some(&Own::default()), agent_id: id.clone() }).unwrap();
+        assert_eq!(with.agent_id, id);
+        assert_eq!((with.offers.clone(), with.flags.clone(), with.risk, with.blocked.clone()), (plain.offers.clone(), plain.flags.clone(), plain.risk, plain.blocked.clone()));
+        let v = serde_json::to_value(&with).unwrap();
+        assert_eq!(v["agentId"]["text"], "Signs in to tickets with its own agent ID (agent/dev.mini.agent)");
+        assert!(serde_json::to_value(&plain).unwrap().get("agentId").is_none(), "skipped when absent");
+        assert_eq!(of(&{ let mut r = r.clone(); r.detail["card"] = v; r }).unwrap().agent_id, id, "the stored card reads back");
     }
 }

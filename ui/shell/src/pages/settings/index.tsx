@@ -1,4 +1,4 @@
-// Settings (A7, V1, V2, V3, PM4). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
+// Settings (A7, V1, V2, V3, PM4, SET-04). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
 // Every section keeps its id, so old links and aliases still land where the setting now lives.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, EmptyPanel, SubNav } from "@mini/kit";
@@ -23,6 +23,9 @@ import { VoiceSettings } from "./Voice";
 import { focusSettingSoon } from "./SettingsUi";
 import { McpServers } from "./McpServers";
 import { Labs } from "./Labs";
+import { Shortcuts } from "./Shortcuts";
+import { Handoff } from "./Handoff";
+import { labCairn } from "../../state/labs";
 import { Notifications } from "./Notifications";
 import { Privacy } from "./Privacy";
 import { Running } from "./Running";
@@ -84,10 +87,10 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
   );
 }
 
-export type Section = "appearance" | "general" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "labs";
-const SECTIONS: Section[] = ["appearance", "general", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "labs"];
+export type Section = "appearance" | "general" | "shortcuts" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "handoff" | "labs";
+const SECTIONS: Section[] = ["appearance", "general", "shortcuts", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "handoff", "labs"];
 // "appearance" and "text-size" used to land in General; the theme, motion and text size now live in Appearance, so they land there.
-const ALIAS: Record<string, Section> = { lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
+const ALIAS: Record<string, Section> = { "hand-off": "handoff", cairn: "handoff", stones: "handoff", devices: "handoff", keys: "shortcuts", keyboard: "shortcuts", "keyboard-shortcuts": "shortcuts", hotkeys: "shortcuts", hyper: "shortcuts", "hyper-key": "shortcuts", lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", accessibility: "appearance", a11y: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -98,7 +101,10 @@ type Item = { value: Section; label: string; icon: string };
 /** The eight groups. A group of one is its own item; a group of several gets a heading over them. */
 export const GROUPS: { id: string; label: string; items: Item[] }[] = [
   { id: "appearance", label: "Appearance", items: [{ value: "appearance", label: "Appearance", icon: "eye" }] },
-  { id: "general", label: "General", items: [{ value: "general", label: "General", icon: "gear" }] },
+  { id: "general", label: "General", items: [
+    { value: "general", label: "General", icon: "gear" },
+    { value: "shortcuts", label: "Shortcuts", icon: "keyboard" },
+  ] },
   { id: "notifications", label: "Notifications", items: [{ value: "notifications", label: "Notifications", icon: "bell" }] },
   { id: "voice", label: "Voice", items: [{ value: "voice", label: "Voice", icon: "mic" }] },
   { id: "agent", label: "Agent", items: [
@@ -119,6 +125,7 @@ export const GROUPS: { id: string; label: string; items: Item[] }[] = [
   ] },
   { id: "system", label: "System", items: [
     { value: "relay", label: "Mini Relay", icon: "link" },
+    { value: "handoff", label: "Hand-off", icon: "laptop" },
     { value: "running", label: "Running", icon: "refresh" },
     { value: "diagnostics", label: "Diagnostics", icon: "cpu" },
     { value: "about", label: "About", icon: "info" },
@@ -127,6 +134,8 @@ export const GROUPS: { id: string; label: string; items: Item[] }[] = [
   ] },
 ];
 const NAV: NavItem[] = GROUPS.flatMap((g): NavItem[] => (g.items.length > 1 ? [{ group: g.label }, ...g.items] : g.items));
+/** Hand-off is Cairn's page: listed (and found by search) only while the Cairn lab is on. Its address still opens it. */
+const navFor = (cairn: boolean): NavItem[] => (cairn ? NAV : NAV.filter((n) => "group" in n || n.value !== "handoff"));
 
 export function SettingsPage(props: PageProps) {
   useEffect(() => { wireSurfaces(); }, []);
@@ -138,6 +147,7 @@ export function SettingsPage(props: PageProps) {
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).
   const [jump, setJump] = useState<{ section: string; row: string; n: number } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
   const body = useRef<HTMLDivElement>(null);
+  useNavScrollCue(body);
   const go = (s: string, row?: string) => {
     setSection(s);
     setJump(row ? { section: s, row, n: Date.now() } : null);
@@ -162,17 +172,18 @@ export function SettingsPage(props: PageProps) {
   const policy = useLoad(() => api.policy().catch(() => undefined), []);
   const warnings = policy.data?.warnings ?? [];
   const pages = settingsPages(surfaces.value);
-  const fullNav: NavItem[] = pages.length ? [...NAV, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : NAV;
+  const baseNav = navFor(labCairn.value);
+  const fullNav: NavItem[] = pages.length ? [...baseNav, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : baseNav;
   const hits = searchSettings(fullNav.filter((n): n is { value: string; label: string; icon: string } => !("group" in n)), q);
   // While searching, the results list (with the setting that matched) takes the place of the section list.
   const nav = q.trim() ? [] : fullNav;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
-  const View = { appearance: Appearance, general: General, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, labs: Labs }[(picked ? "general" : section) as Section];
+  const View = { appearance: Appearance, general: General, shortcuts: Shortcuts, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, handoff: Handoff, labs: Labs }[(picked ? "general" : section) as Section];
   return (
     <Page>
       <div class="set-responsive">
-        <div class="set-layout" style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={section} onChange={go}
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} /></>} />
           <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
@@ -188,3 +199,28 @@ export function SettingsPage(props: PageProps) {
     </Page>
   );
 }
+
+/**
+ * The section list scrolls when it is taller than its pane (a frame with a dock or a tall top bar, a short window). An
+ * overlay scrollbar shows only while scrolling, so the list says it has more itself: `data-more` on the nav is `below`,
+ * `above` or `both`, and settingsUi.css fades that edge.
+ */
+function useNavScrollCue(body: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const nav = body.current?.parentElement?.querySelector<HTMLElement>(":scope > nav");
+    if (!nav) return;
+    const update = () => {
+      const above = nav.scrollTop > 2;
+      const below = nav.scrollTop + nav.clientHeight < nav.scrollHeight - 2;
+      const v = above && below ? "both" : above ? "above" : below ? "below" : "";
+      if ((nav.dataset.more ?? "") !== v) { if (v) nav.dataset.more = v; else delete nav.dataset.more; }
+    };
+    update();
+    nav.addEventListener("scroll", update, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(update) : undefined;
+    ro?.observe(nav);
+    for (const c of Array.from(nav.children)) ro?.observe(c);
+    return () => { nav.removeEventListener("scroll", update); ro?.disconnect(); };
+  }, []);
+}
+

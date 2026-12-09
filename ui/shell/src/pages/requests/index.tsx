@@ -1,5 +1,5 @@
 // Requests (A3): one inbox for everything that needs a decision, with the who -> agent -> resource chain.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
 import { Badge, Banner, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -7,13 +7,18 @@ import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { expiresIn, formatCountdown, fullTime } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
-import { pendingRequests } from "../../state";
+import { pendingRequests, rulesTick } from "../../state";
+import { labLeash } from "../../state/labs";
+import { LeashStrip } from "../settings/LeashStrip";
+import { hostLedgerLines } from "../settings/trustLogic";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
+import { decideRefusal, type DecideRefusal } from "../../state/trustModel";
+import { narrowDecisions } from "../../state/refusalWords";
 import { ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, routeRequestId, detailView, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, routeRequestId, detailView, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -39,6 +44,12 @@ export function RequestsPage(props: PageProps) {
   const groups = useMemo(() => decidedGroups(all, now), [all, Math.floor(now / 60_000)]);
   const rows = tab === "waiting" ? pending : groups.flatMap((g) => g.items);
   const current = all.find((r) => r.id === sel) ?? rows[0];
+  // Below NARROW_PX (a third or half pane, a phone) there is no room for two columns: the page shows the list, and a
+  // picked request replaces it with a Back control (B13).
+  const box = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(box);
+  const showList = !narrow || sel === undefined;
+  const showDetail = !narrow || sel !== undefined;
 
   useEffect(() => {
     if (routeId) {
@@ -50,16 +61,16 @@ export function RequestsPage(props: PageProps) {
 
   return (
     <Page>
-      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <div style={{ width: 360, flex: "none", borderRight: "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
+      <div ref={box} data-narrow={narrow ? "" : undefined} style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        {showList && <div style={{ width: narrow ? "100%" : 360, flex: narrow ? 1 : "none", minWidth: 0, borderRight: narrow ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-4) var(--sp-4) var(--sp-25)" }}>
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
-            <Badge>{String(pending.length).padStart(2, "0")}</Badge>
+            <Badge>{pendingCountLabel(pending.length)}</Badge>
             <span style={{ flex: 1 }} />
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }}>
-            {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} />
+            {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load requests" safe="No request was answered or changed." />
               : list.loading && !list.data ? <div style={{ padding: "var(--sp-2)" }}><Loading /></div>
               : tab === "waiting" ? (
                 pending.length === 0
@@ -73,13 +84,15 @@ export function RequestsPage(props: PageProps) {
                 </div>
               ))}
           </div>
-        </div>
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+        </div>}
+        {showDetail && <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+          {narrow && <div style={{ padding: "var(--sp-3) var(--sp-4) 0" }}><Button icon="left" onClick={() => setSel(undefined)}>Requests</Button></div>}
+          <RequestsLeash />
           {current
             ? <Detail key={current.id} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
                 onDecided={(msg) => { props.toast(msg); setSel(undefined); void list.reload(); }} />
-            : <div style={{ paddingTop: 80 }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
-        </div>
+            : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
+        </div>}
       </div>
     </Page>
   );
@@ -119,17 +132,26 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   const st = statusPill(r);
   const q = questionOf(r);
 
+  // Decisions the host refused (TRUST-HOST.md "Decide", Part 2): each takes away the buttons it rules out, the latest is said in
+  // plain words above what is left.
+  const [refused, setRefused] = useState<DecideRefusal[]>([]);
   const decide = async (d: ReturnType<typeof decisionsFor>[number]) => {
-    const res = await act.run(() => api.decide(r.id, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)));
+    let no: DecideRefusal | undefined;
+    const res = await act.run(async () => {
+      try { return await api.decide(r.id, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
+      catch (e) { no = decideRefusal(e); if (!no) throw e; return undefined; }
+    });
+    if (no) { const said = no; setRefused((x) => [...x, said]); return; }
     if (res) onDecided(d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once");
   };
 
   return (
     <div style={{ minHeight: "100%", display: "flex", flexDirection: "column" }}>
       <div style={{ flex: 1, padding: "var(--sp-5) var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-4)", maxWidth: 860 }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
+        {/* In a narrow pane the risk and the countdown drop below the title instead of squeezing it to a word a line. */}
+        <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
             <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650, letterSpacing: "-.005em" }}>{r.summary}</h2>
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {fullDay(r.createdAt)}</div>
           </div>
@@ -198,14 +220,15 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
             ...(r.limits && Object.keys(r.limits).length ? [["Limits", JSON.stringify(r.limits)] as [string, string]] : []),
           ]} />
         )}
+        {canDecide && refused.length > 0 && <Banner tone="warn" role="status" icon="shield" class="req-refusal">{refused.at(-1)?.text}</Banner>}
         <ErrorNote error={act.error} />
       </div>
 
       {r.status === "pending" && (
-        <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
+        <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
+          <span class="muted" style={{ flex: "1 1 220px", fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
           {canDecide && r.kind === "question" ? null : canDecide
-            ? decisionsFor(r.kind, r).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)
+            ? <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{narrowDecisions(decisionsFor(r.kind, r), refused).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}</div>
             : <span class="muted" style={{ fontSize: textPx(12.5) }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
         </div>
       )}
@@ -248,6 +271,40 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
         <Button kind="primary" disabled={busy} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
       </div>
       {!q.allowText && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
+    </div>
+  );
+}
+
+export const NARROW_PX = 640;
+/** True while the element is narrower than NARROW_PX. Starts from the window width so the first paint is close. */
+function useNarrow(ref: { current: HTMLElement | null }): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < NARROW_PX);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setNarrow(el.clientWidth > 0 && el.clientWidth < NARROW_PX));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return narrow;
+}
+
+/**
+ * Earned leash proposals on the Requests page (TRUST-SPEC.md 6.12: "a card waits in the ledger and on the Requests page"), in
+ * the main window only. Read only while the Labs switch is on: the host offers no proposal otherwise.
+ */
+function RequestsLeash() {
+  const on = labLeash.value;
+  const trust = useLoad(() => (on ? api.trust({ includeBlocks: true }) : Promise.resolve(null)), [on, rulesTick.value]);
+  const [said, setSaid] = useState("");
+  const now = Date.now();
+  const lines = useMemo(() => (trust.data ? hostLedgerLines(trust.data.lines, now) : []), [trust.data]);
+  if (!on) return null;
+  return (
+    <div class="ls-requests">
+      <LeashStrip lines={lines} surface="requests" now={now}
+        onAnswered={(text) => { setSaid(text); void trust.reload(); }} onStale={() => void trust.reload()} />
+      <div role="status" class="ls-said">{said}</div>
     </div>
   );
 }

@@ -9,6 +9,12 @@ import { App } from "../src/ui/App";
 import { Sidebar } from "../src/ui/Sidebar";
 import { RoutineSheet } from "../src/ui/RoutineSheet";
 
+/** The Bot / Chat select: the kit's Select names itself with a visible label, not an aria-label. */
+const chatSelect = (root: ParentNode) => {
+  const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Bot / Chat selector");
+  return label ? root.querySelector<HTMLSelectElement>(`select[id="${label.getAttribute("for")}"]`) : null;
+};
+
 const refresh = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../src/ui/parts", async (load) => {
   const actual = await load<typeof import("../src/ui/parts")>();
@@ -36,7 +42,7 @@ async function open(params: Record<string, unknown>) {
 
 it("opens the blueprint from initial view parameters", async () => {
   const v = await open({ conversationId: "scout", label: "Release", prompt: "Check release", schedule: "Daily 08:30" });
-  expect(v.root.querySelector<HTMLSelectElement>('select[aria-label="Bot / Chat selector"]')?.value).toBe("scout");
+  expect(chatSelect(v.root)?.value).toBe("scout");
   expect(v.root.querySelector("textarea")?.value).toBe("Check release");
   expect([...v.root.querySelectorAll("input")].map((i) => i.value)).toEqual(expect.arrayContaining(["Release", "08:30"]));
   await v.close();
@@ -82,6 +88,25 @@ it.each(["direct", "wrapped"])("updates Browser inputs on a %s warm handoff, inc
   expect(v.root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe("https://example.org/inputs-only");
   expect(run).not.toHaveBeenCalled();
   await v.close();
+});
+
+it("runs the latest recipe input and checkbox choice before repaint", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue({ status: "ok", summary: "Done", steps: [] } as never);
+  const v = await open({ recipeId: "summarise-page", inputs: { url: "https://example.org/old" } });
+  try {
+    const input = v.root.querySelector<HTMLInputElement>('input[type="url"]');
+    const background = v.root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const button = [...v.root.querySelectorAll("button")].find(b => b.textContent === "Run");
+    if (!input || !background || !button) throw new Error("Missing recipe controls");
+    await act(() => {
+      input.value = "https://example.org/latest";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      background.checked = true;
+      background.dispatchEvent(new Event("change", { bubbles: true }));
+      button.click(); button.click();
+    });
+    expect(run).toHaveBeenCalledExactlyOnceWith("summarise-page", { url: "https://example.org/latest" }, true);
+  } finally { await v.close(); }
 });
 
 it("starts a recipe only once when Run is clicked twice before repaint", async () => {
@@ -185,6 +210,53 @@ it("claims one routine save before a same-turn Run now click", async () => {
     expect(button("Save").disabled).toBe(false);
   } finally {
     await act(async () => { render(null, root); reject(new Error("Fixture cleanup")); });
+    root.remove();
+  }
+});
+
+it.each(["Delete routine", "Save"])("keeps routine actions exclusive when %s is pressed first", async (first) => {
+  let refuse!: (cause: Error) => void;
+  const pending = new Promise<never>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  const removing = first === "Delete routine";
+  const remove = vi.spyOn(api, "removeRoutine").mockImplementation(async () => {
+    if (removing) return pending;
+    throw new Error("Fixture only");
+  });
+  const save = vi.spyOn(api, "saveRoutine").mockImplementation(async () => {
+    if (!removing) return pending;
+    throw new Error("Fixture only");
+  });
+  const onClose = vi.fn(), onSaved = vi.fn();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const recipe = BUILTIN.find((r) => r.id === "summarise-page")!;
+  const routine = {
+    id: "fixture-routine", recipeId: recipe.id, label: "Fixture review", createdAt: 1, updatedAt: 1,
+    enabled: true, catchUp: false, schedule: { kind: "daily" as const, at: "09:30" }, tzOffsetMinutes: 0,
+    inputs: { url: "https://example.org/fixture" }, notify: "none" as const, history: [], allow: [],
+  };
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) =>
+    b.textContent?.trim() === label || b.getAttribute("aria-label") === label)!;
+  try {
+    await act(() => render(<RoutineSheet recipe={recipe} routine={routine} actions={[]} installed={new Set()}
+      onClose={onClose} onSaved={onSaved} />, root));
+    await act(() => { button(first).click(); button("Delete routine").click(); button("Save").click(); });
+    expect(remove).toHaveBeenCalledTimes(removing ? 1 : 0);
+    expect(save).toHaveBeenCalledTimes(removing ? 0 : 1);
+    expect(button(removing ? "Deleting routine…" : "Delete routine").disabled).toBe(true);
+    expect(button(removing ? "Save" : "Saving…").disabled).toBe(true);
+    await act(async () => { refuse(new Error("Fixture refused the action")); await pending.catch(() => {}); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe("Fixture refused the action"));
+    expect(root.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe("Fixture review");
+    expect(button("Delete routine").disabled).toBe(false);
+    expect(button("Save").disabled).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { refuse(new Error("Fixture cleanup")); render(null, root); });
     root.remove();
   }
 });

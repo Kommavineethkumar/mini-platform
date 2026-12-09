@@ -98,6 +98,147 @@ pub struct TrustLine {
     /// What a line made in the ledger is limited to (a pay line's `amountMax`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraints: Option<RuleConstraints>,
+    /// Earned leash (TRUST-HOST.md Part 4): the line's level, counters, `because` and any proposal. Only on a person's own
+    /// allow or ask rule for the agent or external agents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leash: Option<crate::leash::LeashMeta>,
+    /// How the yes reaches the host when not from Mini itself: `mcp` for a guest's lines (TRUST-HOST.md Part 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
+    /// A guest's MCP session timer: the session the yes came from, when it started and when the yes ends with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::guest::LineSession>,
+    /// On an ended line (status `ended`, listed with `?include=ended`): when it ended. Its `expiresAt` is then the end it
+    /// reached (for a harness line, which had none, the same time).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+    /// Agent IDs (Labs): for a line covering an MCP server configured with `wag`, the IDs Mini issued recently for the
+    /// line's agent and that server. Read-only, worked out on read; never a grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_ids: Option<LineAgentIds>,
+}
+
+/// One Agent ID Mini issued (from `wag::recent`): who, which scope and workspace, when. Never the grant or its id.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LineAgentId {
+    /// `agent/<name>`.
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// The server it was for, on a line that covers several servers (`mcp.*`); left out on a one-server line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    pub at: i64,
+}
+
+/// The Agent IDs summary of a ledger line (Labs `labs.agentids`): IDs issued for the line's agent and MCP server.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LineAgentIds {
+    /// The server, or the servers in words ("tickets and docs", "3 servers") on a line that covers several.
+    pub server: String,
+    /// On a line that covers several servers (`mcp.*`, `mcp.t*.read`): the `wag` servers it covers, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<String>,
+    /// How many were issued in the last 24 hours (of the 50 most recent Mini keeps).
+    pub count_24h: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_issued_at: Option<i64>,
+    /// The newest few, newest first (at most [`AGENT_IDS_SHOWN`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<LineAgentId>,
+}
+
+/// The most recent Agent IDs a line's summary lists.
+pub const AGENT_IDS_SHOWN: usize = 5;
+
+/// The MCP servers a line's action covers, by name, among `wag_servers`: the one it names (`mcp.<server>.<tool>`,
+/// `mcp.<server>.*`), or every server its pattern matches (`mcp.*`, `mcp.t*.read`). `None` when it is not an MCP line.
+fn mcp_servers_of<'a>(action: &str, wag_servers: &'a [String]) -> Option<(Vec<&'a String>, bool)> {
+    let rest = action.strip_prefix("mcp.")?;
+    let pattern = match rest.split_once('.') {
+        Some((server, _)) => server,
+        // `mcp.*` (or `mcp.t*`) reaches every tool of the servers it matches.
+        None if rest.contains('*') => rest,
+        None => return None,
+    };
+    if pattern.is_empty() {
+        return None;
+    }
+    let several = pattern.contains('*');
+    let servers = wag_servers.iter().filter(|s| if several { crate::dispatch::glob_match(pattern, s) } else { s.as_str() == pattern }).collect();
+    Some((servers, several))
+}
+
+/// Servers in words: "tickets", "tickets and docs", "tickets, docs and wiki", then "4 servers".
+fn servers_words(servers: &[&String]) -> String {
+    match servers {
+        [one] => one.to_string(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, c] => format!("{a}, {b} and {c}"),
+        _ => format!("{} servers", servers.len()),
+    }
+}
+
+/// Is a recorded Agent ID (its `agentId`, as `wag::agent_of` makes it) one this line's caller would get?
+fn line_agent_matches(who: &LineWho, agent_id: &str) -> bool {
+    let actor = match (who.kind.as_str(), who.id.as_deref()) {
+        ("agent", Some(id)) => Some(Actor::Agent { app_id: id.into(), run_id: String::new() }),
+        ("external", Some(id)) => Some(Actor::External { agent_id: id.into(), name: String::new() }),
+        ("app", Some(id)) => Some(Actor::App { app_id: id.into() }),
+        _ => None,
+    };
+    if let Some(a) = actor {
+        return crate::wag::agent_of(&a).0 == agent_id;
+    }
+    let external = agent_id.starts_with("external.");
+    let app = agent_id.starts_with("app.");
+    match who.kind.as_str() {
+        // A rule for the kind of caller: the Mini Agent's apps, every external agent, the person (as Mini) or anyone.
+        "agent" => !external && !app && agent_id != "mini",
+        "external" => external,
+        "user" => agent_id == "mini",
+        "any" => true,
+        _ => false,
+    }
+}
+
+/// The Agent IDs summary for `line`, when it covers any of `wag_servers` (servers configured with `wag`): one server it
+/// names, or every one its pattern matches (`mcp.*`). `recent` is `wag::recent`, newest first.
+pub fn agent_ids_of(line: &TrustLine, wag_servers: &[String], recent: &[Value], now: i64) -> Option<LineAgentIds> {
+    let (servers, several) = mcp_servers_of(&line.action, wag_servers)?;
+    if servers.is_empty() {
+        return None;
+    }
+    let mine: Vec<&Value> = recent
+        .iter()
+        .filter(|r| r["server"].as_str().is_some_and(|s| servers.iter().any(|w| w.as_str() == s)))
+        .filter(|r| r["agentId"].as_str().is_some_and(|a| line_agent_matches(&line.who, a)))
+        .collect();
+    let text = |v: &Value| v.as_str().map(String::from);
+    Some(LineAgentIds {
+        server: servers_words(&servers),
+        servers: if several { servers.iter().map(|s| s.to_string()).collect() } else { Vec::new() },
+        count_24h: mine.iter().filter(|r| r["at"].as_i64().is_some_and(|at| now - at < DAY_MS)).count() as u32,
+        last_issued_at: mine.iter().filter_map(|r| r["at"].as_i64()).max(),
+        recent: mine
+            .iter()
+            .take(AGENT_IDS_SHOWN)
+            .map(|r| LineAgentId {
+                agent: format!("agent/{}", r["agentId"].as_str().unwrap_or_default()),
+                nickname: text(&r["nickname"]),
+                scope: text(&r["scope"]),
+                workspace: text(&r["workspace"]),
+                server: if several { text(&r["server"]) } else { None },
+                at: r["at"].as_i64().unwrap_or_default(),
+            })
+            .collect(),
+    })
 }
 
 fn status_of(expires_at: Option<i64>, now: i64, revoked_at: Option<i64>) -> String {
@@ -189,7 +330,16 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
     let id = format!("rule:{}", rule.id);
     let (uses, last_used_at) = uses_of(state, &id);
     let legacy = org.is_none() && rule.decision == RuleDecision::Allow && rule.expires_at.is_none() && rule.created_from.is_none();
-    TrustLine {
+    // A guest's pane scope names its agent (so Disconnect can reach it), comes over MCP and keeps the session it was given in.
+    let agent = crate::guest::rule_agent(rule);
+    let (via, session) = match agent {
+        Some(_) => {
+            let from = rule.created_from.as_ref().and_then(|o| o.request_id.as_deref()).and_then(|id| state.store.request_get(id).ok().flatten());
+            (Some("mcp".to_string()), from.and_then(|r| crate::guest::session_of(state, &r, None)))
+        }
+        None => (None, None),
+    };
+    let mut line = TrustLine {
         r#ref: LineRef { store: "rule".into(), id: rule.id.clone() },
         id,
         source: if org.is_some() {
@@ -201,7 +351,7 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
         }
         .into(),
         decision: rule.decision,
-        who: who_of_rule(&rule.actor_kind),
+        who: agent.map_or_else(|| who_of_rule(&rule.actor_kind), |a| crate::guest::who_of_agent(state, a)),
         kind,
         action: rule.action_pattern.clone(),
         r#where: if rule.r#where.is_empty() { "*".into() } else { rule.r#where.clone() },
@@ -221,7 +371,15 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
         uses,
         last_used_at,
         constraints: rule.constraints.clone().filter(|c| !c.is_empty()),
-    }
+        leash: None,
+        via: None,
+        session: None,
+        ended_at: None,
+        agent_ids: None,
+    };
+    line.via = via;
+    line.session = session;
+    line
 }
 
 /// An allowed task yes's line. `None` for a request that is not a task yes.
@@ -238,9 +396,14 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
     .filter(|p| !p.is_empty())
     .unwrap_or("*");
     let revoked_at = r.detail["revokedAt"].as_i64();
-    let via = r.detail["decidedVia"].as_str().map(String::from);
+    // A task yes an org admin gave in the Portal (TRUST-SPEC.md 5.11) says so: it was given there, not on this Mac.
+    let via = r.detail["decidedVia"].as_str().map(String::from).or_else(|| r.decided_by.as_deref().filter(|b| b.starts_with("org:")).map(|_| "portal".to_string()));
     let id = format!("req:{}", r.id);
     let (uses, last_used_at) = uses_of(state, &id);
+    // A guest's task yes is its MCP session's: it ends with the session (or its own end), and the line shows the timer.
+    let session = crate::guest::session_of(state, r, Some(end));
+    let scope_label = if session.is_some() { "This MCP session" } else { "This task" };
+    let mcp = session.as_ref().map(|_| "mcp".to_string());
     Some(TrustLine {
         r#ref: LineRef { store: "request".into(), id: r.id.clone() },
         id,
@@ -251,7 +414,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         action: r.action.clone().or_else(|| r.capability.clone()).unwrap_or_default(),
         r#where: place.to_string(),
         where_label: where_label(place),
-        scope: LineScope { kind: "task".into(), id: Some(task), label: "This task".into() },
+        scope: LineScope { kind: "task".into(), id: Some(task), label: scope_label.into() },
         risk: request_risk(r, kind),
         given_at: r.decided_at.unwrap_or(r.created_at),
         given_via: via.clone(),
@@ -266,6 +429,11 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         uses,
         last_used_at,
         constraints: None,
+        leash: None,
+        via: mcp,
+        session,
+        ended_at: None,
+        agent_ids: None,
     })
 }
 
@@ -302,6 +470,11 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         uses,
         last_used_at,
         constraints: None,
+        leash: None,
+        via: None,
+        session: None,
+        ended_at: None,
+        agent_ids: None,
     }
 }
 
@@ -340,6 +513,11 @@ pub(crate) fn line_from_harness(line: &crate::harness::Line) -> TrustLine {
         uses: None,
         last_used_at: None,
         constraints: None,
+        leash: None,
+        via: None,
+        session: None,
+        ended_at: None,
+        agent_ids: None,
     }
 }
 
@@ -359,11 +537,38 @@ fn tombstones(state: &HostState, ns: &str, now: i64) -> MiniResult<Vec<(String, 
 /// [`MAX_LINES`]. Without `include_blocks` only allow lines are listed. Lines struck within the last 30 days are listed
 /// with status `revoked`.
 pub fn lines(state: &HostState, include_blocks: bool) -> MiniResult<Vec<TrustLine>> {
+    lines_with(state, Include { blocks: include_blocks, ended: false })
+}
+
+/// What `GET /api/v1/trust?include=` adds to the allow lines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Include {
+    /// Ask and deny lines.
+    pub blocks: bool,
+    /// Lines that reached their end within the last 30 days (status `ended`): "Ended 2 December. It asks again."
+    pub ended: bool,
+}
+
+impl Include {
+    /// From the query value: a comma-separated list of `blocks` and `ended`.
+    pub fn parse(q: Option<&str>) -> Include {
+        let has = |w: &str| q.is_some_and(|v| v.split(',').any(|x| x.trim() == w));
+        Include { blocks: has("blocks"), ended: has("ended") }
+    }
+}
+
+/// [`lines`], with what to include. Ended lines come after every other line.
+pub fn lines_with(state: &HostState, include: Include) -> MiniResult<Vec<TrustLine>> {
+    let include_blocks = include.blocks;
     let now = now_ms();
     let mut out = Vec::new();
+    let mut live: Vec<Rule> = Vec::new();
     // `live_rules` sweeps rules whose end has passed (with their tombstones) before they are listed.
     for rule in crate::dispatch::live_rules(state)?.iter() {
-        out.push(line_from_rule(state, rule, now));
+        let mut line = line_from_rule(state, rule, now);
+        line.leash = crate::leash::meta_for(state, rule, &line, now);
+        out.push(line);
+        live.push(rule.clone());
     }
     let ended = state.ended_tasks.lock().unwrap().clone();
     for r in state.store.request_task_yeses(now - TASK_WINDOW_MS, MAX_LINES * 2)? {
@@ -382,23 +587,72 @@ pub fn lines(state: &HostState, include_blocks: bool) -> MiniResult<Vec<TrustLin
             out.push(line_from_grant(state, &g, now));
         }
     }
-    for (_, v) in tombstones(state, REVOKED_NS, now)? {
-        if let Ok(mut line) = serde_json::from_value::<TrustLine>(v["line"].clone()) {
-            line.status = "revoked".into();
-            line.revoked_at = v["revokedAt"].as_i64();
-            out.push(line);
+    for (k, v) in tombstones(state, REVOKED_NS, now)? {
+        let Ok(mut line) = serde_json::from_value::<TrustLine>(v["line"].clone()) else { continue };
+        line.status = "revoked".into();
+        line.revoked_at = v["revokedAt"].as_i64();
+        // A struck widening (Part 6): its rule still asks every time. While it is what the strike left, the struck line
+        // stands in its row (with Restore); once the person changed it or it was widened again, the tombstone goes.
+        if v["kept"] == true {
+            if let Some(i) = out.iter().position(|l| l.id == line.id) {
+                let struck: Option<Rule> = serde_json::from_value(v["rule"].clone()).ok();
+                let now_rule = live.iter().find(|r| format!("rule:{}", r.id) == line.id);
+                let still = match (struck, now_rule) {
+                    (Some(struck), Some(r)) => crate::leash::still_narrowed(r, &struck, now, &crate::leash::history(state, &line.id)),
+                    _ => false,
+                };
+                if still {
+                    out[i] = line;
+                } else {
+                    state.store.kv_delete(REVOKED_NS, &k)?;
+                }
+                continue;
+            }
         }
+        out.push(line);
     }
     out.extend(state.acp_sessions.harness().lines().iter().map(line_from_harness));
-    tombstones(state, ENDED_NS, now)?; // only pruned here: an ended line is not listed
+    // Guests (TRUST-HOST.md Part 5): each allowed connection is a line with its token's status.
+    out.extend(crate::guest::agent_lines(state)?);
+    let ended = tombstones(state, ENDED_NS, now)?;
+    let mut gone = Vec::new();
+    if include.ended {
+        for (_, v) in ended {
+            let Ok(mut line) = serde_json::from_value::<TrustLine>(v["line"].clone()) else { continue };
+            // A line that came back (renewed, or an agent that kept the same line id) is listed once, as it is now.
+            if out.iter().any(|l| l.id == line.id) {
+                continue;
+            }
+            let ended_at = v["endedAt"].as_i64().unwrap_or(now);
+            line.status = "ended".into();
+            line.ended_at = Some(ended_at);
+            line.expires_at = Some(line.expires_at.unwrap_or(ended_at).min(ended_at));
+            line.leash = None;
+            gone.push(line);
+        }
+    }
     if !include_blocks {
         out.retain(|l| l.decision == RuleDecision::Allow);
+        gone.retain(|l| l.decision == RuleDecision::Allow);
     }
     out.sort_by(|a, b| {
         let org = |l: &TrustLine| (l.source != "org") as u8;
         org(a).cmp(&org(b)).then_with(|| a.expires_at.unwrap_or(i64::MAX).cmp(&b.expires_at.unwrap_or(i64::MAX))).then_with(|| b.given_at.cmp(&a.given_at))
     });
+    gone.sort_by(|a, b| b.ended_at.cmp(&a.ended_at));
+    out.extend(gone);
     out.truncate(MAX_LINES);
+    // Agent IDs (Labs): the IDs issued for each line's agent and `wag` server, worked out on read (a struck or ended line's
+    // stored copy never keeps an old summary).
+    let wag_servers: Vec<String> = if crate::wag::enabled(state) {
+        state.mcp.load(state).into_values().filter(|c| c.wag.is_some() && !c.disabled).map(|c| c.name).collect()
+    } else {
+        Vec::new()
+    };
+    let recent = if wag_servers.is_empty() { Vec::new() } else { crate::wag::recent(state) };
+    for line in &mut out {
+        line.agent_ids = agent_ids_of(line, &wag_servers, &recent, now);
+    }
     Ok(out)
 }
 
@@ -423,10 +677,31 @@ pub fn created(state: &HostState, line_id: &str, action: &str, r: &ApprovalReque
 
 /// A rule reached its end: delete it, keep a tombstone and log `trust.expired`. Nothing is logged if another caller
 /// already took it out.
-pub fn end_rule(state: &HostState, rule: &Rule, now: i64) -> MiniResult<()> {
+pub fn end_rule(state: &HostState, rule: &Rule, now: i64) -> MiniResult<Option<Rule>> {
     let line = line_from_rule(state, rule, now);
+    // A person's ask line is never deleted at its end: in Full mode that would let the action run unasked. It keeps
+    // asking every time (its end cleared).
+    if rule.decision == RuleDecision::Ask && rule.source == "local" {
+        let mut kept = rule.clone();
+        kept.expires_at = None;
+        if !state.store.rule_update(&kept)? {
+            return Ok(None);
+        }
+        state.log(
+            &Actor::System,
+            None,
+            "trust.expired",
+            Some(&rule.action_pattern),
+            format!("An ask line reached its end and still asks: {}", rule.action_pattern),
+            "ok",
+            json!({ "line": line.id, "expiresAt": rule.expires_at, "kept": "ask" }),
+            None,
+            None,
+        );
+        return Ok(Some(kept));
+    }
     if !state.store.rule_delete(&rule.id)? {
-        return Ok(());
+        return Ok(None);
     }
     state.store.kv_set(ENDED_NS, &line.id, &json!({ "line": line, "rule": rule, "endedAt": now, "until": now + TOMBSTONE_MS }))?;
     state.log(
@@ -440,7 +715,28 @@ pub fn end_rule(state: &HostState, rule: &Rule, now: i64) -> MiniResult<()> {
         None,
         None,
     );
-    Ok(())
+    Ok(None)
+}
+
+/// A harness line ended because its agent's process ended (it went idle, its turn failed or was stopped, Mini ended it, or
+/// the person struck it): an activity row `trust.ended`. The line is gone with the process, so nothing else changes.
+pub(crate) fn harness_ended(state: &HostState, line: &crate::harness::Line) {
+    let id = format!("harness:{}", line.id);
+    // Listed for 30 days with `?include=ended`: "Ended 9 December. It asks again."
+    let now = now_ms();
+    let shown = line_from_harness(line);
+    let _ = state.store.kv_set(ENDED_NS, &id, &json!({ "line": shown, "endedAt": now, "until": now + TOMBSTONE_MS, "struck": line.revoked_at.is_some() }));
+    state.log(
+        &Actor::System,
+        None,
+        "trust.ended",
+        Some(&line.grant.action),
+        format!("A yes ended with {}: {}", line.agent_name, line.grant.action),
+        "ok",
+        json!({ "line": id, "harness": line.harness, "agent": line.agent_id, "struck": line.revoked_at.is_some(), "endsWith": "session" }),
+        None,
+        None,
+    );
 }
 
 /// A call ran on a line: count it in kv `core:trust-use/<lineId>`, and log `trust.used` the first time.
@@ -463,7 +759,7 @@ pub fn note_use(state: &HostState, line_id: &str, action: &str) {
 
 fn parse_line_id(line_id: &str) -> MiniResult<(&str, &str)> {
     let (store, id) = line_id.split_once(':').ok_or_else(|| MiniError::not_found("No such line."))?;
-    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness") {
+    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness" | "agent") {
         return Err(MiniError::not_found("No such line."));
     }
     Ok((store, id))
@@ -520,6 +816,11 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
     let now = now_ms();
     let (store, id) = parse_line_id(line_id)?;
     let line = match store {
+        // Striking a connection is Disconnect: its tokens stop working and its pane scopes go with it.
+        "agent" => {
+            state.store.agent_get(id)?.filter(|a| a.status == "active").ok_or_else(|| MiniError::not_found("No such line."))?;
+            crate::guest::disconnect(state, id)?
+        }
         "harness" => {
             let (line, process) = state.acp_sessions.harness().strike(id).ok_or_else(|| MiniError::not_found("No such line. Its agent may have ended."))?;
             state.acp_sessions.end_thread(process, when);
@@ -534,11 +835,26 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
                 return Err(MiniError::forbidden("This line comes from your organization and cannot be struck here."));
             }
             let mut line = line_from_rule(state, &rule, now);
-            line.status = "revoked".into();
-            line.revoked_at = Some(now);
-            state.store.kv_set(REVOKED_NS, &line.id, &json!({ "line": line, "rule": rule, "revokedAt": now, "until": now + TOMBSTONE_MS }))?;
-            state.store.rule_delete(id)?;
-            line
+            line.leash = crate::leash::meta_for(state, &rule, &line, now);
+            // Earned leash: a strike ends the clean streak and answers no proposal (it writes no `declined`). It only ever
+            // tightens (Part 6): a widened line goes back to asking every time and keeps its rule; an ask line is kept.
+            match crate::leash::strike(state, &rule, now)? {
+                crate::leash::Strike::Narrowed(_) => {
+                    line.status = "revoked".into();
+                    line.revoked_at = Some(now);
+                    let stone = json!({ "line": line, "rule": rule, "revokedAt": now, "until": now + TOMBSTONE_MS, "kept": true });
+                    state.store.kv_set(REVOKED_NS, &line.id, &stone)?;
+                    line
+                }
+                crate::leash::Strike::StillAsks => line,
+                crate::leash::Strike::Delete => {
+                    line.status = "revoked".into();
+                    line.revoked_at = Some(now);
+                    state.store.kv_set(REVOKED_NS, &line.id, &json!({ "line": line, "rule": rule, "revokedAt": now, "until": now + TOMBSTONE_MS }))?;
+                    state.store.rule_delete(id)?;
+                    line
+                }
+            }
         }
         "grant" => {
             let grant = state.store.grant_get(id)?.filter(|g| g.granted_by == GRANTED_BY_REQUEST).ok_or_else(|| MiniError::not_found("No such line."))?;
@@ -578,6 +894,8 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
     let now = now_ms();
     let (store, id) = parse_line_id(line_id)?;
     let line = match store {
+        // A disconnected agent's token is gone: it asks to connect again.
+        "agent" => return Err(crate::guest::cannot_restore()),
         // The agent that kept it was ended, so there is nothing to put back: it will ask again.
         "harness" => {
             return Err(MiniError::new(ErrorCode::Conflict, "This agent was ended, so its yes cannot come back. It will ask again.")
@@ -595,11 +913,26 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
                 if rule.expires_at.is_some_and(|e| e <= now) {
                     return Err(expired_while_struck());
                 }
-                if state.store.rule_get(&rule.id)?.is_none() {
+                let live = state.store.rule_get(&rule.id)?;
+                if stone["kept"] == true {
+                    // A struck widening (Part 6): put it back over the ask line the strike left, within its original end,
+                    // only while that line is still what the strike left.
+                    if let Some(l) = &live {
+                        if !crate::leash::still_narrowed(l, &rule, now, &crate::leash::history(state, &line_id)) {
+                            state.store.kv_delete(REVOKED_NS, &line_id)?;
+                            return Err(MiniError::new(ErrorCode::Conflict, "This line changed after it was struck, so the struck yes cannot come back.")
+                                .with_detail(json!({ "reason": "changed_since_struck" })));
+                        }
+                    }
+                    let level = stone["line"]["leash"]["level"].as_u64().map_or(if rule.decision == RuleDecision::Allow { 3 } else { 2 }, |l| l as u8);
+                    crate::leash::restore_widening(state, &rule, level, live.is_none(), now)?;
+                } else if live.is_none() {
                     state.store.rule_insert(&rule)?;
                 }
                 state.store.kv_delete(REVOKED_NS, &line_id)?;
-                line_from_rule(state, &rule, now)
+                let mut line = line_from_rule(state, &rule, now);
+                line.leash = crate::leash::meta_for(state, &rule, &line, now);
+                line
             } else {
                 let grant: Grant = serde_json::from_value(stone["grant"].clone()).map_err(|_| MiniError::internal("The struck line is unreadable."))?;
                 if grant.expires_at.is_some_and(|e| e <= now) {
@@ -831,7 +1164,7 @@ pub fn create_line(state: &HostState, b: &NewLine) -> MiniResult<TrustLine> {
         created_from: Some(RuleOrigin { request_id: None, via: Some("settings".into()) }),
         kind: Some(p.kind),
         risk: Some(p.risk),
-        constraints: p.amount_max.clone().map(|a| RuleConstraints { amount_max: Some(a) }),
+        constraints: p.amount_max.clone().map(|a| RuleConstraints { amount_max: Some(a), agent: None }),
     };
     state.store.rule_insert(&rule)?;
     let line = line_from_rule(state, &rule, now);
@@ -848,6 +1181,271 @@ pub fn create_line(state: &HostState, b: &NewLine) -> MiniResult<TrustLine> {
     );
     changed(state, &line.id, true);
     Ok(line)
+}
+
+// ---------------------------------------------------------------- renew, keep and export (Part 6)
+
+/// The body of `POST /api/v1/trust/{lineId}/renew` and `/renew/preview`. `confirm` is ignored by the preview.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenewBody {
+    #[serde(default)]
+    pub expires_in_ms: Option<i64>,
+    #[serde(default)]
+    pub confirm: Option<String>,
+}
+
+/// Where the line being renewed is now.
+enum RenewFrom {
+    /// A rule that still applies: its end is set in place.
+    Live,
+    /// A rule that reached its end (kv `core:trust-ended`), or one whose end passed while it was struck
+    /// (kv `core:trust-revoked`): put back with its id and a new end.
+    Stone(&'static str),
+}
+
+/// A renewal, checked: the rule as it will be, its new end and, for a line only the ledger may make, the sentence the
+/// person types back.
+struct PlannedRenew {
+    rule: Rule,
+    from: RenewFrom,
+    expires_in_ms: i64,
+    needs_confirm: bool,
+    sentence: String,
+    risk: Risk,
+    kind: ActionKind,
+}
+
+fn renew_refusal(code: ErrorCode, message: &str, reason: &str) -> MiniError {
+    MiniError::new(code, message).with_detail(json!({ "reason": reason }))
+}
+
+/// The risk a renewal goes by: a run line made in Settings covers any command, so it is high unless the line was made from
+/// a request whose command Mini saw (as the earned leash reads it).
+fn renew_risk(rule: &Rule, line: &TrustLine) -> Risk {
+    let from_request = rule.created_from.as_ref().is_some_and(|o| o.request_id.is_some());
+    if line.kind == ActionKind::Run && !from_request && rule.risk.is_none() {
+        Risk::High
+    } else {
+        trust_model::risk_for_kind(line.kind, line.risk)
+    }
+}
+
+fn plan_renew(state: &HostState, line_id: &str, b: &RenewBody, now: i64) -> MiniResult<PlannedRenew> {
+    let (store, id) = parse_line_id(line_id)?;
+    if store != "rule" {
+        return Err(renew_refusal(ErrorCode::InvalidInput, "Only a lasting yes you gave can be renewed here.", "not_renewable"));
+    }
+    let line_id = format!("rule:{id}");
+    let (rule, from) = match state.store.rule_get(id)? {
+        Some(rule) => (rule, RenewFrom::Live),
+        None => {
+            let revoked = state.store.kv_get(REVOKED_NS, &line_id)?.filter(|v| v["until"].as_i64().is_some_and(|u| now < u));
+            let ended = state.store.kv_get(ENDED_NS, &line_id)?.filter(|v| v["until"].as_i64().is_some_and(|u| now < u));
+            match (revoked, ended) {
+                (Some(v), _) => {
+                    let rule: Rule = serde_json::from_value(v["rule"].clone()).map_err(|_| MiniError::internal("The struck line is unreadable."))?;
+                    if v["kept"] == true {
+                        return Err(renew_refusal(ErrorCode::Conflict, "A widening is renewed only by a new proposal you accept.", "renew_by_proposal"));
+                    }
+                    if rule.expires_at.is_none_or(|e| e > now) {
+                        return Err(renew_refusal(ErrorCode::Conflict, "This line is struck. Restore it instead.", "use_restore"));
+                    }
+                    (rule, RenewFrom::Stone(REVOKED_NS))
+                }
+                (None, Some(v)) => {
+                    let rule: Rule = serde_json::from_value(v["rule"].clone()).map_err(|_| MiniError::not_found("No such line."))?;
+                    (rule, RenewFrom::Stone(ENDED_NS))
+                }
+                (None, None) => return Err(MiniError::not_found("No such line.")),
+            }
+        }
+    };
+    if rule.source != "local" {
+        return Err(MiniError::forbidden("This line comes from your organization and cannot be renewed here."));
+    }
+    if rule.decision != RuleDecision::Allow || !matches!(rule.actor_kind.as_str(), "agent" | "external") {
+        return Err(renew_refusal(ErrorCode::InvalidInput, "Only a yes for the agent or for external agents can be renewed.", "not_renewable"));
+    }
+    // An allow line the earned leash widened (level 3) renews only by a new proposal the person accepts (spec 6.12).
+    if matches!(from, RenewFrom::Live) && crate::leash::widened(&crate::leash::history(state, &line_id)).is_some() {
+        return Err(renew_refusal(ErrorCode::Conflict, "A widening is renewed only by a new proposal you accept.", "renew_by_proposal"));
+    }
+    let line = line_from_rule(state, &rule, now);
+    let kind = line.kind;
+    let risk = renew_risk(&rule, &line);
+    let amount_max = rule.constraints.as_ref().and_then(|c| c.amount_max.clone());
+    let needs_confirm = exact_kind(kind) || risk == Risk::High || amount_max.is_some();
+    // The same ends as a lasting yes: from a card at low and medium risk; from the ledger (with the typed sentence) for the
+    // kinds and risks only the ledger may make.
+    let (default_ms, max_ms) = if needs_confirm {
+        ledger_expiry(risk)
+    } else {
+        trust_model::expiry_for(risk).ok_or_else(|| renew_refusal(ErrorCode::InvalidInput, "This line cannot be renewed here.", "not_renewable"))?
+    };
+    let expires_in_ms = match b.expires_in_ms {
+        None => default_ms,
+        Some(ms) if ms > 0 => ms.min(max_ms),
+        Some(_) => return Err(line_refusal("The end must be a time in the future.", "bad_expiry")),
+    };
+    let sentence = line_sentence(&rule.actor_kind, kind, &rule.action_pattern, &rule.r#where, amount_max.as_ref(), Some(expires_in_ms));
+    Ok(PlannedRenew { rule, from, expires_in_ms, needs_confirm, sentence, risk, kind })
+}
+
+/// `POST /api/v1/trust/{lineId}/renew/preview`: the new end, and for a line only the ledger may make, the sentence to type.
+pub fn preview_renew(state: &HostState, line_id: &str, b: &RenewBody) -> MiniResult<Value> {
+    let now = now_ms();
+    let p = plan_renew(state, line_id, b, now)?;
+    Ok(json!({ "sentence": p.sentence, "needsConfirm": p.needs_confirm, "expiresAt": now + p.expires_in_ms, "risk": p.risk, "kind": p.kind }))
+}
+
+/// `POST /api/v1/trust/{lineId}/renew`: the same line, its id, its limits and its use count kept, with a new end. A line that
+/// still applies has its end set in place; one that ended (within 30 days) or ended while it was struck comes back. The end
+/// is clamped as a lasting yes's is; a send, pay, delete, share or install line, a high-risk line and a capped pay line need
+/// the sentence typed back (`confirm`, as for `POST /trust/lines`). A widened line is refused (`renew_by_proposal`). Logs
+/// `trust.renewed`. Returns `{ line }`.
+pub fn renew(state: &HostState, line_id: &str, b: &RenewBody) -> MiniResult<TrustLine> {
+    let now = now_ms();
+    let p = plan_renew(state, line_id, b, now)?;
+    if p.needs_confirm && b.confirm.as_deref().map(str::trim) != Some(p.sentence.as_str()) {
+        return Err(MiniError::invalid("Type the sentence exactly as it is shown.").with_detail(json!({ "reason": "confirm_mismatch", "sentence": p.sentence })));
+    }
+    let was = p.rule.expires_at;
+    let mut rule = p.rule.clone();
+    rule.expires_at = Some(now + p.expires_in_ms);
+    let id = format!("rule:{}", rule.id);
+    match p.from {
+        RenewFrom::Live => {
+            if !state.store.rule_update(&rule)? {
+                return Err(MiniError::not_found("No such line."));
+            }
+        }
+        RenewFrom::Stone(ns) => {
+            if state.store.rule_get(&rule.id)?.is_some() {
+                return Err(MiniError::new(ErrorCode::Conflict, "That line just changed. Try again."));
+            }
+            state.store.rule_insert(&rule)?;
+            state.store.kv_delete(ns, &id)?;
+        }
+    }
+    let mut line = line_from_rule(state, &rule, now);
+    line.leash = crate::leash::meta_for(state, &rule, &line, now);
+    state.log(
+        &Actor::User,
+        None,
+        "trust.renewed",
+        Some(&rule.action_pattern),
+        format!("Renewed: {}", p.sentence),
+        "ok",
+        json!({ "line": id, "expiresAt": rule.expires_at, "was": was, "via": "settings", "kind": p.kind, "risk": p.risk }),
+        None,
+        None,
+    );
+    changed(state, &id, true);
+    Ok(line)
+}
+
+/// The body of `POST /api/v1/trust/keep`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepBody {
+    #[serde(default)]
+    pub ids: Vec<String>,
+    /// Days the kept lines last: 1 to 30, 30 when absent.
+    #[serde(default)]
+    pub days: Option<i64>,
+}
+
+/// The most lines one keep takes.
+pub const KEEP_MAX: usize = 500;
+/// How long a kept line lasts at most (spec 6.11 "Keep 30 days").
+pub const KEEP_DAYS: i64 = 30;
+
+/// `POST /api/v1/trust/keep` (spec 6.11 "Never (legacy)", step 13): give yeses that have no end one, in place, so each keeps
+/// its id, its limits (`constraints`, such as one agent or a pay cap), its scope and its use count. Only for the person's
+/// own allow lines with no end; giving one an end only tightens, so no sentence is typed back. Returns
+/// `{ kept: TrustLine[], skipped: { id, reason }[] }`. Logs `trust.kept` for each.
+pub fn keep(state: &HostState, b: &KeepBody) -> MiniResult<Value> {
+    if b.ids.is_empty() || b.ids.len() > KEEP_MAX {
+        return Err(line_refusal(&format!("Name between 1 and {KEEP_MAX} lines."), "bad_ids"));
+    }
+    let days = b.days.unwrap_or(KEEP_DAYS);
+    if !(1..=KEEP_DAYS).contains(&days) {
+        return Err(line_refusal(&format!("Keep a line for 1 to {KEEP_DAYS} days."), "bad_days"));
+    }
+    let now = now_ms();
+    let mut kept = Vec::new();
+    let mut skipped = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for line_id in &b.ids {
+        if seen.contains(&line_id.as_str()) {
+            continue;
+        }
+        seen.push(line_id);
+        let rule = match line_id.strip_prefix("rule:").filter(|id| !id.is_empty()).map(|id| state.store.rule_get(id)).transpose()? {
+            Some(Some(rule)) => rule,
+            _ => {
+                skipped.push(json!({ "id": line_id, "reason": "not_found" }));
+                continue;
+            }
+        };
+        let reason = if rule.source != "local" {
+            Some("org_line")
+        } else if rule.decision != RuleDecision::Allow {
+            Some("not_a_yes")
+        } else if rule.expires_at.is_some() {
+            Some("has_end")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            skipped.push(json!({ "id": line_id, "reason": reason }));
+            continue;
+        }
+        let line = line_from_rule(state, &rule, now);
+        let longest = ledger_expiry(renew_risk(&rule, &line)).1;
+        let mut out = rule.clone();
+        out.expires_at = Some(now + (days * DAY_MS).min(longest));
+        if !state.store.rule_update(&out)? {
+            skipped.push(json!({ "id": line_id, "reason": "not_found" }));
+            continue;
+        }
+        state.log(
+            &Actor::User,
+            None,
+            "trust.kept",
+            Some(&out.action_pattern),
+            format!("Kept for {days} days: {}", out.action_pattern),
+            "ok",
+            json!({ "line": line_id, "expiresAt": out.expires_at, "legacy": line.legacy.unwrap_or(false), "via": "settings" }),
+            None,
+            None,
+        );
+        let mut now_line = line_from_rule(state, &out, now);
+        now_line.leash = crate::leash::meta_for(state, &out, &now_line, now);
+        changed(state, line_id, true);
+        kept.push(now_line);
+    }
+    Ok(json!({ "kept": kept, "skipped": skipped }))
+}
+
+/// The format name of `GET /api/v1/trust/export`.
+pub const EXPORT_FORMAT: &str = "mini-trust.v1";
+
+/// `GET /api/v1/trust/export` (spec 6.10): every line, blocks and ended lines included, as `mini-trust.v1` JSON:
+/// `{ format, exportedAt, device, lines }`. Request ids are left out (`createdFrom` keeps only `via`); lines never carry
+/// inputs or previews.
+pub fn export(state: &HostState) -> MiniResult<Value> {
+    let mut lines = lines_with(state, Include { blocks: true, ended: true })?;
+    for l in &mut lines {
+        if let Some(o) = &mut l.created_from {
+            o.request_id = None;
+        }
+        if let Some(m) = &mut l.leash {
+            m.proposal = None;
+        }
+    }
+    Ok(json!({ "format": EXPORT_FORMAT, "exportedAt": now_ms(), "device": { "name": crate::portal::hostname(), "os": std::env::consts::OS }, "lines": lines }))
 }
 
 #[cfg(test)]
@@ -1015,6 +1613,74 @@ mod tests {
     }
 
     #[test]
+    fn keep_gives_a_legacy_line_an_end_in_place_and_keeps_its_limits() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let mut r = rule("r_old", RuleDecision::Allow, "local", None, None);
+        r.actor_kind = "external".into();
+        r.constraints = Some(RuleConstraints { amount_max: None, agent: Some("ag_1".into()) });
+        st.store.rule_insert(&r).unwrap();
+        note_use(st, "rule:r_old", "notes.edit.v1");
+        note_use(st, "rule:r_old", "notes.edit.v1");
+        assert_eq!(lines(st, false).unwrap()[0].legacy, Some(true));
+        let out = keep(st, &KeepBody { ids: vec!["rule:r_old".into()], days: None }).unwrap();
+        let kept = st.store.rule_get("r_old").unwrap().expect("the same rule, kept in place");
+        assert_eq!(kept.constraints.as_ref().and_then(|c| c.agent.as_deref()), Some("ag_1"), "its limits are kept");
+        let end = kept.expires_at.unwrap() - now_ms();
+        assert!((29 * DAY_MS..=30 * DAY_MS).contains(&end), "{end}");
+        assert_eq!(out["kept"][0]["id"], "rule:r_old");
+        assert_eq!(out["kept"][0]["uses"], 2, "{out}");
+        assert!(out["kept"][0].get("legacy").is_none(), "no longer legacy: {out}");
+        let acts = st.store.activity_query(&mini_store::ActivityQuery { limit: 50, ..Default::default() }).unwrap();
+        assert_eq!(acts.iter().filter(|a| a.kind == "trust.kept").count(), 1);
+    }
+
+    fn widened_ask(st: &HostState, id: &str, ends_in: i64) -> Rule {
+        let now = now_ms();
+        let r = rule(id, RuleDecision::Ask, "local", Some(now + ends_in), None);
+        st.store.rule_insert(&r).unwrap();
+        let row = mini_store::LeashRow { line_id: format!("rule:{id}"), at: now - 1_000, event: "widened".into(), run_id: None, because: None, detail: json!({ "level": 2 }) };
+        st.store.leash_append(&[row]).unwrap();
+        assert_eq!(crate::leash::ask_level(st, &r), 2);
+        r
+    }
+
+    #[test]
+    fn a_struck_widening_keeps_asking_and_comes_back_only_within_its_end_and_while_unchanged() {
+        let (_d, h) = host();
+        let st = &h.state;
+        widened_ask(st, "r_w", 10 * DAY_MS);
+        let line = revoke(st, "rule:r_w").unwrap();
+        assert_eq!(line.status, "revoked");
+        let kept = st.store.rule_get("r_w").unwrap().expect("a struck widening keeps its ask rule");
+        assert_eq!((kept.decision, kept.expires_at), (RuleDecision::Ask, None));
+        assert_eq!(crate::leash::ask_level(st, &kept), 1, "it asks every time again");
+        // the person turned it into a block meanwhile: the struck yes does not come back over it
+        let mut blocked = kept.clone();
+        blocked.decision = RuleDecision::Deny;
+        st.store.rule_update(&blocked).unwrap();
+        let err = restore(st, "rule:r_w").unwrap_err();
+        assert_eq!(err.detail.unwrap()["reason"], "changed_since_struck");
+        assert_eq!(st.store.rule_get("r_w").unwrap().unwrap().decision, RuleDecision::Deny);
+
+        // its end passes while it is struck: it cannot come back, and the line still asks
+        widened_ask(st, "r_e", 50);
+        revoke(st, "rule:r_e").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        let err = restore(st, "rule:r_e").unwrap_err();
+        assert_eq!(err.detail.unwrap()["reason"], "expired_while_struck");
+        let r = st.store.rule_get("r_e").unwrap().unwrap();
+        assert_eq!((r.decision, r.expires_at), (RuleDecision::Ask, None));
+
+        // a plain ask line struck: kept as it is, nothing to restore
+        st.store.rule_insert(&rule("r_ask", RuleDecision::Ask, "local", None, None)).unwrap();
+        let line = revoke(st, "rule:r_ask").unwrap();
+        assert_eq!(line.status, "active");
+        assert!(st.store.rule_get("r_ask").unwrap().is_some());
+        assert_eq!(restore(st, "rule:r_ask").unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
     fn a_harness_ask_keeps_every_choice_it_had() {
         let (_d, h) = host();
         let st = &h.state;
@@ -1036,5 +1702,93 @@ mod tests {
             assert_eq!(d.status, RequestStatus::Allowed, "{decision:?}");
         }
         assert!(st.store.rule_list().unwrap().is_empty(), "and stores no rule");
+    }
+
+    // ---- Agent IDs (Labs): the IDs issued for a line's agent and `wag` server, read-only
+
+    fn issued(agent: &str, server: &str, at: i64) -> Value {
+        json!({ "at": at, "jti": "j", "sub": format!("wimse://ids.example.com/agent/{agent}"), "agentId": agent, "nickname": "Mini Agent",
+                "server": server, "audience": "https://auth.example", "scope": "tickets:write", "workspace": "local:ws_work", "expiresAt": at + 45_000 })
+    }
+
+    #[test]
+    fn a_line_on_a_wag_server_sums_up_the_ids_issued_for_its_agent() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let now = now_ms();
+        let mut r = rule("r_mcp", RuleDecision::Allow, "local", Some(now + 10 * DAY_MS), None);
+        r.action_pattern = "mcp.tickets.*".into();
+        let line = line_from_rule(st, &r, now);
+        let recent = vec![
+            issued("dev.test.agent", "tickets", now - 60_000),
+            issued("external.ag_1", "tickets", now - 120_000),
+            issued("dev.test.agent", "files", now - 180_000),
+            issued("dev.test.agent", "tickets", now - 2 * DAY_MS),
+            issued("mini", "tickets", now - 1_000),
+        ];
+        let wag = vec!["tickets".to_string()];
+        let sum = agent_ids_of(&line, &wag, &recent, now).unwrap();
+        assert_eq!((sum.server.as_str(), sum.count_24h, sum.last_issued_at), ("tickets", 1, Some(now - 60_000)), "the agent's, on this server");
+        assert_eq!(sum.recent.iter().map(|i| i.at).collect::<Vec<_>>(), [now - 60_000, now - 2 * DAY_MS]);
+        assert_eq!(sum.recent[0].agent, "agent/dev.test.agent");
+        assert_eq!((sum.recent[0].scope.as_deref(), sum.recent[0].workspace.as_deref()), (Some("tickets:write"), Some("local:ws_work")));
+        let v = serde_json::to_value(&sum).unwrap();
+        assert_eq!(v["count24h"], 1);
+        assert!(v.to_string().find("\"jti\"").is_none() && !v.to_string().contains("expiresAt"), "never the grant or its id: {v}");
+        // A task yes names its agent: only that agent's IDs.
+        let mut one = line.clone();
+        one.who = LineWho { kind: "external".into(), name: "Claude Code".into(), id: Some("ag_1".into()), harness: None };
+        assert_eq!(agent_ids_of(&one, &wag, &recent, now).unwrap().count_24h, 1);
+        // A line on a server without wag, on another app, or on every server: no summary.
+        assert!(agent_ids_of(&line, &[], &recent, now).is_none());
+        let mut notes = line.clone();
+        notes.action = "notes.edit.v1".into();
+        assert!(agent_ids_of(&notes, &wag, &recent, now).is_none());
+        // A line on every server sums up the wag servers it covers; with none of them wag, no summary.
+        let mut all = line.clone();
+        all.action = "mcp.*".into();
+        assert!(agent_ids_of(&all, &[], &recent, now).is_none());
+        let both = vec!["tickets".to_string(), "files".to_string()];
+        let every = agent_ids_of(&all, &both, &recent, now).unwrap();
+        assert_eq!((every.server.as_str(), every.servers.clone(), every.count_24h), ("tickets and files", both.clone(), 2));
+        assert_eq!(every.recent.iter().map(|i| (i.server.as_deref(), i.at)).collect::<Vec<_>>(), [(Some("tickets"), now - 60_000), (Some("files"), now - 180_000), (Some("tickets"), now - 2 * DAY_MS)]);
+        // A pattern over server names covers only the servers it matches.
+        all.action = "mcp.t*.read".into();
+        let t = agent_ids_of(&all, &both, &recent, now).unwrap();
+        assert_eq!((t.server.as_str(), t.servers.clone(), t.count_24h), ("tickets", vec!["tickets".to_string()], 1));
+        all.action = "mcp.z*.*".into();
+        assert!(agent_ids_of(&all, &both, &recent, now).is_none());
+        // A one-server line names no server per ID.
+        assert!(sum.recent.iter().all(|i| i.server.is_none()) && sum.servers.is_empty());
+        // No IDs yet: the summary says none.
+        let none = agent_ids_of(&line, &wag, &[], now).unwrap();
+        assert_eq!((none.count_24h, none.last_issued_at, none.recent.len()), (0, None, 0));
+    }
+
+    #[test]
+    fn the_ledger_lists_agent_ids_only_with_the_lab_on_and_a_wag_server() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let now = now_ms();
+        let cfg = json!({ "mcpServers": {
+            "tickets": { "url": "https://mcp.example/mcp", "wag": { "tokenUrl": "https://auth.example/token", "audience": "https://auth.example" } },
+            "files": { "url": "https://files.example/mcp" },
+        } });
+        std::fs::write(st.mcp.path(), cfg.to_string()).unwrap();
+        for (id, action) in [("r_t", "mcp.tickets.create"), ("r_f", "mcp.files.read")] {
+            let mut r = rule(id, RuleDecision::Allow, "local", Some(now + 10 * DAY_MS), None);
+            r.action_pattern = action.into();
+            st.store.rule_insert(&r).unwrap();
+        }
+        let ids = |st: &HostState| lines(st, false).unwrap().into_iter().map(|l| (l.id, l.agent_ids)).collect::<Vec<_>>();
+        assert!(ids(st).iter().all(|(_, a)| a.is_none()), "Agent IDs off: no summary");
+        st.store.setting_set(crate::wag::LAB_SETTING, &json!(true)).unwrap();
+        let agent = agent();
+        crate::wag::mint(st, &crate::wag::GrantReq { issuer: "https://ids.example.com", audience: "https://auth.example", scope: None, actor: &agent, server: "tickets", workspace: None, org: None }).unwrap();
+        let listed = ids(st);
+        let t = listed.iter().find(|(id, _)| id == "rule:r_t").and_then(|(_, a)| a.clone()).unwrap();
+        assert_eq!((t.server.as_str(), t.count_24h, t.recent.len()), ("tickets", 1, 1));
+        assert!(t.last_issued_at.is_some_and(|at| at >= now));
+        assert!(listed.iter().find(|(id, _)| id == "rule:r_f").unwrap().1.is_none(), "not a wag server");
     }
 }

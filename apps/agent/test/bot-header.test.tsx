@@ -247,6 +247,26 @@ describe("Deleting from the chat list", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps Agent-created files when optional cleanup is unchecked immediately before confirmation", async () => {
+    const { c } = await setup();
+    const cv: ConversationSummary = { id: "conv_fixture", title: "Synthetic chat", updatedAt: 1 };
+    vi.spyOn(c, "deletePreview").mockResolvedValue({ learned: [], removable: [{ title: "Synthetic file", app: "fixture" }], kept: [] });
+    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
+    await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={() => {}} />, root));
+    await settle();
+    const checkbox = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const confirm = button("Delete chat");
+    if (!checkbox || !confirm) throw new Error("Expected a reviewed chat deletion");
+    const check = (checked: boolean) => {
+      checkbox.checked = checked;
+      checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    await act(() => check(true));
+    expect(checkbox.checked).toBe(true);
+    await act(() => { check(false); confirm.click(); });
+    expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, { forgetMemory: false, deleteFiles: false });
+  });
+
   it("waits for the cleanup preview and never selects optional cleanup after an unreadable preview", async () => {
     const { c } = await setup();
     const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };

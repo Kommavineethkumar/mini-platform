@@ -3,6 +3,8 @@ import type { AddedPermission, UpdateOfferWire, UpdatePolicy, UpdatePolicyValue,
 
 /** The tip on the update icon (hover and keyboard focus). The design writes the dash as a hyphen. */
 export const UPDATE_TIP = "Update available - click to update";
+/** The tip when the update asks for more access (What it can touch lab, LIB-09 "Needs review"): a click opens the review. */
+export const REVIEW_TIP = "Needs review: this update asks for more access. Click to see what it adds";
 
 /** What an update icon needs to know about one app. */
 export interface UpdateOffer {

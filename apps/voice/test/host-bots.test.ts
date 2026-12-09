@@ -82,3 +82,12 @@ it("leaves a bot out when its picture cannot be read or is not a picture", async
   const bots = ["a", "b", "c"].map((id) => ({ id, title: id, look: { seed: id, picture: true as const } }));
   expect(await host.platform.botPictures?.(bots)).toEqual({});
 });
+
+it("hands marked words to the Agent pane the shell named, through the same panel open (Talk and point)", () => {
+  const openView = vi.fn();
+  const host = createHost({ invoke: vi.fn(), ui: { openView } } as unknown as Mini, () => DEFAULTS);
+  host.platform.handOff({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", instance: "ag1", params: { prompt: "this [1]", send: true, source: "voice" } });
+  expect(openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", instance: "ag1", params: { prompt: "this [1]", send: true, source: "voice" } });
+  host.platform.handOff({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: "hi", send: true, source: "voice" } });
+  expect(openView.mock.lastCall?.[0]).not.toHaveProperty("instance");
+});

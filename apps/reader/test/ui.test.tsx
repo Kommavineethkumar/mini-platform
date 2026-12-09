@@ -92,7 +92,9 @@ describe("chrome", () => {
     await act(async () => { (host.querySelector("[aria-label='Larger text']") as HTMLButtonElement).click(); });
     const patch = onChange.mock.calls.at(-1)![0] as (p: typeof DEFAULT_PREFS) => unknown;
     expect(patch(DEFAULT_PREFS)).toEqual({ fontPx: 21 });
-    expect(host.querySelector("input[role=switch]")).toBeTruthy();
+    // HDR is the kit's switch, and the Auto swatch carries a light and a dark ink so its letters read on both halves.
+    expect(host.querySelector("button.mini-switch[role=switch][aria-label='HDR contrast']")).toBeTruthy();
+    expect(host.querySelector(".mode.auto .swatch .aa")).toBeTruthy();
   });
 
   it("the sidebar lists contents with the current chapter marked, and search results with their pages", async () => {

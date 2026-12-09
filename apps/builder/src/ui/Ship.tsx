@@ -6,6 +6,8 @@ import { canExport, validateDraft } from "../core/validate";
 import type { Draft, Issue } from "../core/types";
 import { base64, installPackage } from "../core/package";
 import { CopyButton } from "./CopyButton";
+import { FirstLookEditor } from "./FirstLook";
+import { badFolder as isBadFolder, cleanFolder, writeAppFolder } from "../core/exportFolder";
 
 /** Where the folder can be written. `ready`: host.fs works; the others say why a download is offered instead. */
 export type FsState = "probing" | "ready" | "denied" | "no-folder" | "standalone";
@@ -32,7 +34,8 @@ export function download(name: string, bytes: Uint8Array) {
 /** One-click export: write the app folder with host.fs, or hand over a .zip (and a copy of every file) when files are not available. */
 /** `issues` and the file list follow `settled` (App's copy of the draft that catches up after a burst of typing); writing, the
  *  download and the copy always use the draft as it is now, checked again when it has moved on since. */
-export function Ship({ draft, settled = draft, issues, fs, fsState }: { draft: Draft; settled?: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState }) {
+/** `set`: given only while Builder's Labs switch First look is on, and then the note editor shows above the export. */
+export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { draft: Draft; settled?: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState; set?: (d: Draft) => void }) {
   const files = useMemo(() => scaffoldFiles(settled), [settled]);
   const current = () => (settled === draft ? { files, ok: canExport(issues) } : { files: scaffoldFiles(draft), ok: canExport(validateDraft(draft)) });
   const slug = slugify(draft.name);
@@ -48,8 +51,8 @@ export function Ship({ draft, settled = draft, issues, fs, fsState }: { draft: D
   const ok = canExport(issues);
   const total = totalBytes(files);
   const writable = fsState === "ready" && !!fs;
-  const clean = folder.trim().replace(/^\/+|\/+$/g, "");
-  const badFolder = !clean || clean.split("/").some((s) => s === ".." || s === "." || !s);
+  const clean = cleanFolder(folder);
+  const badFolder = isBadFolder(clean);
 
   const write = async () => {
     if (!fs || badFolder) return;
@@ -57,12 +60,9 @@ export function Ship({ draft, settled = draft, issues, fs, fsState }: { draft: D
     if (!valid) return;
     setBusy(true); setError(null);
     try {
-      // The host answers a missing path with { exists: false } (it does not reject), so a resolved stat alone proves nothing.
-      const exists = await fs.stat(`${clean}/manifest.json`).then((st) => st?.exists !== false, () => false);
-      if (exists && !replace) { setReplace(true); setBusy(false); return; }
-      await fs.mkdir(clean, { recursive: true });
-      for (const [path, text] of Object.entries(out)) await fs.write(`${clean}/${path}`, text, { createDirs: true });
-      setDone({ n: Object.keys(out).length, folder: clean }); setReplace(false);
+      const r = await writeAppFolder(fs, clean, out, replace);
+      if (r.status === "exists") { setReplace(true); setBusy(false); return; }
+      setDone({ n: r.n, folder: r.folder }); setReplace(false);
     } catch (e) { setError((e as Error).message || "Could not write the files."); }
     setBusy(false);
   };
@@ -71,6 +71,8 @@ export function Ship({ draft, settled = draft, issues, fs, fsState }: { draft: D
 
   const why = !ok ? "Fix the errors above to export." : undefined;
   return (
+    <>
+    {set && <FirstLookEditor draft={draft} set={set} />}
     <section class="ship" aria-label="Export">
       <h3 class="cap-t">Install and export</h3>
       {draft.visual && <div class="row-gap"><button class="btn primary" disabled={!ok||busy||fsState==="standalone"} onClick={()=>{try{parent.postMessage({type:"mini.builder.install",name:draft.name,base64:base64(installPackage(draft))},"*");}catch(e){setError(String(e));}}}>Install / Update in Mini</button><button class="btn" disabled={!ok} onClick={()=>{try{download(`${slug}.minipkg`,installPackage(draft));}catch(e){setError(String(e));}}}>Export installable package</button></div>}
@@ -110,5 +112,6 @@ export function Ship({ draft, settled = draft, issues, fs, fsState }: { draft: D
         <progress max={LIMITS.totalBytes} value={total} aria-label="Size of the export against the budget" />
       </div>
     </section>
+    </>
   );
 }

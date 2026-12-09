@@ -6,7 +6,12 @@ import { labPoint } from "../../state/labs";
 import { phase as layoutEditPhase } from "../../state/layoutEdit";
 import { appById, isRuntimeWindow, layout, openCore } from "../../state/store";
 import { partFor, type Part, type PartSetting } from "./partRegistry";
+import { announce } from "../../state/announce";
+import { captureControl, controlFor, optionLabel } from "./pointControls";
 import { boxOf, labelOf, parentRegion, regionIdOf, regionOf, shellRegions } from "./shellRegions";
+import { handleCentrally } from "../bridge";
+import { endFrameProbe, heldFramePart, holdFramePart, releaseFramePart, takeFrameList, takeFramePart } from "./pointFrame";
+import type { AppSettingsSection } from "@mini/types/pointParts";
 
 export type PointPhase = "off" | "pointing" | "open";
 
@@ -15,32 +20,111 @@ export const pointPhase = signal<PointPhase>("off");
 /** The part outlined now (hovered or reached with the keyboard), and the one whose settings are open. */
 export const pointTarget = signal<HTMLElement | null>(null);
 
+/**
+ * How pointing started: from the palette (the person picks a part, and closing a panel goes back to pointing), or by a gesture over
+ * one part (⌘, while hovering it, or a two-finger long press: pointGesture.ts), which opens that part's panel straight away and leaves
+ * pointing altogether when the panel closes, with focus back where it was.
+ */
+export type PointVia = "palette" | "gesture";
+export const pointVia = signal<PointVia>("palette");
+/** Where focus was when a gesture opened a panel (an app frame's iframe included), so closing it puts the keyboard back. */
+let backTo: HTMLElement | null = null;
+
 /** Whether pointing can start now: the lab is on, this is the main window and the layout editor is not up. */
 export const canPoint = (): boolean => labPoint.value && !isRuntimeWindow && layoutEditPhase.value === "off";
 
 /** Start pointing. False (and nothing changes) when it cannot start. */
-export function startPointing(): boolean {
+export function startPointing(via: PointVia = "palette"): boolean {
   if (!canPoint()) return false;
   pointTarget.value = null;
+  pointVia.value = via;
+  const a = typeof document !== "undefined" ? document.activeElement : null;
+  backTo = via === "gesture" && a instanceof HTMLElement && a !== document.body ? a : null;
   pointPhase.value = "pointing";
   return true;
 }
 
 export function stopPointing(): void {
+  endFrameProbe();
   pointPhase.value = "off";
   pointTarget.value = null;
+  pointUndo.value = [];
+  pointVia.value = "palette";
+  backTo = null;
+}
+
+/** Open one part's panel at once, as a gesture over it does. False (nothing changes) when pointing cannot start. */
+export function openPartByGesture(el: HTMLElement): boolean {
+  if (pointPhase.peek() !== "off" || !startPointing("gesture")) return false;
+  openPart(el);
+  return true;
 }
 
 /** Show a part's settings. */
 export function openPart(el: HTMLElement): void {
   if (pointPhase.peek() === "off") return;
+  holdFramePart(el);
   pointTarget.value = el;
   pointPhase.value = "open";
+  pointUndo.value = [];
 }
 
-/** Close the popover and go on pointing, the part still outlined. */
+/**
+ * Close the panel and go on pointing, the part still outlined. What was changed stays changed. A panel a gesture opened leaves pointing
+ * instead (the person never asked for the mode) and gives focus back to where it was.
+ */
 export function closePart(): void {
+  if (pointPhase.peek() === "open" && pointVia.peek() === "gesture") {
+    const back = backTo;
+    stopPointing();
+    if (back?.isConnected) back.focus({ preventScroll: true });
+    return;
+  }
   if (pointPhase.peek() === "open") pointPhase.value = "pointing";
+  releaseFramePart();
+  pointUndo.value = [];
+}
+
+/** One change made in the open panel: what Undo puts back. */
+export interface PointChange {
+  /** `section/row`. */
+  key: string;
+  /** The row's title, for Undo's name and what is said. */
+  title: string;
+  /** The value before, in the control's words. */
+  was: string;
+  restore: () => void;
+}
+
+/** The open panel's changes, oldest first. Cleared when the panel closes or another part opens. */
+export const pointUndo = signal<PointChange[]>([]);
+
+/**
+ * Change one of the open part's rows in place, through its own setter. Repeated changes to the same row (arrowing along a
+ * segmented control) are one step for Undo, back to the value before the first.
+ */
+export function changePartSetting(s: PartSetting, v: string): void {
+  if (pointPhase.peek() !== "open") return;
+  const c = controlFor(s);
+  if (!c) return;
+  const cur = c.get();
+  if (v === cur || !c.options().some((o) => o.value === v)) return;
+  const key = `${s.section}/${s.row}`;
+  const stack = pointUndo.peek();
+  if (stack.at(-1)?.key !== key) pointUndo.value = [...stack, { key, title: s.title, was: optionLabel(c, cur), restore: captureControl(c) }];
+  c.set(v);
+  announce(`${s.title}: ${optionLabel(c, v)}.`, { key: "point" });
+}
+
+/** Undo the open panel's last change. False when there is nothing to undo. */
+export function undoPointChange(): boolean {
+  const stack = pointUndo.peek();
+  const last = stack.at(-1);
+  if (!last) return false;
+  pointUndo.value = stack.slice(0, -1);
+  last.restore();
+  announce(`Undid ${last.title}. Back to ${last.was}.`, { key: "point" });
+  return true;
 }
 
 /** The registered region for `el`: itself when the registry names it, else its nearest parent region that it names. */
@@ -102,6 +186,23 @@ export function openSetting(s: Pick<PartSetting, "section" | "row">): void {
   openCore("settings", s.section, { section: s.section, row: s.row });
   void import("../../pages/settings/SettingsUi").then((m) => { m.focusSettingSoon(s.row); }).catch(() => { /* the page lights it itself */ });
 }
+
+/**
+ * Open an app's own settings (Library › the app) at the section a part inside its frame maps to, and light the row when it names
+ * one. Only on the person's press: it opens a page and changes nothing.
+ */
+export function openAppSettings(appId: string, section: AppSettingsSection, row?: string): void {
+  stopPointing();
+  openCore("library", `app/${appId}`, { appId, section, ...(row ? { row } : {}), at: Date.now() });
+}
+
+/** The open panel's app part, when it is a part inside an app frame. */
+export const openFramePart = () => (pointPhase.peek() === "open" ? heldFramePart.peek() : null);
+
+// An app frame's answer to `point.at` (pointFrame.ts): read only while pointing with no panel open.
+handleCentrally("point.part", (ctx, msg) => takeFramePart(ctx, msg, pointPhase.peek() === "pointing"));
+// A frame's list of all its named parts (`point.list`), for Tab and the arrow keys: kept while pointing is on (a list swaps no panel).
+handleCentrally("point.parts", (ctx, msg) => takeFrameList(ctx, msg, pointPhase.peek() !== "off"));
 
 /** Open a Settings section with no row lit. */
 export function openSection(section: string): void {

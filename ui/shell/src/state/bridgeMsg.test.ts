@@ -10,6 +10,8 @@ describe("bridge message validation", () => {
   it("accepts a forwarded shell shortcut only by its reserved name", () => {
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+K" })).toEqual({ type: "shell.key", combo: "Mod+K" });
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+W" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.hyper", code: "KeyS" })).toEqual({ type: "shell.hyper", code: "KeyS" });
+    expect(ok({ mini: 1, type: "shell.hyper", code: "<b>" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.key" })).toBeNull();
   });
   it("accepts only the frame we created", () => {
@@ -64,6 +66,8 @@ describe("bridge message validation", () => {
   });
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });
+    expect(ok({ mini: 1, type: "toast", text: "Couldn't copy", tone: "error" })).toEqual({ type: "toast", text: "Couldn't copy", tone: "error" });
+    expect(ok({ mini: 1, type: "toast", text: "Saved", tone: "loud" })).toEqual({ type: "toast", text: "Saved" });
     expect(ok({ mini: 1, type: "toast", text: "" })).toBeNull();
     expect(ok({ mini: 1, type: "toast", text: "x", action: 1 })).toBeNull();
   });
@@ -116,6 +120,7 @@ describe("island and link messages (one dispatcher for the shell, PL-22)", () =>
     expect(ok({ mini: 1, type: "suggestion.act", op: "add" })).toBeNull();
     expect(ok({ mini: 1, type: "suggestions.watch", visible: true })).toEqual({ type: "suggestions.watch", visible: true });
     expect(ok({ mini: 1, type: "suggestions.watch", visible: "yes" })).toBeNull();
+    expect(ok({ mini: 1, type: "dashwrite.clear", extra: "ignored" })).toEqual({ type: "dashwrite.clear" });
     expect(ok({ mini: 1, type: "suggestions", cards: [] })).toBeNull(); // shell → app only
     // the Dashboard catalog's "Add to sidebar" and "Get app"
     expect(ok({ mini: 1, type: "widget.place", target: "sidebar", app: "dev.mini.notes", widget: "recent", size: "s" })).toEqual({ type: "widget.place", target: "sidebar", app: "dev.mini.notes", widget: "recent", size: "s" });
@@ -213,6 +218,20 @@ it("preserves validated pane/window routing", () => {
   for (const instance of ["", "  ", "x".repeat(129), "x\ny", "x\u007fy", 3]) expect(ok({ ...base, instance })).toBeNull();
   expect(ok({ ...base, newInstance: "true" })).toBeNull();
   expect(ok({ ...base, popout: 1 })).toBeNull();
+});
+
+describe("app.error", () => {
+  const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
+  it("takes a kind, a blank flag and a short plain message", () => {
+    expect(m("app.error", { kind: "error", blank: false, message: "x is undefined" })).toEqual({ type: "app.error", kind: "error", blank: false, message: "x is undefined" });
+    expect(m("app.error", { kind: "rejection", blank: true, message: "  a\n\n b " })).toEqual({ type: "app.error", kind: "rejection", blank: true, message: "a b" });
+  });
+  it("cuts a long message and accepts a missing one, but refuses an unknown kind or a non-boolean blank", () => {
+    expect((m("app.error", { kind: "error", blank: false, message: "y".repeat(500) }) as { message: string }).message).toHaveLength(160);
+    expect(m("app.error", { kind: "error", blank: false })).toEqual({ type: "app.error", kind: "error", blank: false, message: "" });
+    expect(m("app.error", { kind: "crash", blank: false, message: "" })).toBeNull();
+    expect(m("app.error", { kind: "error", blank: "yes", message: "" })).toBeNull();
+  });
 });
 
 describe("collab and announce messages", () => {

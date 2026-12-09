@@ -2,8 +2,9 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
+import { toPortalError } from "../host";
 import { bare, fmtDate } from "../util";
 import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
@@ -34,7 +35,7 @@ function ScopedMyRequests() {
   const accessWaiting = (asked.data?.access?.mine ?? []).filter((r) => r.status === "pending").length;
   const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length + accessWaiting;
   const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
-    ...fromAccess(d.access?.mine ?? [], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
+    ...fromAccess([...(d.access?.mine ?? []), ...(d.access?.recentWithdrawals ?? [])], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
     ...fromListings(subs.data ?? [], (l) => l.name ?? nameOf(l.packageId)),
     ...fromDevices(d.devices),
   ]);
@@ -61,10 +62,9 @@ function ScopedMyRequests() {
               { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
               { key: "note", title: "Note from reviewer", render: (l) => <span class="muted">{l.note ?? ""}</span> },
               { key: "at", title: "Sent", width: 100, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
-              { key: "act", title: "", width: 90, align: "right", render: (l) => l.status === "pending" ? <Button size="sm" onClick={async () => {
-                if (!(await confirmDialog({ title: `Withdraw ${l.name ?? nameOf(l.packageId)}?`, body: "It leaves the review queue. You can submit it again later.", confirmLabel: "Withdraw" }))) return;
-                await run({ done: "Submission withdrawn" }, () => api.withdrawListing(l.id), subs.reload);
-              }}>Withdraw</Button> : null },
+              { key: "act", title: "", width: 90, align: "right", render: (l) => l.status === "pending" ? <SubmissionWithdraw
+                key={JSON.stringify([l.id, l.version, l.scopeKind, l.scopeId, l.name])} account={s.account} id={l.id}
+                name={l.name ?? nameOf(l.packageId)} onChanged={subs.reload} /> : null },
             ]} />
           </>); }}
         </Async>
@@ -85,6 +85,35 @@ function ScopedMyRequests() {
       )}
     </Page>
   );
+}
+
+async function finishListingWithdrawal(account: string, id: string, signal: AbortSignal, done: string, onChanged: () => Promise<void>) {
+  try {
+    await api.withdrawListing(id, account);
+    if (!signal.aborted) { toast(done, "ok"); await onChanged(); }
+  } catch (e) {
+    if (!signal.aborted) toast(toPortalError(e).message, "error");
+  }
+}
+
+function SubmissionWithdraw({ account, id, name, onChanged }: { account: string; id: string; name: string; onChanged: () => Promise<void> }) {
+  const review = useRef<AbortController>();
+  const [busy, setBusy] = useState(false);
+  useLayoutEffect(() => () => review.current?.abort(), []);
+  const withdraw = async () => {
+    if (review.current) return;
+    const scope = new AbortController();
+    review.current = scope;
+    setBusy(true);
+    try {
+      const ok = await confirmDialog({ title: `Withdraw ${name}?`, body: "It leaves the review queue. You can submit it again later.", confirmLabel: "Withdraw", signal: scope.signal });
+      if (ok && !scope.signal.aborted) await finishListingWithdrawal(account, id, scope.signal, "Submission withdrawn", onChanged);
+    } finally {
+      review.current = undefined;
+      if (!scope.signal.aborted) setBusy(false);
+    }
+  };
+  return <Button size="sm" disabled={busy} onClick={() => void withdraw()}>Withdraw</Button>;
 }
 
 /** Everything the person asked, newest first; choosing one shows what is known about it and what they can do. */
@@ -126,7 +155,7 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
       const ok = await confirmDialog({ title: `Withdraw ${r.title}?`, body: "It leaves the queue. You can ask again later.", confirmLabel: "Withdraw", signal: scope.signal });
       if (!ok || scope.signal.aborted) return;
       if (w.kind === "listing") {
-        await run({ done: "Request withdrawn" }, () => api.withdrawListing(w.id), () => { if (!scope.signal.aborted) return onChanged(); });
+        await finishListingWithdrawal(account, w.id, scope.signal, "Request withdrawn", onChanged);
         return;
       }
       setUncertain(WAITING_FOR_WITHDRAWAL);

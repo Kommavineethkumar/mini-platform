@@ -63,12 +63,41 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
 export function useBandFit(view: BandView | null, room: { left: number; right: number }, itemsTier?: BandView["tier"]): Fit | null {
   const placed = view ? placedFor(view) : null;
   if (!view || !placed) return null;
-  const input = { tier: view.tier, leftRoom: room.left, rightRoom: room.right, band: placed.band, tabChip: view.tabChip };
+  // The change chip sits beside the pill, so the pill gives it room.
+  const left = room.left - (changesOf(view.state) ? CHANGES_W : 0);
+  const input = { tier: view.tier, leftRoom: left, rightRoom: room.right, band: placed.band, tabChip: view.tabChip };
   const fit = fitBand(input);
   // `itemsTier`: the page items fit as at that tier (a frame whose field has the room keeps them at a narrow width); the rest stays.
   if (!itemsTier || itemsTier === view.tier) return fit;
   const { shown, overflow } = fitBand({ ...input, tier: itemsTier });
   return { ...fit, shown, overflow };
+}
+
+// ---------------------------------------------------------------- Look again's change chip
+
+/** Room the change chip takes beside the pill (icon, a count of up to four digits, padding, gap). */
+export const CHANGES_W = 58;
+
+/** What changed since the person last looked, when the band should show it: a web page, not loading, that the app says has changes. */
+export const changesOf = (s: BandView["state"]) => (s.web && !s.loading ? s.changes : undefined);
+
+/**
+ * The Browser's "changed since you looked" chip, drawn by the pill because the bar it sits in stepped aside for the band. The count
+ * shows; the app's whole sentence ("Changed since Tue: 2 paragraphs added, 1 removed") is its name and tooltip. A press sends the
+ * app's own id: the app opens (or closes) its diff panel, as its own chip does.
+ */
+function ChangesChip({ view }: { view: BandView }) {
+  const c = changesOf(view.state);
+  if (!c) return null;
+  return (
+    <span class="bb-it bb-changes">
+      <button type="button" class={`ib bb-btn chip${c.open ? " on" : ""}`} aria-label={c.label} title={c.label} aria-expanded={c.open ? "true" : "false"} data-testid="band-changes"
+        onClick={(e) => press(view, c.id, e.currentTarget as Element)}>
+        <Icon name="eye" size={12} />
+        <span class="num">{c.count}</span>
+      </button>
+    </span>
+  );
 }
 
 // ---------------------------------------------------------------- presses
@@ -100,7 +129,15 @@ export type BandVariant = "filled" | "bare";
  */
 export type BandPart = "all" | "nav" | "address";
 
-export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: Fit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
+/** A fit plus `reload`: false when the strip has no room for the reload button (a phone-width pane), so More lists it with Forward. */
+export type BandFit = Fit & { reload?: boolean };
+
+/** Which of the navigation buttons a fit takes out of the strip: they appear as items in More, exactly then. */
+export function navInMenu(fit: BandFit | null): ("forward" | "reload")[] {
+  return [...(fit && !fit.forward ? ["forward" as const] : []), ...(fit && fit.reload === false ? ["reload" as const] : [])];
+}
+
+export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
   const s = view.state;
   const [open, setOpen] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -125,7 +162,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
           <>
             <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
             {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
-            <IconButton icon={s.loading ? "x" : "refresh"} label={s.loading ? "Stop loading" : "Reload"} onClick={() => press(view, s.loading ? "stop" : "reload")} disabled={!s.web} />
+            {fit?.reload !== false && <ReloadButton view={view} />}
           </>
         )}
         {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
@@ -142,9 +179,29 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
             {!iconOnly && s.engine && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
           </button>
         </div>}
+        {part !== "nav" && <ChangesChip view={view} />}
       </div>
       {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
+  );
+}
+
+/**
+ * Reload, Stop while loading, or what the app says Reload is here (`state.reload`, the Browser's Look again): its name, a dot on the
+ * icon, and a press that sends the app's own id, exactly as the app's own button would. Option-click only reloads.
+ */
+function ReloadButton({ view }: { view: BandView }) {
+  const s = view.state;
+  if (s.loading) return <IconButton icon="x" label="Stop loading" onClick={() => press(view, "stop")} disabled={!s.web} />;
+  const r = s.web ? s.reload : undefined;
+  if (!r) return <IconButton icon="refresh" label="Reload" onClick={() => press(view, "reload")} disabled={!s.web} />;
+  // A button straight in the group (not wrapped), drawn as IconButton draws, so each frame's `.bb-left > button` rules still apply.
+  return (
+    <button type="button" class="ib bb-reload-as" aria-label={r.label} title={r.title ?? r.label} style={{ color: "var(--muted)" }} data-testid="band-reload-as"
+      onClick={(e) => press(view, e.altKey ? "reload" : r.id)}>
+      <Icon name="refresh" size={16} />
+      {r.dot && <span class="bb-dot reload" aria-hidden="true" />}
+    </button>
   );
 }
 
@@ -297,7 +354,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
 }
 
 /** `pane`: the view when it is alone on the stage, so its pane has no header and its own controls (pop out, view options) live in More. */
-export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fit | null; hidden: boolean; pane: ViewItem | null }) {
+export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: BandFit | null; hidden: boolean; pane: ViewItem | null }) {
   const s = view.state;
   const placed = placedFor(view);
   const more = useRef<HTMLButtonElement>(null);
@@ -307,7 +364,9 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fi
   if (!placed) return null;
   const shown = fit?.shown ?? placed.band;
   const overflow = [...(fit?.overflow ?? []), ...placed.menu];
-  const forwardInMenu = fit ? !fit.forward : false;
+  const hiddenNav = navInMenu(fit ?? null);
+  const forwardInMenu = hiddenNav.includes("forward");
+  const reloadInMenu = hiddenNav.includes("reload");
   const close = () => setAt(null);
   return (
     <>
@@ -322,10 +381,11 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fi
       {at && (
         <Popover x={at.x} y={at.y} width={260} label="More" onClose={close}>
           {forwardInMenu && <MenuItem icon="right" disabled={!s.web || !s.canForward} onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
+          {reloadInMenu && <MenuItem icon={s.loading ? "x" : "refresh"} disabled={!s.web} onClick={() => { close(); press(view, s.loading ? "stop" : "reload"); }}>{s.loading ? "Stop loading" : "Reload"}</MenuItem>}
           {overflow.map((it) => (
             <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text} disabled={it.disabled} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
           ))}
-          {(forwardInMenu || overflow.length > 0) && s.menu.length > 0 && <MenuSep />}
+          {(hiddenNav.length > 0 || overflow.length > 0) && s.menu.length > 0 && <MenuSep />}
           {s.menu.map((e) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />)}
           <MenuSep />
           <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>

@@ -120,9 +120,10 @@ export async function cancelBotWake(store: KvStore, conversationId: string, id: 
 export async function markWakeFired(store: KvStore, conversationId: string, id: string, now: number): Promise<boolean> {
   return mutateWakes(store, conversationId, now, (list) => {
     const i = list.findIndex((w) => w.id === id && w.firedAt === undefined);
-    if (i < 0) return { out: false };
+    const due = list[i];
+    if (!due) return { out: false };
     const next = list.slice();
-    next[i] = { ...next[i]!, firedAt: now };
+    next[i] = { ...due, firedAt: now };
     return { list: next, out: true };
   });
 }

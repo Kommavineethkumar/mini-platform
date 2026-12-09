@@ -1,5 +1,5 @@
-import { useState } from "preact/hooks";
-import { Button, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
+import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
 import { explain } from "./core";
 import type { Milestone, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -62,7 +62,16 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const [due, setDue] = useState(milestone?.dueDate ?? "");
   const [status, setStatus] = useState<"open" | "closed">(milestone?.status ?? "open");
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<symbol>();
+  const operation = useRef<symbol | "write">();
+  const openDelete = () => { if (!operation.current) { operation.current = Symbol(); setConfirmDelete(operation.current); } };
+  const cancelDelete = () => {
+    if (!confirmDelete || operation.current !== confirmDelete) return;
+    operation.current = undefined;
+    setConfirmDelete(undefined);
+  };
+  const begin = () => { operation.current = "write"; setSaving(true); setError(null); };
+  const end = () => { operation.current = undefined; setSaving(false); };
   const [error, setError] = useState<string | null>(null);
   const mine = milestone ? tasks.filter((t) => t.milestoneId === milestone.id) : [];
   const p = milestone ? milestoneProgress(milestone, tasks, doneColumn) : null;
@@ -71,32 +80,33 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const ready = !!title.trim() && dirty && !saving;
 
   const save = async () => {
-    if (!ready) return;
-    setSaving(true); setError(null);
+    if (!canWrite || !ready || operation.current) return;
+    begin();
     try {
       if (milestone) await api.updateMilestone(milestone.id, { title: title.trim(), description, dueDate: due || null, status });
       else await api.createMilestone({ title: title.trim(), ...(description.trim() ? { description } : {}), ...(due ? { dueDate: due } : {}) });
       onChanged();
       onBack();
-    } catch (e) { setError(explain(e)); setSaving(false); }
+    } catch (e) { setError(explain(e)); } finally { end(); }
   };
   const remove = async () => {
-    if (!milestone) return;
-    setConfirmDelete(false);
+    if (!canWrite || !milestone || !confirmDelete || operation.current !== confirmDelete) return;
+    begin();
+    setConfirmDelete(undefined);
     try { await api.deleteMilestone(milestone.id); onChanged(); onBack(); }
-    catch (e) { setError(explain(e)); }
+    catch (e) { setError(explain(e)); } finally { end(); }
   };
 
   return (
     <>
-      <Sheet label={milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone ? "Milestone" : "New milestone"} width={440} onClose={onClose}
+      <Sheet label={milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone ? "Milestone" : "New milestone"} width={440} onClose={() => { if (!operation.current) onClose(); }}
         sub={p ? <ProgressMark done={p.done} total={p.total} /> : undefined}
         footer={
           <>
-            {milestone && canWrite && <Button kind="danger" icon="trash" onClick={() => setConfirmDelete(true)}>Delete</Button>}
+            {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving}>Delete</Button>}
             <span class="grow" />
-            <Button onClick={onBack}>Back</Button>
-            {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
+            <Button onClick={() => { if (!operation.current) onBack(); }} disabled={saving}>Back</Button>
+            {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
           </>
         }>
         <div class="sheet-body">
@@ -104,9 +114,9 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={!canWrite} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
               onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />
-            <label for="ms-due">Target date</label>
+            <span class="k">Target date</span>
             <div class="due-row">
-              <input id="ms-due" class="inp" type="date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={(e) => setDue((e.target as HTMLInputElement).value)} />
+              <DateField ariaLabel="Target date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={setDue} />
               {due && canWrite && <button type="button" class="btn ghost sm" onClick={() => setDue("")}>Clear</button>}
             </div>
             {milestone && (
@@ -137,8 +147,8 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
         </div>
       </Sheet>
       {confirmDelete && milestone && (
-        <Dialog title="Delete this milestone?" sub={milestone.title} width={380} onClose={() => setConfirmDelete(false)}
-          footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>
+        <Dialog title="Delete this milestone?" sub={milestone.title} width={380} onClose={cancelDelete}
+          footer={<><Button onClick={cancelDelete}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>
           <span class="muted">Its tasks stay on the board and simply lose the milestone.</span>
         </Dialog>
       )}

@@ -200,6 +200,28 @@
 }
 .portal-navselect { flex: 1; min-width: 0; }
 
+/* Fields written without the kit's .inp class (most inline form rows) still wear its look instead of the platform's: zero specificity so any section rule or .inp wins. */
+.portal-shell :where(select, textarea, input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"], input[type="email"], input[type="datetime-local"]):where(:not(.inp)) {
+  box-sizing: border-box; font: inherit; font-size: var(--field-fs); color: var(--ink);
+  border: 0; border-radius: var(--r-md); background-color: var(--field);
+  box-shadow: 0 0 0 var(--bw) var(--hair3);
+  padding: 0 var(--sp-25); min-height: var(--field-h);
+}
+.portal-shell :where(textarea):where(:not(.inp)) { padding: var(--sp-15) var(--sp-25); }
+.portal-shell :where(select):where(:not(.inp)), .portal-shell select.inp {
+  appearance: none; -webkit-appearance: none; padding-right: var(--sp-8);
+  background-image: linear-gradient(45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%), linear-gradient(135deg, transparent 38%, var(--muted) 38% 62%, transparent 62%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%; background-size: 6px 6px, 6px 6px; background-repeat: no-repeat;
+}
+.portal-shell input[type="file"] { font: inherit; font-size: var(--fs-sm); color: var(--muted); max-width: 100%; }
+.portal-shell input[type="file"]::file-selector-button {
+  font: inherit; font-weight: var(--fw-medium); color: var(--ink); cursor: default;
+  min-height: var(--hit-sm); margin-right: var(--sp-25); padding: 0 var(--sp-3);
+  border: 0; border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair);
+}
+.portal-shell input[type="file"]::file-selector-button:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
+.portal-shell :where(select, textarea, input):where(:not(.inp)):focus-visible { outline: none; box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
+
 .portal-meter { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 
 /* Two form columns that stack in narrow panes (project editor, single sign-on). */
@@ -498,7 +520,7 @@
 .net-pop-meta { color: var(--muted); font-size: var(--fs-meta); }
 .net-pop-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
 .net-btn {
-  height: 26px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); color: var(--ink);
+  height: var(--icon-hit); padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); color: var(--ink);
   font: inherit; font-size: var(--fs-sm); cursor: pointer;
 }
 .net-btn:hover:not(:disabled) { background: var(--fill2); }
@@ -571,6 +593,14 @@
   --pt-facts-hash-size: 11.5px; /* between --fs-meta and --fs-sm */
 }
 .pt-queue-head { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pt-card-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); margin: 0; }
+@media (max-width: 900px) { .pt-card-cells { grid-template-columns: 1fr 1fr; } }
+.pt-card-cell { border: 1px solid var(--hair); border-radius: var(--r-lg); padding: var(--sp-25) var(--sp-3); min-width: 0; }
+.pt-card-cell dd { margin: var(--sp-1) 0 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.pt-card-cell.unknown dd { color: var(--warn-ink); }
+/* Agent IDs (Labs): who the MCP call signs in as, quietly under the cells. Information only. */
+.pt-agent-id { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.pt-agent-id[data-outside] { color: var(--warn-ink); }
 .pt-queue-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .pt-queue-list { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-3); margin: 0; list-style: none; }
 .pt-queue-detail { padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }

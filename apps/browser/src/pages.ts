@@ -8,9 +8,9 @@ import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, mut
 export { audible, muteStatus } from "./pageAudio";
 import { createProgressGate } from "./progressGate";
 import { findCountScript, clearFindScript } from "./core/scripts";
-import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
+import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScript, figuresWanted, readFigures, withFigures, type Article } from "./core/reader";
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
-import { dueAt, parsePrompt, permissionPhrase, type Prompt } from "./core/prompts";
+import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
 import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { createLasso, cropBox, type LassoState } from "./lasso";
@@ -21,14 +21,18 @@ import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, endFinishedTasks } from "./askWhere";
+import { endPageMarks } from "./askPageMarks";
+import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
-import { refreshFrame } from "./overlay";
+import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
+import { onMarkPressed } from "./highlightsLive";
 import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
+import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
-import { wv, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
+import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
 import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
@@ -192,6 +196,8 @@ async function place(id: string, b: Bounds, scale?: number) {
   await (scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b)).catch(() => { sentBounds.delete(id); });
 }
 const isOff = (info?: PageInfo) => info?.adapter === "offscreen";
+// Visible hands (overlay.ts): the engine draws it in place on native pages; off-screen pages get the Browser's own layer.
+setEngineHandsCheck((wvId) => { const tabId = wvToTab.get(wvId); return !!tabId && pages.value[tabId]?.adapter === "native"; });
 const boundsOf = (info: PageInfo) => (isOff(info) ? lastLocal : lastBounds);
 const scaleOf = (info: PageInfo) => (isOff(info) ? dpr() : undefined);
 
@@ -516,7 +522,7 @@ async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> 
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), mute: muteStatus.value[id] });
+const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
 async function publishOwner(tabId: string) {
   if (pendingCommits.has(tabId)) return;
   // Exchanged against what was read, like the heartbeat: a newer owner published meanwhile is never overwritten.
@@ -1488,7 +1494,7 @@ export function startPageEffects() {
     }),
     effect(() => { void [activeTab.value?.id, activeTab.value?.url, visible.value, cover.value, pages.value, mode.value]; scheduleSync(); scheduleBounds(); }),
     effect(() => {
-      const live = Object.entries(pages.value).filter(([, p]) => p.wvId); void audible.value; void muteStatus.value;
+      const live = Object.entries(pages.value).filter(([, p]) => p.wvId); void audible.value; void muteStatus.value; void askingLines.value;
       untracked(() => { for (const [id] of live) void publishOwner(id).catch(() => {}); });
     }),
     effect(() => {
@@ -1500,7 +1506,8 @@ export function startPageEffects() {
       for (const id of Object.keys(blockedTabs.value)) if (!tabs.value.tabs.some((t) => t.id === id)) forgetBlocked(id);
       const open = new Set(tabs.value.tabs.map((t) => t.id));
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
-      untracked(() => endFinishedTasks(tabs.value.tabs));
+      // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
+      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),
@@ -1887,6 +1894,12 @@ export async function evalIn<T = any>(tabId: string, script: string): Promise<T>
   throw new MiniApiError("not_found", "The page is not open yet.");
 }
 
+/** Ask from where it asked: the engine's own answer for a tab its page layer draws (`anchor`), or null where there is none. */
+export async function anchorIn(tabId: string, a: AnchorArgs): Promise<unknown> {
+  const info = pages.value[tabId];
+  return info?.wvId ? wv.anchor<unknown>(info.wvId, a) : null;
+}
+
 export async function findIn(tabId: string, text: string, backwards = false): Promise<{ found: boolean; count: number; index?: number }> {
   const info = pages.value[tabId];
   if (!text) { if (info?.wvId) await evalIn(tabId, clearFindScript).catch(() => {}); return { found: false, count: 0 }; }
@@ -1903,10 +1916,22 @@ export async function findIn(tabId: string, text: string, backwards = false): Pr
   return { found, count };
 }
 
-export async function fetchArticle(tabId: string): Promise<Article & { url: string }> {
-  const r = await evalIn<{ url: string; html: string; error?: string }>(tabId, READER_FETCH_SCRIPT);
+/**
+ * Read the page's article on this device. With `typeset` (Labs, Typeset Reader) its footnotes and sidenotes are moved into notes
+ * and its figures kept; the pictures the page has already loaded are then drawn in the page and handed back as data: URLs (no
+ * picture is fetched, and a picture the page will not give up keeps its caption and description). Nothing leaves the device.
+ */
+export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = {}): Promise<Article & { url: string }> {
+  const r = await evalIn<{ url: string; html: string; error?: string }>(tabId, opts.typeset ? TYPESET_FETCH_SCRIPT : READER_FETCH_SCRIPT);
   if (!r?.html) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
-  return { ...extractFromHtml(r.html), url: r.url };
+  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true } : {}), url: r.url };
+  if (!opts.typeset) return article;
+  const want = figuresWanted(article);
+  if (!want.length) return article;
+  try {
+    const drawn = readFigures(await evalIn<unknown>(tabId, figuresScript(want)), new Set(want.map((w) => w.i)));
+    return withFigures(article, drawn);
+  } catch { return article; }
 }
 
 // ---------------------------------------------------------------- background chores (icon, thumbnail, sound)
@@ -1993,6 +2018,8 @@ function afterLoad(tabId: string) {
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
   noteLoaded(tabId, (s) => evalIn(tabId, s));
+  // Pins as places: "Back to …" waits for the place's page to bring it back to the kept spot.
+  notePlaceLoaded(tabId, (s) => evalIn(tabId, s));
 }
 
 // ---------------------------------------------------------------- events
@@ -2061,6 +2088,8 @@ function onEvent(e: WebviewEvent) {
       break;
     }
     case "cursor": setCursor(e.id, e.cursor); break;
+    case "overlayGrab": void onEngineGrab(e.id, tab); break;
+    case "marksPressed": void onMarkPressed(e.id, tabId); break;
     case "audible": handleAudible(e.id, tabId, e, tab.muted); break;
     case "muteState": handleMuteState(e.id, e); break;
     case "newWindow":
@@ -2120,11 +2149,14 @@ function onEvent(e: WebviewEvent) {
 function autoAnswer(p: Prompt, tab: Tab): boolean {
   const quiet = (what: Promise<unknown>) => { void what.catch(() => {}); };
   if (p.kind === "permission" && !tab.private && !tab.agent) {
-    const known = rememberedAnswer(p.origin, p.permission, tab.profile);
-    if (known) { quiet(wv.answerPermission(p.wvId, p.requestId, known === "allow")); return true; }
+    // A request for several permissions at once (camera and microphone) is answered for all of them: it is allowed only when every
+    // one was allowed, refused when any was blocked, and asked otherwise, so a remembered yes never covers more than it said.
+    const known = (p.includes && p.includes.length > 1 ? p.includes : [p.permission]).map((x) => rememberedAnswer(p.origin, x, tab.profile));
+    const decided = known.includes("deny") ? "deny" : known.every((k) => k === "allow") ? "allow" : null;
+    if (decided) { quiet(wv.answerPermission(p.wvId, p.requestId, decided === "allow")); return true; }
   }
   // Labs, Ask from where it asked: the person allowed this for the task that is still going on this tab (askWhere.ts).
-  if (p.kind === "permission" && allowedForTask(tab, p.origin, p.permission)) {
+  if (p.kind === "permission" && allowedForTask(tab, p.origin, permissionKey(p))) {
     quiet(wv.answerPermission(p.wvId, p.requestId, true));
     if (tab.agent) noteForAgent(tab.id, `The page asked to ${permissionPhrase(p.permission)} and was allowed, as the person said earlier in this task.`);
     return true;

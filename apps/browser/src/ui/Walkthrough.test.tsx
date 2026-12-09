@@ -30,7 +30,8 @@ const openTab = vi.fn(async (url: string, opts: { private?: boolean }): Promise<
 });
 const activate = vi.fn(async (): Promise<void> => undefined);
 const copyText = vi.fn(async (): Promise<boolean> => true);
-const toast = vi.fn();
+const toast = vi.fn<(text: string) => void>();
+const toastError = vi.fn<(text: string) => void>();
 const room = { name: "walkthrough-abc", status: "live", get scope(): CollabScope { return mini.collab.scope(); }, close: vi.fn(), get: vi.fn() };
 const savedWalkthroughs = new Map<string, unknown>();
 const localWalkthrough = {
@@ -76,7 +77,7 @@ const mini = { collab:{ onScope: () => () => {}, scope: (): CollabScope => fixtu
   kind: "project", account: mini.context.account, orgId: mini.context.org, workspaceId: mini.context.workspace,
   projectId: mini.context.project, self: { id: "u-me", name: "Me" }, capabilities: capabilitiesFor("member", "project"),
   key: "fixture-project", label: { workspace: "Fixture" }, role: "member",
-}) }, kv: localWalkthrough, request: checkWalkthrough, ui:{toast}, context:originalContext, activeInterval, on: (event: string, fn: () => void) => {
+}) }, kv: localWalkthrough, request: checkWalkthrough, ui:{toast, toastError}, context:originalContext, activeInterval, on: (event: string, fn: () => void) => {
   if (event === "context") contextListeners.add(fn);
   return () => { contextListeners.delete(fn); };
 }};
@@ -88,7 +89,7 @@ vi.mock("../mini", () => ({ mini }));
 vi.mock("../pages", () => ({ pages, evalIn, navigate, waitLoaded, findIn, webviewIdOf }));
 vi.mock("../webview", () => ({ wv: { network } }));
 vi.mock("../state", () => ({ activeTab, tabs }));
-vi.mock("../tabActions", () => ({ activate, copyText, openTab }));
+vi.mock("../tabActions", () => ({ activate, copyText, openTab, copyAndToast: async (text: string, done: string, failed: string) => { const ok = await (copyText as (t: string) => Promise<boolean>)(text); if (ok) toast(done); else toastError(failed); return ok; } }));
 vi.mock("../walkthroughRoom", async (actual) => ({
   ...(await actual<typeof import("../walkthroughRoom")>()),
   newWalkthroughRoomName: () => fixtureRoomName ?? "walkthrough-abc",
@@ -707,6 +708,43 @@ describe("presenter", () => {
     expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Shared docs.example and the selected text.");
     await act(async () => { press("Copy invite code"); });
     expect(copyText).toHaveBeenCalledWith("walkthrough:walkthrough-abc/u-asha");
+    expect(toast).toHaveBeenCalledWith("Invite code copied");
+  });
+
+  it("keeps a guest refusal separate from page sharing and clears it on a successful retry", async () => {
+    presenter.waitingList = [guest];
+    await start();
+    let decline!: (error: Error) => void;
+    const firstInvite = new Promise<void>((_, reject) => { decline = reject; });
+    vi.mocked(presenter.invite).mockReturnValueOnce(firstInvite);
+    await act(async () => { press("Invite Ben"); press("Share this page"); });
+    await flush();
+    expect(root.textContent).toContain("Shared docs.example.");
+    await act(async () => { decline(new Error("Portal refused this invitation")); });
+    expect(root.textContent).toContain("Portal refused this invitation");
+    expect(root.textContent).toContain("Shared docs.example.");
+    await act(async () => { press("Invite Ben"); });
+    expect(presenter.invite).toHaveBeenCalledTimes(2);
+    expect(root.textContent).not.toContain("Portal refused this invitation");
+    expect(root.textContent).toContain("Shared docs.example.");
+  });
+
+  it.each([true, false])("drops stale walkthrough invite copy feedback after switching project (%s)", async copied => {
+    await start();
+    let finish!: (ok: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { finish = resolve; });
+    copyText.mockReturnValueOnce(pending);
+    try {
+      await act(async () => { press("Copy invite code"); });
+      expect(copyText).toHaveBeenCalledExactlyOnceWith("walkthrough:walkthrough-abc/u-asha");
+      await changeContext({ ...originalContext, project: "project-other" });
+      expect(walkthroughOn()).toBe(false);
+      await act(async () => { finish(copied); await pending; });
+      expect(toast).not.toHaveBeenCalled();
+      expect(copyText).toHaveBeenCalledTimes(1);
+    } finally {
+      finish(copied);
+    }
   });
 
   it("does not publish a highlight that finished reading after its tab navigated", async () => {
@@ -897,6 +935,68 @@ describe("teammate", () => {
     await act(async () => { press("Forget saved walkthrough"); });
     await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(0));
     expect(presenter.end).not.toHaveBeenCalled();
+  });
+
+  it("starts one private Remember action before repaint and allows a deliberate retry after refusal", async () => {
+    room.get.mockReturnValue({ by: "u-asha", seq: 1, value: { title: "Private fixture title", started: 17 } });
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    await flush();
+    let release!: (value: boolean) => void;
+    const held = new Promise<boolean>(resolve => { release = resolve; });
+    localWalkthrough.compareExchange.mockReturnValueOnce(held);
+    try {
+      await act(async () => { press("Remember walkthrough"); press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(localWalkthrough.compareExchange).toHaveBeenCalled());
+      await flush();
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(1);
+      expect(button("Remember walkthrough")?.disabled).toBe(true);
+      expect(savedWalkthroughs.size).toBe(0);
+      await act(async () => { release(false); await held; });
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough."));
+      expect(button("Remember walkthrough")?.disabled).toBe(false);
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(1);
+      await act(async () => { press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(2);
+      expect(toastError.mock.calls.map(([message]) => message)).toEqual(["Mini could not remember this walkthrough."]);
+      expect(toast.mock.calls.map(([message]) => message)).toEqual(["Walkthrough remembered in this project."]);
+      const [saved] = savedWalkthroughs.values();
+      expect(saved).toMatchObject({ room: "walkthrough-abc", presenter: "u-asha", started: 17 });
+      expect(JSON.stringify(saved)).not.toContain("Private fixture title");
+      expect(checkWalkthrough).not.toHaveBeenCalled();
+      expect(openRoom).toHaveBeenCalledTimes(1);
+      expect(openTab).not.toHaveBeenCalled();
+    } finally {
+      release(false);
+    }
+  });
+
+  it("does not remember a room that ends during the local bookmark read", async () => {
+    const meta = { by: "u-asha", seq: 1, value: { title: "Walkthrough", started: 17 } };
+    room.get.mockReturnValue(meta);
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    await flush();
+    localWalkthrough.get.mockClear();
+    let release!: (entry: undefined) => void;
+    const held = new Promise<undefined>(resolve => { release = resolve; });
+    localWalkthrough.get.mockReturnValueOnce(held);
+    try {
+      await act(async () => { press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(localWalkthrough.get).toHaveBeenCalledTimes(1));
+      room.get.mockReturnValue({ ...meta, seq: 2, value: { ...meta.value, ended: 18 } });
+      await act(async () => { release(undefined); await held; });
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+      expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
+      expect(savedWalkthroughs.size).toBe(0);
+      expect(toastError).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough.");
+      expect(checkWalkthrough).not.toHaveBeenCalled();
+      expect(openRoom).toHaveBeenCalledTimes(1);
+      expect(openTab).not.toHaveBeenCalled();
+    } finally {
+      release(undefined);
+    }
   });
 
   it("rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked", async () => {

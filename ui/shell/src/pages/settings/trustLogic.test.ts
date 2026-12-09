@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { TrustLine as HostTrustLine, Rule } from "@mini/types";
 import { HostError } from "../../api/client";
 import {
-  HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
+  HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupCount, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
   lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
+  EXPORT_FORMAT, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, hasLiveTwin, isLegacyLine, ledgerRowId,
+  keptMessage, canRenew, canStrike, renewDaysTo, renewRefusal, renewedMessage, isConnectionLine, sessionWords, RENEW_MISSING,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -62,6 +64,21 @@ describe("words", () => {
     const lines = ledgerLines([rule({ id: "a" }), rule({ id: "b" })], [], NOW);
     expect(summary(lines, NOW)).toBe("2 yeses, 2 show no end");
     expect(summary([], NOW)).toBe("No lasting yeses.");
+  });
+
+  it("counts a group's struck lines apart from its yeses, as the summary does", () => {
+    const [a, b] = ledgerLines([rule({ id: "a" }), rule({ id: "b" })], [], NOW);
+    const struck = { ...b!, status: "revoked" as const };
+    expect(groupCount([a!, b!])).toBe("2");
+    expect(groupCount([a!, struck])).toBe("1 · 1 struck");
+    expect(groupCount([struck])).toBe("1 struck");
+    expect(summary([struck], NOW)).toBe("No lasting yeses.");
+    // A line that ended (listed for 30 days, TRUST-HOST.md Part 6) is neither a yes nor struck.
+    const ended = { ...a!, id: "rule:e", status: "expired" as const, expiresAt: NOW - DAY };
+    expect(groupCount([a!, ended])).toBe("1 · 1 ended");
+    expect(groupCount([struck, ended])).toBe("1 struck · 1 ended");
+    expect(summary([ended], NOW)).toBe("No lasting yeses.");
+    expect(viewLines([ended, a!], "yes", "", "expiry", NOW).map((l) => l.id)).toEqual([a!.id, "rule:e"]);
   });
 
   it("says when a line ends, and that a struck one asks again", () => {
@@ -217,5 +234,193 @@ describe("Add a line (spec 6.8)", () => {
     expect(mismatchSentence(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "bad_line", sentence: "s" } }))).toBeUndefined();
     expect(mismatchSentence(new Error("x"))).toBeUndefined();
     expect(lineRefusal(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "other" } }))).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------- the row menu, Export and legacy yeses (spec 6.10, 6.11, step 13)
+
+const host = (o: Partial<HostTrustLine> = {}): HostTrustLine => ({
+  id: "rule:r1", ref: { store: "rule", id: "r1" }, source: "you", decision: "allow", who: { kind: "agent", name: "the agent" }, kind: "edit",
+  action: "editor.write.v1", where: "~/Projects/mini-docs", whereLabel: "~/Projects/mini-docs", scope: { kind: "everywhere", label: "Everywhere" },
+  risk: "medium", givenAt: NOW - 20 * DAY, expiresAt: NOW + 2 * DAY, endsWith: "time", revocable: "now", status: "expiring", ...o,
+});
+const one = (o: Partial<HostTrustLine> = {}) => hostLedgerLines([host(o)], NOW)[0];
+
+describe("Renew (renewed in place, TRUST-HOST.md Part 6)", () => {
+  it("is offered for a yes that ends within 3 days, one that ended while struck, and one that ended", () => {
+    expect(canRenew(one(), NOW)).toBe(true);
+    const gone = one({ status: "revoked", revokedAt: NOW - 5 * DAY, expiresAt: NOW - DAY });
+    expect(expiredWhileStruck(gone, NOW)).toBe(true);
+    expect(canRenew(gone, NOW)).toBe(true);
+    expect(endText(gone, NOW)).toBe("Expired while struck");
+    const ended = one({ status: "ended", endedAt: NOW - DAY, expiresAt: NOW - DAY });
+    expect(ended.status).toBe("expired");
+    expect(canRenew(ended, NOW)).toBe(true);
+    expect(endText(ended, NOW)).toMatch(/^Ended .+\. It asks again\.$/);
+    // A workspace's line and a send line renew in place too: the host keeps their scope and limits.
+    expect(canRenew(one({ scope: { kind: "workspace", id: "w1", label: "Finance" } }), NOW)).toBe(true);
+    expect(canRenew(one({ kind: "send", action: "mail.send.v1", risk: "high" }), NOW)).toBe(true);
+  });
+  it("is not offered for a yes that runs a while yet, a struck one that can still be restored, or lines that are not a yes of yours", () => {
+    expect(canRenew(one({ expiresAt: NOW + 20 * DAY, status: "active" }), NOW)).toBe(false);
+    expect(canRenew(one({ status: "revoked", revokedAt: NOW - DAY }), NOW)).toBe(false);
+    expect(canRenew(one({ source: "org", locked: { orgId: "o1" }, revocable: "admin-only" }), NOW)).toBe(false);
+    expect(canRenew(one({ id: "req:q1", ref: { store: "request", id: "q1" }, source: "task", endsWith: "task" }), NOW)).toBe(false);
+    expect(canRenew(one({ id: "grant:g1", ref: { store: "grant", id: "g1" }, source: "app" }), NOW)).toBe(false);
+    expect(canRenew(one({ decision: "deny" }), NOW)).toBe(false);
+    expect(canRenew(one({ decision: "ask", status: "ended", expiresAt: NOW - DAY }), NOW)).toBe(false);
+  });
+  it("knows a line that ended and was made again, and counts the days to the host's end", () => {
+    const gone = one({ status: "revoked", revokedAt: NOW - 5 * DAY, expiresAt: NOW - DAY });
+    const fresh = one({ id: "rule:r2", ref: { store: "rule", id: "r2" }, expiresAt: NOW + 30 * DAY, status: "active" });
+    const ended = one({ id: "rule:r3", ref: { store: "rule", id: "r3" }, status: "ended", expiresAt: NOW - DAY });
+    expect(hasLiveTwin(gone, [gone])).toBe(false);
+    expect(hasLiveTwin(gone, [gone, fresh])).toBe(true);
+    expect(hasLiveTwin(gone, [gone, ended])).toBe(false);
+    expect(renewDaysTo(NOW + 30 * DAY, NOW)).toBe(30);
+    expect(renewDaysTo(NOW + 7 * DAY - 1000, NOW)).toBe(7);
+    expect(renewedMessage(one(), NOW + 30 * DAY)).toMatch(/^Renewed: .+\. It ends on /);
+  });
+  it("says plainly why the host refused a renewal", () => {
+    const refused = (reason: string, status = 409) => new HostError(status, { code: "conflict" as never, message: "x", detail: { reason } });
+    expect(renewRefusal(refused("renew_by_proposal"))).toContain("new proposal");
+    expect(renewRefusal(refused("use_restore"))).toContain("Restore");
+    expect(renewRefusal(refused("confirm_mismatch", 400))).toContain("Type it again");
+    expect(renewRefusal(new HostError(404, { code: "not_found" as never, message: "x" }))).toBe(RENEW_MISSING);
+    expect(renewRefusal(new Error("x"))).toBeUndefined();
+  });
+});
+
+describe("Strike", () => {
+  it("is offered on a yes, and on an ask line the earned leash widened, never on a plain ask line or one that is gone", () => {
+    expect(canStrike(one())).toBe(true);
+    const widened = one({ decision: "ask", expiresAt: NOW + 20 * DAY, status: "active", leash: { level: 2, max: 3, since: NOW - DAY, endsAt: NOW + 20 * DAY } as HostTrustLine["leash"] });
+    expect(canStrike(widened)).toBe(true);
+    expect(struckMessage(widened)).toBe(`Struck: ${widened.sentence}. The widening ended, so it asks every time again.`);
+    expect(canStrike(one({ decision: "ask", expiresAt: null, status: "active", leash: { level: 1, max: 3, since: NOW - DAY, endsAt: null } as HostTrustLine["leash"] }))).toBe(false);
+    expect(canStrike(one({ decision: "deny", expiresAt: null, status: "active" }))).toBe(false);
+    expect(canStrike(one({ status: "ended", expiresAt: NOW - DAY }))).toBe(false);
+    expect(canStrike(one({ source: "org", locked: { orgId: "o" } }))).toBe(false);
+  });
+});
+
+describe("Disconnect and Details", () => {
+  it("names the external agent a line is for, and none for a line that covers every external agent", () => {
+    expect(disconnectTarget(one({ who: { kind: "external", name: "Cursor", id: "ag_7" }, source: "task" }))).toEqual({ id: "ag_7", name: "Cursor" });
+    expect(disconnectTarget(one({ who: { kind: "external", name: "external agents" }, source: "guest" }))).toBeUndefined();
+    expect(disconnectTarget(one())).toBeUndefined();
+  });
+  it("says what a line covers and where it came from, in words", () => {
+    const rows = Object.fromEntries(detailRows(one({ givenVia: "island", uses: 3, lastUsedAt: NOW - DAY }), NOW));
+    expect(rows.Action).toBe("editor.write.v1");
+    expect(rows.Risk).toBe("Medium");
+    expect(rows.Given).toContain("from the island");
+    expect(rows.Used).toMatch(/^3 times, last on /);
+    expect(rows.Ends).toBe("Ends in 2 days");
+    expect(Object.fromEntries(detailRows(one(), NOW)).Used).toBe("Not yet");
+  });
+});
+
+describe("Export", () => {
+  const withSecrets = { ...host({ uses: 2, constraints: { amountMax: { value: 5, currency: "EUR" } } }), createdFrom: { requestId: "req_secret", via: "main" }, input: { password: "hunter2" }, preview: "token sk-123" } as unknown as HostTrustLine;
+  it("writes mini-trust.v1 JSON with the lines' words and ends, and no inputs, previews or request ids", () => {
+    const text = exportJson(hostLedgerLines([withSecrets], NOW), NOW);
+    const v = JSON.parse(text);
+    expect(v.format).toBe(EXPORT_FORMAT);
+    expect(v.exportedAt).toBe(new Date(NOW).toISOString());
+    expect(v.lines[0]).toMatchObject({ id: "rule:r1", sentence: one().sentence, where: "~/Projects/mini-docs", expiresAt: NOW + 2 * DAY, uses: 2, amountMax: { value: 5, currency: "EUR" } });
+    for (const gone of ["hunter2", "sk-123", "req_secret", "createdFrom", "input", "preview"]) expect(text).not.toContain(gone);
+  });
+  it("writes CSV with a header, quoted cells, and no formulas", () => {
+    const csv = exportCsv(hostLedgerLines([withSecrets, host({ id: "rule:x", ref: { store: "rule", id: "x" }, where: "=cmd|calc", whereLabel: "=cmd|calc" })], NOW));
+    const rows = csv.trim().split("\r\n");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toBe('"Sentence","Who","Source","Kind","Action","Place","Applies in","Risk","Given","Ends","Status","Uses","Last used"');
+    expect(rows[2]).toContain(`"'=cmd|calc"`);
+    expect(csv).not.toContain("hunter2");
+  });
+  it("cuts the host's file to the lines on screen, with their sentences", () => {
+    const file = { format: EXPORT_FORMAT, exportedAt: NOW, device: { name: "mac", os: "macos" }, lines: [host(), host({ id: "rule:r2", ref: { store: "rule", id: "r2" } })] } as const;
+    const v = JSON.parse(exportHostJson({ ...file, lines: [...file.lines] }, [one()]));
+    expect(v.format).toBe(EXPORT_FORMAT);
+    expect(v.device).toEqual({ name: "mac", os: "macos" });
+    expect(v.exportedAt).toBe(new Date(NOW).toISOString());
+    expect(v.lines.map((l: { id: string }) => l.id)).toEqual(["rule:r1"]);
+    expect(v.lines[0].sentence).toBe(one().sentence);
+  });
+  it("names the file by the day", () => {
+    expect(exportName(Date.UTC(2026, 11, 9, 12), "json")).toBe("mini-trust-2026-12-09.json");
+    expect(exportName(Date.UTC(2026, 11, 9, 12), "csv")).toBe("mini-trust-2026-12-09.csv");
+  });
+});
+
+describe("legacy yeses", () => {
+  const legacy = (o: Partial<HostTrustLine> = {}) => one({ expiresAt: null, endsWith: undefined, legacy: true, status: "active", ...o });
+  it("are the person's own allow rules with no end, as the host marks them", () => {
+    expect(isLegacyLine(legacy())).toBe(true);
+    expect(isLegacyLine(legacy({ legacy: undefined }))).toBe(false);
+    expect(isLegacyLine(legacy({ status: "revoked", revokedAt: NOW }))).toBe(false);
+    expect(isLegacyLine(legacy({ source: "org", locked: { orgId: "o" } }))).toBe(false);
+    expect(isLegacyLine(legacy({ decision: "ask" }))).toBe(false);
+  });
+  it("include one with limits: the host gives it an end in place and keeps its limits", () => {
+    expect(isLegacyLine(legacy({ constraints: { agent: "ag_1" } }))).toBe(true);
+  });
+  it("name a row a link can open", () => {
+    expect(ledgerRowId("rule:r_1")).toBe("tl-line-rule_r_1");
+    expect(ledgerRowId("harness:ag_1:2")).toBe("tl-line-harness_ag_1_2");
+  });
+  it("say how many were kept and when they end", () => {
+    expect(keptMessage(1, 1, NOW)).toMatch(/^Kept 1 yes for 30 days\. It ends on /);
+    expect(keptMessage(3, 3, NOW)).toMatch(/^Kept 3 yeses for 30 days\. They end on /);
+    expect(keptMessage(2, 3, NOW)).toBe("Kept 2 of 3 yeses for 30 days. The rest still have no end.");
+  });
+});
+
+describe("guests (TRUST-HOST.md Part 5)", () => {
+  const conn: HostTrustLine = {
+    id: "agent:ag_1", ref: { store: "agent", id: "ag_1" }, source: "guest", decision: "allow", who: { kind: "external", name: "Claude Code", id: "ag_1" },
+    kind: "connect", action: "connect", where: "*", whereLabel: "Mini", scope: { kind: "everywhere", label: "Lists apps only until you allow each pane" },
+    risk: "medium", givenAt: NOW - DAY, expiresAt: null, endsWith: "disconnect", revocable: "now", status: "active", via: "mcp",
+  };
+  it("reads a connection as lasting until it is disconnected, never as a yes with no end", () => {
+    const [l] = hostLedgerLines([conn], NOW);
+    expect(isConnectionLine(l)).toBe(true);
+    expect(isHarnessLine(l)).toBe(false);
+    expect(endText(l, NOW)).toBe("Until you disconnect it");
+    expect(endTone(l)).toBe("active");
+    expect(showsNoEnd(l)).toBe(false);
+    expect(disconnectTarget(l)).toEqual({ id: "ag_1", name: "Claude Code" });
+    expect(struckMessage(l)).toBe("Disconnected Claude Code. It will ask to connect again.");
+    expect(restoreRefusal(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "agent_cannot_restore" } }))).toContain("disconnected");
+  });
+  it("shows the agent, the channel and the MCP session in a guest line's details", () => {
+    const [l] = hostLedgerLines([{ ...conn, id: "req:q1", ref: { store: "request", id: "q1" }, source: "task", kind: "guest", action: "notes.create.v1", endsWith: "task",
+      expiresAt: NOW + 3_600_000, session: { id: "mcp_s1", startedAt: NOW - 10 * 60_000, endsAt: NOW + 3_600_000 } }], NOW);
+    expect(isConnectionLine(l)).toBe(false);
+    expect(endText(l, NOW)).toBe("Ends with the MCP session");
+    const rows = Object.fromEntries(detailRows(l, NOW));
+    expect(rows.Agent).toBe("Claude Code (ag_1)");
+    expect(rows["Comes in"]).toBe("Over MCP");
+    expect(rows["MCP session"]).toMatch(/^mcp_s1, started 10 min ago, ends /);
+    expect(sessionWords({ id: "s" }, NOW)).toBe("s");
+  });
+  it("shows the Agent IDs issued for a wag server's line, read-only", () => {
+    const agentIds = { server: "tickets", count24h: 2, lastIssuedAt: NOW - 5 * 60_000,
+      recent: [{ agent: "agent/dev.mini.agent", scope: "tickets:write", workspace: "local:ws_work", at: NOW - 5 * 60_000 }, { agent: "agent/dev.mini.agent", at: NOW - 2 * 3_600_000 }] };
+    const rows = Object.fromEntries(detailRows(one({ action: "mcp.tickets.*", agentIds }), NOW));
+    expect(rows["Agent IDs"]).toBe("2 for tickets in the last 24 hours, the last 5 min ago");
+    expect(rows["Recent IDs"]).toBe("agent/dev.mini.agent 5 min ago in local:ws_work (tickets:write); agent/dev.mini.agent 2 h ago");
+    const none = Object.fromEntries(detailRows(one({ action: "mcp.tickets.*", agentIds: { server: "tickets", count24h: 0 } }), NOW));
+    expect(none["Agent IDs"]).toBe("None for tickets in the last 24 hours");
+    expect(none["Recent IDs"]).toBeUndefined();
+    expect(Object.fromEntries(detailRows(one(), NOW))["Agent IDs"]).toBeUndefined();
+  });
+  it("names the server of each Agent ID on a line over every MCP server", () => {
+    const agentIds = { server: "tickets and docs", servers: ["tickets", "docs"], count24h: 2, lastIssuedAt: NOW - 60_000,
+      recent: [{ agent: "agent/dev.mini.agent", server: "docs", workspace: "local:ws_work", at: NOW - 60_000 }, { agent: "agent/dev.mini.agent", server: "tickets", at: NOW - 3 * 60_000 }] };
+    const rows = Object.fromEntries(detailRows(one({ action: "mcp.*", agentIds }), NOW));
+    expect(rows["Agent IDs"]).toBe("2 for tickets and docs in the last 24 hours, the last 1 min ago");
+    expect(rows["Recent IDs"]).toBe("agent/dev.mini.agent 1 min ago for docs in local:ws_work; agent/dev.mini.agent 3 min ago for tickets");
   });
 });
