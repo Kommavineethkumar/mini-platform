@@ -84,7 +84,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
             <div key={t.id} class="task-row">
               <LineRow text={t.text} included={t.included} onText={(x) => s.editLine("tasks", t.id, { text: x })} onInclude={(v) => s.editLine("tasks", t.id, { included: v })} />
               {t.assignee.heard && !t.assignee.member && <p class="muted" role="note">{t.assignee.note ?? `Heard "${t.assignee.heard}". Pick who it is, or leave it unassigned.`}</p>}
-              <select aria-label={`Assignee for ${t.text}`} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
+              <select class="sel-native" aria-label={`Assignee for ${t.text}`} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
                 <option value="">Unassigned</option>
                 {d.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
@@ -110,7 +110,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
           <Toggle label="Include the transcript in what is shared" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />
 
           <label>Share to project
-            <select aria-label="Project" value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
+            <select class="sel-native" aria-label="Project" value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
               <option value="">Choose a project…</option>
               {(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>

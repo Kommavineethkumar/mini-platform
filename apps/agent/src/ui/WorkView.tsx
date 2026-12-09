@@ -33,10 +33,10 @@ const errCode = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unk
 function RuleCells({ id, rule, disabled, onChange }: { id: string; rule: WorkRule; disabled: boolean; onChange: (r: WorkRule) => void }) {
   return (
     <>
-      <select id={`${id}-start`} class="inp" aria-label="Starts" value={rule.start} disabled={disabled} onChange={(e) => onChange({ ...rule, start: (e.target as HTMLSelectElement).value as StartRule })}>
+      <select id={`${id}-start`} class="inp sel-native" aria-label="Starts" value={rule.start} disabled={disabled} onChange={(e) => onChange({ ...rule, start: (e.target as HTMLSelectElement).value as StartRule })}>
         {START_RULES.map((s) => <option value={s} key={s}>{START_TEXT[s]}</option>)}
       </select>
-      <select id={`${id}-results`} class="inp" aria-label="Results to anyone but me" value={rule.results} disabled={disabled || rule.start === "never"} onChange={(e) => onChange({ ...rule, results: (e.target as HTMLSelectElement).value as ResultsRule })}>
+      <select id={`${id}-results`} class="inp sel-native" aria-label="Results to anyone but me" value={rule.results} disabled={disabled || rule.start === "never"} onChange={(e) => onChange({ ...rule, results: (e.target as HTMLSelectElement).value as ResultsRule })}>
         {RESULTS_RULES.map((r) => <option value={r} key={r}>{RESULTS_TEXT[r]}</option>)}
       </select>
     </>
@@ -156,7 +156,7 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
           </label>
           <div class="hint">You can assign tasks to {conv.title} on the team's boards; so can colleagues, if your organization shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.</div>
           <label class="lbl" for={id}>Colleagues who can see it and give it work (while your organization shares bots)</label>
-          <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={(e) => { const v = (e.target as HTMLSelectElement).value as AcceptsFrom; setAccepts(v); void save(true, v); }}>
+          <select id={id} class="inp sel-native" value={accepts} disabled={busy || !on} onChange={(e) => { const v = (e.target as HTMLSelectElement).value as AcceptsFrom; setAccepts(v); void save(true, v); }}>
             {ACCEPTS_FROM.map((a) => <option value={a} key={a}>{ACCEPTS_TEXT[a]}</option>)}
           </select>
           <label class="bs-row">

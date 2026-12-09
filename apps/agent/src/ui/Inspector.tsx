@@ -443,7 +443,7 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
         )}
         {conv && (
           <form style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); addRule(); }}>
-            <select class="inp" aria-label="Decision" value={decision} disabled={locked} onChange={(e) => setDecision(e.currentTarget.value as PermissionDecision)}>
+            <select class="inp sel-native" aria-label="Decision" value={decision} disabled={locked} onChange={(e) => setDecision(e.currentTarget.value as PermissionDecision)}>
               <option value="allow">Allow</option>
               <option value="ask">Ask</option>
               <option value="deny">Deny</option>

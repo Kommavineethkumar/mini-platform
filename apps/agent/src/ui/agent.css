@@ -1147,3 +1147,12 @@ button.todo-strip:hover { background: var(--hover); }
 .bot-past-files { margin-top: var(--sp-15); }
 .bot-past-branch { display: flex; align-items: center; gap: var(--sp-2); }
 .bot-past-branch .inp { flex: 1; min-width: 0; }
+
+/* A native <select> drawn the kit's way (same as the kit Select): no browser arrow or bezel, our field and one chevron.
+   It stays a real <select>, so the list, keyboard and screen readers are the system's. */
+select.sel-native { -webkit-appearance: none; appearance: none; padding-right: calc(var(--sp-6) + var(--sp-1)); text-overflow: ellipsis;
+  background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) calc(100% - 15px) 52% / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%) calc(100% - 10px) 52% / 5px 5px no-repeat, var(--field); }
+select.sel-native:not(.inp) { height: var(--field-h); max-width: 100%; border: 1px solid var(--hair2); border-radius: var(--r-md); padding-left: var(--sp-25); color: var(--ink); font: inherit; font-size: var(--field-fs); }
+select.sel-native:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+select.sel-native:disabled { opacity: .55; }
