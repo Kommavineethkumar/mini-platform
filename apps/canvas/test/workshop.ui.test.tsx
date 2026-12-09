@@ -1402,6 +1402,11 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   const url = loopback(portalUrl);
   const transition = process.env.MINI_P89_OLDER_PORTAL ? loopback(process.env.MINI_P89_OLDER_PORTAL) : undefined;
   let upstream = url;
+  const editDuringCheck = process.env.MINI_P375_EDIT_DURING_CHECK === "1";
+  let reached = false;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const followTitle = editDuringCheck ? "Write the revised checklist" : "Write the checklist";
   const { MINI_P44_FACILITATOR: facilitator, MINI_P44_REVIEWER: reviewer, MINI_P44_WORKSPACE: workspace } = process.env;
   if (!facilitator || !reviewer || !workspace) throw new Error("Missing workshop fixture identity.");
   async function call<T>(token: string, method: string, path: string, body?: unknown, endpoint = url): Promise<T> {
@@ -1440,6 +1445,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown) => {
     if (method === "GET" && path === "/me") {
       const me = await call<T & { workshopPublication?: number }>(facilitator, method, path, body, upstream);
+      if (editDuringCheck && !reached) { reached = true; await held; }
       if (transition && switchAfterDiscovery) {
         expect(me.workshopPublication).toBe(1);
         switchAfterDiscovery = false;
@@ -1477,6 +1483,18 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   await a.choose('select[aria-label="Follow-up 1 owner"]', bPerson.id);
   expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toHaveLength(0);
   await a.click("Publish decision and tasks");
+  if (editDuringCheck) {
+    try {
+      await vi.waitFor(() => expect(reached).toBe(true));
+      await a.type('input[aria-label="Follow-up 1 title"]', followTitle);
+    } finally { release(); }
+    await vi.waitFor(() => expect(a.text()).toContain("The decision draft changed"));
+    expect(sent).toHaveLength(0);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+    expect(a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]')?.value).toBe(followTitle);
+    await a.click("Publish decision and tasks");
+  }
   if (process.env.MINI_P89_EXPECT_OLD === "1") {
     await vi.waitFor(() => expect(a.text()).toContain("Update this Portal"));
     expect(sent).toEqual([]);
@@ -1515,7 +1533,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     expect(sent[1]).toEqual(sent[0]);
     const { tasks } = await call<{ tasks: { id: string; title: string; notes: string; assignee: string }[] }>(reviewer, "GET", boardPath);
     expect(tasks).toHaveLength(2);
-    const follow = must(tasks.find(task => task.title === "Write the checklist"), "match");
+    const follow = must(tasks.find(task => task.title === followTitle), "match");
     const decision = must(tasks.find(task => task.title === "Keep the checklist"), "match");
     expect(follow.assignee).toBe(`user:${bPerson.id}`);
     expect(decision.notes).toContain(`(task ${follow.id})`);
@@ -1540,7 +1558,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   expect(await call(reviewer, "GET", boardPath)).toEqual(previous);
   const { tasks } = await call<{ tasks: { id: string; title: string; notes: string; assignee: string }[] }>(reviewer, "GET", boardPath);
   expect(tasks).toHaveLength(2);
-  const follow = must(tasks.find(task => task.title === "Write the checklist"), "match");
+  const follow = must(tasks.find(task => task.title === followTitle), "match");
   const decision = must(tasks.find(task => task.title === "Keep the checklist"), "match");
   expect(follow.assignee).toBe(`user:${bPerson.id}`);
   expect(decision.notes).toContain(`(task ${follow.id})`);
