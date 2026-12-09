@@ -24,6 +24,7 @@ import { Layout, handleAt, hitTest, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { applyLinear, boxBounds, invert } from "./transform";
 import { annotateLab, queueKey, target } from "./annotate";
+import { sentKey } from "./agentReplies";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { boardPicture } from "./boardPicture";
 import { COLLAB_LIMITS } from "@mini/types";
@@ -654,6 +655,7 @@ export function App() {
     return pal ? boardPicture(store.current, pal, marks) : null;
   };
   const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
+  const annotateSentKey = room ? sentKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
   const pinName = (id: ShapeId) => (frameNo.has(id) ? frameName(id) : shapeName(store.current.doc.get(id)));
   const reviewFrame = onlySelected !== undefined ? frameOf(store.current.doc, store.current.tree, onlySelected) : null;
   /** Select a frame and bring it into view: where a version lives on the board. */
@@ -773,7 +775,7 @@ export function App() {
             ))}
           </div>
           {canAnnotate && annotateKey && (
-            <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey } : undefined}
+            <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey, ...(annotateSentKey ? { sent: annotateSentKey } : {}) } : undefined}
               composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
