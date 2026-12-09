@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { labWipe } from "./labSignals";
 import {
-  holdWipe, otherTheme, ShiftPair, startWipe, wipeFrame, wipeRunning, wipeToTheme, wireWipeKeys, resetWipeForTest,
-  WIPE_AUTO_SWEEP_MS, WIPE_BACK_RATE, WIPE_HANDLE_W, WIPE_HOLD_MS, WIPE_HOLD_SWEEP_MS, WIPE_NAME,
-  type ShellTheme, type ThemeHooks, type WipeAnim, type WipeEnv,
+  holdTargets, holdWipe, notePoint, otherTheme, ShiftPair, startWipe, wipeFrame, wipeRunning, wipeToPack, wipeToTheme, wireWipeKeys, resetWipeForTest,
+  DEFAULT_WIPE, WIPE_AUTO_SWEEP_MS, WIPE_BACK_RATE, WIPE_CHAIN_MS, WIPE_HOLD_MS, WIPE_HOLD_SWEEP_MS, WIPE_NAME,
+  type ShellTheme, type ThemeHooks, type WipeAnim, type WipeEnv, type WipeStyle,
 } from "./themeWipe";
 
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -12,7 +12,7 @@ const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve();
 function fakeEnv(o: { reduced?: boolean; noVT?: boolean; readyFails?: boolean } = {}) {
   const anims: (WipeAnim & { pseudo: string; keyframes: Keyframe[]; timing: KeyframeAnimationOptions; rates: number[]; done(): void; cancelled: boolean })[] = [];
   let readyOk!: () => void, readyBad!: () => void, finishTr!: () => void;
-  const marks = { on: 0, off: 0 };
+  const marks = { on: 0, off: 0, styles: [] as WipeStyle[] };
   let started = 0;
   const env: WipeEnv = {
     startViewTransition: o.noVT ? null : (update) => {
@@ -32,40 +32,60 @@ function fakeEnv(o: { reduced?: boolean; noVT?: boolean; readyFails?: boolean } 
     },
     reduced: () => !!o.reduced,
     width: () => 1000,
-    mark: () => { marks.on++; return () => { marks.off++; }; },
+    height: () => 600,
+    mark: (style) => { marks.on++; marks.styles.push(style); return () => { marks.off++; }; },
   };
   return {
     env, anims, marks,
     get started() { return started; },
     ready: async () => { if (o.readyFails) readyBad(); else readyOk(); await flush(); },
-    /** The clip animation ends (forward or back), then the transition. */
-    end: async () => { anims[0]!.done(); await flush(); finishTr(); await flush(); },
+    /** The newest sweep's clip animation ends (forward or back), then the transition. */
+    end: async () => { anims.filter((a) => a.pseudo === "::view-transition-new(root)").at(-1)!.done(); await flush(); finishTr(); await flush(); },
   };
 }
 
-function hooks(start: ShellTheme | "system" = "light", system: ShellTheme = "light") {
+type Packs = Record<string, { name: string; wipe?: import("./themePack").PackWipe }>;
+function hooks(start: ShellTheme | "system" = "light", system: ShellTheme = "light", o: { pack?: string | null; packs?: Packs; recent?: (string | null)[] } = {}) {
   const log: string[] = [];
   let pref = start;
+  let pack = o.pack ?? null;
+  const packs = o.packs ?? {};
   const h: ThemeHooks = {
     resolved: () => (pref === "system" ? system : pref),
     show: (p) => { pref = p; log.push(`show:${p}`); },
     pref: () => pref,
     save: (p) => { pref = p; log.push(`save:${p}`); },
     system: () => system,
+    pack: () => pack,
+    showPack: (id) => { pack = id; log.push(`showPack:${id}`); return Promise.resolve(); },
+    savePack: (id) => { pack = id; log.push(`savePack:${id}`); },
+    packInfo: (id) => (id === null ? { name: "Mini" } : packs[id] ?? null),
+    recent: () => o.recent ?? [],
   };
-  return { h, log, get pref() { return pref; } };
+  return { h, log, get pref() { return pref; }, get pack() { return pack; } };
 }
 
 beforeEach(() => { labWipe.value = true; resetWipeForTest(); });
 afterEach(() => { labWipe.value = false; resetWipeForTest(); vi.useRealTimers(); });
 
 describe("theme wipe: the line", () => {
-  it("runs from the right edge to the left, the handle's centre on the line", () => {
-    expect(wipeFrame(0, 1000)).toEqual({ clip: "inset(0 0 0 1000px)", handle: `translateX(${WIPE_HANDLE_W / 2}px)` });
-    expect(wipeFrame(1, 1000)).toEqual({ clip: "inset(0 0 0 0px)", handle: `translateX(${-(1000 - WIPE_HANDLE_W / 2)}px)` });
+  it("runs from the right edge to the left by default, the handle riding on the line", () => {
+    expect(wipeFrame(0, 1000)).toEqual({ clip: "inset(0 0 0 1000px)", handle: "translateX(0px)" });
+    expect(wipeFrame(1, 1000)).toEqual({ clip: "inset(0 0 0 0px)", handle: "translateX(-1000px)" });
     expect(wipeFrame(0.5, 1000).clip).toBe("inset(0 0 0 500px)");
     expect(wipeFrame(2, 1000)).toEqual(wipeFrame(1, 1000));
     expect(otherTheme("dark")).toBe("light");
+  });
+
+  it("comes from the side a pack asks for, or opens as a circle from a point", () => {
+    expect(wipeFrame(0.25, 1000, 600, "left")).toEqual({ clip: "inset(0 750px 0 0)", handle: "translateX(250px)" });
+    expect(wipeFrame(0.25, 1000, 600, "top")).toEqual({ clip: "inset(0 0 450px 0)", handle: "translateY(150px)" });
+    expect(wipeFrame(0.25, 1000, 600, "bottom")).toEqual({ clip: "inset(450px 0 0 0)", handle: "translateY(-150px)" });
+    // From the middle the circle ends at a corner: half the diagonal.
+    expect(wipeFrame(1, 1000, 600, "point")).toEqual({ clip: `circle(${Math.round(Math.hypot(500, 300) * 100) / 100}px at 500px 300px)`, handle: "none" });
+    // From a click near the top left, it reaches the far corner.
+    expect(wipeFrame(1, 1000, 600, "point", { x: 100, y: 50 }).clip).toBe(`circle(${Math.round(Math.hypot(900, 550) * 100) / 100}px at 100px 50px)`);
+    expect(wipeFrame(0, 1000, 600, "point").clip).toBe("circle(0px at 500px 300px)");
   });
 });
 
@@ -162,6 +182,16 @@ describe("theme wipe: the sweep", () => {
     expect(t.log).toEqual(["show:dark", "save:dark"]);
     await flush();
     expect(f.marks.off).toBe(1);
+  });
+
+  it("a point sweep animates only the circle, and the handle is drawn in the style given", async () => {
+    const f = fakeEnv();
+    const style: WipeStyle = { from: "point", line: "accent", handle: "round", at: { x: 10, y: 20 } };
+    startWipe({ apply: () => {}, revert: () => {}, commit: () => {}, duration: 500, style }, f.env);
+    expect(f.marks.styles).toEqual([style]);
+    await f.ready();
+    expect(f.anims.map((a) => a.pseudo)).toEqual(["::view-transition-new(root)"]);
+    expect(f.anims[0]!.keyframes[0]).toEqual({ clipPath: "circle(0px at 10px 20px)" });
   });
 
   it("one sweep at a time", async () => {
@@ -276,5 +306,101 @@ describe("theme wipe: holding both Shift keys", () => {
     vi.advanceTimersByTime(WIPE_HOLD_MS * 2);
     expect(s.f.started).toBe(0);
     s.off();
+  });
+});
+
+describe("theme wipe: theme packs", () => {
+  const packs: Packs = {
+    pencil: { name: "Pencil", wipe: { from: "left", line: "x-rule", handle: "none" } },
+    night: { name: "Night" },
+    poster: { name: "Poster", wipe: { from: "top" } },
+  };
+
+  it("choosing a pack sweeps it in its own way, shown unsaved, chosen for good when the line lands", async () => {
+    const f = fakeEnv();
+    const t = hooks("light", "light", { packs });
+    wipeToPack("pencil", t.h, f.env);
+    expect(t.log).toEqual(["showPack:pencil"]);
+    expect(f.marks.styles[0]).toEqual({ from: "left", line: "x-rule", handle: "none" });
+    await f.ready();
+    expect(f.anims[0]!.keyframes).toEqual([{ clipPath: "inset(0 1000px 0 0)" }, { clipPath: "inset(0 0px 0 0)" }]);
+    await f.end();
+    expect(t.log).toEqual(["showPack:pencil", "savePack:pencil"]);
+  });
+
+  it("a pack that says nothing comes in Mini's way; back to Mini's own works the same", async () => {
+    const f = fakeEnv();
+    const t = hooks("light", "light", { packs, pack: "night" });
+    wipeToPack(null, t.h, f.env);
+    expect(f.marks.styles[0]).toEqual(DEFAULT_WIPE);
+    await f.ready(); await f.end();
+    expect(t.pack).toBeNull();
+  });
+
+  it("a click just before decides where a point sweep opens", async () => {
+    const f = fakeEnv();
+    const t = hooks("light", "light", { packs: { shapes: { name: "Shapes", wipe: { from: "point" } } } });
+    notePoint(120, 80);
+    wipeToPack("shapes", t.h, f.env);
+    expect(f.marks.styles[0]!.at).toEqual({ x: 120, y: 80 });
+  });
+
+  it("the same pack, a pack that is gone, or the lab off: a plain choice", () => {
+    const f = fakeEnv();
+    const t = hooks("light", "light", { packs, pack: "night" });
+    wipeToPack("night", t.h, f.env);
+    wipeToPack("gone", t.h, f.env);
+    labWipe.value = false;
+    wipeToPack("pencil", t.h, f.env);
+    expect(t.log).toEqual(["savePack:night", "savePack:gone", "savePack:pencil"]);
+    expect(f.started).toBe(0);
+  });
+
+  it("light and dark sweep the way the pack in use arrives", () => {
+    const f = fakeEnv();
+    const t = hooks("light", "light", { packs, pack: "poster" });
+    wipeToTheme("dark", t.h, f.env);
+    expect(f.marks.styles[0]!.from).toBe("top");
+    expect(f.marks.styles[0]!.label).toBeUndefined(); // a click names nothing: you just chose it
+  });
+
+  it("holding goes back through the themes you used, most recent first, skipping the one in use and any that are gone", () => {
+    const t = hooks("light", "light", { packs, pack: "night", recent: ["night", "pencil", "gone", null, "pencil", "poster"] });
+    expect(holdTargets(t.h)).toEqual([{ kind: "pack", id: "pencil" }, { kind: "pack", id: null }, { kind: "pack", id: "poster" }]);
+    // Nothing else used yet: the easter egg is still the light and dark flip.
+    expect(holdTargets(hooks("dark", "light", { recent: [null] }).h)).toEqual([{ kind: "mode", to: "light" }]);
+  });
+
+  it("the held sweep names what is coming on the handle", () => {
+    const f = fakeEnv();
+    holdWipe(hooks("light", "light", { packs, pack: "night", recent: ["pencil"] }).h, f.env);
+    expect(f.marks.styles[0]).toMatchObject({ label: "Pencil", from: "left" });
+    resetWipeForTest();
+    holdWipe(hooks("light").h, f.env);
+    expect(f.marks.styles[1]!.label).toBe("Dark");
+  });
+
+  it("holding on after a pack lands walks on to the one before; letting go mid-way keeps the last one that landed", async () => {
+    vi.useFakeTimers();
+    const target = new EventTarget();
+    const f = fakeEnv();
+    const t = hooks("light", "light", { packs, pack: "night", recent: ["night", "pencil", "poster"] });
+    const off = wireWipeKeys(target as unknown as Window, t.h, { env: () => f.env });
+    const key = (type: string, code: string) => { const e = new Event(type) as Event & { code: string; key: string }; e.code = code; e.key = "Shift"; target.dispatchEvent(e); };
+    key("keydown", "ShiftLeft"); key("keydown", "ShiftRight");
+    vi.advanceTimersByTime(WIPE_HOLD_MS);
+    await f.ready(); await f.end();
+    expect(t.pack).toBe("pencil");
+    vi.advanceTimersByTime(WIPE_CHAIN_MS);
+    expect(f.started).toBe(2);
+    expect(t.log.at(-1)).toBe("showPack:poster");
+    await f.ready();
+    key("keyup", "ShiftRight");
+    await f.end();
+    expect(t.pack).toBe("pencil");
+    expect(t.log).toEqual(["showPack:pencil", "savePack:pencil", "showPack:poster", "showPack:pencil"]);
+    // Holding to the end of the list stops there.
+    key("keyup", "ShiftLeft");
+    off();
   });
 });
