@@ -22,4 +22,18 @@ describe("long names in the shell's chrome", () => {
   it("the band's breadcrumb may shrink inside its capped title box (a pane header itself never shrinks)", () => {
     expect(rule(read("../styles.css"), "\n.phead.tb-crumb")).toMatch(/flex:\s*0 1 auto/);
   });
+  it("the island frame's pane tag cuts its app name as it does its title", () => {
+    const css = read("./frames/island/island.css");
+    expect(rule(css, ':root[data-frame="island"] .is-tag :is(.is-app, .is-tt)')).toMatch(/text-overflow:\s*ellipsis/);
+    expect(rule(css, ':root[data-frame="island"] .is-head')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+  });
+  it("the ruler, leaf and poster frames cut a long app name in their pane titles", () => {
+    const ruler = read("./frames/ruler/ruler.css");
+    expect(rule(ruler, ':root[data-frame="ruler"] .ruler-ttl > [data-crumb]')).toMatch(/max-width:\s*50%/);
+    expect(rule(ruler, ':root[data-frame="ruler"] .ruler-ttl > [data-crumb]:only-child')).toMatch(/max-width:\s*100%/);
+    const leaf = read("./frames/leaf/leaf.css");
+    expect(rule(leaf, ':root[data-frame="leaf"] .leaf-ttl > span')).toMatch(/text-overflow:\s*ellipsis/);
+    expect(rule(leaf, ':root[data-frame="leaf"] .leaf-ttl > [data-crumb]')).toMatch(/max-width:\s*50%/);
+    expect(rule(read("./frames/poster/poster.css"), ':root[data-frame="poster"] .po-tag > span')).toMatch(/text-overflow:\s*ellipsis/);
+  });
 });

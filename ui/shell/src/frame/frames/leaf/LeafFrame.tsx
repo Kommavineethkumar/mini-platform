@@ -7,7 +7,7 @@
 // selector (../model.ts); the current row scrolls into view through ../indicator.ts and is optimistic through ../useCurrent.ts.
 // The drawer's open/close rules are pure (../drawer.ts).
 import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
-import { Icon, formatShortcut } from "@mini/kit";
+import { Icon, formatShortcut, longTip } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { openApp } from "../../../state/launcher";
 import { focused, itemTitle, openCore } from "../../../state/store";
@@ -284,8 +284,8 @@ export function LeafPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
         data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
         <h2 class="leaf-ttl">
           {focusedPane && multi && <i class="leaf-tick leaf-on" aria-hidden="true" />}
-          {title !== app && <><span data-crumb="">{app}</span><span class="leaf-sl" aria-hidden="true">/</span></>}
-          <span>{title}</span>
+          {title !== app && <><span data-crumb="" title={longTip(app)}>{app}</span><span class="leaf-sl" aria-hidden="true">/</span></>}
+          <span title={longTip(title)}>{title}</span>
         </h2>
         <div class="leaf-tools">
           {focusedPane && <WorkingStatus item={item} />}

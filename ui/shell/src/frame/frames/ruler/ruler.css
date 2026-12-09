@@ -126,9 +126,11 @@
 }
 :root[data-frame="ruler"] .ruler-lb > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :root[data-frame="ruler"] .ruler-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-:root[data-frame="ruler"] .ruler-ttl > [data-crumb] { flex: none; font-weight: var(--fw-regular); color: var(--faint); }
+/* The app name is never cut for the sake of the title, but a very long one keeps to half the line (all of it when it
+   is the title itself, below) and ends in an ellipsis instead of running out of the pane. */
+:root[data-frame="ruler"] .ruler-ttl > [data-crumb] { flex: none; max-width: 50%; font-weight: var(--fw-regular); color: var(--faint); }
 :root[data-frame="ruler"] .ruler-sl { flex: none; font-weight: var(--fw-regular); color: var(--ruler-pale); }
-:root[data-frame="ruler"] .ruler-ttl > [data-crumb]:only-child { font-weight: inherit; color: var(--ink); } /* an app with no view title: its name is the title (SPINE-4) */
+:root[data-frame="ruler"] .ruler-ttl > [data-crumb]:only-child { max-width: 100%; font-weight: inherit; color: var(--ink); } /* an app with no view title: its name is the title (SPINE-4) */
 /* The Browser's address replaces its title, but only when the address is hosted here; without it the head keeps the title. */
 :root[data-frame="ruler"] .ruler-head[data-app="browser"]:has(.ruler-field) .ruler-ttl { display: none; }
 /* The one place you type: a line, not a box, at most 420px beside a title and 620px in the Browser. */

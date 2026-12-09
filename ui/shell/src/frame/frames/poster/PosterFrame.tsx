@@ -261,7 +261,7 @@ export function PosterPaneHead({ item, focusedPane, multi, onPointerDown }: Pane
     <div class="po-band" data-pair={pair(item.appId)} data-app={kind} data-working={working ? "" : undefined}
       data-focus={multi && focusedPane ? "" : undefined} onPointerDown={onPointerDown}
       title="Drag to move this view" data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
-      <h2 class="po-tag" title={title}>{app}</h2>
+      <h2 class="po-tag" title={title}><span>{app}</span></h2>
       {/* The Agent draws its own composer at the foot of its view, so its band has no field. */}
       {kind !== "agent" ? <FrameField item={item} class="po-line" variant="bare" /> : <span class="po-line" />}
       <div class="po-tools">

@@ -8,7 +8,7 @@
 // (../model.ts); the shelf's open/close rules are ./shelf.ts.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
-import { Icon, formatShortcut } from "@mini/kit";
+import { Icon, formatShortcut, longTip } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { findItem } from "../../../state/layout";
 import { focused, focusView, itemTitle, layout } from "../../../state/store";
@@ -288,8 +288,8 @@ export function IslandPaneHead({ item, focusedPane, multi, onPointerDown }: Pane
   const body = (
     <>
       <i class="is-dot" aria-hidden="true" />
-      <span class="is-app">{app}</span>
-      {title && title !== app && <span class="is-tt">{title}</span>}
+      <span class="is-app" title={longTip(app)}>{app}</span>
+      {title && title !== app && <span class="is-tt" title={longTip(title)}>{title}</span>}
     </>
   );
   // With two sides each tag focuses its side (a press, or the keyboard) and drags it; alone it only names the view.

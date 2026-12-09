@@ -249,6 +249,8 @@
   :root[data-frame="poster"] .po-run { flex: none; overflow: visible; }
   :root[data-frame="poster"] .po-band { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tag tools" "line line"; padding: 0 var(--sp-2) 0 var(--sp-3); }
   :root[data-frame="poster"] .po-tag { grid-area: tag; min-width: 0; min-height: 44px; display: flex; align-items: center; }
+  /* The tag is a flex box here (to centre its line in the 44 px row), so the name is cut in its own box. */
+  :root[data-frame="poster"] .po-tag > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   :root[data-frame="poster"] .po-tools { grid-area: tools; min-height: 44px; }
   :root[data-frame="poster"] .po-band .po-line { grid-area: line; }
   /* A pane with no hosted field (the Agent's) is one row: the empty line holds no room here, so the band is --po-band tall. */
