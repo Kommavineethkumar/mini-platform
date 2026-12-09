@@ -443,6 +443,8 @@ export class Controller {
       model: pm.model,
       research: this.state.research,
       labsStain: cfg.labsStain,
+      // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
+      ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
@@ -5145,6 +5147,8 @@ export class Controller {
   turnOnSchedule(...a: Parameters<BotActions["turnOnSchedule"]>) { return this.bots((b) => b.turnOnSchedule(...a)); }
   getBotState(convId: string) { return this.bots((b) => b.getBotState(convId)); }
   clearBotState(convId: string) { return this.bots((b) => b.clearBotState(convId)); }
+  getBotWakes(convId: string) { return this.bots((b) => b.getBotWakes(convId)); }
+  cancelBotWake(convId: string, id: string) { return this.bots((b) => b.cancelBotWake(convId, id)); }
   saveRecipe(...a: Parameters<BotActions["saveRecipe"]>) { return this.bots((b) => b.saveRecipe(...a)); }
 
   // ---------------------------------------------------------------- runs of other chats (H3)

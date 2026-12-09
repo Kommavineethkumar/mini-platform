@@ -1843,6 +1843,10 @@ export interface InvokeExtra {
 export interface RunOptions {
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
+  /** Labs (off by default, app setting `labsWakeLater`): a bot run gets the tools to set its own next run (core/bot-wakes.ts). */
+  labsWakeLater?: boolean;
+  /** Called after a bot run set or cancelled a wake-up, so Mini's host scheduler takes the change. */
+  onBotWakesChanged?: () => Promise<void>;
   /**
    * Labs (Crew, off by default): how many sub-agents of one `delegate_parallel` call run at once, 1 to 4, counting the
    * ones that take turns. Absent: the loop's own limit. It can only make a fan-out narrower, never wider.
