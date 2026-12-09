@@ -493,6 +493,8 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
     ro.observe(host); ro.observe(table);
     return () => ro.disconnect();
   }, [shown, columns.length]);
+  // Its cut edge fades (tokens.css, .tbl-fit[data-more-x]), so the column that continues past the pane does not look like the last.
+  useScrollEdges(fit, `${wide}:${rows.length}:${columns.length}`, "x");
   if (!shown) return <>{empty}</>;
   const keyed = onRowClick !== undefined;
   const stop = cursor >= 0 && cursor < rows.length ? cursor : Math.max(0, keyed && selected ? rows.findIndex((r) => selected(r)) : 0);

@@ -342,6 +342,11 @@ button, input, textarea, select {
 .card{background:var(--raised);border-radius:var(--r-xl);box-shadow:var(--card-shadow)}
 .tbl-fit{display:contents}
 .tbl-fit[data-wide]{display:block;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.tbl-fit[data-more-x="end"]{-webkit-mask-image:linear-gradient(to right,black calc(100% - 28px),transparent);mask-image:linear-gradient(to right,black calc(100% - 28px),transparent)}
+.tbl-fit[data-more-x="start"]{-webkit-mask-image:linear-gradient(to left,black calc(100% - 28px),transparent);mask-image:linear-gradient(to left,black calc(100% - 28px),transparent)}
+.tbl-fit[data-more-x="both"]{-webkit-mask-image:linear-gradient(to right,transparent,black 28px,black calc(100% - 28px),transparent);mask-image:linear-gradient(to right,transparent,black 28px,black calc(100% - 28px),transparent)}
+:root[data-contrast="more"] .tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}
+@media (forced-colors:active){.tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
 .tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}

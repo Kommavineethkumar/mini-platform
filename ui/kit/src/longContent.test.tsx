@@ -111,6 +111,16 @@ describe("a table wider than its place", () => {
     const css = readFileSync("src/tokens.css", "utf8");
     expect(css).toMatch(/\.tbl-fit\[data-wide\]\{[^}]*overflow-x:auto/);
   });
+  it("fades the side where columns continue past the box", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(378);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(820);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(820);
+    act(() => { render(table, root); });
+    expect(root.querySelector<HTMLElement>(".tbl-fit")!.dataset.moreX).toBe("end");
+    const css = readFileSync("src/tokens.css", "utf8");
+    expect(css).toMatch(/\.tbl-fit\[data-more-x="end"\]\{[^}]*mask-image/);
+    expect(css).toMatch(/\[data-contrast="more"\] \.tbl-fit\[data-more-x\]\{[^}]*mask-image:none/);
+  });
   it("has no box of its own while it fits, so its header still sticks to the page", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(820);
