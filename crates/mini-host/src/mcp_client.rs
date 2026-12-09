@@ -726,6 +726,45 @@ fn wag_fence(cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> MiniResul
     }
 }
 
+/// The fence in words: "workspace Acme", "workspaces Acme and Home", "workspaces Acme, Home and Lab", or "5 workspaces".
+fn fence_words(workspaces: &[String], label: &dyn Fn(&str) -> String) -> String {
+    let names: Vec<String> = workspaces.iter().map(|w| crate::trust_model::middle_ellipsis(&label(w), 40)).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => format!("workspace {one}"),
+        [rest @ .., last] if names.len() <= 3 => format!("workspaces {} and {last}", rest.join(", ")),
+        _ => format!("{} workspaces", names.len()),
+    }
+}
+
+/// Agent IDs on the approval card (TRUST-HOST.md Part 2): the identity `actor`'s call to `cfg` will sign in with, the same
+/// one [`conn_key`], [`wag_fence`] and `wag::claims` use. `None` for a server without `wag`. `issuer` gives the grant's full
+/// subject; `label` names a workspace of the fence. Information only: nothing here decides whether the call asks.
+pub fn agent_id_card(cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>, issuer: Option<&str>, label: &dyn Fn(&str) -> String) -> Option<mini_contract::card::CardAgentId> {
+    let w = cfg.wag.as_ref()?;
+    let (agent, _) = crate::wag::agent_of(actor);
+    let fence = fence_words(&w.workspaces, label);
+    let outside = wag_fence(cfg, actor, ctx).is_err();
+    let name = crate::trust_model::middle_ellipsis(&cfg.name, 60);
+    let text = if outside {
+        format!("Gets no agent ID for {name} in this workspace: it takes agents from {fence} only")
+    } else if agent == "mini" {
+        format!("Signs in to {name} as Mini (agent/mini)")
+    } else if w.workspaces.is_empty() || !actor.is_agentic() {
+        format!("Signs in to {name} with its own agent ID (agent/{agent})")
+    } else {
+        format!("Signs in to {name} with its own agent ID (agent/{agent}), fenced to {fence}")
+    };
+    Some(mini_contract::card::CardAgentId {
+        text,
+        server: cfg.name.clone(),
+        subject: issuer.filter(|_| !outside).map(|i| crate::wag::subject(i, &agent)),
+        agent: format!("agent/{agent}"),
+        workspaces: w.workspaces.clone(),
+        outside: outside.then_some(true),
+    })
+}
+
 #[derive(Default)]
 struct CfgCache {
     stamp: Option<(SystemTime, u64)>,
@@ -886,6 +925,19 @@ impl McpHub {
         let t = tools.into_iter().find(|t| t["name"].as_str() == Some(tool))?;
         let def = Self::tool_def(&cfg, &t)?;
         Some((cfg, t, def))
+    }
+
+    /// Agent IDs on the approval card for a call of the MCP tool `action`: who it signs in to its server as, when Agent IDs
+    /// are on and the server is configured with `wag` (see [`agent_id_card`]). Information only.
+    pub fn agent_id_for(&self, state: &HostState, action: &str, actor: &Actor, ctx: Option<&Context>) -> Option<mini_contract::card::CardAgentId> {
+        if !crate::wag::enabled(state) {
+            return None;
+        }
+        let (server, _) = action.strip_prefix("mcp.")?.split_once('.')?;
+        let cfg = self.load(state).get(server).filter(|c| !c.disabled)?.clone();
+        let issuer = crate::wag::issuer(state);
+        let label = |id: &str| state.cached_workspace(id).ok().flatten().map(|w| w.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| id.to_string());
+        agent_id_card(&cfg, actor, ctx, issuer.as_deref(), &label)
     }
 
     pub fn synthetic_app(server: &str) -> InstalledApp {

@@ -153,6 +153,18 @@ Choices that differ, and why:
 
 Differs from the spec: the spec reads the glyph as "that app's leash" without saying which line. Mini shows the widest touched line. A plain allow line shows no glyph, because every allow line is level 3. The host does not mark a level 3 line as widened, so the shell takes a level 3 line as widened when its level holds since after it was given (`leash.since > givenAt`) and it has an end.
 
+## Agent IDs on cards and in the ledger (Labs `labs.agentids`)
+
+Information only: neither changes whether a call asks or what a card offers.
+
+- **Card.** An MCP tool call to a server configured with `wag`, with Agent IDs on, carries `card.agentId` `{text, server, agent, subject?, workspaces?, outside?}` (`McpHub::agent_id_for`, built with the same `wag::agent_of`, `wag::subject` and workspace fence the sign-in uses). The words:
+  - "Signs in to {server} with its own agent ID (agent/{name})", and ", fenced to workspace {name}" (or "workspaces A and B", or "N workspaces") when the server has a fence the agent is inside.
+  - "Signs in to {server} as Mini (agent/mini)" for the person and Mini itself, who are not fenced.
+  - "Gets no agent ID for {server} in this workspace: it takes agents from workspace {name} only" for an agent outside the fence (`outside: true`, no `subject`).
+  - No line for a server without `wag`, for any other call, or with Agent IDs off.
+- **Shell.** The full card shows the line quietly under Where (`.ac-agent-id`, amber when `outside`), with the full subject on hover. `hostCard` drops a malformed `agentId`. The compact forms (island, menu bar, Dashboard, Agent thread) leave it out.
+- **Ledger.** A line for one MCP server configured with `wag` (`mcp.<server>.<tool>` or `mcp.<server>.*`, not `mcp.*`), with Agent IDs on, carries `agentIds` `{server, count24h, lastIssuedAt?, recent?}`: the IDs Mini issued for the line's agent and that server, read on each `GET /trust` from `wag::recent` (the 50 newest Mini keeps). `recent` holds the newest 5 as `{agent, nickname?, scope?, workspace?, at}`, never the grant or its `jti`. A line that names one agent (a task yes) counts only that agent's IDs; a rule for a kind of caller counts that kind's (`agent`: the Mini Agent's apps, `external`: every external agent, `user`: `agent/mini`). Details show "Agent IDs" ("2 for tickets in the last 24 hours, the last 5 min ago", or "None for …") and "Recent IDs".
+
 ## Not built
 
 Nothing left from the spec's plan rows 9c and 12.

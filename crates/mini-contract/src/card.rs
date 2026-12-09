@@ -132,6 +132,29 @@ pub struct CardGuest {
     pub session_started_at: Option<i64>,
 }
 
+/// Agent IDs (Labs `labs.agentids`, TRUST-HOST.md Part 2): the identity an MCP tool call will sign in to its server with,
+/// when that server is configured with `wag`. Information only: it never changes whether the call asks or what the card
+/// offers.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardAgentId {
+    /// The line the card shows: "Signs in to tickets with its own agent ID (agent/dev.mini.agent)".
+    pub text: String,
+    /// The MCP server, as configured.
+    pub server: String,
+    /// The agent the grant would name, `agent/<name>` (`agent/mini` for the person and Mini itself).
+    pub agent: String,
+    /// The grant's full subject (`wimse://<issuer host>/agent/<name>`), when Mini has an issuer address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    /// The server's workspace fence: the workspaces whose agents may get an ID (empty: any workspace, not sent).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspaces: Vec<String>,
+    /// The agent works outside the fence, so it gets no ID for this server here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<bool>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CardPreview {
@@ -177,6 +200,9 @@ pub struct ApprovalCard {
     /// A guest's card (kind `guest`, an external agent over MCP): who, which pane and what Always would make.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guest: Option<CardGuest>,
+    /// Agent IDs (Labs): who an MCP tool call signs in to its server as. Information only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<CardAgentId>,
 }
 
 impl ApprovalCard {
@@ -372,5 +398,24 @@ mod tests {
         assert_eq!(serde_json::to_value(CardFlag::OutsideOrg).unwrap(), json!("outside_org"));
         let c: RuleConstraints = serde_json::from_value(json!({ "amountMax": { "value": 50, "currency": "GBP" } })).unwrap();
         assert_eq!(c.amount_max.map(|a| (a.value, a.currency)), Some((50.0, "GBP".to_string())));
+    }
+
+    #[test]
+    fn a_cards_agent_id_is_optional_and_camel_case() {
+        let cell = json!({ "text": "x", "source": "mini" });
+        let mut v = json!({
+            "v": 1, "kind": "other", "risk": "medium", "title": "Create a ticket", "who": { "kind": "agent", "name": "Agent" },
+            "what": cell, "where": cell, "cost": cell, "undo": { "text": "x", "source": "mini", "state": "no" },
+            "offers": [], "flags": [], "routedTo": "user", "expiresAt": 1
+        });
+        let plain: ApprovalCard = serde_json::from_value(v.clone()).unwrap();
+        assert!(plain.agent_id.is_none());
+        assert!(serde_json::to_value(&plain).unwrap().get("agentId").is_none(), "skipped when absent");
+        v["agentId"] = json!({ "text": "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only",
+            "server": "tickets", "agent": "agent/dev.mini.agent", "workspaces": ["local:ws_work"], "outside": true });
+        let card: ApprovalCard = serde_json::from_value(v.clone()).unwrap();
+        let id = card.agent_id.as_ref().unwrap();
+        assert_eq!((id.server.as_str(), id.agent.as_str(), id.outside, id.subject.as_deref()), ("tickets", "agent/dev.mini.agent", Some(true), None));
+        assert_eq!(serde_json::to_value(&card).unwrap(), v);
     }
 }
