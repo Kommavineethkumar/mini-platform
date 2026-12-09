@@ -1195,6 +1195,52 @@ export async function templates(o: string): Promise<Template[]> {
   return asList(await req("GET", `/orgs/${enc(o)}/templates`), "templates").map(normTemplate);
 }
 export const createTemplate = (o: string, body: { scopeKind: string; scopeId: string; name: string; items: TemplateItem[] }) => req("POST", `/orgs/${enc(o)}/templates`, body);
+export type TemplateCreationScope = {
+  account: string;
+  actor: string;
+  org: string;
+  operation: string;
+  scopeKind: "org" | "workspace";
+  scopeId: string;
+};
+export type TemplateCreationReceipt =
+  | { state: "not_recorded" | "removed" | "closed" }
+  | { state: "recorded" | "changed"; templateId: string; createdAt: number };
+
+type TemplateCreationAction = { kind: "check" } | { kind: "close" } | { kind: "create"; name: string; items: TemplateItem[] };
+async function templateCreation(scope: TemplateCreationScope, action: TemplateCreationAction): Promise<TemplateCreationReceipt> {
+  const { account, actor, org, operation, scopeKind, scopeId } = scope;
+  const path = `/orgs/${enc(org)}/templates/operations/${enc(operation)}`;
+  const who = { expectedActorId: actor, expectedOrgId: org };
+  let reply: Record<string, unknown> | null;
+  try {
+    reply = action.kind === "check" ? await req("GET", path, undefined, account) : action.kind === "close"
+      ? await req("POST", `${path}/close`, who, account)
+      : await req("POST", path, { ...who, scopeKind, scopeId, name: action.name, items: action.items }, account);
+  } catch (e) {
+    const err = toPortalError(e);
+    if (err.code === "not_found" && err.message === "No such endpoint.") {
+      throw toPortalError({ code: "not_found", message: "This Portal does not support verified template creation. Update Portal before creating a template." });
+    }
+    throw err;
+  }
+  if (reply?.operationId === operation && reply.orgId === org) {
+    const { state, templateId, createdAt } = reply;
+    if (state === "not_recorded" || state === "removed" || state === "closed") return { state };
+    if ((state === "recorded" || state === "changed") && reply.scopeKind === scopeKind && reply.scopeId === scopeId &&
+        typeof templateId === "string" && /^tpl_[A-Za-z0-9_-]+$/.test(templateId) &&
+        typeof createdAt === "number" && Number.isSafeInteger(createdAt) && createdAt > 0) {
+      return { state, templateId, createdAt };
+    }
+  }
+  throw toPortalError({ code: "invalid_input", message: "Portal did not confirm this exact template operation." });
+}
+
+export const createReviewedTemplate = (scope: TemplateCreationScope, input: { name: string; items: TemplateItem[] }) =>
+  templateCreation(scope, { kind: "create", ...input });
+export const readTemplateCreation = (scope: TemplateCreationScope) => templateCreation(scope, { kind: "check" });
+export const closeTemplateCreation = (scope: TemplateCreationScope) => templateCreation(scope, { kind: "close" });
+
 /** The server only lets a template's name and items change. */
 export const putTemplate = (id: string, body: { name: string; items: TemplateItem[] }) => req("PUT", `/templates/${enc(id)}`, body);
 export const deleteTemplate = (id: string) => req("DELETE", `/templates/${enc(id)}`);
