@@ -1634,3 +1634,41 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   pages/settings/Labs.tsx, pages/settings/search.ts.
 - Tests: sdk/js/test/ink.test.ts; apps/notes/test/ink.test.ts and ink.ui.test.tsx; ui/shell/src/state/circleit.test.ts,
   circleitStore.ui.test.ts, frame/CircleIt.ui.test.ts, state/labs.ui.test.ts, frame/bridgeTypes.test.ts.
+
+## Baton (`moonshots.html`, the grounded set: one writer per pane with agent edits held and rebased; core Labs `baton`, off by default)
+
+While the person types in a note they hold the pen. An edit the Agent makes to that same note is held beside it instead of
+landing under their cursor; a marker says how many wait; when they stop typing for a moment (1.5 s) or press the marker, the held
+edits are rebased onto what they wrote since. Edits that still fit are listed to Take one at a time or Take all; edits that touch
+lines they changed are shown as clashes with both versions ("Yours" and "The Agent's", Keep mine or Use the Agent's), never merged
+on their own. One Undo puts back the last take. "Hand to the Agent" is an explicit press: the Agent's edits then go straight into
+the open note; the person's first keystroke takes the pen back.
+
+- Where it lives: Notes only, for notes on this device (a personal workspace). A team note already settles a second writer through
+  the room's conflict notice. The Editor is left out: an agent's file change already arrives as a proposed diff that is approved in
+  the Agent (review.ts), and edits made outside the Editor reach it as "changed on disk" with no way to tell the Agent from a
+  terminal, so there is nothing to hold cleanly.
+- How the pane knows it was the Agent: the Notes worker stamps a note `editedBy: "agent"` when `notes.update.v1` (or a revision
+  restore) is called with `ctx.actor` of kind `agent` or `external`, and drops the stamp for anyone else's write. The open pane
+  follows `storage.changed` for that note's key (and checks again when the window gets focus), reads the note with `mini.kv.get`,
+  and acts only on a stamped text it has not seen. Its own saves and other writers' are left as before.
+- Held, not applied: the person's text is saved back over the Agent's at once, so the note is theirs; the worker always keeps an
+  agent's text in History when anyone else writes over it (it skips the usual one-revision-per-burst gap), so an edit that was
+  held and never taken is not lost, even if the pane closes. The held list itself is in memory only, per open note, at most 40.
+- Rebase: line-based. Each Agent write is diffed against the text it was most likely made on (of the pane's last save and the
+  Agent's own last write here, the one it differs from least), giving hunks; each hunk is laid onto the person's latest text by
+  diffing that same base against it. A hunk whose lines the person left alone is clean and placed where those lines are now; one
+  that shares a line with the person's change, or inserts at either edge of it, is a clash; one the note already says is dropped
+  quietly. Taking applies through the same path as typing, so it saves like any edit.
+- What it never does: nothing the Agent could not already do becomes possible (it already writes notes through
+  `notes.update.v1`); Baton only holds and orders its edits. Nothing is sent anywhere: the shell only tells Notes frames the
+  switch, as the command `baton.state { on }` (with `init` while the lab is on, and to every Notes frame when it changes).
+- Missing: the Agent is not told that its edit is being held (it sees the note as the person left it); the review is by lines, so
+  two edits to different words of one line clash; the held list does not survive a reload (History keeps the text, not the list);
+  no Editor support (see above). Not yet tried in a running desktop window with a live Agent run.
+- Code: apps/notes/src/baton.ts (diff, rebase, take, the baton's state, words), batonLab.ts (the switch, listened for from
+  main.tsx before the first render), BatonPanel.tsx (the strip and the review), App.tsx (holding, the revert save, the pause, the
+  presses), styles.css; core.ts (`editedBy`, `byAgent`, `stampWriter`) and worker.ts (the stamp and the kept revision). Shell:
+  ui/shell/src/state/baton.ts (`wireBaton` in Frame.tsx, `postBatonTo` in AppFrame.tsx), Labs entry in state/labs.ts, signal in
+  state/labSignals.ts, search words in pages/settings/search.ts. Tests: apps/notes/test/baton.test.ts, baton.ui.test.tsx,
+  ui/shell/src/state/baton.test.ts, state/labs.ui.test.ts.

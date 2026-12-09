@@ -20,6 +20,7 @@ import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
 import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
+import { postBatonTo } from "../state/baton";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
 import { roomFor, roomWire } from "./customsRoom";
@@ -340,6 +341,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (labChromeOnDemand.peek()) post(reg.ctx, { type: "shell.chrome", watch: true });
             // Circle it (lab `labs.circleit`): the frame forwards pen strokes, points only, only while the lab is on.
             if (labCircleIt.peek()) post(reg.ctx, { type: "ink.watch", on: true });
+            // Baton (lab `labs.baton`): a Notes frame hears the switch only while the lab is on (state/baton.ts).
+            postBatonTo(reg.ctx);
             post(reg.ctx, { type: "audience", audience: audienceNow });
             if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
           } catch (e) {

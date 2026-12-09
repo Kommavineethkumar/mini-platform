@@ -125,3 +125,5 @@ export const labRemoteHand = signal(false);
 
 /** Circle it (labs.circleit): with a pen, a loop, strike, arrow or scribble over a pane is read as a command on what is under it, confirmed before it acts. */
 export const labCircleIt = signal(false);
+
+export const labBaton = signal(false);
