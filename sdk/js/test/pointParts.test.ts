@@ -3,8 +3,8 @@
 // answer, and the SDK side: `mini.point.parts(map)` answers `point.at` with the named part there (keyed by `data-mini-region`), or
 // `part: null`; an app that named no parts answers nothing, so the frame stays one part.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanPointLabel, parsePointAt, parsePointPart, parsePointPartDef, parsePointPartMessage } from "@mini/types/pointParts";
-import { cleanPartMap, makePoint, partAt } from "../src/pointParts";
+import { cleanPointLabel, parsePointAt, parsePointList, parsePointPart, parsePointPartDef, parsePointPartMessage, parsePointPartsMessage, POINT_PARTS_MAX } from "@mini/types/pointParts";
+import { cleanPartMap, makePoint, partAt, partsIn } from "../src/pointParts";
 
 const box = (el: Element, x: number, y: number, w: number, h: number) => { el.getBoundingClientRect = () => ({ left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y, toJSON() {} }) as DOMRect; };
 const LIST = { id: "note-list", label: "Notes list", section: "settings", row: "sort", rect: { x: 0, y: 40, w: 240, h: 500 } };
@@ -42,6 +42,18 @@ describe("the shared checks", () => {
     expect(parsePointAt({ x: 10, y: 20, seq: 1 })).toEqual({ x: 10, y: 20, seq: 1 });
     expect(parsePointAt({ x: "10", y: 20, seq: 1 })).toBeNull();
   });
+
+  it("checks the list both ways (keyboard reach)", () => {
+    expect(parsePointList({ seq: 4 })).toEqual({ seq: 4 });
+    expect(parsePointList({ seq: -1 })).toBeNull();
+    expect(parsePointPartsMessage({ seq: 4, parts: [] })).toEqual({ type: "point.parts", seq: 4, parts: [] });
+    expect(parsePointPartsMessage({ seq: 4, parts: [LIST, { ...LIST, label: "Again" }] })).toEqual({ type: "point.parts", seq: 4, parts: [LIST] });
+    // One bad entry, a list that is too long or not a list drops the whole message.
+    expect(parsePointPartsMessage({ seq: 4, parts: [LIST, { ...LIST, id: "x y" }] })).toBeNull();
+    expect(parsePointPartsMessage({ seq: 4, parts: Array.from({ length: POINT_PARTS_MAX + 1 }, (_, i) => ({ ...LIST, id: `p${i}` })) })).toBeNull();
+    expect(parsePointPartsMessage({ seq: 4, parts: LIST })).toBeNull();
+    expect(parsePointPartsMessage({ parts: [] })).toBeNull();
+  });
 });
 
 describe("the SDK side", () => {
@@ -70,8 +82,30 @@ describe("the SDK side", () => {
     const post = vi.fn();
     const point = makePoint({ onBridge: (t, cb) => { subs.set(t, cb); }, post, getDocument: () => document });
     const ask = (x: number, y: number, seq: number) => subs.get("point.at")?.({ mini: 1, type: "point.at", x, y, seq });
-    return { point, post, ask, subs };
+    const list = (seq: number) => subs.get("point.list")?.({ mini: 1, type: "point.list", seq });
+    return { point, post, ask, list, subs };
   }
+
+  it("lists every named part on screen, in document order, for point.list", () => {
+    page();
+    const tags = document.querySelector('[data-mini-region="note-list/tags"]')!;
+    box(tags, 0, 40, 240, 30);
+    const map = cleanPartMap({ "note-list": { label: "Notes list", section: "settings", row: "sort" }, "note-list/tags": { label: "Tags", section: "data" }, editor: { label: "Editor", section: "settings" } });
+    // The editor has an empty box (happy-dom lays nothing out), so it is not on screen and not listed.
+    expect(partsIn(map, document)).toEqual([LIST, { id: "note-list/tags", label: "Tags", section: "data", rect: { x: 0, y: 40, w: 240, h: 30 } }]);
+
+    const { point, post, list, subs } = wired();
+    expect(subs.has("point.list")).toBe(false);
+    const stop = point.parts({ "note-list": { label: "Notes list", section: "settings", row: "sort" } });
+    list(7);
+    expect(post).toHaveBeenLastCalledWith("point.parts", { seq: 7, parts: [LIST] });
+    post.mockClear();
+    subs.get("point.list")?.({ seq: "x" });
+    expect(post).not.toHaveBeenCalled();
+    stop();
+    list(8);
+    expect(post).not.toHaveBeenCalled();
+  });
 
   it("answers point.at with the part there, or null, and nothing until parts are named", () => {
     const { tag, text } = page();

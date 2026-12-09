@@ -16,6 +16,7 @@ import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
 import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
 import { loadProfiles } from "./profiles";
 import { watchSeams } from "./seams";
+import { watchPointParts } from "./pointParts";
 import { startXrayHold } from "./xrayHold";
 import { startAskArm } from "./askArm";
 
@@ -59,6 +60,7 @@ async function start() {
     registerAgentActions();
     render(<Main />, root);
     watchSeams();
+    watchPointParts();
     startOrgPolicy();
     startSiteLayout();
     startXrayHold();

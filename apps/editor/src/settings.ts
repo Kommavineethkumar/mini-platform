@@ -1,0 +1,8 @@
+// The Editor's own settings (manifest `settings`, Library › Editor › Settings), read from what the shell sent.
+import { mini } from "@mini/sdk";
+
+/** What the shell sent, or nothing before the handshake (the SDK throws then). */
+const current = (): Record<string, unknown> | undefined => { try { return mini.settings; } catch { return undefined; } };
+
+/** "Wrap long lines" (`wrapLines`): off unless the person turned it on. */
+export const wrapLinesOn = (s: Record<string, unknown> | undefined = current()): boolean => s?.wrapLines === true;
