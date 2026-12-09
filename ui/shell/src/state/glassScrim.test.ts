@@ -197,3 +197,41 @@ describe("every frame's chrome region has a floor under Liquid Glass", () => {
     }
   }
 });
+
+// ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The Classic look (not Liquid) on macOS draws the sidebar on native vibrancy with nothing of ours over it, so sidebar
+// text, icons and the timeline read 1.2 to 2.8:1 over a white desktop in the dark scheme and a black one in the light one.
+// native.css now washes the pack's --side over it at --vibrant-floor. The vibrancy itself, measured on the real window
+// (macOS 26, key or not): rgb(127,126,125) under the dark scheme over a pure white desktop, rgb(147,147,146) under the
+// light scheme over a pure black one. Computed from the tokens, not from a capture.
+const native = readFileSync(resolve(process.cwd(), "src/frame/native.css"), "utf8");
+function classic(name: string, dark: boolean): string {
+  const m = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(rule(tokens, dark ? ".dark, .mini.dark" : ":root, .mini"));
+  if (!m) throw new Error(`no ${name}`);
+  return m[1];
+}
+function hexRgb(h: string): [number, number, number] { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+function vibrantFloor(dark: boolean): number {
+  const m = /--vibrant-floor:\s*(\d+)%/.exec(rule(tokens, dark ? ".dark, .mini.dark" : ":root, .mini"));
+  if (!m) throw new Error("no --vibrant-floor");
+  return +m[1] / 100;
+}
+describe("Classic look on native vibrancy", () => {
+  it("the default wash is --side at --vibrant-floor; a transparency the person chose still stands", () => {
+    expect(native).toContain("--shell-vibrant-base: color-mix(in srgb, var(--side) var(--vibrant-floor, 0%), transparent);");
+    expect(native).toContain("--shell-vibrant-base: color-mix(in srgb, var(--side) calc(100% - var(--sidebar-transparency)), transparent);");
+  });
+  for (const dark of [true, false]) {
+    const vibrancy: [number, number, number] = dark ? [127, 126, 125] : [147, 147, 146];
+    it(`${dark ? "dark" : "light"}: the floor is a wash, not an opaque sidebar`, () => {
+      expect(vibrantFloor(dark)).toBeGreaterThan(0.5);
+      expect(vibrantFloor(dark)).toBeLessThanOrEqual(0.9);
+    });
+    for (const name of ["--ink", "--ink2", "--muted", "--faint"]) {
+      it(`${dark ? "dark" : "light"}: ${name} is 4.5:1 over the worst desktop`, () => {
+        const bg = blendOver(hexRgb(classic("--side", dark)), vibrantFloor(dark), vibrancy);
+        expect(contrastRatio(classic(name, dark), bg)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  }
+});
