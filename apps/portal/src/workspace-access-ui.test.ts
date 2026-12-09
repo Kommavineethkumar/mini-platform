@@ -54,7 +54,7 @@ function Harness() {
 const waiting = () => [{ id: "war_1", workspaceId: "ws_platform", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 60_000,
   requester: { userId: "u_ines", name: "Ines Ferreira", email: "ines@acme.test" } }];
 beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; document.body.append(root); });
-afterEach(() => { act(() => render(null, root)); root.remove(); });
+afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, {}), root));
 
 it("lists who is asking to join which workspace", async () => {
@@ -140,4 +140,25 @@ it("keeps the approval section hidden when an older Portal lacks the route", asy
   mount();
   await vi.waitFor(() => expect(state.reads).toBe(1));
   expect(root.textContent).not.toContain("Workspace access");
+});
+
+it.each(["withdrawn", "changed"] as const)("dismisses the old approval once the reviewed row is %s", async (change) => {
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  press("Approve");
+  await findText("Add Ines Ferreira to Platform?");
+  const oldConfirm = [...document.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent === "Approve").at(-1)!;
+  state.waiting = change === "withdrawn" ? [] : [{ ...waiting()[0], workspaceName: "Renamed Platform" }];
+  act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Add Ines Ferreira to Platform?"));
+  act(() => oldConfirm.click());
+  expect(state.posts).toHaveLength(0);
+  if (change === "changed") {
+    await findText("Ines Ferreira wants to join Renamed Platform");
+    press("Approve");
+    await findText("Add Ines Ferreira to Renamed Platform?");
+    press("Approve");
+    await findText("Ines Ferreira added to Renamed Platform");
+    expect(state.posts).toHaveLength(1);
+  }
 });
