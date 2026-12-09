@@ -87,6 +87,14 @@ const readerFor = (id: string): ReaderState | undefined => {
   if (t && sameDoc(r.source.url, t.url) && !p?.loading && p?.wvId === r.source.wvId
     && p?.loadStart === r.source.loadStart && p?.loadCompletion === r.source.loadCompletion) return r;
 };
+/**
+ * Gathered highlights (Labs): a passage kept on another page is being opened from the Reader rail. The tab shows that page;
+ * once it has loaded, Reader opens on it, and Reader itself scrolls to the passage (highlights.ts `pendingJump`). Dropped when
+ * the person moves to another tab, Reader could not open, or after two minutes.
+ */
+const readerJump = signal<{ tabId: string; url: string; started: boolean; at: number } | null>(null);
+const READER_JUMP_MS = 120_000;
+
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
@@ -183,6 +191,23 @@ export function Main() {
       // Invalidate on the first observed move, including background tabs and pending extractions.
       // Returning to the same URL does not bring the old request or article back.
       for (const id of Object.keys(readers.value)) if (!readerFor(id)) untracked(() => setReader(id, null));
+    }));
+    stops.push(effect(() => {
+      const j = readerJump.value;
+      if (!j) return;
+      const t = activeTab.value;
+      const p = pages.value[j.tabId];
+      void readers.value;
+      untracked(() => {
+        if (!t || t.id !== j.tabId || Date.now() - j.at > READER_JUMP_MS) { readerJump.value = null; return; }
+        const r = readerFor(j.tabId);
+        if (!j.started) {
+          if (!p || p.loading || p.failed || p.elsewhere || p.starting || p.askEngine || !sameDoc(t.url, j.url)) return;
+          if (r) { readerJump.value = null; return; } // Reader is already open there: it shows the passage itself
+          readerJump.value = { ...j, started: true };
+          commandRef.current("browser.reader");
+        } else if (!r || r.state === "ready") readerJump.value = null; // open (it jumps), or it could not open (its note says why)
+      });
     }));
     visible.value = isVisible(); // the shell reports visibility right after init, before this view mounted
     const offVis = mini.on("visibility", (v: boolean) => { visible.value = v; if (v) scheduleBounds(); });
@@ -657,7 +682,8 @@ export function Main() {
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {rd?.state === "ready" && !internal && <LazyReaderView article={rd.article} prefs={prefs}
-            gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "" } : undefined} />}
+            gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "" } : undefined}
+            onOpenPage={(u, id) => void openGathered(u, id)} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
@@ -803,6 +829,18 @@ export function Main() {
     // The picker loads on first use; a load that fails reads like any other page that can't be popped out.
     const outcome = await import("../elementPop").then((m) => m.popOutElement(tabId)).catch((): "unavailable" => "unavailable");
     if (outcome === "unavailable") mini.ui.toast("This page can't be popped out here.");
+  }
+
+  /** Gathered highlights: open a passage kept on another page, in the tab that already shows it or a new one beside this. */
+  async function openGathered(url: string, id: string) {
+    if (!isWebUrl(url)) return;
+    const from = activeTab.value;
+    (await import("../highlights")).requestJump(url, id);
+    const existing = tabs.value.tabs.find((x) => !x.private && !x.agent && !x.snoozedUntil && sameDoc(x.url, url));
+    let tabId: string;
+    if (existing) { tabId = existing.id; await activate(existing.id); }
+    else tabId = await openTab(url, { after: from?.id });
+    readerJump.value = { tabId, url, started: false, at: Date.now() };
   }
 
   async function openInternal(page: "history" | "bookmarks") {

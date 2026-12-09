@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef } from "preact/hooks";
 import { Segmented, Checkbox, Button } from "@mini/kit";
 import type { Article, Block } from "../core/reader";
-import { anchorAll, highlightsFor, marksByBlock, runsOf } from "../core/highlights";
-import { highlightStore, loadHighlights, type HighlightPage } from "../highlights";
-import { HighlightBar, HighlightRail, useHighlightBar } from "./Highlights";
+import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf } from "../core/highlights";
+import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, type HighlightPage } from "../highlights";
+import { quietToast } from "../live";
+import { HighlightBar, HighlightRail, jumpTo, useHighlightBar } from "./Highlights";
 
 export interface ReaderPrefs { font: "sans" | "serif" | "mono"; size: number; theme: "light" | "sepia" | "dark" }
 export const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "light" };
@@ -17,9 +18,9 @@ function text(b: Block, marks: ReturnType<typeof marksByBlock> | null, i: number
 
 /**
  * The Reader's article. With `gather` (Labs, Gathered highlights, and never on a private tab) the person can mark passages, and
- * they gather in a rail beside the article.
+ * they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another page (in Reader, at the passage).
  */
-export function ReaderView({ article, prefs, gather }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage }) {
+export function ReaderView({ article, prefs, gather, onOpenPage }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id: string): void }) {
   const scrollEl = useRef<HTMLDivElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);
@@ -28,6 +29,16 @@ export function ReaderView({ article, prefs, gather }: { article: Article & { ur
   const anchored = useMemo(() => (gather ? anchorAll(article.blocks, items) : []), [!!gather, article.blocks, items]);
   const marks = useMemo(() => (gather ? marksByBlock(anchored) : null), [anchored, !!gather]);
   const colors = useMemo(() => new Map(items.map((h) => [h.id, h.color])), [items]);
+  const terms = useMemo(() => (gather ? articleTerms(article) : null), [!!gather, article]);
+  const echoes = useMemo(() => (gather && terms ? echoesFor(store, article.url, terms) : []), [store, terms, article.url, !!gather]);
+  // A passage opened from another page's rail: once the kept highlights are read and drawn, scroll to it and let it glow.
+  const loadedNow = highlightsLoaded.value;
+  const waiting = gather ? jumpFor(article.url) : null;
+  useEffect(() => {
+    if (!waiting || !loadedNow) return;
+    pendingJump.value = null;
+    if (!jumpTo(inEl.current, waiting)) quietToast("That passage isn't on the page any more.");
+  }, [waiting, loadedNow]);
   const scroller = useCallback(() => scrollEl.current, []);
   const [bar, closeBar] = useHighlightBar(scroller, article.blocks, colors, !!gather);
   const page = gather ? { ...gather, title: gather.title || article.title } : undefined;
@@ -46,8 +57,8 @@ export function ReaderView({ article, prefs, gather }: { article: Article & { ur
           }
         })}
       </div>
-      {page && <HighlightRail page={page} articleRoot={() => inEl.current}
-        items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found }))} />}
+      {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage}
+        items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} />}
     </div>
   );

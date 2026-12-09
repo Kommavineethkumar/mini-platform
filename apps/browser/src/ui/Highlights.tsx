@@ -1,14 +1,20 @@
 // Gathered highlights (Labs) in Reader: the colour bar that appears over a selection, and the rail beside the article where
-// every highlight of the page gathers as a small snippet (copy, share, send to Notes, jump back to it). The rules are in
+// every highlight of the page gathers as a small snippet (copy, share, send to Notes, jump back to it, write a thought beside
+// it). The rail also gathers across your reading: "All reading" lists every page's highlights with a search, "From your other
+// reading" brings back passages kept on other pages that this article touches, and either opens that page in Reader at the
+// passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, IconButton } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Field, IconButton, Segmented } from "@mini/kit";
 import {
-  HIGHLIGHT_COLORS, gatheredMarkdown, highlightMarkdown, partsFrom, quoteOf,
-  type HighlightColor, type HighlightPart,
+  HIGHLIGHT_COLORS, LIMITS, ago, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
+  type Echo, type HighlightColor, type HighlightPart,
 } from "../core/highlights";
 import type { Block } from "../core/reader";
-import { forgetHighlight, forgetPageHighlights, highlight, setHighlightColor, type HighlightPage } from "../highlights";
+import { hostOf } from "../core/url";
+import {
+  forgetHighlight, forgetPageHighlights, highlight, highlightStore, setHighlightColor, setHighlightNote, type HighlightPage,
+} from "../highlights";
 import { copyText } from "../clipboard";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -87,13 +93,32 @@ export function HighlightBar({ target, page, onDone }: { target: BarTarget; page
 
 // ---------------------------------------------------------------- the rail
 
-export interface RailItem { id: string; color: HighlightColor; parts: HighlightPart[]; found: boolean }
+export interface RailItem { id: string; color: HighlightColor; parts: HighlightPart[]; found: boolean; note?: string }
 
 async function send(intent: "share.text" | "create.note", data: { text: string; title?: string } & Record<string, unknown>) {
   try {
     const r = await mini.intents.send({ intent, data });
     if (!r.ok && r.status === "error") quietToast(r.error?.message ?? "No app is available for this right now.");
   } catch (e) { quietToast((e as Error).message); }
+}
+
+/** The most the Agent is handed at once, in characters (its own limit for one attachment is a little higher). */
+export const AGENT_MAX = 36_000;
+
+/**
+ * "Ask the agent about these": the Agent opens beside the article with the highlights (and the thoughts written beside them)
+ * attached and a question waiting in its composer. Nothing is sent until the person sends it. This is the same hand-off as
+ * Reader's "Ask the agent about this article" (view params `prompt`, `page`, `attachments`), so the Agent gets no new way in
+ * and no new permission; a private tab never hands anything over.
+ */
+export function askAgent(input: { prompt: string; highlights: string; title: string; url?: string; page?: { url: string; title: string; text: string }; private?: boolean }): boolean {
+  if (input.private) { quietToast("Private pages are not shared with other apps."); return false; }
+  if (!input.highlights.trim()) return false;
+  const attachments = [{ kind: "text", title: input.title, text: input.highlights, ...(input.url ? { url: input.url } : {}) }];
+  try {
+    mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "pane", params: { prompt: input.prompt, ...(input.page ? { page: input.page } : {}), attachments } });
+    return true;
+  } catch (e) { quietToast((e as Error).message); return false; }
 }
 
 const flashFor = 1400;
@@ -108,44 +133,170 @@ export function jumpTo(root: HTMLElement | null, id: string): boolean {
   return true;
 }
 
-export function HighlightRail({ items, page, articleRoot }: { items: RailItem[]; page: HighlightPage; articleRoot: () => HTMLElement | null }) {
+const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
+
+/** The thought beside a highlight, read, or written in place: Enter saves, Shift+Enter starts a new line, Escape keeps it as it was. */
+function Thought({ note, editing, onSave, onCancel }: { note?: string; editing: boolean; onSave(text: string): void; onCancel(): void }) {
+  const [text, setText] = useState(note ?? "");
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (editing) { setText(note ?? ""); box.current?.focus(); } }, [editing]);
+  if (!editing) return note ? <p class="hl-note">{note}</p> : null;
+  return (
+    <div class="hl-note-edit">
+      <textarea ref={box} aria-label="Your thought on this passage" maxLength={LIMITS.note} rows={3} value={text}
+        placeholder="Why it matters, what it reminds you of. #tags work in Notes."
+        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onCancel(); }
+          else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); onSave(text); }
+        }} />
+      <div class="hl-note-acts">
+        <Button size="sm" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" kind="primary" onClick={() => onSave(text)}>Save thought</Button>
+      </div>
+    </div>
+  );
+}
+
+/** How many pages the gathered view lists before it asks for a search. */
+const PAGES_SHOWN = 40;
+
+export interface RailProps {
+  items: RailItem[];
+  page: HighlightPage;
+  articleRoot: () => HTMLElement | null;
+  /** The article's text, handed to the Agent with the highlights when the person asks about them. */
+  articleText?: string;
+  /** Highlights kept on other pages that this article touches. */
+  echoes?: Echo[];
+  /** Open a highlight kept on another page: that page opens in Reader and the passage glows. Absent: those are not offered. */
+  onOpen?(url: string, id: string): void;
+}
+
+export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen }: RailProps) {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [view, setView] = useState<"page" | "all">("page");
+  const [q, setQ] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const store = highlightStore.value;
+  const here = pageKey(page.url);
+  const pages = useMemo(() => (view === "all" ? gatheredPages(store, q) : []), [view, store, q]);
+  const total = useMemo(() => Object.values(store).reduce((n, p) => n + p.items.length, 0), [store]);
+  const elsewhere = Object.keys(store).some((k) => k !== here);
   const copy = async (text: string, what: string) => { quietToast((await copyText(text)) ? `${what} copied` : "Couldn't copy. Select the text and copy it instead."); };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
-  const toNotes = () => send("create.note", { title: `Highlights: ${page.title}`, text: gatheredMarkdown(items), url: page.url, sourceTitle: page.title, app: "Browser" });
+  const toNotes = () => send("create.note", { title: `Highlights: ${page.title}`, text: forNotes(gatheredMarkdown(items)), url: page.url, sourceTitle: page.title, app: "Browser" });
+  const fail = (e: unknown) => quietToast((e as Error).message);
+  const saveNote = (id: string, text: string) => { setEditing(null); void setHighlightNote(page, id, text).catch(fail); };
+  /** A highlight from the gathered view or an echo: here, it glows; on another page, that page opens in Reader at it. */
+  const open = (url: string, id: string) => {
+    if (pageKey(url) === here) { if (!jumpTo(articleRoot(), id)) quietToast("That passage isn't on the page any more."); return; }
+    onOpen?.(url, id);
+  };
+  const askPage = () => {
+    const md = gatheredMarkdown(items);
+    askAgent({
+      prompt: `What ties together the passages I highlighted in “${page.title}”?`,
+      title: "My highlights", highlights: md.slice(0, AGENT_MAX), url: page.url, private: page.private,
+      ...(articleText !== undefined ? { page: { url: page.url, title: page.title, text: articleText } } : {}),
+    });
+  };
+  const shown = pages.slice(0, PAGES_SHOWN);
+  const reading = () => readingMarkdown(shown, AGENT_MAX);
+  const askAll = () => {
+    const r = reading();
+    if (askAgent({ prompt: q.trim() ? `What do the passages I gathered about “${q.trim()}” say, and where do they disagree?` : "What threads run through the passages I gathered?", title: `My highlights from ${shown.length === 1 ? "1 page" : `${shown.length} pages`}`, highlights: r.text, private: page.private }) && r.cut)
+      quietToast(`The agent got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
+  };
+  const shownCount = shown.reduce((n, p) => n + p.items.length, 0);
   return (
-    <aside class="hl-rail" aria-label="Highlights on this page">
+    <aside class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
       <div class="hl-head">
-        <span class="cap">Highlights{items.length ? ` · ${items.length}` : ""}</span>
-        {items.length > 0 && <span class="hl-head-acts">
+        <span class="cap">Highlights{view === "page" ? (items.length ? ` · ${items.length}` : "") : ` · ${q.trim() ? shownCount : total}`}</span>
+        {view === "page" && items.length > 0 && <span class="hl-head-acts">
+          <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
           <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copy(gatheredMarkdown(items), "Highlights")} />
           <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => void toNotes()} />
         </span>}
+        {view === "all" && shown.length > 0 && <span class="hl-head-acts">
+          <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
+          <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
+          <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={() => void send("create.note", { title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", text: forNotes(readingMarkdown(shown).text), app: "Browser" })} />
+        </span>}
       </div>
-      {items.length === 0 && <p class="hl-empty">Select text in the article and pick a colour. Your highlights gather here.</p>}
-      <ol class="hl-list">
-        {items.map((h) => (
-          <li key={h.id} class={`hl-card hl-${h.color}${h.found ? "" : " lost"}`}>
-            <button type="button" class="hl-quote" disabled={!h.found} title={h.found ? "Jump to it in the article" : undefined}
-              aria-label={h.found ? `Jump to “${quoteOf(h).slice(0, 80)}”` : undefined}
-              onClick={() => { if (!jumpTo(articleRoot(), h.id)) quietToast("That passage isn't on the page any more."); }}>
-              {quoteOf(h)}
-            </button>
-            {!h.found && <div class="hl-lost">No longer on this page</div>}
-            <div class="hl-acts">
-              <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
-              <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
-              <IconButton icon="trash" size={13} label="Remove" onClick={() => void forgetHighlight(page, h.id).catch((e) => quietToast((e as Error).message))} />
+      {(elsewhere || view === "all") && <div class="hl-views">
+        <Segmented label="Show highlights from" value={view} onChange={(v) => { setView(v); setEditing(null); setConfirmClear(false); }}
+          items={[{ value: "page", label: "This page" }, { value: "all", label: "All reading" }]} />
+      </div>}
+      {view === "page" && <>
+        {items.length === 0 && <p class="hl-empty">Select text in the article and pick a colour. Your highlights gather here.</p>}
+        <ol class="hl-list">
+          {items.map((h) => (
+            <li key={h.id} class={`hl-card hl-${h.color}${h.found ? "" : " lost"}`}>
+              <button type="button" class="hl-quote" disabled={!h.found} title={h.found ? "Jump to it in the article" : undefined}
+                aria-label={h.found ? `Jump to “${short(quoteOf(h))}”` : undefined}
+                onClick={() => { if (!jumpTo(articleRoot(), h.id)) quietToast("That passage isn't on the page any more."); }}>
+                {quoteOf(h)}
+              </button>
+              {!h.found && <div class="hl-lost">No longer on this page</div>}
+              <Thought note={h.note} editing={editing === h.id} onSave={(t) => saveNote(h.id, t)} onCancel={() => setEditing(null)} />
+              {editing !== h.id && <div class="hl-acts">
+                <IconButton icon="edit" size={13} label={h.note ? "Edit thought" : "Add a thought"} onClick={() => setEditing(h.id)} />
+                <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
+                <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
+                <IconButton icon="trash" size={13} label="Remove" onClick={() => void forgetHighlight(page, h.id).catch(fail)} />
+              </div>}
+            </li>
+          ))}
+        </ol>
+        {items.length > 1 && (confirmClear
+          ? <div class="hl-clear"><span>Remove all {items.length}?</span>
+              <Button size="sm" onClick={() => setConfirmClear(false)}>Keep</Button>
+              <Button size="sm" kind="danger" onClick={() => { setConfirmClear(false); void forgetPageHighlights(page).catch(fail); }}>Remove all</Button>
             </div>
-          </li>
+          : <Button size="sm" class="hl-clear-btn" onClick={() => setConfirmClear(true)}>Remove all</Button>)}
+        {onOpen && echoes.length > 0 && <section class="hl-echoes" aria-label="From your other reading">
+          <div class="cap">From your other reading</div>
+          <ol class="hl-list">
+            {echoes.map((e) => (
+              <li key={e.highlight.id} class={`hl-card hl-echo hl-${e.highlight.color}`}>
+                <button type="button" class="hl-quote" title="Open it where you marked it"
+                  aria-label={`Open “${short(quoteOf(e.highlight))}” in ${e.title || hostOf(e.url)}`} onClick={() => open(e.url, e.highlight.id)}>
+                  {quoteOf(e.highlight)}
+                </button>
+                {e.highlight.note && <p class="hl-note">{e.highlight.note}</p>}
+                <div class="hl-meta">{e.title || hostOf(e.url)} · Shares {e.shared.join(", ")}</div>
+              </li>
+            ))}
+          </ol>
+        </section>}
+      </>}
+      {view === "all" && <>
+        <Field icon="search" ariaLabel="Search highlights" value={q} onInput={setQ} placeholder="Search passages, thoughts, #tags" />
+        {!pages.length && <p class="hl-empty">{q.trim() ? "No highlights match. Try fewer words." : "No highlights yet. Select text in an article and pick a colour."}</p>}
+        {shown.map((p) => (
+          <section key={p.key} class="hl-page" aria-label={p.title || hostOf(p.url)}>
+            <div class="hl-page-head">
+              <span class="hl-page-title">{p.title || hostOf(p.url)}</span>
+              <span class="hl-meta">{p.key === here ? "This page" : hostOf(p.url)} · {ago(p.updatedAt)}</span>
+            </div>
+            <ol class="hl-list">
+              {p.items.map((h) => (
+                <li key={h.id} class={`hl-card hl-small hl-${h.color}`}>
+                  <button type="button" class="hl-quote" disabled={p.key !== here && !onOpen}
+                    title={p.key === here ? "Jump to it in the article" : "Open it where you marked it"}
+                    aria-label={p.key === here ? `Jump to “${short(quoteOf(h))}”` : `Open “${short(quoteOf(h))}” in ${p.title || hostOf(p.url)}`}
+                    onClick={() => open(p.url, h.id)}>
+                    {quoteOf(h)}
+                  </button>
+                  {h.note && <p class="hl-note">{h.note}</p>}
+                </li>
+              ))}
+            </ol>
+          </section>
         ))}
-      </ol>
-      {items.length > 1 && (confirmClear
-        ? <div class="hl-clear"><span>Remove all {items.length}?</span>
-            <Button size="sm" onClick={() => setConfirmClear(false)}>Keep</Button>
-            <Button size="sm" kind="danger" onClick={() => { setConfirmClear(false); void forgetPageHighlights(page).catch((e) => quietToast((e as Error).message)); }}>Remove all</Button>
-          </div>
-        : <Button size="sm" class="hl-clear-btn" onClick={() => setConfirmClear(true)}>Remove all</Button>)}
+        {pages.length > shown.length && <p class="hl-empty">Showing the {PAGES_SHOWN} pages marked most recently. Search to find the others.</p>}
+      </>}
     </aside>
   );
 }
