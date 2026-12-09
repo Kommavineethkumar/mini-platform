@@ -16,6 +16,7 @@ const fixture = vi.hoisted(() => ({
   toast: vi.fn<(message: string) => void>(),
   toastError: vi.fn<(message: string) => void>(),
   snapshot: vi.fn<(id: string) => Promise<{ text: string }>>(),
+  rename: vi.fn<(id: string, name: string | null) => Promise<void>>(),
   visible: null as null | ((value: boolean) => void),
 }));
 
@@ -34,7 +35,7 @@ vi.mock("@mini/sdk", () => ({
       notify(true);
       return () => { fixture.visible = null; };
     },
-    pty: { snapshot: fixture.snapshot, spawn: fixture.spawn, list: async () => [...fixture.sessions],
+    pty: { snapshot: fixture.snapshot, rename: fixture.rename, spawn: fixture.spawn, list: async () => [...fixture.sessions],
       kill: (id: string) => fixture.kill.getMockImplementation()
         ? fixture.kill(id)
         : Promise.resolve(removeFixtureSession(id)) },
@@ -76,6 +77,7 @@ afterEach(async () => {
   fixture.settings.mockClear();
   fixture.toast.mockClear(); fixture.toastError.mockClear();
   fixture.snapshot.mockReset();
+  fixture.rename.mockReset();
   fixture.spawn.mockReset();
   fixture.kill.mockReset();
   fixture.sessions.splice(0, fixture.sessions.length,
@@ -85,6 +87,45 @@ afterEach(async () => {
 const dialog = () => document.querySelector('[role="dialog"]');
 const pasteButton = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(el => el.textContent === "Paste");
 const tab = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes("Second terminal"));
+
+it("does not end a tab rename during composition, and saves the final name only once", async () => {
+  fixture.rename.mockResolvedValue(undefined);
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(tab()).toBeDefined());
+  const key = (target: HTMLElement, name: string, init: KeyboardEventInit = {}) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init }));
+  const start = async () => {
+    await act(() => { key(tab()!, "F2"); });
+    return root.querySelector<HTMLInputElement>('[aria-label="Tab name"]')!;
+  };
+  const box = await start();
+  const type = (el: HTMLInputElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => {
+    box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type(box, "途中");
+    key(box, "Enter", { isComposing: true });
+    key(box, "Escape");
+    box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    key(box, "Enter", { repeat: true });
+  });
+  expect(fixture.rename).not.toHaveBeenCalled();
+  expect(root.querySelector('[aria-label="Tab name"]')).toBe(box);
+  await act(() => {
+    type(box, "作業メモ");
+    key(box, "Enter");
+    box.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  expect(fixture.rename).toHaveBeenCalledExactlyOnceWith("two", "作業メモ");
+  expect(root.querySelector('[aria-label="Tab name"]')).toBeNull();
+  const cancelled = await start();
+  await act(() => {
+    type(cancelled, "Discard this");
+    key(cancelled, "Escape");
+    cancelled.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  expect(fixture.rename).toHaveBeenCalledTimes(1);
+});
 
 it.each(["tab", "hidden"])("dismisses a paste approval when Terminal changes %s", async (change) => {
   document.body.append(root);

@@ -102,7 +102,15 @@ export function App() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
-  const [renaming, setRenaming] = useState<{ key: string; value: string } | null>(null);
+  type TabRename = { key: string; value: string };
+  const [renaming, renderRename] = useState<TabRename | null>(null);
+  const renameDraft = useRef<TabRename | null>(null);
+  const renameComposition = useRef<HTMLInputElement | null>(null);
+  const setRenaming = (draft: TabRename | null) => {
+    if (draft?.key !== renameDraft.current?.key) renameComposition.current = null;
+    renameDraft.current = draft;
+    renderRename(draft);
+  };
   const [bells, setBells] = useState<Set<string>>(new Set());
   const [agent, setAgent] = useState<boolean | null>(null);
   const [width, setWidth] = useState(9999);
@@ -576,13 +584,13 @@ export function App() {
       if (current()) copied ? mini.ui.toast("Downloads are blocked here: copied the output instead") : mini.ui.toastError("Could not export the output");
     }
   };
-  const commitRename = async () => {
-    const r = renaming;
+  const commitRename = async (key: string, value: string, keyboard: boolean) => {
+    if (renameDraft.current?.key !== key) return;
     setRenaming(null);
-    if (!r) return;
-    const t = tabsRef.current.find((x) => x.key === r.key);
+    const t = tabsRef.current.find((x) => x.key === key);
     if (!t) return;
-    const name = r.value.trim().slice(0, 80);
+    if (keyboard && activeTabRef.current === key) activeLive()?.focus();
+    const name = value.trim().slice(0, 80);
     const ids = panes(t.layout);
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
@@ -590,7 +598,6 @@ export function App() {
       setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
       void refresh();
     } else setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name } : x)));
-    activeLive()?.focus();
   };
   const tabLabel = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || "shell";
 
@@ -930,9 +937,22 @@ export function App() {
             <span class="dot" aria-hidden="true" />
             {renaming?.key === t.key ? (
               <input class="tabname" autoFocus value={renaming.value} aria-label="Tab name" onClick={(e) => e.stopPropagation()}
-                onInput={(e) => setRenaming({ key: t.key, value: (e.target as HTMLInputElement).value })}
-                onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") void commitRename(); if (e.key === "Escape") { setRenaming(null); activeLive()?.focus(); } }}
-                onBlur={() => void commitRename()} />
+                onInput={(e) => { if (renameDraft.current?.key === t.key) setRenaming({ key: t.key, value: e.currentTarget.value }); }}
+                onCompositionStart={(e) => { renameComposition.current = e.currentTarget; }}
+                onCompositionEnd={() => { renameComposition.current = null; }}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || renameComposition.current === e.currentTarget) return;
+                  if (e.key !== "Enter" && e.key !== "Escape") return;
+                  e.preventDefault();
+                  if (e.repeat || renameDraft.current?.key !== t.key) return;
+                  if (e.key === "Enter") void commitRename(t.key, e.currentTarget.value, true);
+                  else { setRenaming(null); if (activeTabRef.current === t.key) activeLive()?.focus(); }
+                }}
+                onBlur={(e) => {
+                  if (renameComposition.current === e.currentTarget) { renameComposition.current = null; return; }
+                  void commitRename(t.key, e.currentTarget.value, false);
+                }} />
             ) : <span class="tlabel">{name}{dup > 0 && <span class="tdup"> {dup}</span>}</span>}
             {ids.length > 1 && <span class="tcount">{ids.length}</span>}
             <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
