@@ -3,19 +3,22 @@
 // page says its language, a drop cap, the article's footnotes and sidenotes beside the passage that references them, its
 // figures kept, and your margin notes (the thought beside a highlight) next to their passage; hover or focus one and the passage
 // it speaks about lights up. In a narrow pane the margin folds away and every note sits under its paragraph, like a footnote.
+// The tab's zoom (Cmd + and Cmd −) scales the whole page, rhythm, measure and margin together; the margin opens only while the
+// text keeps a comfortable measure beside it at that size. With Pinch to shorten on, the article shortens as the plain Reader's does.
 //
 // Everything here is drawn from the article Reader already read on this device. Highlights and margin notes are kept in the
 // Browser's own storage (highlights.ts), never from a private tab, and nothing is sent anywhere.
 import { Fragment, type ComponentChildren, type JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { IconButton } from "@mini/kit";
+import { Condensed, IconButton, ZoomControl, ZoomRegion } from "@mini/kit";
+import type { ZoomLevel } from "@mini/types";
 import type { Article, ArticleNote, Block } from "../core/reader";
 import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf, type HighlightColor } from "../core/highlights";
-import { canJustify, dropCapBlock, marginNotesByBlock, notesByBlock, piecesOf, refLabel, scaleVars, typeScale, wideFigure, type MarginNote } from "../core/typeset";
+import { canJustify, dropCapBlock, marginFits, marginNotesByBlock, notesByBlock, piecesOf, refLabel, scaleVars, wideFigure, zoomedScale, type MarginNote } from "../core/typeset";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, setHighlightNote, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
 import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar } from "./Highlights";
-import type { ReaderPrefs } from "./Reader";
+import type { ReaderPrefs, ReaderZoom } from "./Reader";
 
 type Marks = ReturnType<typeof marksByBlock>;
 const short = (text: string, n = 60) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
@@ -29,6 +32,25 @@ export interface TypesetProps {
   /** Gathered highlights is on too: the rail (copy, Notes, All reading, the Agent) opens from the page's top corner. */
   gathered?: boolean;
   onOpenPage?(url: string, id?: string): void;
+  /** The tab's zoom (Cmd + and Cmd −, the Zoom row), 1 at 100 percent: the whole page scales with it, notes and margin included. */
+  pageZoom?: number;
+  /** Pinch to shorten (Labs, `labsZoom`), as the plain Reader has it: the length switch, and a pinch shortens the article. */
+  zoom?: ReaderZoom;
+}
+
+/** The width of `ref`'s element, kept up to date as the pane resizes (0 until it is measured, or where nothing measures). */
+function useWidth(ref: { current: HTMLElement | null }): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(el.clientWidth);
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => { const w = entries[entries.length - 1]?.contentRect.width; if (typeof w === "number") setWidth(w); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return width;
 }
 
 /** One block's content: its text with your highlights drawn as marks, and its note references in place. */
@@ -78,8 +100,9 @@ function rows(blocks: readonly Block[]): { from: number; to: number }[] {
   return out;
 }
 
-export function TypesetView({ article, prefs, page, gathered, onOpenPage }: TypesetProps) {
+export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom }: TypesetProps) {
   const scrollEl = useRef<HTMLDivElement>(null);
+  const pageEl = useRef<HTMLDivElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   const marking = !!page;
   useEffect(() => { if (marking) void loadHighlights(); }, [marking]);
@@ -95,7 +118,14 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage }: Type
   const mine = useMemo(() => marginNotesByBlock(anchored, editing), [anchored, editing]);
   const placed = useMemo(() => notesByBlock(article.blocks, article.notes), [article.blocks, article.notes]);
   const noteMap = useMemo(() => new Map((article.notes ?? []).map((n) => [n.id, n])), [article.notes]);
-  const scale = useMemo(() => typeScale(prefs.size), [prefs.size]);
+  const scale = useMemo(() => zoomedScale(prefs.size, pageZoom), [prefs.size, pageZoom]);
+  // The margin opens only when the text keeps a comfortable measure beside it at this size (core/typeset.ts `marginFits`).
+  const wide = marginFits(useWidth(pageEl), scale);
+  // Pinch to shorten: a new article starts in full; your highlights stay word for word in the short version.
+  const [level, setLevel] = useState<ZoomLevel>("full");
+  useEffect(() => setLevel("full"), [article.url]);
+  const plain = useMemo(() => (zoom ? article.blocks.map((b) => b.text).join("\n\n") : ""), [article.blocks, !!zoom]);
+  const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const justify = prefs.justify !== false && canJustify(article.lang);
   const drop = useMemo(() => dropCapBlock(article.blocks), [article.blocks]);
   const terms = useMemo(() => (gathered && marking ? articleTerms(article) : null), [gathered, marking, article]);
@@ -159,11 +189,23 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage }: Type
     return out;
   };
 
+  const body = rows(article.blocks).map(({ from, to }) => {
+    const b = article.blocks[from]!;
+    const prev = article.blocks[from - 1];
+    const el = b.t === "li"
+      ? (() => { const Tag = b.ordered ? "ol" : "ul"; return <Tag>{article.blocks.slice(from, to + 1).map((x, k) => <Fragment key={k}>{one(x, from + k, false)}</Fragment>)}</Tag>; })()
+      : one(b, from, b.t === "p" && prev?.t === "p" && from !== drop);
+    const notes = side(from, to);
+    return notes.length
+      ? <div key={from} class={`ts-blk${b.t === "figure" && wideFigure(b) ? " wide" : ""}`}><aside class="ts-side" aria-label="Notes">{notes}</aside>{el}</div>
+      : <Fragment key={from}>{el}</Fragment>;
+  });
+
   const meta = [article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ");
   return (
     <div ref={scrollEl} class={`reader typeset ${prefs.theme} ${prefs.font}${gathered && rail && page ? " gathered" : ""}`} role="article" aria-label={article.title}
       lang={article.lang} style={scaleVars(scale)}>
-      <div class="ts-page">
+      <div ref={pageEl} class={`ts-page${wide ? " ts-wide" : ""}`}>
         {gathered && page && <div class="ts-tools">
           <IconButton icon="note" size={14} label={rail ? "Hide highlights" : "Show highlights"} active={rail} pressed={rail} onClick={() => setRail((r) => !r)} />
         </div>}
@@ -172,17 +214,12 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage }: Type
             <h1 class="ts-title">{article.title}</h1>
             {meta && <div class="ts-meta">{meta}</div>}
           </header>
-          {rows(article.blocks).map(({ from, to }) => {
-            const b = article.blocks[from]!;
-            const prev = article.blocks[from - 1];
-            const el = b.t === "li"
-              ? (() => { const Tag = b.ordered ? "ol" : "ul"; return <Tag>{article.blocks.slice(from, to + 1).map((x, k) => <Fragment key={k}>{one(x, from + k, false)}</Fragment>)}</Tag>; })()
-              : one(b, from, b.t === "p" && prev?.t === "p" && from !== drop);
-            const notes = side(from, to);
-            return notes.length
-              ? <div key={from} class={`ts-blk${b.t === "figure" && wideFigure(b) ? " wide" : ""}`}><aside class="ts-side" aria-label="Notes">{notes}</aside>{el}</div>
-              : <Fragment key={from}>{el}</Fragment>;
-          })}
+          {zoom && <div class="ts-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>}
+          {zoom ? (
+            <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
+              <Condensed text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{body}</Condensed>
+            </ZoomRegion>
+          ) : body}
         </div>
       </div>
       {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage}

@@ -32,7 +32,7 @@ beforeEach(async () => {
   expect(activeTab.value?.id).toBe(tabId);
   await act(async () => { pages.value = { ...pages.peek(), [tabId]: { ...pages.peek()[tabId], loading: false, loadStart: 10 } }; });
 });
-afterEach(() => { render(null, root); root.remove(); settings.value = { ...settings.peek(), labsTypeset: false }; vi.restoreAllMocks(); });
+afterEach(() => { render(null, root); root.remove(); settings.value = { ...settings.peek(), labsTypeset: false, labsZoom: false }; vi.restoreAllMocks(); });
 
 it("reads the article for typesetting and shows the typeset page with its notes in the margin", async () => {
   settings.value = { ...settings.peek(), labsTypeset: true };
@@ -50,4 +50,27 @@ it("leaves Reader as it was with the switch off", async () => {
   expect(fetchArticle).toHaveBeenCalledWith(tabId);
   await vi.waitFor(() => expect(root.querySelector(".reader-in")).not.toBeNull());
   expect(root.querySelector(".reader.typeset")).toBeNull();
+});
+
+it("scales the typeset page with the tab's zoom, as Cmd + does", async () => {
+  settings.value = { ...settings.peek(), labsTypeset: true };
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+  await act(async () => { button("Reader mode")!.click(); });
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
+  const base = () => root.querySelector<HTMLElement>(".reader.typeset")!.style.getPropertyValue("--ts-base");
+  expect(base()).toBe("19px");
+  await act(async () => { await dispatch({ type: "update", id: tabId, patch: { zoom: 1.5 } }); });
+  await vi.waitFor(() => expect(base()).toBe("28.5px"));
+  await act(async () => { await dispatch({ type: "update", id: tabId, patch: { zoom: 1 } }); });
+  await vi.waitFor(() => expect(base()).toBe("19px"));
+});
+
+it("gives the typeset page Pinch to shorten when that switch is on too", async () => {
+  settings.value = { ...settings.peek(), labsTypeset: true, labsZoom: true };
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+  await act(async () => { button("Reader mode")!.click(); });
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
+  expect(root.querySelector(".reader.typeset .ts-zoom")).not.toBeNull();
+  settings.value = { ...settings.peek(), labsZoom: false };
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset .ts-zoom")).toBeNull());
 });

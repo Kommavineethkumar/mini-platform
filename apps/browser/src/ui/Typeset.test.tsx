@@ -213,3 +213,94 @@ describe("margin notes", () => {
     expect(await S.highlight(page, [{ block: 1, start: 0, end: 8, text: "Our life" }], "yellow")).not.toBeNull();
   });
 });
+
+describe("zoom", () => {
+  // The pane's width, as a ResizeObserver would report it.
+  let width = 0;
+  const observers = new Set<{ cb: ResizeObserverCallback; el: Element }>();
+  class FakeResizeObserver {
+    constructor(private cb: ResizeObserverCallback) {}
+    observe(el: Element) { observers.add({ cb: this.cb, el }); }
+    disconnect() { for (const o of observers) if (o.cb === this.cb) observers.delete(o); }
+    unobserve() {}
+  }
+  const resize = async (w: number) => {
+    width = w;
+    await act(async () => { for (const o of observers) o.cb([{ contentRect: { width: w } } as ResizeObserverEntry], {} as ResizeObserver); });
+  };
+  beforeEach(() => { width = 0; observers.clear(); vi.stubGlobal("ResizeObserver", FakeResizeObserver); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const pageEl = () => root.querySelector<HTMLElement>(".ts-page")!;
+  const vars = () => root.querySelector<HTMLElement>(".reader.typeset")!.style;
+
+  it("scales the whole type scale with the tab's zoom and keeps the measure in characters", async () => {
+    await show({ pageZoom: 1.5 });
+    expect(vars().getPropertyValue("--ts-base")).toBe("28.5px");
+    expect(vars().getPropertyValue("--ts-lh")).toBe("42.75px");
+    expect(vars().getPropertyValue("--ts-measure")).toBe("66ch");
+    await show({ pageZoom: 1 });
+    expect(vars().getPropertyValue("--ts-base")).toBe("19px");
+  });
+
+  it("opens the margin in a wide pane, and folds it away when zooming in leaves too little room", async () => {
+    await show();
+    expect(width).toBe(0);
+    expect(pageEl().classList.contains("ts-wide")).toBe(false);
+    await resize(1000);
+    expect(pageEl().classList.contains("ts-wide")).toBe(true);
+    await show({ pageZoom: 1.5 });
+    expect(pageEl().classList.contains("ts-wide")).toBe(false);
+    // The notes are still there, under their paragraph.
+    expect(root.querySelector(".ts-blk .ts-side")!.textContent).toContain("Written at Walden Pond, 1845.");
+    await resize(1400);
+    expect(pageEl().classList.contains("ts-wide")).toBe(true);
+    await show({ pageZoom: 0.8 });
+    await resize(700);
+    expect(pageEl().classList.contains("ts-wide")).toBe(true);
+  });
+
+  it("keeps your margin notes with their passage at any zoom", async () => {
+    await show({ pageZoom: 2 });
+    select(1, 0, 8);
+    await mouseup(block(1));
+    await press("Add a margin note");
+    const box = root.querySelector<HTMLTextAreaElement>(".ts-mine textarea");
+    expect(box).not.toBeNull();
+    expect(box!.closest(".ts-blk")!.querySelector('[data-b="1"]')).not.toBeNull();
+  });
+
+  it("with Pinch to shorten on, offers the article's length and shortens it; the full page keeps its notes", async () => {
+    const asked: string[] = [];
+    const condenser = { text: async (req: { text: string; level: "short" | "line" }) => { asked.push(req.level); return { text: "Simplify the essential facts of life.", level: req.level, words: 6, sourceWords: 80, unchanged: false }; } };
+    await show({ zoom: { condenser, private: false } });
+    expect(root.querySelector(".ts-zoom")).not.toBeNull();
+    expect(root.querySelector(".ts-side")).not.toBeNull();
+    const short = [...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Short")!;
+    await act(async () => { short.click(); });
+    await settle();
+    expect(asked).toEqual(["short"]);
+    expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toBe("Simplify the essential facts of life.");
+    const full = [...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Full")!;
+    await act(async () => { full.click(); });
+    await settle();
+    expect(root.querySelector(".zoom-text")).toBeNull();
+    expect(root.querySelector(".ts-side")!.textContent).toContain("Written at Walden Pond, 1845.");
+  });
+
+  it("without Pinch to shorten there is no length switch", async () => {
+    await show();
+    expect(root.querySelector(".ts-zoom")).toBeNull();
+    expect(root.querySelector(".zoom-region")).toBeNull();
+  });
+
+  it("asks before shortening a private tab", async () => {
+    const asked: string[] = [];
+    const condenser = { text: async (req: { text: string; level: "short" | "line" }) => { asked.push(req.level); return { text: "x", level: req.level, words: 1, sourceWords: 80, unchanged: false }; } };
+    await show({ page: undefined, zoom: { condenser, private: true } });
+    const short = [...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Short")!;
+    await act(async () => { short.click(); });
+    await settle();
+    expect(asked).toEqual([]);
+    expect(root.textContent).toContain("This is a private tab. Shorten it with your model anyway?");
+  });
+});

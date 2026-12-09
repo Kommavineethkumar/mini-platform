@@ -8,17 +8,19 @@ import { batch, computed, effect, signal } from "@preact/signals";
 import { api } from "../api/client";
 import { announce } from "./announce";
 import {
-  KEEP_LADDER, clearJournal, dissolve, draft, draftAgain, emptyJournal, keepEntry, noteText, notThis, parseJournal, parsePrefs, redoPane, serializeJournal, setKeepAll, setKeepFor,
-  snapshotOf, undoNotThis, unkeepEntry, type JournalEntry, type JournalPrefs, type JournalState, type KeepDays,
+  KEEP_LADDER, asItWasPlan, clearJournal, entryColumns, dissolve, draft, draftAgain, emptyJournal, keepEntry, noteText, notThis, parseJournal, parsePrefs, redoPane, sameArrangement, serializeJournal,
+  setKeepAll, setKeepFor, snapshotOf, tapeMomentFor, undoNotThis, unkeepEntry, type AsItWasPlan, type JournalEntry, type JournalPrefs, type JournalState, type KeepDays,
 } from "./journal";
+import { addressLabel, momentToSaved, type TapeMoment } from "./deskTape";
+import { tapeRecord } from "./deskTapeStore";
 import { BROWSER_APP, labJournal } from "./labs";
 import { CORE, columnSlots, type Mode, type ShellLayout } from "./layout";
 import { openUrl } from "./openUrl";
 import { pageTitle } from "./pages";
-import { currentRoom, currentRoomId, enterRoom, roomEntries, roomsState } from "./roomsStore";
-import { bundleEnv, bundleLayout } from "./savedLayouts";
+import { currentRoom, currentRoomId, enterRoom, leaveRoom, roomEntries, roomsState } from "./roomsStore";
+import { bundleEnv, bundleLayout, savedLayoutFor } from "./savedLayouts";
 import { appName } from "./sidebar";
-import { activeWorkspaceId, appById, focusedId, isAuxiliaryWindow, itemTitle, layout, maxPanes, openCore, openView, replaceLayout, toast } from "./store";
+import { activeWorkspaceId, appById, focusedId, isAuxiliaryWindow, itemTitle, layout, maxPanes, openCore, openView, replaceLayout, toast, undoLayout } from "./store";
 
 export const JOURNAL_KEY = "mini.journal.v1";
 export const PREFS_KEY = "mini.journal.prefs.v1";
@@ -167,15 +169,82 @@ function sameViews(e: JournalEntry): boolean {
   const then = e.panes.filter((p) => !p.dock).map((p) => `${p.app}/${p.view}`);
   return now.length === then.length && now.every((k, i) => k === then[i]);
 }
-/** A Browser pane the reopen had to open fresh is given the address it showed (columns matched by place). */
+/** A Browser pane the reopen had to open fresh is given the address it showed (matched by the column it stood in). */
 function withAddresses(before: ShellLayout, next: ShellLayout, e: JournalEntry): ShellLayout {
   const had = new Set(before.items.map((i) => i.id));
-  const cols = e.panes.filter((p) => !p.dock);
   const slots = columnSlots(next);
   const fresh = new Map<string, string>();
-  slots.forEach((it, k) => { const p = cols[k]; if (it && !had.has(it.id) && p?.address && it.appId === p.app && it.appId === BROWSER_APP) fresh.set(it.id, p.address); });
+  for (const { pane: p, col } of entryColumns(e)) {
+    const it = col === null ? null : slots[col];
+    if (it && !had.has(it.id) && p.address && it.appId === p.app && it.appId === BROWSER_APP) fresh.set(it.id, p.address);
+  }
   if (!fresh.size) return next;
   return { ...next, items: next.items.map((i) => (fresh.has(i.id) ? { ...i, params: { url: fresh.get(i.id) } } : i)) };
+}
+
+// ---------------------------------------------------------------- reopen as it was
+
+/** What Reopen as it was would draw on for an entry: its room now, and the Tape's moment for that time (only while Tape is on). */
+function asItWasSources(e: JournalEntry): { moment: TapeMoment | null; room: AsItWasRoom } {
+  const moment = tapeMomentFor(e, tapeRecord().moments, activeWorkspaceId.peek());
+  if (!e.roomName) return { moment, room: null };
+  const r = e.roomId ? roomsState.peek().rooms.find((x) => x.id === e.roomId) : undefined;
+  return { moment, room: r ? { name: r.name, state: e.layout && sameArrangement(r.layout, e.layout) ? "same" : "changed", id: r.id } : { name: e.roomName, state: "gone" } };
+}
+type AsItWasRoom = { name: string; state: "same" | "changed" | "gone"; id?: string } | null;
+
+/**
+ * The plain line Reopen as it was shows before anything happens: what opens and what cannot be restored. Null for a gap or
+ * an entry that no longer exists. Reading it changes nothing.
+ */
+export function asItWasFor(id: string): AsItWasPlan | null {
+  const e = entryOf(id);
+  if (!e || e.kind === "gap") return null;
+  const { moment, room } = asItWasSources(e);
+  const env = bundleEnv();
+  const items = layout.peek().items;
+  return asItWasPlan(e, {
+    fromTape: !!moment,
+    blankCols: moment?.panes.filter((p) => p.blank).map((p) => p.col) ?? [],
+    blankDock: !!moment?.dock?.blank,
+    installed: (app, view) => app === CORE || env.available(app, view),
+    onScreen: (app, view) => items.some((i) => i.appId === app && i.viewId === view),
+    room, clock, addressLabel,
+  });
+}
+
+/**
+ * Reopen as it was, on the person's press: the desk as it stood at that entry, in one undo step. A room that still keeps
+ * that arrangement is entered. Otherwise the arrangement goes back through Desk Tape's restore path (`savedLayoutFor`, then
+ * `replaceLayout`, which records the undo step): from the Tape's moment when Tape kept one, else from the entry, with a
+ * Browser pane that opens fresh given the address it showed. The room on screen is left first so its autosave keeps it as it
+ * was, and no room is rewritten. Private panes stay empty and private tabs are never reopened: neither the entry nor the
+ * tape holds them. Views already open are moved, not reloaded; the views it does not use are parked, not closed.
+ */
+export function reopenAsItWas(id: string): boolean {
+  const e = entryOf(id);
+  const plan = asItWasFor(id);
+  if (!e || !plan) return false;
+  journalLit.value = id;
+  if (!plan.ok) { toast(plan.opens, { icon: "warn" }); return false; }
+  const { moment, room } = asItWasSources(e);
+  if (plan.via === "room" && room?.id) {
+    const was = layout.peek();
+    const ok = enterRoom(room.id);
+    if (ok && layout.peek() === was) { announce(`${room.name} is already as it was at ${clock(e.at)}`); return true; }
+    if (ok) toast(`Reopened ${room.name} as it was at ${clock(e.at)}.`, { icon: "check", action: "Undo", ttl: UNDO_MS, onAction: () => { undoLayout(); } });
+    return ok;
+  }
+  const saved = moment ? momentToSaved(moment) : e.layout;
+  if (!saved) { toast(`Nothing from the ${clock(e.at)} desk can be opened here.`, { icon: "warn" }); return false; }
+  const before = layout.peek();
+  const r = savedLayoutFor(before, saved, bundleEnv());
+  if (r.layout === before) { toast(`Nothing from the ${clock(e.at)} desk can be opened here.`, { icon: "warn" }); return false; }
+  if (currentRoomId.peek()) leaveRoom();
+  replaceLayout(withAddresses(before, r.layout, e), [], r.focus);
+  const left = r.skipped.length ? ` ${r.skipped.map(appName).join(", ")} ${r.skipped.length === 1 ? "isn't" : "aren't"} installed here.` : "";
+  toast(`Reopened the desk as it was at ${clock(e.at)}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", ttl: UNDO_MS, onAction: () => { undoLayout(); } });
+  return true;
 }
 
 /** Redo: repeat the step. The pane's address opens again (in the Browser), or its app's view when it had none. */

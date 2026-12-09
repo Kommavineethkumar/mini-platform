@@ -127,6 +127,44 @@ describe("the Journal sidebar", () => {
     expect(cols[1]!.id).toBe("e");
   });
 
+  it("As it was shows a plain line first and reopens the desk only on its own button", () => {
+    settleJournal(Date.now());
+    layout.value = { mode: 1, items: [v("t", "editor")] };
+    const before = layout.value;
+    draw();
+    act(() => button("As it was").click());
+    const panel = root.querySelector<HTMLElement>(".jr-asit")!;
+    expect(panel.querySelector(".jr-asit-o")!.textContent).toMatch(/^Opens the .+ desk: Browser at example\.org\/queues and Editor side by side\.$/);
+    const not = panel.querySelector(".jr-asit-n")!.textContent!;
+    expect(not).toMatch(/^Not restored: Private tabs and windows are never reopened\./);
+    expect(not).toContain("Editor is already open, so it keeps what it shows now.");
+    expect(not).toContain("Pages load live, at the top");
+    expect(layout.value).toBe(before);
+    act(() => button("Not now", panel).click());
+    expect(root.querySelector(".jr-asit")).toBeNull();
+    expect(layout.value).toBe(before);
+    act(() => button("As it was").click());
+    act(() => button("Reopen as it was").click());
+    expect(root.querySelector(".jr-asit")).toBeNull();
+    const cols = layout.value.items.filter((i) => i.slot === "pane");
+    expect(cols.map((i) => i.appId)).toEqual(["dev.mini.browser", "editor"]);
+    expect(cols[0]!.params).toEqual({ url: "https://example.org/queues" });
+    expect(toasts.value.at(-1)!.text).toMatch(/^Reopened the desk as it was at /);
+    toastAction();
+    expect(layout.value.items.filter((i) => i.slot === "pane").map((i) => i.appId)).toEqual(["editor"]);
+  });
+
+  it("As it was offers no reopen when nothing from that moment can open here", () => {
+    settleJournal(Date.now());
+    apps.value = [];
+    draw();
+    act(() => button("As it was").click());
+    expect(root.querySelector(".jr-asit-o")!.textContent).toMatch(/^Nothing from the .+ desk can be opened here\.$/);
+    expect(button("Reopen as it was")).toBeUndefined();
+    act(() => button("Close").click());
+    expect(root.querySelector(".jr-asit")).toBeNull();
+  });
+
   it("Redo opens the focused pane's address again", () => {
     settleJournal(Date.now());
     draw();
@@ -179,7 +217,7 @@ describe("the Journal sidebar", () => {
     settleJournal(Date.now());
     draw();
     const labels = [...root.querySelectorAll<HTMLButtonElement>(".jr-acts button")].map((b) => b.textContent?.trim());
-    expect(labels).toEqual(["Reopen", "Redo", "Into a note", "Keep", "Not this"]);
+    expect(labels).toEqual(["Reopen", "As it was", "Redo", "Into a note", "Keep", "Not this"]);
     for (const b of root.querySelectorAll<HTMLButtonElement>("button")) { expect(b.type).toBe("button"); expect(b.tabIndex).toBe(0); }
   });
 });
