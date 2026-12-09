@@ -1814,6 +1814,57 @@ CASES.sheet = async (page, width) => {
   });
   problems.push(...(await focusRingCut(page, '.mt-apps .mt-key, .mt-apps .mt-row, .mt-apps button')).map((m) => `focus ${m}`));
   await page.evaluate(() => document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()));
+  // Matte: the open list's rows, close keys and add keys keep their whole focus ring inside the list's scroll box (the close key's outer ring was cut 7px at 390).
+  await page.evaluate(() => document.querySelector('.mt-under')?.setAttribute('data-open', ''));
+  problems.push(...(await focusRingCut(page, '.mt-list .mt-x, .mt-list .mt-row, .mt-list .mt-add')).map((m) => `list focus ${m}`));
+  // Matte: in a short window the account button keeps its 34px circle (it was squeezed to 13px high at 400px tall); only the app list gives way.
+  const tallBefore = page.viewportSize();
+  await page.setViewportSize({ width: tallBefore.width, height: 400 });
+  await twoFrames(page);
+  const me = await page.evaluate(() => { const r = document.querySelector('.mt-me')?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null; });
+  await page.setViewportSize(tallBefore);
+  await twoFrames(page);
+  if (me && me.h < 34) problems.push(`the account button is ${me.w}x${me.h}px in a 400px tall window, not a 34px circle`);
+  // A switch that is on is lit (the kit paints it with the success green inline), and its thumb stays white on it.
+  const sw = await page.evaluate(() => {
+    const b = document.createElement('button');
+    b.className = 'mini-switch'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', 'true'); b.setAttribute('style', 'background:var(--ok);position:absolute;left:0;top:0;width:30px;height:18px');
+    document.body.append(b);
+    const lit = getComputedStyle(document.querySelector('.mt-key[aria-current="true"]') || document.body).getPropertyValue('--x-lit').trim();
+    const probe = document.createElement('i'); probe.style.background = lit; document.body.append(probe);
+    const out = { on: getComputedStyle(b).backgroundColor, lit: getComputedStyle(probe).backgroundColor };
+    b.remove(); probe.remove();
+    return out;
+  });
+  if (sw.on !== sw.lit) problems.push(`a switch that is on is ${sw.on}, not the lit ${sw.lit}`);
+  // The list is as wide as the mock's 268px, padding included: its rows end inside the under-layer instead of 12px past it (under the sheet).
+  const listFit = await page.evaluate(() => {
+    const under = document.querySelector('.mt-under')?.getBoundingClientRect();
+    const list = document.querySelector('.mt-list')?.getBoundingClientRect();
+    const nav = document.querySelector('.mt-list nav')?.getBoundingClientRect();
+    return under && list && nav ? { under: under.right, list: list.right, nav: nav.right } : null;
+  });
+  if (listFit && (listFit.list > listFit.under + 0.5 || listFit.nav > listFit.under - 8)) problems.push(`the open list runs to ${Math.round(listFit.list)} (rows to ${Math.round(listFit.nav)}) in an under-layer ending at ${Math.round(listFit.under)}`);
+  await page.evaluate(() => document.querySelector('.mt-under')?.removeAttribute('data-open'));
+  // Matte: the lit square answers hover and press (the current app's key has no fill of its own to change).
+  if (!coarse && (await page.locator('.mt-app[aria-current="true"]').count()) > 0) {
+    const litBg = () => page.evaluate(() => getComputedStyle(document.querySelector('.mt-lit')).backgroundColor);
+    const key = page.locator('.mt-app[aria-current="true"]');
+    await page.mouse.move(700, 742);
+    await page.waitForTimeout(350);
+    const litRest = await litBg();
+    await key.hover();
+    await page.waitForTimeout(350);
+    const litHover = await litBg();
+    await page.mouse.down();
+    await page.waitForTimeout(350);
+    const litPress = await litBg();
+    await page.mouse.move(700, 742);
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+    if (litHover === litRest) problems.push(`hovering the current app's key leaves the lit square at ${litRest}`);
+    if (litPress === litHover || litPress === litRest) problems.push(`pressing the current app's key leaves the lit square at ${litPress} (hover ${litHover})`);
+  }
   const strip = await page.evaluate(() => {
     // Raise the restored-session strip as the shell does (a has-resume stage with a strip in it) when the lab has none.
     const main = document.querySelector('.shell .main');
