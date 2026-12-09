@@ -301,12 +301,19 @@ export function Frame() {
   // regions and the voice host (a live voice session stays): the sidebar and band, and whatever a theme frame draws around the stage
   // (rail, strip, ruler, dock, dial, bar), which is found by what it is not so a new frame needs no entry here.
   const covering = useRef(false);
+  // What the cover made inert, so uncovering gives back only that: a frame's closed drawer keeps the inert it set itself.
+  const coveredByPage = useRef(new Set<Element>());
   useEffect(() => effect(() => {
     const over = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
     const root = shell.current;
     if (!root) return;
+    const mine = coveredByPage.current;
+    const cover = (el: Element, on: boolean) => {
+      if (on) { if (!el.hasAttribute("inert")) { el.setAttribute("inert", ""); mine.add(el); } }
+      else if (mine.delete(el)) el.removeAttribute("inert");
+    };
     const apply = () => {
-      for (const el of root.children) if (!el.matches(COVER_KEEPS)) el.toggleAttribute("inert", over);
+      for (const el of root.children) if (!el.matches(COVER_KEEPS)) cover(el, over);
       // Inside the stage everything but the page's own chain of boxes: the other panes, the resume strip and dock, and the strip
       // or header a frame draws on the covering page's own pane (its split and menu buttons).
       const stage = [...root.children].find((c) => c.matches(".main")) ?? null;
@@ -314,14 +321,14 @@ export function Frame() {
       const keep = new Set<Element>();
       for (let el: Element | null = desk ?? null; el && el !== stage; el = el.parentElement) keep.add(el);
       const inside = stage ? [...[...stage.children].filter((c) => c.matches(".resume-strip, .banddock")), ...stage.querySelectorAll(".phead, .pane, .pane > *")] : [];
-      for (const el of inside) el.toggleAttribute("inert", over && !keep.has(el));
+      for (const el of inside) cover(el, over && !keep.has(el));
     };
     // Making the shell inert takes focus off it, so where it was is kept first: the page gives it back when it closes.
     if (over && !covering.current) holdFocus();
     covering.current = over;
+    if (!over) { for (const el of mine) el.removeAttribute("inert"); mine.clear(); return; }
     apply();
     // A frame can mount its chrome late (a drawer, a strip that waits for the layout): it is covered the moment it appears.
-    if (!over) return;
     const watch = new MutationObserver(apply);
     watch.observe(root, { childList: true, subtree: true });
     return () => watch.disconnect();

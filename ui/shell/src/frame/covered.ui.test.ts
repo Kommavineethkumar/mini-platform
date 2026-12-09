@@ -38,3 +38,18 @@ it("makes every frame's chrome inert while Themes is open, and not the stage, fr
   expect(shell.classList.contains("is-covered")).toBe(false);
   expect(shell.querySelectorAll("[inert]").length).toBe(0);
 });
+
+it("leaves alone what a frame made inert itself: a closed drawer stays out of reach before, under and after the page", () => {
+  const shell = root.querySelector<HTMLElement>(".shell")!;
+  const drawer = document.createElement("aside"); drawer.className = "x-drawer"; drawer.setAttribute("inert", ""); drawer.innerHTML = "<button>Account</button>"; shell.appendChild(drawer);
+  const rail = document.createElement("nav"); rail.className = "x-rail"; shell.appendChild(rail);
+  // Any change of layout runs the cover's rule; with no page over the shell it must take nothing away.
+  act(() => { layout.value = withItems({ id: "n1", appId: "core", viewId: "library", slot: "pane" }); });
+  expect(drawer.hasAttribute("inert")).toBe(true);
+  act(() => { layout.value = withItems(themes); });
+  expect(drawer.hasAttribute("inert")).toBe(true);
+  expect(rail.hasAttribute("inert")).toBe(true);
+  act(() => { layout.value = emptyLayout(); });
+  expect(drawer.hasAttribute("inert")).toBe(true);
+  expect(rail.hasAttribute("inert")).toBe(false);
+});
