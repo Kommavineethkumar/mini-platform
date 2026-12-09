@@ -744,15 +744,20 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const triedRow = source === "themes" && cur?.id.startsWith("theme:") ? (cur.data as { reelTheme: ThemeRow }).reelTheme : null;
   const triedKey = triedRow ? (triedRow.id ?? "") : null;
   const [skipped, setSkipped] = useState(false);
+  // Whether a card's colours are on the window now, so that a search that leaves no card to try puts the theme in use back.
+  const triedPainted = useRef(false);
   useEffect(() => {
-    if (triedKey === null) return;
+    if (triedKey === null) {
+      if (triedPainted.current) { triedPainted.current = false; applyThemePack(packById(themePackPref.value)); }
+      return;
+    }
     const active = packById(themePackPref.value);
     const want = triedKey === "" ? null : packById(triedKey);
     if (triedKey !== "" && !want) return;
     const t = tryOn(want, active);
     setSkipped(t.kind === "skip");
     const same = (want?.id ?? null) === (active?.id ?? null);
-    const timer = setTimeout(() => paintSmoothly(() => applyThemePack(t.kind === "paint" && !same ? t.pack : active)), 90);
+    const timer = setTimeout(() => { triedPainted.current = true; paintSmoothly(() => applyThemePack(t.kind === "paint" && !same ? t.pack : active)); }, 90);
     return () => clearTimeout(timer);
   }, [triedKey]);
   useEffect(() => {
