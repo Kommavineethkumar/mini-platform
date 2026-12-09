@@ -29,7 +29,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "hyper", "cairn", "journal", "pair"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "hyper", "cairn", "journal", "pair", "stream"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
