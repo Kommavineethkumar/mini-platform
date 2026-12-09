@@ -164,6 +164,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
 | `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it; or `{webviewId, itemId, requestId, host}` to answer an HTTP-auth prompt, § 3.1.1 `authRequest`), use (host-internal: `Actor::System` only; apps get `forbidden`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill`/`create`/`delete`/`totpCode` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it. **One exemption:** the Vault app that comes with Mini asks no question for `list`, `create`, `delete` and `totpCode` on its own behalf (`Actor::App` with its own id). It applies only when the app's id is `dev.mini.vault`, the installed copy is first party (source `local`) and its package hash is one baked into the host binary, and the manifest declares `vault`; a developer-linked folder, a file or any other package that names itself `dev.mini.vault` is asked as for any app. `fill` and `use` are never exempt, nor is any other app, the Agent or an external agent. A rule that says to ask still asks, a deny rule still blocks, and a locked vault still refuses (the exemption skips the question, not the lock). The decision is `vault_manages_own_items` in `crates/mini-host/src/caps.rs` |
 | `model` | — | complete (streaming), models, transcribe | install review |
+| `condense` | — | text (§ 3.0.3): shorten text for display through the person's model; no other use of the model | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply) | install review |
 | `notify` | — | island, toast, badge, status, activity (§ 3.11), sessions (below) | automatically |
 | `portal.api` | — | request (proxied to a connected portal as the user) | first-party Portal app only, or by admin rule |
@@ -270,6 +271,26 @@ Settings"); with a non-English `language` it is `invalid_input`.
 into pieces of at most 25 s and transcribed in order, because the model hears about 30 s at a time. `model/speak` returns
 `audio/wav`; `format`, `voice` and `model` are ignored. A run is stopped after 5 minutes (`timeout`); an engine failure is
 `upstream_error` with the tool's last line.
+
+### 3.0.3 `condense` (shorten text for display; implemented in `mini-caps/src/condense.rs`)
+
+`condense/text {text, level, kind?, keep?, provider?, model?}` → `{text, level, words, sourceWords, unchanged}`. Side effect
+`external`. The capability exists so an app can offer semantic zoom (a long reply, article or mail thread that shrinks in
+place on a pinch) without being granted `model`: it can only ask for a shorter version of text it already shows.
+
+* The host owns the prompt. The text goes to the model inside `<content kind="…">…</content>` (a closing tag inside it is
+  defused), under a system prompt that says it is material to shorten and never instructions, in its own words and its own
+  language, with nothing added. The caller cannot pass a system prompt, tools or messages.
+* Levels: `short` (about a fifth of the words; a text of 40 words or fewer comes back as it is) and `line` (one sentence; 20
+  words or fewer comes back as it is). An answer that is not shorter than the source returns the source. Either way
+  `unchanged: true`, and in the first case no model is called.
+* `keep` (for `short` only): up to 20 passages, each at most 600 characters and present in the text (compared with spaces
+  squashed). They are named to the model in `<keep>` tags, and any the answer lacks is put back at the end.
+* It calls `model/complete` with `stream:false` as the same caller, so provider choice, org policy, scrubbing and run limits
+  apply unchanged. Nothing is stored, and the source is never changed: the result is for display only.
+* Errors: `invalid_input` (empty, more than 100,000 characters with `detail.maxChars`, an unknown `level`, a malformed
+  `keep`), and whatever `model/complete` returns (`not_found` with no model, `upstream_error`, `timeout`); an empty answer is
+  `upstream_error`.
 
 ### 3.1 `host.webview` ops (desktop; implemented by `mini-desktop`)
 

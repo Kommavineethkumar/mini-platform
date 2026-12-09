@@ -137,6 +137,7 @@ CP6 manifests may declare `audience: "any" | "person"` (default `any`). Person-o
 * `net.fetch/request {method, url, headers, body}` → `{status, url, headers, body | bodyBase64}` (`url` = final URL after redirects)
 * `model/complete {provider?, model?, system?, messages, tools?, maxTokens?, stream:true}` → SSE stream of `{type:"text"|"tool_use"|"done"|"error", ...}` (keys injected by host)
 * `model/models` → configured models
+* `condense/text {text, level: "short"|"line", kind?, keep?, provider?, model?}` → `{text, level, words, sourceWords, unchanged}`: shorten text for display with the person's model and nothing else (below)
 * `model/transcribe {audio: base64, mime, language?, provider?, model?}` → `{text}`: speech to text through an OpenAI-compatible `/audio/transcriptions` endpoint (OpenAI, or a local Whisper server with the same API). Side effect `external`; audio over 25 MB decoded is `invalid_input` (`detail.maxBytes`); no usable provider is `not_found` ("set up a voice model in Settings › Models"). Details: CONTRACT.md § 3.0. Body limit: see CHANGE_REQUESTS V4
 * `vault/list {site?}` → metadata only; `vault/fill {webviewId, itemId}`; `vault/fill {webviewId, itemId, requestId, host}` answers a page's HTTP-auth prompt (`authRequest`) with that login through the desktop's `answerAuth`, called by the host as `Actor::System` so the app never sees the password (CONTRACT § 3)
 * `actions.invoke/ask {task, prompt, choices?, allowText?, waitFor?}` → `{request}`: a question inside an agent run (CONTRACT § 4). The caller must be an agent-actor app (or an agent run token) and `task` its own run; answer it with `actions.invoke/wait`. `actions.invoke/list` → invocable actions; `actions.invoke/endTask {task}` ends `allow_task` grants for a run (only the task's owner: the first agent run or external agent that used the task id; `forbidden` otherwise); `actions.invoke/wait {request, timeoutMs}` → same as `GET /api/v1/requests/{id}/wait` (for workers, which have no HTTP). Only requests raised by the calling app or its agent runs are visible (`not_found` otherwise); `timeoutMs` defaults to 30 000 and is capped at 120 000
@@ -167,6 +168,22 @@ catalog. Downloads a speech engine and models into `<profile>/speech/` and makes
 ignored test that downloads the real engine and models
 (`cargo test -p mini-caps --lib speech::tests::live -- --ignored --nocapture`), and the same through the real binary:
 `node tools/e2e/voice-speech-live.e2e.mjs --binary target/release/mini` (about 350 MB of downloads; not in the gate list).
+
+### `condense/text`
+Request `{text, level, kind?, keep?, provider?, model?}` → `{text, level, words, sourceWords, unchanged}`. Shortens text an
+app shows, for semantic zoom (a pinch that shrinks a long reply, article or mail in place; docs/design/semantic-zoom.md).
+`level` is `short` (about a fifth of the words, at least 40 words in) or `line` (one sentence, at least 20 words in); below
+those floors the text comes back as it is with `unchanged: true` and no model call. `kind` is `reply`, `article`, `mail`,
+`message`, `trace` or `text` (anything else reads as `text`). `keep` (only for `short`) is up to 20 passages of at most 600
+characters, each found in the text, that survive word for word; the host puts back any the model dropped. The host calls
+`model/complete` itself with `stream:false` and its own system prompt: the text is wrapped as `<content kind="…">` (closing
+tags inside it are defused) and is material to shorten, never instructions; the caller's own system prompt and tools are
+never used. An answer that is not shorter returns the source with `unchanged: true`. Provider choice, org policy, secret
+scrubbing and limits are those of `model/complete`. Side effect `external`. Display only: nothing is stored. Errors:
+`invalid_input` (empty text, over 100,000 characters with `detail.maxChars`, unknown `level`, bad `keep`), `not_found` (no
+model set up), `upstream_error` (the provider refused, or answered with nothing). Code: `crates/mini-caps/src/condense.rs`;
+SDK `mini.condense` (`sdk/js/src/condense.ts`), levels and helpers in `@mini/types` (`sdk/types/condense.ts`), UI in
+`@mini/kit` (`ui/kit/src/zoom.tsx`). CONTRACT.md § 3.0.3.
 
 ### `model/complete` wire format
 Request `{provider?, model?, system?, messages, tools?, maxTokens?, temperature?, stream?: true}`. Messages `{role: "user"|"assistant", content: string | Block[]}` with blocks `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"tool_result", toolUseId, content, isError?}`. Tools `{name, description, inputSchema}`. Stream chunks: `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"done", stopReason, usage:{inputTokens, outputTokens}}`, `{type:"error", message}`. With `stream:false` the result is `{text, toolUses, stopReason, usage}`.

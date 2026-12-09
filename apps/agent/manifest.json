@@ -3062,6 +3062,10 @@
       "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
     },
     {
+      "id": "condense",
+      "reason": "Shorten long replies on screen when you pinch the chat (Labs). Display only: the reply itself is kept as it is."
+    },
+    {
       "id": "actions.invoke",
       "as": "agent",
       "reason": "Can act as your agent: call your apps' actions under your agent mode and rules."
@@ -3357,6 +3361,13 @@
       "type": "boolean",
       "title": "Labs: Shades",
       "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsZoom",
+      "type": "boolean",
+      "title": "Labs: Pinch to shorten",
+      "description": "Pinch the chat to shorten long replies and fold the steps, pinch again for one line each, spread to read it all. Code stays word for word. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

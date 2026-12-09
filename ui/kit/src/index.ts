@@ -18,6 +18,7 @@ export * from "./keys";
 export * from "./grid";
 export * from "./textScale";
 export * from "./flip";
+export * from "./zoom";
 export * from "./collab";
 export * from "./live";
 export * from "./widgets";

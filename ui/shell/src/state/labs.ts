@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -389,6 +389,22 @@ export const LABS: readonly Lab[] = [
     sentence: "In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; Return keeps one.",
     where: "Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word",
     switch: { kind: "core", key: "labs.reel" },
+  },
+  // Not from the hub's ranking: a design post where a pinch shrinks a long text in place (semantic zoom). Both use the
+  // host's `condense/text`, which only shortens text for display; one switch per app, as each app reads its own.
+  {
+    id: "zoom",
+    name: "Pinch to shorten",
+    sentence: "Pinch the Agent's chat and its long replies shorten in place with your model while the steps fold away; pinch again for one line each, spread to read it all. Code stays word for word, and nothing in the chat is changed.",
+    where: "Agent, pinch the chat or the length switch at its top",
+    switch: { kind: "app", app: AGENT_APP, key: "labsZoom" },
+  },
+  {
+    id: "readerzoom",
+    name: "Pinch to shorten in Reader",
+    sentence: "Pinch an article in Reader and it shortens in place with your model, then to one line; your highlights stay word for word. A private tab asks first.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsZoom" },
   },
 ];
 

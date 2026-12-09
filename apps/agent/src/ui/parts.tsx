@@ -2,10 +2,11 @@ import { costLabel } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Chip, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
+import { replyForZoom } from "./zoom";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useReducer, useState } from "preact/hooks";
+import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
@@ -484,7 +485,10 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   // Open from the start: reads fold into their own batches, so what is left on show is what matters (edits, commands,
   // requests, sub-agents). A click folds the whole block away.
   const [chosen, setChosen] = useState<boolean | undefined>(undefined);
-  const open = compact || (chosen ?? true);
+  // Pinch to shorten (labs): a shortened chat folds its steps; your own click wins until the next pinch.
+  const zoomLevel = useZoomLevel();
+  useEffect(() => setChosen(undefined), [zoomLevel]);
+  const open = compact || (chosen ?? zoomLevel === "full");
   const families = familySummary(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   return (
@@ -639,7 +643,10 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         ) : g.kind === "thinking" ? (
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
-          <div class="msg-agent" key={i}><Markdown text={g.text} caret={live && run.status === "running" && i === groups.length - 1} /></div>
+          <div class="msg-agent" key={i}>{live
+            ? <Markdown text={g.text} caret={run.status === "running" && i === groups.length - 1} />
+            // A finished reply shortens with the chat's pinch (labs, `labsZoom`); a running one never does.
+            : <ZoomedReply text={g.text} />}</div>
         ) : (
           <>
             <StepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} />
@@ -711,4 +718,10 @@ export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
     {job.runId && <LinkButton onClick={() => openRun(c, job.runId)}>Open trace</LinkButton>}
     {job.runId && job.state === "running" && <LinkButton onClick={() => void c.requestStop(job.runId)}>Cancel child</LinkButton>}
   </div>)}</div>;
+}
+
+/** A finished reply: as it is, or shortened when the chat is pinched (only inside a ZoomRegion with the lab on). */
+function ZoomedReply({ text }: { text: string }) {
+  const plain = useMemo(() => replyForZoom(text), [text]);
+  return <Condensed text={plain.text} kind="reply" keep={plain.keep}><Markdown text={text} /></Condensed>;
 }

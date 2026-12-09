@@ -6,6 +6,7 @@ pub use mini_contract;
 mod roots;
 mod util;
 
+pub mod condense;
 mod docs;
 pub mod fs;
 pub mod git;
@@ -25,8 +26,10 @@ use mini_contract::Capability;
 use std::sync::Arc;
 
 /// All capabilities implemented here: `storage.kv`, `host.fs`, `host.git`, `host.pty`, `host.process`, `net.fetch`,
-/// `vault`, `model`, `notify` and `speech`. (`host.webview` lives in `mini-desktop`.)
+/// `vault`, `model`, `condense`, `notify` and `speech`. (`host.webview` lives in `mini-desktop`.)
 pub fn default_capabilities() -> Vec<Arc<dyn Capability>> {
+    // `condense` shortens text through the same model capability (one provider choice, one set of run limits).
+    let model = Arc::new(model::ModelCap::default());
     vec![
         Arc::new(kv::KvCap),
         Arc::new(docs::DocsCap),
@@ -36,7 +39,8 @@ pub fn default_capabilities() -> Vec<Arc<dyn Capability>> {
         Arc::new(process::ProcessCap::default()),
         Arc::new(net::NetCap),
         Arc::new(vault_cap::VaultCap),
-        Arc::new(model::ModelCap::default()),
+        model.clone(),
+        Arc::new(condense::CondenseCap::new(model)),
         Arc::new(notify::NotifyCap),
         Arc::new(speech::SpeechCap::default()),
     ]

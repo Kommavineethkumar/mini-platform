@@ -39,6 +39,8 @@ export interface AgentSettings {
   labsStream: boolean;
   /** Labs: Shades (off by default). The message box changes with the run (see `ui/shades.ts`). */
   labsShades: boolean;
+  /** Labs: Pinch to shorten (off by default). A pinch shortens finished replies and folds the steps (see `ui/zoom.ts`). */
+  labsZoom: boolean;
   /** Labs: Crew (off by default). A parallel fan-out shows as a lead and its crew, with the time running at once saved. */
   labsCrew: boolean;
   /** With Crew on: sub-agents of one fan-out that run at once (1 to 4). Absent with the lab off: the loop's own limit. */
@@ -75,6 +77,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),
     labsShades: s.labsShades === true,
+    labsZoom: s.labsZoom === true,
     labsCrew: crewOn(s),
     fanoutConcurrency: crewConcurrency(s),
     labsPorthole: s.labsPorthole === true,
