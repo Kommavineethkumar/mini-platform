@@ -110,6 +110,10 @@ export interface LedgerRow {
   landing?: string;
   /** Taken back out already. */
   undone?: true;
+  /** The source app's token for what was lifted (the crossing's `source`), when it watches it there (ids only). */
+  lift?: string;
+  /** It changed where it came from since; with `landing` and `lift` the row offers "Take the change". */
+  changed?: true;
 }
 
 /**
@@ -129,11 +133,18 @@ export function ledgerRows(log: readonly Seam[], d: Pick<DividerSeam, "left" | "
     if (s.place && s.from.item === f) row.place = s.place;
     // Undo goes only to the pane the crossing names, never to one that only shows the same app.
     if (s.landing && s.to.item === t) { row.landing = s.landing; if (s.undone) row.undone = true; }
+    // Taking a change asks only the pane the crossing names as its source, and gives it only to the pane it went into.
+    if (s.source && s.from.item === f) { row.lift = s.source; if (s.changed && !s.undone) row.changed = true; }
     all.push(row);
   }
   all.sort((x, y) => y.at - x.at);
   const n = Math.max(0, Math.floor(max));
   return { rows: all.slice(0, n), more: Math.max(0, all.length - n) };
+}
+
+/** How many crossings of divider `d` changed where they came from since and are still where they landed. */
+export function changedCount(log: readonly Seam[], d: Pick<DividerSeam, "left" | "right">, shown: readonly ShownPane[]): number {
+  return ledgerRows(log, d, shown, Number.MAX_SAFE_INTEGER).rows.filter((r) => r.changed).length;
 }
 
 const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture" };

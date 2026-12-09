@@ -74,15 +74,15 @@ export function sideOf(e: Pick<RecallEntry, "panes" | "dock">, a: number, b: num
 }
 
 /** How well the remembered side fits where the thing really stood: a wrong side still counts a little (people mix them up). */
-function sideFit(want: BesideSide, got: { side: Exclude<BesideSide, "beside">; touching: boolean }): number {
+export function sideFit(want: BesideSide, got: { side: Exclude<BesideSide, "beside">; touching: boolean }): number {
   if (want === "beside") return got.touching ? 1 : 0.8;
   if (want === got.side) return got.touching ? 1 : 0.85;
   const across = (want === "left" && got.side === "right") || (want === "right" && got.side === "left");
   return across ? 0.5 : 0.4;
 }
 
-const SIDE_WORDS: Record<Exclude<BesideSide, "beside">, string> = { left: "Left of", right: "Right of", below: "Under", above: "Above" };
-const WANT_WORDS: Record<BesideSide, string> = { beside: "beside", left: "left of", right: "right of", below: "under", above: "above" };
+export const SIDE_WORDS: Record<Exclude<BesideSide, "beside">, string> = { left: "Left of", right: "Right of", below: "Under", above: "Above" };
+export const WANT_WORDS: Record<BesideSide, string> = { beside: "beside", left: "left of", right: "right of", below: "under", above: "above" };
 
 /** The site or file a view kept, for a result's name ("example.com", "report.pdf"), or undefined. */
 export function viewPlace(v: RecallView): string | undefined {

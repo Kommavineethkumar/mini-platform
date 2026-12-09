@@ -326,6 +326,11 @@ export interface UiState {
    */
   stainPeople?: import("./stainKnown").StainPeople & { at: number };
   stainSent?: import("./stainKnown").StainSentEntry[];
+  /**
+   * Stain (labs): addresses the host confirmed are the person's own (`actions.invoke/own`), by lead run. Asked only about
+   * an address a waiting stained call carries; kept in memory only, never saved or sent anywhere else.
+   */
+  stainOwn?: Record<string, string[]>;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */

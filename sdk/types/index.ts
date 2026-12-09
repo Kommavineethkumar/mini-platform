@@ -812,7 +812,10 @@ export type BridgeMessage =
   | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop"; landing?: string }
   // App → shell: this frame copied something or started (or ended) a drag (`./seam` `parseSeamLifted`, CONTRACT § 5 "Seam crossings").
   // Nothing about what (`place`, ids only, is where in the app, set with `mini.seam.place`); the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
-  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean> }
+  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean>; source?: string }
+  // App → shell: the passage a lift named with `source` (a token, ids only, `mini.seam.source`) changed in the app since (`mini.seam.changed`,
+  // `./seam` `parseSeamChanged`). Nothing about how. The seam's ledger may then offer "Take the change"; only the person's press runs it.
+  | { mini: 1; type: "seam.changed"; source: string }
   // App → shell: One surface (labs `surface`; `./oneSurface`, CONTRACT § 5 "One surface"). An item here is the same object as an item in
   // another app; the shell keeps the links on this device and answers with the commands `surface.state` and `surface.take`. Ignored with the lab off.
   | { mini: 1; type: "surface.hello" }

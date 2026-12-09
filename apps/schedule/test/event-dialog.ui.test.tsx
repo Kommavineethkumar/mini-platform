@@ -38,6 +38,26 @@ it("submits one event for Enter and a quick button click without unlocking the a
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it("retires a canceled event editor before stale save or submit can fire", async () => {
+  const onSave = vi.fn(async () => {});
+  const onClose = vi.fn();
+  await show({ onSave, onClose });
+  const cancel = button("Cancel"), save = button("Create event");
+  const form = title().closest("form");
+  if (!form) throw new Error("Missing event editor form");
+  await act(() => {
+    cancel.click(); save.click();
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    cancel.click();
+  });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await show({ onSave, onClose }, "fresh-event");
+  await act(() => { button("Create event").click(); button("Create event").click(); });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Fixture session" }), "everyone");
+  expect(onClose).toHaveBeenCalledTimes(2);
+});
+
 it("does not repeat an occurrence delete or close a replacement dialog after a late reply", async () => {
   const deletion = gate();
   const onDelete = vi.fn(() => deletion.pending);

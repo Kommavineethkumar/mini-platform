@@ -14,11 +14,12 @@ import { coerceInput, initialValues, isReady, schemaToFields, type Field, type F
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, failToast, toast, apps, winH, winW } from "../state/store";
 import { CORE } from "../state/layout";
-import { labBar, labCopyCall, labRecall, labReel, labSayIt } from "../state/labs";
+import { labBar, labBarAnswers, labCopyCall, labRecall, labReel, labSayIt } from "../state/labs";
 import { openSayIt } from "../state/sayItStore";
 import { voiceAvailable } from "./voice/start";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
-import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
+import { BAR_OWN_CAP, OWN_GROUP_KEY, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
+import { ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, barAnswers, forgetBarAnswer, recordBarAnswer, type BarAnswer } from "./palette/barAnswers";
 import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
@@ -99,6 +100,7 @@ const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file",
 const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "move", base: "code", tz: "clock", date: "cal" };
 const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
+const NO_ANSWERS: BarAnswer[] = [];
 /** A DOM id for a result (ids may hold URLs). */
 export const optionId = (id: string) => `pal-${id.replace(/[^\w:.-]/g, "_")}`;
 
@@ -128,6 +130,14 @@ export function verbItems(text: string, actions: readonly ActionInfo[]): Palette
   const task = actions.find((a) => a.id === TASK_CREATE);
   if (task) out.push({ id: "verb:task", kind: "verb", title: `Add a board task: "${short}"`, sub: task.id, icon: "kanban", data: { action: task, input: { title: t.slice(0, 200) } } });
   return out;
+}
+
+/** Copy a recent answer from the bar (labs.bar): its line and the items it listed. */
+function copyAnswer(ans: BarAnswer) {
+  void navigator.clipboard.writeText(answerCopy(ans)).then(
+    () => toast("Copied the answer.", { icon: "copy" }),
+    () => toast("Mini could not copy that. Select the answer and copy it.", { icon: "warn" }),
+  );
 }
 
 async function copyText(text: string, showToast = true) {
@@ -208,6 +218,8 @@ async function runAction(a: ActionInfo, input: Record<string, unknown>) {
     // Recipes by doing (labs.recdo): kept only while the person is recording, and never a password, card or code field.
     void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status);
     if (r.status === "ok") {
+      // The bar keeps what it answered (labs.bar), in this window's memory only, to list over that app's pane.
+      if (labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, activeWorkspaceId.peek());
       const msg = r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
       toast(msg, { icon: "check" });
     } else if (r.status === "pending") {
@@ -493,6 +505,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const calc = useMemo(() => (scope === "all" ? calculate(q) : null), [q, scope]);
   const linkHits = useMemo(() => (scope === "all" && !locked ? matchQuicklinks(links, q) : []), [links, q, scope, locked]);
 
+  // Recent answers from the pane (lab on): read only while the lab is on, so a palette with it off renders as before.
+  const answerList = barOn && labBarAnswers.value ? barAnswers.value : NO_ANSWERS;
   const ranked = useMemo(() => {
     const query = q.trim();
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
@@ -608,8 +622,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
     const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && nothingMatches(r);
     if (noMatch) r.push(webItem(query));
-    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, barApp]);
+    // With nothing typed over an app's pane, what its actions answered lately from the bar (this session only).
+    const now = Date.now();
+    const answers = barApp && !query && scope === "all" && !locked ? answerItems(answersFor(answerList, barApp, ws, now), now) : [];
+    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers };
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, barApp, answerList]);
 
   const groups = useMemo(() => {
     let gs: PaletteGroup[] = groupByKind(ranked.items);
@@ -618,6 +635,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (noMatch) gs = noMatchOrder(gs);
     if (ownLead && !reelFocus && !noMatch) gs = leadWithApp(gs, { appId: ownLead, title: `In ${paneApp}`, own: ranked.own, score: (i) => scoreItem(i, q, usage) });
     gs = pinCommandTitleMatch(gs, q);
+    // Recent answers follow the app's own commands ("In Notes"), or lead after the calculation when it has none listed.
+    if ("answers" in ranked && ranked.answers?.length) {
+      const ans: PaletteGroup = { kind: "view", key: ANSWERS_GROUP_KEY, title: `Recent answers in ${paneApp}`, items: ranked.answers };
+      const own = gs.findIndex((g) => g.key === OWN_GROUP_KEY);
+      const at = own >= 0 ? own + 1 : gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
+      gs = at < 0 ? [...gs, ans] : [...gs.slice(0, at), ans, ...gs.slice(at)];
+    }
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = [];
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
@@ -875,6 +899,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!item) return;
     // Reel's Themes stop: Return keeps the theme being tried on.
     if (item.id.startsWith("theme:") && (item.data as { reelTheme?: ThemeRow } | undefined)?.reelTheme) { keepTheme((item.data as { reelTheme: ThemeRow }).reelTheme); return; }
+    // A recent answer (lab on): Return copies it. Nothing runs.
+    const ans = answerOfItem(item);
+    if (ans) { close(); copyAnswer(ans); return; }
     // "Find the selected text in Mini": the selection becomes what is typed, so the bar searches for it as for any query.
     // Nothing runs; the chip comes off, since the text is now in the field.
     if (item.id === SEL_FIND_ID) {
@@ -1065,7 +1092,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   const footVerb =
-    cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
+    answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
       ? "copy"
       : cur?.kind === "tiling"
         ? "tile"
@@ -1200,6 +1227,24 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         );
       })()}
       {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : "Runs as you, with the text you typed."}</div>}
+      {(() => {
+        const ans = barOn ? answerOfItem(cur) : null;
+        if (!ans) return null;
+        // Ask again only while the app still lists the action, and only while it is still read-only.
+        const now = actions.find((x) => x.appId === ans.appId && x.id === ans.action.id);
+        const again = now && now.sideEffect === "none" ? ans.again : undefined;
+        return (
+          <div class="pal-answer">
+            {ans.lines.length > 0 && <ul class="pal-answer-lines">{ans.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>}
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>{ans.action.title} answered this in {ans.appName}. Kept in this window for 30 minutes at most and never saved.</div>
+            <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+              <Button kind="primary" size="sm" icon="copy" onClick={() => run(cur)}>Copy the answer</Button>
+              {now && again && <Button size="sm" icon="history" onClick={() => { close(); void runAction(now, again); }}>Ask again</Button>}
+              <Button size="sm" label={`Forget the answer from ${ans.action.title}`} onClick={() => { forgetBarAnswer(ans.id); setSaid("Forgot that answer."); input.current?.focus(); }}>Forget</Button>
+            </div>
+          </div>
+        );
+      })()}
       {pinsOn && isPinnable(cur) && (() => {
         const on = pinIds.includes(cur.id);
         const used = usedLine(usage.get(cur.id));

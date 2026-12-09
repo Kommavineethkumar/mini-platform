@@ -23,7 +23,7 @@ import { stainForHost } from "./stain";
 import { washedForHost } from "./stain-wash";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
-import { movedWords, resultsStop, tagReply, tagResults, walledHistory } from "./customs-results";
+import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -968,7 +968,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   if (!input.resume) {
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
-    appendUser(conv.history, userContent(input.text, attachments));
+    // Customs (labs): the person's message (and what they attached) is kept with the Room the run is in, like its results.
+    appendUser(conv.history, tagMessage(userContent(input.text, attachments), roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
@@ -1266,7 +1267,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const walled = (history: readonly ModelMessage[]) => walledHistory(history, runRoom?.id).messages;
   if (runRoom && !isSub) {
     for (const w of walledHistory(conv.history, runRoom.id).rooms) {
-      customsBorder(resultsStop(conv.id, w), `${w.count === 1 && !w.replies ? "a tool result" : movedWords({ results: w.count, replies: w.replies ?? 0 })} from ${w.roomName ?? "another room"}`);
+      customsBorder(resultsStop(conv.id, w), `${w.count === 1 && !w.replies && !w.messages ? "a tool result" : movedWords({ results: w.count, replies: w.replies ?? 0, messages: w.messages ?? 0 })} from ${w.roomName ?? "another room"}`);
     }
   }
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
@@ -2838,7 +2839,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       textSeg = undefined;
       thinkSeg = undefined;
-      appendUser(conv!.history, userContent(st.text, st.attachments));
+      appendUser(conv!.history, tagMessage(userContent(st.text, st.attachments), runRoom));
     }
     await saveRun();
     await saveConv();
@@ -2849,7 +2850,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const deliverChildNotices = async () => {
     const notices = await childJobs.notices(conv.history);
     if (!notices.length) return;
-    for (const notice of notices) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, notice); }
+    // Customs (labs): a helper's report is what it found in this Room, so it is kept here too.
+    for (const notice of notices) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, tagMessage(notice, runRoom)); }
     await saveConv();
     await execution?.boundary();
     await childJobs.acknowledge(conv.history);
@@ -2884,7 +2886,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       } else {
       await applySteers();
       const bgNotices = await pollBg(p, run).catch(() => []);
-      if (bgNotices.length) { conv.history.push({ role: "user", content: bgNotices.join("\n") }); await saveRun(); }
+      if (bgNotices.length) { conv.history.push({ role: "user", content: tagMessage(bgNotices.join("\n"), runRoom) }); await saveRun(); }
 
       await deliverChildNotices();
       const goalLimit = await accountGoal("check");

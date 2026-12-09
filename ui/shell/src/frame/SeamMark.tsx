@@ -18,15 +18,21 @@
 // Undo one item (state/seamUndo.ts): a crossing whose receiving app said where it put it (a landing token, ids only) has
 // "Undo" on its row. Only that press asks that one pane to take it back out; the app answers, and the row then says it was
 // taken back out, or why not.
+//
+// A living source (state/seamTake.ts): when the app it came from says the passage changed there since, the row says
+// "Changed where it came from", the count carries a dot and the seam does not go quiet. Where the receiving app can swap
+// it (a landing), the row offers "Take the change"; only that press carries the passage as it is now from the one pane to
+// the other. Without the press, nothing moves.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { announce } from "../state/announce";
 import { labSeams } from "../state/labs";
 import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
-import { kindsLine, ledgerLine, ledgerRows, quietIn, rowLine, sessionLine, type DividerSeam, type LedgerRow, type ShownPane } from "../state/seamDivider";
+import { changedCount, kindsLine, ledgerLine, ledgerRows, quietIn, rowLine, sessionLine, type DividerSeam, type LedgerRow, type ShownPane } from "../state/seamDivider";
 import { clearSeams, seamLog, seamTotal } from "../state/seamsSession";
 import { overlapsAny, SEAM_HOLD_REASON, seamHoldWanted, type Box } from "../state/seamsOcclusion";
+import { takeChange } from "../state/seamTake";
 import { undoCrossing } from "../state/seamUndo";
 import { deliverParams, focusView } from "../state/store";
 import { focusFrontView } from "./focusReturn";
@@ -121,12 +127,16 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
   const badgeRef = useRef<HTMLButtonElement>(null);
   const overPage = useOverPage(ref, open, `${pair}|${leftName}|${rightName}|${JSON.stringify(style)}`);
   const held = useSeamHold(open, overPage);
-  const quiet = useQuiet(seam.lastAt) && !open;
   const { rows, more } = ledgerRows(seamLog.value, seam, shown);
+  const changed = changedCount(seamLog.value, seam, shown);
+  // A change where something came from is news: the seam stays awake until it is taken or the crossing is undone.
+  const quiet = useQuiet(seam.lastAt) && !open && changed === 0;
   const total = seamTotal.value;
   // Undo one item: rows waiting for their pane's answer, and the answer that said no, by `target|landing`.
   const [undoing, setUndoing] = useState<ReadonlySet<string>>(new Set());
   const [undoNotes, setUndoNotes] = useState<Readonly<Record<string, string>>>({});
+  // Take the change: rows waiting for both panes' answers, by `target|landing`.
+  const [taking, setTaking] = useState<ReadonlySet<string>>(new Set());
 
   // Hover covers the count and the ledger: leaving one for the other within the grace keeps it open.
   const hoverOff = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -169,6 +179,19 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
     if (out.ok) announce(`Taken back out of ${toName}.`);
     else { setUndoNotes((n) => ({ ...n, [key]: out.note })); announce(out.note); }
   };
+  const take = async (r: LedgerRow, fromName: string, toName: string) => {
+    if (!r.landing || !r.lift) return;
+    const sourceApp = shown.find((p) => p.id === r.source)?.appId;
+    const targetApp = shown.find((p) => p.id === r.target)?.appId;
+    if (!sourceApp || !targetApp) return;
+    const key = `${r.target}|${r.landing}`;
+    setTaking((u) => new Set(u).add(key));
+    setUndoNotes((n) => { const { [key]: _, ...rest } = n; return rest; });
+    const out = await takeChange({ source: r.source, sourceApp, lift: r.lift, target: r.target, targetApp, landing: r.landing }, { from: fromName, to: toName });
+    setTaking((u) => { const next = new Set(u); next.delete(key); return next; });
+    if (out.ok) announce(`Took the change into ${toName}.`);
+    else { setUndoNotes((n) => ({ ...n, [key]: out.note })); announce(out.note); }
+  };
   const clear = () => {
     // The mark goes with the log, so the keyboard moves to this divider's grip first.
     const grip = ref.current?.parentElement?.querySelectorAll<HTMLElement>(".grip.v")[seam.index];
@@ -180,10 +203,10 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape from the count or any ledger button closes the ledger; the controls inside are buttons
     <div ref={ref} class="seam-mark" style={style} data-seam={seam.index} data-over-pages={held ? "" : undefined} data-quiet={quiet ? "" : undefined}
-      onKeyDown={(e) => onKey(e as KeyboardEvent)}>
+      data-changed={changed ? "" : undefined} onKeyDown={(e) => onKey(e as KeyboardEvent)}>
       {/* Keyed on the count: a new crossing draws the line afresh, which plays its one glow. */}
       <span key={seam.count} class={`seam-line${fresh ? " fresh" : ""}`} aria-hidden="true" />
-      <button ref={badgeRef} type="button" class="seam-badge" aria-label={`Seam between ${leftName} and ${rightName}: ${seam.count} crossed this session`}
+      <button ref={badgeRef} type="button" class="seam-badge" aria-label={`Seam between ${leftName} and ${rightName}: ${seam.count} crossed this session${changed ? `, ${changed} changed where ${changed === 1 ? "it" : "they"} came from` : ""}`}
         aria-describedby={`${id}-line`} aria-expanded={open} aria-controls={id}
         data-open={open ? "" : undefined}
         onPointerDown={(e) => e.stopPropagation()} onDblClick={(e) => e.stopPropagation()}
@@ -203,7 +226,8 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
               const from = r.side === "left" ? leftName : rightName;
               const to = r.side === "left" ? rightName : leftName;
               const key = r.landing ? `${r.target}|${r.landing}` : "";
-              const waiting = !!key && undoing.has(key);
+              const waiting = !!key && (undoing.has(key) || taking.has(key));
+              const canTake = !!r.changed && !!r.lift && !!key && !r.undone;
               const note = key ? undoNotes[key] : undefined;
               return (
                 <li key={`${r.at}:${i}`} class="lg-row">
@@ -216,9 +240,16 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
                     : (
                       <button type="button" class="lg-undo" aria-label={`Undo: take this ${CONTENT_WORD[r.content]} back out of ${to}`} aria-disabled={waiting ? "true" : undefined}
                         onClick={() => { if (!waiting) void undo(r, to); }}>
-                        {waiting ? "Undoing" : "Undo"}
+                        {undoing.has(key) ? "Undoing" : "Undo"}
                       </button>
                     ))}
+                  {r.changed && <span class="lg-changed">Changed where it came from</span>}
+                  {canTake && (
+                    <button type="button" class="lg-take" aria-label={`Take the change: replace this ${CONTENT_WORD[r.content]} in ${to} with how it reads in ${from} now`} aria-disabled={waiting ? "true" : undefined}
+                      onClick={() => { if (!waiting) void take(r, from, to); }}>
+                      {taking.has(key) ? "Taking the change" : "Take the change"}
+                    </button>
+                  )}
                   {note && !r.undone && <span class="lg-undo-note">{note}</span>}
                 </li>
               );

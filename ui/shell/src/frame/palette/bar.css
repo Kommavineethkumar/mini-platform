@@ -86,3 +86,16 @@
 
 /* Pinned commands (SRC-15): how often it was used, and Pin or Unpin, under the row's detail. */
 .pal-pin-line { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--fs-sm); }
+
+/* Recent answers from the pane: what an action answered, listed under the row's detail with Copy, Ask again and Forget. */
+.pal-answer { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pal-answer-lines {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-5);
+  border-radius: var(--r-md);
+  background: var(--hover);
+  font-size: var(--fs-sm);
+  max-height: 180px; /* style-ok: the detail scrolls its own list past a handful of items */
+  overflow-y: auto;
+}
+.pal-answer-lines li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

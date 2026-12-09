@@ -12,7 +12,7 @@ import * as client from "../api/client";
 import { layout, winW } from "../state/store";
 import { labSeams, resetLabsForTest } from "../state/labs";
 import { clearSeams, seamLog } from "../state/seamsSession";
-import { liftsNow, recordAppLift } from "../state/seamsCrossed";
+import { liftsNow, recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
 
 const N = "dev.mini.notes", B = "dev.mini.browser";
 const notesItem = { id: "n1", appId: N, viewId: "main", slot: "pane" as const };
@@ -96,3 +96,18 @@ it("a drag between panes: a drop that lands in Notes is recorded from the Browse
   frame.handler({ type: "seam.crossed", kind: "image", via: "drop" });
   expect(seamLog.value).toHaveLength(1);
 });
+
+it("a living source: Notes' seam.changed marks the crossing that carried what it lifted, from its own pane only", async () => {
+  labSeams.value = true;
+  const frame = await frameFor();
+  frame.handler({ type: "seam.lifted", via: "copy", ended: false, source: "s1" });
+  browserPastes();
+  expect(seamLog.value[0]).toMatchObject({ from: { app: N, item: "n1" }, source: "s1" });
+  frame.handler({ type: "seam.changed", source: "s2" });
+  expect(seamLog.value[0]?.changed).toBeUndefined();
+  frame.handler({ type: "seam.changed", source: "s1" });
+  expect(seamLog.value[0]?.changed).toBe(true);
+});
+
+/** The Browser pane takes the paste of what Notes copied. */
+function browserPastes() { recordAppCrossing({ app: B, item: "b1" }, { kind: "text", via: "paste", landing: "b9" }); }

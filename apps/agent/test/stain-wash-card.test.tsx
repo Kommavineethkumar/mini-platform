@@ -295,6 +295,91 @@ describe("what feeds the wash (Labs: Stain)", () => {
     expect(c.stainKnown("r1").members).toBeUndefined();
   });
 
+  describe("the person's own address in a personal workspace, from the host", () => {
+    const toMe = (o: Partial<Step> = {}) => stained({
+      input: { to: ["Me <me@home.example>", "stranger@else.example"], body: "Ref HF-2291-ZQ81-PLM" },
+      stain: {
+        flag: "stained", from: ["harbourferries.example"], to: "me@home.example", text: "Has text from harbourferries.example that would be sent to home.example.",
+        fields: ["to.0", "to.1", "body"], values: ["me@home.example", "stranger@else.example", "HF-2291-ZQ81-PLM"],
+        items: [
+          { origin: "harbourferries.example", value: "me@home.example", field: "to.0" },
+          { origin: "harbourferries.example", value: "stranger@else.example", field: "to.1" },
+          { origin: "harbourferries.example", value: "HF-2291-ZQ81-PLM", field: "body" },
+        ],
+      },
+      ...o,
+    });
+    /** The host's answer: only me@home.example is the person's own. Every call is kept. */
+    const host = (c: Controller, calls: unknown[][]) => {
+      (c as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => {
+        calls.push(a);
+        const args = a[2] as { value?: string } | undefined;
+        return a[1] === "own" ? { own: args?.value === "me@home.example" } : {};
+      };
+    };
+    const ownCalls = (calls: unknown[][]) => calls.filter((a) => a[0] === "actions.invoke" && a[1] === "own");
+
+    it("a marked address the host says is the person's own can be washed as their own address; another stays marked", async () => {
+      const step = toMe();
+      const c = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
+      const calls: unknown[][] = [];
+      host(c, calls);
+      await show(c, step);
+      await settle();
+      await show(c, step);
+      // asked once for each address the waiting step carries, with the request and the value only
+      expect(ownCalls(calls)).toEqual([
+        ["actions.invoke", "own", { request: "req_1", value: "me@home.example" }],
+        ["actions.invoke", "own", { request: "req_1", value: "stranger@else.example" }],
+      ]);
+      const rows = [...root.querySelectorAll(".stain-item")];
+      expect(rows).toHaveLength(3);
+      expect(rows[0]?.textContent).toContain("From harbourferries.example, and your own address.");
+      expect(rows[1]?.textContent).toContain("From harbourferries.example.");
+      expect(rows[1]?.classList.contains("washable")).toBe(false);
+      expect(c.stainKnown("r1").own).toEqual(["me@home.example"]);
+      await press(c, step, byText("Wash"));
+      expect(root.querySelector(".stain-item.washed")?.textContent).toContain("Washed by you: it is your own address.");
+      expect(c.state.runs.r1?.steps[0]?.stain).toEqual(toMe().stain);
+      expect(byText("Review")).toBeTruthy();
+      // never asked again for the same values
+      await show(c, step);
+      await settle();
+      expect(ownCalls(calls)).toHaveLength(2);
+    });
+
+    it("asks nothing for a step that is not waiting, or with the lab off, and a failed ask washes nothing", async () => {
+      const done = toMe({ status: "ok" });
+      const d = await setup({ labsStain: true }, run([done], { prompt: "Change my sailing" }));
+      const calls: unknown[][] = [];
+      host(d, calls);
+      await show(d, done);
+      await settle();
+      expect(ownCalls(calls)).toEqual([]);
+      d.dispose();
+
+      const step = toMe();
+      const off = await setup({}, run([step], { prompt: "Change my sailing" }));
+      host(off, calls);
+      await show(off, step);
+      await settle();
+      expect(ownCalls(calls)).toEqual([]);
+      off.dispose();
+
+      const failing = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
+      (failing as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => {
+        calls.push(a);
+        throw new Error("no");
+      };
+      await show(failing, step);
+      await settle();
+      await show(failing, step);
+      expect(ownCalls(calls)).toHaveLength(2);
+      expect(root.querySelector(".stain-item.washable")).toBeNull();
+      expect(failing.stainKnown("r1").own).toBeUndefined();
+    });
+  });
+
   it("keeps a clean send's recipient across a reload, shows it in the memory sheet, and forgets it there", async () => {
     const sent: Step = { id: "s0", kind: "tool", action: "mail.send.v1", title: "Send mail", status: "ok", startedAt: 1, risk: "send_publish", request: "req_0", input: { to: ["Priya@Acme.example"] } };
     const a = await setup({ labsStain: true }, run([]));
