@@ -12,11 +12,12 @@ import { framesOf, post } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, failToast, toast, apps, winH, winW } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, failToast, toast, apps, winH, winW } from "../state/store";
 import { CORE } from "../state/layout";
-import { labBar, labCopyCall, labReel } from "../state/labs";
+import { labBar, labCopyCall, labRecall, labReel } from "../state/labs";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
+import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
@@ -47,6 +48,7 @@ import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemComm
 import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, recallClueItems, recallPaletteItems } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
+import { refreshRecallForFloating } from "../state/layoutRecallStore";
 import {
   clearClipboardHistory, clipboardHistory, closeFloatingPalette, dispatchPalettePayload,
   launchSystemApp, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
@@ -326,6 +328,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       setReel("everywhere");
       setSel(0);
       setEditingSnippet(false);
+      setClue(false);
       closeFloatingPalette();
       return;
     }
@@ -356,6 +359,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     setReel("everywhere");
     setSel(0);
     setEditingSnippet(false);
+    setClue(false);
+    // Half-remembered (labs.recall) in the floating palette: the switch, the record and "Not it" are read afresh each time
+    // it is shown, since this window stays alive while hidden and the main window is the one that records.
+    void refreshRecallForFloating();
     requestAnimationFrame(() => input.current?.focus());
   }, [standalone, session.seq]);
 
@@ -402,7 +409,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const pane = standalone ? null : focused.value;
   const paneApp = pane ? itemTitle(pane).app : "";
   const barOn = !standalone && labBar.value;
-  const barApp = barOn && !locked && pane && pane.appId !== CORE ? pane.appId : null;
+  // Half-remembered's switch: its rows join the list once the floating palette has read it (refreshRecallForFloating).
+  const recallOn = labRecall.value;
+  // In-window ⇧⌘K (lab on): the bar for the whole window, not a pane: window-centred, no app leads, the window dims as
+  // today. Tab with nothing typed brings it down onto the focused pane.
+  const wholeWindow = barOn && barWholeWindow.value;
+  const barApp = barOn && !wholeWindow && !locked && pane && pane.appId !== CORE ? pane.appId : null;
   /** The app's own commands lead only where its actions are listed. */
   const ownLead = barApp && (scope === "all" || scope === "actions") ? barApp : null;
   // The rest of the search flows around the bar (lab on, never in the floating palette): pinned commands lead (SRC-15),
@@ -422,11 +434,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost. What had focus first gets it back when
   // the palette closes (Escape, ⌘K again, or a command that opens nothing); a result that opens a view moves focus into
   // that view afterwards (`focusFrontView`), and a dialog a command opens returns focus there when it is cancelled.
+  // Once Tab has moved the bar to another pane (lab on), that pane has the focus, so closing puts the keyboard in it.
+  const tabbed = useRef(false);
   useLayoutEffect(() => {
     const opener = standalone ? null : focusOrigin();
     input.current?.focus();
-    return () => { returnFocus(opener); };
+    return () => { if (tabbed.current) focusFrontView(); else returnFocus(opener); };
   }, []);
+  // The whole-window request lasts while this bar is open.
+  useEffect(() => (standalone ? undefined : () => { barWholeWindow.value = false; }), [standalone]);
   // The one in-flight (or last) full-list request: a slim row picked before the list lands waits on it instead of asking again.
   const fullList = useRef<Promise<ActionInfo[]> | null>(null);
   const mounted = useRef(true);
@@ -530,7 +546,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       extra.push(...systemItems);
     }
     // "Layouts I had" (labs.recall): recorded layouts this query finds; none with the lab off or nothing typed.
-    if (scope === "all" && !locked && !standalone) extra.push(...recallPaletteItems(query), ...recallClueItems(query));
+    // The floating palette lists them too; picking one restores it in the main window (a `command` dispatch).
+    if (scope === "all" && !locked) extra.push(...recallPaletteItems(query), ...recallClueItems(query));
     // Intent tiling (labs.intenttile): "Arrange for …" when the words read as an arrangement; none with the lab off.
     if (scope === "all" && !locked && !standalone) extra.push(...intentTilePaletteItems(query));
     if (scope === "all" || scope === "snippets") {
@@ -555,7 +572,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && nothingMatches(r);
     if (noMatch) r.push(webItem(query));
     return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn]);
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn]);
 
   const groups = useMemo(() => {
     let gs: PaletteGroup[] = groupByKind(ranked.items);
@@ -575,7 +592,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
-  const barPaneId = barOn ? pane?.id ?? null : null;
+  const barPaneId = barOn && !wholeWindow ? pane?.id ?? null : null;
   const [place, setPlace] = useState<BarPlacement | null>(null);
   // Read only while the lab is on, so a palette with it off re-renders exactly as before.
   const wW = barOn ? winW.value : 0, wH = barOn ? winH.value : 0, lay = barOn ? layout.value : null;
@@ -589,6 +606,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     barAnchorPane.value = anchoredTo;
     return () => { if (barAnchorPane.peek() === anchoredTo) barAnchorPane.value = null; };
   }, [anchoredTo]);
+  // Over a pane, only the other panes dim (the scrim itself stays clear, so the sidebar and top bar read as before). Read
+  // from the panes' boxes on screen, like the bar's own place.
+  const dims = useMemo<PaneBox[]>(() => (anchoredTo ? dimBoxes(readPaneBoxes(), anchoredTo) : []), [anchoredTo, place, wW, wH, lay]);
+  // Where Tab (Shift+Tab) would take the bar, with nothing typed: the next (previous) pane that can hold it, or, from the
+  // whole window, the focused pane. Null: Tab keeps its usual job.
+  const tabTo = useMemo<{ next: string | null; prev: string | null } | null>(() => {
+    if (!barOn || locked || clue) return null;
+    if (wholeWindow) return pane ? { next: pane.id, prev: pane.id } : null;
+    const boxes = readPaneBoxes();
+    return { next: nextBarPane(boxes, pane?.id, 1), prev: nextBarPane(boxes, pane?.id, -1) };
+  }, [barOn, locked, clue, wholeWindow, pane?.id, place, wW, wH, lay]);
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
 
@@ -847,7 +875,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         // "Search this workspace…": the palette is that search already; clear the field and stay, in the "All" scope.
         if (d.command === "workspaceSearch" && !standalone) { setScope("all"); setQ(""); input.current?.focus(); return; }
         // "Layouts I had…": stay in the palette and open the clue form.
-        if (d.command === RECALL_CLUE && !standalone) { setClue(true); return; }
+        if (d.command === RECALL_CLUE) { setClue(true); return; }
         close();
         if (standalone) {
           if (d.command) dispatchPalettePayload({ kind: "command", command: d.command });
@@ -942,6 +970,19 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
   };
 
+  /** Put the bar on pane `id` (Tab): that pane takes the focus, as a click on it would, so its commands lead and the
+   *  shell's pane commands act on it. Nothing else changes. False when there is nowhere to go. */
+  const moveBar = (id: string | null): boolean => {
+    const to = id ? layout.peek().items.find((i) => i.id === id) : undefined;
+    if (!to) return false;
+    if (wholeWindow) barWholeWindow.value = false;
+    if (to.id !== pane?.id) { focusView(to.id); tabbed.current = true; }
+    setSel(0);
+    setConfirm(null);
+    setSaid(`The bar is now on ${itemTitle(to).app}.`);
+    return true;
+  };
+
   const onKey = (e: KeyboardEvent) => {
     // ⌥C copies the selected row's call line (the `code` is read, since ⌥C types "ç" on a Mac keyboard).
     if (callOn && e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyC") { e.preventDefault(); if (!locked) copyCall(cur); return; }
@@ -952,6 +993,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (pick !== null) { e.preventDefault(); e.stopPropagation(); runAt(pick); return; }
     // Backspace in an empty field takes the selected text off.
     if (barOn && seedSel && e.key === "Backspace" && !q) { e.preventDefault(); setSeedSel(null); setSaid("Removed the selected text."); return; }
+    // Tab with nothing typed (lab on) moves the bar to the next pane, Shift+Tab to the one before; once something is typed
+    // Tab edits the selected row's fields as before.
+    if (e.key === "Tab" && !q && !e.metaKey && !e.ctrlKey && !e.altKey && tabTo && moveBar(e.shiftKey ? tabTo.prev : tabTo.next)) {
+      // The dialog's focus trap sees Tab first (capture) and may already have wrapped focus to its far end: keep it here.
+      e.preventDefault(); input.current?.focus(); return;
+    }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(flat.length - 1, s + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -965,7 +1012,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); firstField.current?.focus(); }
-    else if (e.key === "Tab" && !e.shiftKey && !standalone && isRecallRow(cur)) { e.preventDefault(); setClue(true); }
+    else if (e.key === "Tab" && !e.shiftKey && isRecallRow(cur)) { e.preventDefault(); setClue(true); }
   };
 
   const footVerb =
@@ -1116,7 +1163,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </div>
         );
       })()}
-      {!standalone && isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} />}
+      {isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} />}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
       {appPreview && (
         <div class="pal-app-preview" data-action={appPreview.actionId}>
@@ -1129,11 +1176,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     </div>
   );
 
-  const anchor = paneApp;
+  const anchor = wholeWindow ? "this window" : paneApp;
 
   return (
     <>
-      {!standalone && <div class="pal-scrim" aria-hidden="true" onClick={close}>
+      {!standalone && <div class={`pal-scrim${anchoredTo ? " lens" : ""}`} aria-hidden="true" onClick={close}>
+        {dims.map((b) => <div key={b.id} class="pal-dim" data-dim-pane={b.id} style={{ left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` }} />)}
         {preview && (
           <div key={`${cur?.id}`} class="pal-ghost-layer" data-preview={preview.command}>
             {preview.boxes.map((b, i) => (
@@ -1150,13 +1198,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </div>
         )}
       </div>}
-      <div ref={root} class={`palette${standalone ? " standalone" : ""}${place ? " anchored" : ""}`} role="dialog" aria-modal="true" aria-label={place ? `Command bar for ${anchor}` : "Command palette"}
+      <div ref={root} class={`palette${standalone ? " standalone" : ""}${place ? " anchored" : ""}`} role="dialog" aria-modal="true" aria-label={place || wholeWindow ? `Command bar for ${anchor}` : "Command palette"}
         data-bar-pane={place ? anchoredTo ?? undefined : undefined}
         style={place ? { left: `${place.centre}px`, width: `${place.width}px`, "--pal-top": `${place.top}px` } : undefined}>
         {place && <span class="pal-bar-tail" aria-hidden="true" style={{ left: `${place.tail}px` }} />}
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />
-          {anchor && <span class="pal-anchor" title={`Acts on the focused pane: ${anchor}`}>{place && pane && <span class="pal-anchor-ico" aria-hidden="true">{pane.appId === CORE ? <Icon name={itemTitle(pane).icon} size={12} /> : <AppIcon src={api.iconUrl(pane.appId)} size={13} fallback={itemTitle(pane).icon} />}</span>}in {anchor}</span>}
+          {anchor && <span class="pal-anchor" title={wholeWindow ? "Acts on the whole window" : `Acts on the focused pane: ${anchor}`}>{wholeWindow && <span class="pal-anchor-ico" aria-hidden="true"><Icon name="window" size={12} /></span>}{place && pane && <span class="pal-anchor-ico" aria-hidden="true">{pane.appId === CORE ? <Icon name={itemTitle(pane).icon} size={12} /> : <AppIcon src={api.iconUrl(pane.appId)} size={13} fallback={itemTitle(pane).icon} />}</span>}in {anchor}</span>}
           {reelOn && <ReelWord stops={stops} source={source} dir={rollDir} onRoll={roll} />}
           {seedSel && (
             <span class="pal-seed" id="pal-seed" title={seedSel.text}>
@@ -1198,7 +1246,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <Button type="submit" size="sm">Save snippet</Button>
         </form>}
         <div class="pal-body">
-          {clue ? <RecallClue seed={q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => { close(); runCommand(`${RECALL_PREFIX}${id}`); }} /> : <>
+          {clue ? <RecallClue seed={q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => {
+            close();
+            // From the floating palette the main window restores it (its own undoable path and toast).
+            if (standalone) dispatchPalettePayload({ kind: "command", command: `${RECALL_PREFIX}${id}` });
+            else runCommand(`${RECALL_PREFIX}${id}`);
+          }} /> : <>
           <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
             {"noMatch" in ranked && ranked.noMatch && <div class="pal-empty pal-nomatch" role="status">Nothing in Mini matches "{q.trim()}".</div>}
             {groups.map((g) => (
@@ -1247,7 +1300,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </>}
         </div>
         <div class="pal-foot" id="pal-hints">
-          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span>{barOn && <span><Kbd>{`${modKey()}1–9`}</Kbd> pick</span>}<span><Kbd>⇥</Kbd> edit fields</span>
+          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span>{barOn && <span><Kbd>{`${modKey()}1–9`}</Kbd> pick</span>}{tabTo?.next && !q ? <span><Kbd>⇥</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span> : <span><Kbd>⇥</Kbd> edit fields</span>}
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           {reelOn && <span><Kbd>⌥↑↓</Kbd> where to look</span>}
           {callOn && !locked && (showCalls ? <span><Kbd>⌥C</Kbd> copy call</span> : <span><Kbd>⌥</Kbd> show calls</span>)}

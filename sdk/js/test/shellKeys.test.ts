@@ -27,6 +27,9 @@ describe("shellKeyOf", () => {
     expect(shellKeyOf({ key: "k", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, false)).toBe("Mod+K");
     expect(shellKeyOf({ key: "k", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, true)).toBeNull();
     expect(shellKeyOf({ key: "A", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true }, true)).toBe("Mod+Shift+A");
+    // ⇧⌘K is its own combo (the bar for the whole window with labs.bar), so a frame can tell it from ⌘K.
+    expect(shellKeyOf({ key: "K", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true }, true)).toBe("Mod+Shift+K");
+    expect(shellKeyOf({ key: "K", metaKey: false, ctrlKey: true, altKey: false, shiftKey: true }, false)).toBe("Mod+Shift+K");
     expect(shellKeyOf({ key: "a", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, true)).toBeNull();
     expect(shellKeyOf({ key: ",", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, true)).toBe("Mod+,");
     expect(shellKeyOf({ key: "k", metaKey: true, ctrlKey: false, altKey: true, shiftKey: false }, true)).toBeNull();

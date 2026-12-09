@@ -150,7 +150,7 @@ export function AppSettings(props: {
         <Section title="Granted" sub="Revoking takes effect immediately.">
           {labTouch.value && (
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
-              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} busy={revoke.busy || mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
                 recent={mapRevoke.recent} lastUsed={lastUse.data} />
             </div>
           )}

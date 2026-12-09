@@ -9,9 +9,17 @@
 // Round six: typed words seed the chips with misspellings and kinds of thing read (state/recallMatch.ts), and a partial
 // restore: Right arrow or "Pick panes" on a result opens a small map of that layout; pick the panes to bring back, then
 // "Restore these" (command `recall:<id>@<picks>`, the same undoable path as a full restore). Escape closes the map first.
+//
+// Round ten, how sure: every picked chip starts as a maybe and shows in a "How sure" row, where pressing it marks it sure
+// (and S on a picked chip does the same). A sure clue filters: a layout that misses it leaves the list. A maybe clue only
+// changes the order. Each result says which clues were sure and which maybe it fits or missed. The form opens from the
+// floating palette too; picking a layout there restores it in the main window.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
-import { RECALL_WHEN_CHIPS, rankRecall, recallApps, recallChoices, recallWhen, type RecallClues, type RecallEntry, type RecallWhenChip } from "../state/layoutRecall";
+import {
+  RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, pruneClueLevels, rankRecall, recallApps, recallChoices, recallWhen, setClueLevel,
+  type RecallClues, type RecallEntry, type RecallWhenChip,
+} from "../state/layoutRecall";
 import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
 import { noteNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { shapeLabel } from "../state/savedLayouts";
@@ -20,7 +28,7 @@ import "./recallClue.css";
 /** The most results listed at once. */
 export const CLUE_ROWS = 8;
 
-interface Chip { id: string; label: string }
+interface Chip { id: string; label: string; /** A picked clue's level, drawn after its name ("maybe", "sure"). */ level?: "sure" | "maybe"; aria?: string }
 
 /** The panes a partial restore starts with: the ones whose app is a chosen clue, else all of them. */
 export function startingPicks(e: Pick<RecallEntry, "panes" | "dock">, apps: readonly string[]): number[] {
@@ -71,8 +79,11 @@ function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { ent
   );
 }
 
-/** One row of chips: a single tab stop, arrows move between chips, Space or Return picks. */
-function ChipGroup({ label, chips, picked, onPick, id }: { label: string; chips: readonly Chip[]; picked: readonly string[]; onPick: (id: string) => void; id: string }) {
+/** One row of chips: a single tab stop, arrows move between chips, Space or Return picks, S marks a picked one sure or maybe. */
+function ChipGroup({ label, chips, picked, onPick, id, onLevel, levelOf }: {
+  label: string; chips: readonly Chip[]; picked: readonly string[]; onPick: (id: string) => void; id: string;
+  onLevel?: (id: string) => void; levelOf?: (id: string) => "sure" | "maybe";
+}) {
   const [at, setAt] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const focusAt = (i: number) => { setAt(i); ref.current?.querySelectorAll<HTMLElement>("button")[i]?.focus(); };
@@ -80,7 +91,9 @@ function ChipGroup({ label, chips, picked, onPick, id }: { label: string; chips:
     const n = chips.length;
     if (!n) return;
     const next = e.key === "ArrowRight" ? (at + 1) % n : e.key === "ArrowLeft" ? (at - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
-    if (next >= 0) { e.preventDefault(); focusAt(next); }
+    if (next >= 0) { e.preventDefault(); focusAt(next); return; }
+    const c = chips[Math.min(at, n - 1)];
+    if (onLevel && c && (e.key === "s" || e.key === "S") && !e.metaKey && !e.ctrlKey && !e.altKey && picked.includes(c.id)) { e.preventDefault(); onLevel(c.id); }
   };
   return (
     <div class="rcl-row">
@@ -88,7 +101,8 @@ function ChipGroup({ label, chips, picked, onPick, id }: { label: string; chips:
       <div class="rcl-chips" role="group" aria-labelledby={`${id}-label`} ref={ref} onKeyDown={onKey as never} data-group={id}>
         {chips.map((c, i) => (
           <button key={c.id} type="button" class="rcl-chip" aria-pressed={picked.includes(c.id)} tabIndex={i === Math.min(at, chips.length - 1) ? 0 : -1}
-            onFocus={() => setAt(i)} onClick={() => { setAt(i); onPick(c.id); }}>{c.label}</button>
+            data-level={c.level ?? (levelOf && picked.includes(c.id) ? levelOf(c.id) : undefined)} aria-label={c.aria}
+            onFocus={() => setAt(i)} onClick={() => { setAt(i); onPick(c.id); }}>{c.label}{c.level && <small class="rcl-level">{c.level}</small>}</button>
         ))}
       </div>
     </div>
@@ -133,9 +147,19 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   useEffect(() => { (root.current?.querySelector<HTMLElement>('.rcl-chip[tabindex="0"]') ?? list.current)?.focus({ preventScroll: true }); }, []);
   useEffect(() => { setActive(0); setPicking(null); }, [clues]);
 
-  const toggleApp = (id: string) => setClues((c) => ({ ...c, apps: c.apps.includes(id) ? c.apps.filter((a) => a !== id) : [...c.apps, id] }));
-  const pickWhen = (id: string) => setClues((c) => { const { when: _w, ...rest } = c; return c.when === id ? rest : { ...rest, when: id as RecallWhenChip }; });
-  const pickRoom = (id: string) => setClues((c) => { const { room: _r, ...rest } = c; return c.room === id ? rest : { ...rest, room: id }; });
+  const toggleApp = (id: string) => setClues((c) => pruneClueLevels({ ...c, apps: c.apps.includes(id) ? c.apps.filter((a) => a !== id) : [...c.apps, id] }));
+  const pickWhen = (id: string) => setClues((c) => { const { when: _w, ...rest } = c; return pruneClueLevels(c.when === id ? rest : { ...rest, when: id as RecallWhenChip }); });
+  const pickRoom = (id: string) => setClues((c) => { const { room: _r, ...rest } = c; return pruneClueLevels(c.room === id ? rest : { ...rest, room: id }); });
+  // How sure: a picked clue's key flips between maybe (ranks) and sure (filters).
+  const flipLevel = (key: string) => setClues((c) => setClueLevel(c, key, clueLevel(c, key) === "sure" ? "maybe" : "sure"));
+  const appName = (id: string) => choices.apps.find((a) => a.id === id)?.name ?? id;
+  const whenLabel = (id: RecallWhenChip) => RECALL_WHEN_CHIPS.find((w) => w.id === id)?.label ?? id;
+  const picked: { key: string; name: string }[] = [
+    ...clues.apps.map((a) => ({ key: clueKey.app(a), name: appName(a) })),
+    ...(clues.when ? [{ key: clueKey.when, name: whenLabel(clues.when) }] : []),
+    ...(clues.room ? [{ key: clueKey.room, name: `Room ${clues.room}` }] : []),
+  ];
+  const sureCount = picked.filter((p) => clueLevel(clues, p.key) === "sure").length;
 
   const pickPanes = (e: RecallEntry) => setPicking({ id: e.id, picks: startingPicks(e, clues.apps) });
   const pickedEntry = picking ? results.find((r) => r.entry.id === picking.id)?.entry : undefined;
@@ -162,9 +186,12 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   };
   useEffect(() => { if (cur) document.getElementById(`rcl-opt-${cur.entry.id}`)?.scrollIntoView?.({ block: "nearest" }); }, [cur?.entry.id]);
 
+  const many = (n: number) => `${n} layout${n === 1 ? "" : "s"}`;
   const count = !record.entries.length ? "No layout history yet."
-    : !results.length ? "Nothing fits those clues."
-    : anyClue ? `${results.length} layout${results.length === 1 ? "" : "s"} fit${results.length === 1 ? "s" : ""}, best first.` : `Your ${results.length} most recent layout${results.length === 1 ? "" : "s"}.`;
+    : !results.length ? (sureCount ? "Nothing fits what you are sure of." : "Nothing left to show.")
+    : !anyClue ? `Your ${many(results.length)} most recent.`
+    : sureCount ? `${many(results.length)} with what you are sure of, best fit first.`
+    : `${many(results.length)}, best fit first. Maybe clues only change the order.`;
 
   return (
     <div class="rcl" ref={root} role="region" aria-label="Layouts I had: narrow it down">
@@ -176,9 +203,19 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
         </div>
       </div>
       <div class="rcl-clues">
-        {choices.apps.length > 0 && <ChipGroup id="rcl-apps" label="Apps that were open" chips={choices.apps.map((a) => ({ id: a.id, label: a.name }))} picked={clues.apps} onPick={toggleApp} />}
-        <ChipGroup id="rcl-when" label="Roughly when" chips={RECALL_WHEN_CHIPS} picked={clues.when ? [clues.when] : []} onPick={pickWhen} />
-        {choices.rooms.length > 0 && <ChipGroup id="rcl-room" label="Room" chips={choices.rooms.map((r) => ({ id: r, label: r }))} picked={clues.room ? [clues.room] : []} onPick={pickRoom} />}
+        {choices.apps.length > 0 && <ChipGroup id="rcl-apps" label="Apps that were open" chips={choices.apps.map((a) => ({ id: a.id, label: a.name }))} picked={clues.apps} onPick={toggleApp}
+          onLevel={(id) => flipLevel(clueKey.app(id))} levelOf={(id) => clueLevel(clues, clueKey.app(id))} />}
+        <ChipGroup id="rcl-when" label="Roughly when" chips={RECALL_WHEN_CHIPS} picked={clues.when ? [clues.when] : []} onPick={pickWhen}
+          onLevel={() => flipLevel(clueKey.when)} levelOf={() => clueLevel(clues, clueKey.when)} />
+        {choices.rooms.length > 0 && <ChipGroup id="rcl-room" label="Room" chips={choices.rooms.map((r) => ({ id: r, label: r }))} picked={clues.room ? [clues.room] : []} onPick={pickRoom}
+          onLevel={() => flipLevel(clueKey.room)} levelOf={() => clueLevel(clues, clueKey.room)} />}
+        {picked.length > 0 && <ChipGroup id="rcl-sure" label="How sure"
+          chips={picked.map((p) => {
+            const level = clueLevel(clues, p.key);
+            return { id: p.key, label: p.name, level, aria: `Sure about ${p.name}` };
+          })}
+          picked={picked.filter((p) => clueLevel(clues, p.key) === "sure").map((p) => p.key)} onPick={flipLevel} />}
+        {picked.length > 0 && <div class="rcl-row"><span /><div class="rcl-sure-note muted">Sure leaves out layouts that miss it. Maybe only changes the order.</div></div>}
       </div>
       <div class="rcl-count muted" role="status" aria-live="polite">{count}{note ? ` ${note}` : ""}</div>
       <div class="rcl-list" ref={list} role="listbox" aria-label="Layouts that fit" tabIndex={0} onKeyDown={onListKey as never}
@@ -187,9 +224,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
           const e = r.entry;
           const selected = i === Math.min(active, results.length - 1);
           const pc = Math.round(r.fit * 100);
-          const why = anyClue
-            ? `${r.fits.length ? `Fits: ${r.fits.join(", ")}.` : ""}${r.misses.length ? ` Not: ${r.misses.join(", ")}.` : ""}${r.notIt ? " You said Not it before." : ""}`.trim()
-            : r.notIt ? "You said Not it before." : "";
+          const why = [anyClue ? clueLine(r) : "", r.notIt ? "You said Not it before." : ""].filter(Boolean).join(" ");
           return (
             <div key={e.sig} id={`rcl-opt-${e.id}`} class="rcl-opt" role="option" aria-selected={selected} onMouseMove={() => { if (!selected) setActive(i); }}
               onClick={() => onPick(e.id)}>
@@ -212,7 +247,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
           <div class="rcl-empty muted">
             {!record.entries.length
               ? "Mini records a layout once it has stood for a few seconds. Come back after you have worked for a while."
-              : "Remove a clue, or pick a nearby time. The text search is one Escape away."}
+              : sureCount ? "Mark a clue maybe, or remove it. The text search is one Escape away." : "The text search is one Escape away."}
           </div>
         )}
       </div>
@@ -220,7 +255,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
         <PanePicker entry={pickedEntry} picks={picking.picks} onToggle={togglePane} onRestore={restoreSome} onCancel={cancelPick} when={recallWhen(pickedEntry.at, now)} />
       )}
       <div class="rcl-foot">
-        <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>⇥</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
+        <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>S</Kbd> sure or maybe</span><span><Kbd>⇥</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
         <span><Kbd>↵</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>⌫</Kbd> not it</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
     </div>

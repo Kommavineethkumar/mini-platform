@@ -21,10 +21,22 @@ export interface SeamUi {
   report(e: ClipboardEvent | DragEvent): boolean;
   /**
    * Report every paste and drop in this document (or under `root`) that the app takes: one the app handled
-   * (`preventDefault`), or text or a link that lands in an editable field. `skip` is asked at each one: return true to
-   * leave it out (the Browser does while its tab in front is private). Returns a function that stops it.
+   * (`preventDefault`), or text or a link that lands in an editable field. `skip` is asked at each one, with the event,
+   * while its data can still be read: return true to leave it out (the Browser does while its tab in front is private,
+   * the Agent for anything outside its message box). While a watch is on, it alone decides what this frame reports: the
+   * drops the SDK reports by itself in every frame stop until it is stopped, so `watch(undefined, { skip: () => true })`
+   * is how an app reports nothing. Returns a function that stops it.
    */
-  watch(root?: Document | HTMLElement, opts?: { skip?: () => boolean }): () => void;
+  watch(root?: Document | HTMLElement, opts?: { skip?: (e: Event) => boolean }): () => void;
+}
+
+/** What the SDK itself uses, not part of `mini.seam`. */
+export interface SeamAuto {
+  /**
+   * Report by itself every drop in `doc` that the app takes (drags between panes), the way `watch` would, while no watch
+   * is on. The SDK installs it in every app frame next to `installSeamLift`; returns a function that stops it.
+   */
+  watchDrops(doc: Document | null | undefined): () => void;
 }
 
 /** The fewest milliseconds between two messages a frame sends. The shell keeps the same limit. */
@@ -64,8 +76,10 @@ export function takesText(target: EventTarget | null | undefined): boolean {
   return !!el.closest('[contenteditable]:not([contenteditable="false"])');
 }
 
-export function makeSeam(post: (payload: Record<string, unknown>) => void, now: () => number = Date.now, doc: () => Document | null | undefined = () => (globalThis as { document?: Document }).document): SeamUi {
+export function makeSeam(post: (payload: Record<string, unknown>) => void, now: () => number = Date.now, doc: () => Document | null | undefined = () => (globalThis as { document?: Document }).document): SeamUi & SeamAuto {
   let last = -Infinity;
+  /** How many watches are on: while any is, the drops the SDK reports by itself are left to them. */
+  let watching = 0;
   const crossed = (c: SeamCrossed): boolean => {
     const m = parseSeamCrossed(c);
     if (!m) return false;
@@ -77,6 +91,14 @@ export function makeSeam(post: (payload: Record<string, unknown>) => void, now: 
   };
   const viaOf = (e: Event): SeamCrossedVia => (e.type === "drop" ? "drop" : "paste");
   const transferOf = (e: ClipboardEvent | DragEvent) => ("clipboardData" in e ? e.clipboardData : (e as DragEvent).dataTransfer);
+  const winOf = (node: Document | HTMLElement | null | undefined) => (node && ("defaultView" in node ? node.defaultView : node.ownerDocument?.defaultView)) || null;
+  /** One paste or drop: read its kind now, while the data can be read; report it once it is known whether the app took it. */
+  const take = (win: Window, e: Event) => {
+    const kind = kindOfTransfer(transferOf(e as ClipboardEvent | DragEvent));
+    if (!kind) return;
+    const lands = (kind === "text" || kind === "link") && takesText(e.target);
+    win.setTimeout(() => { if (e.defaultPrevented || lands) crossed({ kind, via: viaOf(e) }); }, 0);
+  };
   return {
     crossed,
     report(e) {
@@ -85,19 +107,25 @@ export function makeSeam(post: (payload: Record<string, unknown>) => void, now: 
     },
     watch(root, opts = {}) {
       const node = root ?? doc();
-      const win = (node && ("defaultView" in node ? node.defaultView : node.ownerDocument?.defaultView)) || null;
+      const win = winOf(node);
       if (!node || !win) return () => {};
-      const on = (e: Event) => {
-        // The data can be read only while the event is dispatched; whether the app took it is known once it has been.
-        if (opts.skip?.()) return;
-        const kind = kindOfTransfer(transferOf(e as ClipboardEvent | DragEvent));
-        if (!kind) return;
-        const lands = (kind === "text" || kind === "link") && takesText(e.target);
-        win.setTimeout(() => { if (e.defaultPrevented || lands) crossed({ kind, via: viaOf(e) }); }, 0);
-      };
+      const on = (e: Event) => { if (!opts.skip?.(e)) take(win, e); };
       node.addEventListener("paste", on, true);
       node.addEventListener("drop", on, true);
-      return () => { node.removeEventListener("paste", on, true); node.removeEventListener("drop", on, true); };
+      watching++;
+      let live = true;
+      return () => {
+        if (!live) return;
+        live = false; watching--;
+        node.removeEventListener("paste", on, true); node.removeEventListener("drop", on, true);
+      };
+    },
+    watchDrops(d) {
+      const win = winOf(d);
+      if (!d || !win) return () => {};
+      const on = (e: Event) => { if (!watching) take(win, e); };
+      d.addEventListener("drop", on, true);
+      return () => d.removeEventListener("drop", on, true);
     },
   };
 }

@@ -81,3 +81,18 @@ it("ignores a hidden frame's crossing, and keeps nothing with the lab off", asyn
   frame.handler({ type: "seam.crossed", kind: "text", via: "paste" });
   expect(seamLog.value).toEqual([]);
 });
+
+it("a drag between panes: a drop that lands in Notes is recorded from the Browser pane whose drag is under way, kind only, once", async () => {
+  labSeams.value = true;
+  recordAppLift({ app: B, item: "b1" }, { via: "drag", ended: false });
+  const frame = await frameFor();
+  // An extra field a careless app might add is never kept.
+  frame.handler({ type: "seam.crossed", kind: "image", via: "drop", name: "plan.png" } as never);
+  expect(seamLog.value).toHaveLength(1);
+  expect(seamLog.value[0]).toMatchObject({ from: { app: B, item: "b1" }, to: { app: N, item: "n1" }, kind: "drop", content: "image" });
+  expect(JSON.stringify(seamLog.value)).not.toContain("plan");
+  expect(liftsNow().drag).toBeNull(); // the drop used the drag up: a second drop is not from it
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
+  frame.handler({ type: "seam.crossed", kind: "image", via: "drop" });
+  expect(seamLog.value).toHaveLength(1);
+});

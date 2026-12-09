@@ -299,3 +299,54 @@ export function lastUsedByAgent(rows: readonly UseRow[]): Record<string, number>
 export function lastUsedText(at: number, now = Date.now()): string {
   return `Last used by an agent: ${dayHeading(at, now)}, ${clock(at)}`;
 }
+
+// ---------------------------------------------------------------- in plain words (the side list, screen 14)
+
+/** One line of the "In plain words" list beside the map: what the app could do with one lit capability. */
+export interface PlainLine {
+  id: string;
+  /** "Terminal Buddy could open terminal sessions on this Mac." */
+  text: string;
+  /** The app's own reason from its manifest, when it gave one that says more than the sentence. */
+  reason?: string;
+  /** Short notes in words, so nothing rests on colour alone: "Sensitive", "New in this update", "Asks you each time". */
+  notes: string[];
+  amber: boolean;
+  isNew: boolean;
+}
+
+/** "Open terminal sessions" reads "open terminal sessions" inside a sentence; "AI models" and "Mini's" keep their case. */
+const lowerFirst = (s: string): string => (/^[A-Z][a-z]/.test(s) && !/^Mini\b/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+const sentenceEnd = (s: string): string => `${s.trim().replace(/[.\s]+$/, "")}.`;
+
+/**
+ * The side list: one sentence per lit tile, in map order, from the capability catalogue's sentence (with the manifest's
+ * constraints) and the manifest's reason. `who` is the app's name ("It" without one). A review says what it could do,
+ * an installed app what it can do. Tiles switched off in the review and tiles out of reach have no line.
+ */
+export function plainWords(areas: readonly TouchArea[], mode: "review" | "installed", who?: string): PlainLine[] {
+  const subject = who?.trim() || "It";
+  const verb = mode === "installed" ? "can" : "could";
+  const out: PlainLine[] = [];
+  for (const t of areas.flatMap((a) => a.tiles)) {
+    if (t.state !== "lit") continue;
+    const notes: string[] = [];
+    if (t.amber) notes.push("Sensitive");
+    if (t.wider) notes.push("Reaches further in this update");
+    else if (t.isNew) notes.push("New in this update");
+    if (t.perUse) notes.push("Asks you each time");
+    if (t.autoGranted) notes.push("Automatic");
+    const reason = t.reason?.trim();
+    const same = reason && sentenceEnd(reason).toLowerCase() === sentenceEnd(t.info.sentence).toLowerCase();
+    out.push({
+      id: t.id,
+      text: `${subject} ${verb} ${lowerFirst(sentenceEnd(t.info.sentence))}`,
+      reason: reason && !same ? sentenceEnd(reason) : undefined,
+      notes, amber: t.amber, isNew: t.isNew,
+    });
+  }
+  return out;
+}
+
+/** The names of the tiles switched off in a review, for the list's last line ("Switched off: Terminal and Git."). */
+export const switchedOff = (areas: readonly TouchArea[]): string[] => areas.flatMap((a) => a.tiles).filter((t) => t.state === "off").map((t) => inSentence(t.name));

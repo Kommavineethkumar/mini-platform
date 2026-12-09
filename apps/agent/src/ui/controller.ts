@@ -39,8 +39,9 @@ import { CABLE_SOURCE, cableText } from "../core/cable";
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
-import { cleanRoom, roomFields, roomOfContext } from "../core/memory/rooms";
-import { MAX_CUSTOMS_NOTE, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
+import { cleanRoom, roomFields, roomOfContext, type RoomTag } from "../core/memory/rooms";
+import { bringResultsAcross } from "../core/customs-results";
+import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
@@ -464,6 +465,15 @@ export class Controller {
     // follow-ups included (Prompt 42).
     const prepared = conv ? this.playbookRuns.get(conv.id) : undefined;
     return prepared ? playbookRunOptions(prepared, base, this.state.actions) : base;
+  }
+
+  /** The Room the Memory sheet adds notes to (Customs, labs): the window's Room, or none outside a Room or with the lab off. */
+  sheetRoom(): RoomTag | undefined {
+    try {
+      return cleanRoom((this.mini as { room?: unknown }).room);
+    } catch {
+      return undefined;
+    }
   }
 
   /** The Room the shell says this window is in (Customs, labs), as run context fields; none outside a Room or with the lab off. */
@@ -2824,7 +2834,8 @@ export class Controller {
 
   /** Add an item from the sheet. The person typing it is the author: a note about their health is allowed, a password never. */
   async addMemory(text: string, o: { type?: MemoryType; scope?: ScopeKind } = {}): Promise<boolean> {
-    const ctx = this.memoryContext();
+    // Customs (labs): a note typed in a Room's sheet belongs to that Room, like the notes the Agent writes there.
+    const ctx: MemoryContext = { ...this.memoryContext(), ...roomFields(this.sheetRoom()) };
     try {
       const r = await this.memory.save({ text, type: o.type, scope: o.scope, aboutMe: o.scope === "person" }, ctx, { author: "person", chatId: ctx.chatId });
       return await this.afterMemory(r, text);
@@ -2883,6 +2894,7 @@ export class Controller {
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
     if (!run || !stop || !room) return fail("There is nothing to bring across here.");
+    if (stop.kind === "results") return await this.bringResultsAcross(run, stop, room, say, fail);
     const rc = (run.context ?? {}) as { workspace?: string; org?: string };
     const chat = this.state.convs.find((c) => c.id === run.conversationId);
     const ctx: MemoryContext = { ...this.memoryContext(chat), ...(rc.workspace ? { workspace: rc.workspace } : {}), ...(rc.org ? { org: rc.org } : {}), chatId: run.conversationId, ...roomFields(room) };
@@ -2896,6 +2908,36 @@ export class Controller {
     } catch (e) {
       return fail(errMessage(e));
     }
+  }
+
+  /**
+   * Customs (labs): the person's press on a stop for tool results this chat got in another Room. Lets every result kept in
+   * that Room (named by the stop the run recorded, never by anything the model wrote) into the run's Room as well; they stay
+   * in their own Room too. Refused while a run of this chat is going, so its save cannot undo the press. The next run here
+   * reads them. No action or tool reaches this.
+   */
+  private async bringResultsAcross(run: Run, stop: CustomsStop, room: RoomTag, say: (state: "bringing" | "brought" | "failed", text?: string) => void, fail: (reason: string) => SaveResult): Promise<SaveResult> {
+    if (stop.itemId !== run.conversationId) return fail("There is nothing to bring across here.");
+    say("bringing");
+    let n = 0;
+    let busy = false;
+    try {
+      const saved = await this.store.modifyConversation(run.conversationId, (c) => {
+        if (c.lastStatus === "running" || c.lastStatus === "waiting") {
+          busy = true;
+          return false;
+        }
+        n = bringResultsAcross([c.history, ...(c.branches ?? []).map((b) => b.history)], stop.room, room, Date.now());
+        return n > 0 ? undefined : false;
+      });
+      if (!saved) return fail("This chat is no longer kept.");
+    } catch (e) {
+      return fail(errMessage(e));
+    }
+    if (busy) return fail("Wait until this chat's run ends, then bring them across.");
+    const where = room.name ? `into ${room.name}` : "into this room";
+    say("brought", n === 0 ? "Already in this room." : `Brought ${n === 1 ? "1 tool result" : `${n} tool results`} ${where}. The next run here reads ${n === 1 ? "it" : "them"}.`);
+    return { status: n ? "saved" : "duplicate" };
   }
 
   // ---------------------------------------------------------------- Stain (labs): the wash and Vouch

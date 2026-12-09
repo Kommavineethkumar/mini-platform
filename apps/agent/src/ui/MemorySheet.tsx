@@ -247,6 +247,9 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const live = m.items.filter((i) => i.status === "active" && i.type !== "episode");
   const tasks = m.items.filter((i) => i.type === "episode" && i.status !== "proposed");
   const faded = m.items.filter((i) => i.status === "dormant" || i.status === "superseded");
+  // Customs (labs): in a Room, what is typed here is kept in that Room, so the field says so.
+  const sheetRoom = typeof c.sheetRoom === "function" ? c.sheetRoom() : undefined;
+  const addHint = sheetRoom ? `One short line, kept in ${sheetRoom.name ?? "this room"}. Passwords and keys are refused.` : "One short line. Passwords and keys are refused.";
   const add = async () => {
     if (!note.trim() || savingNote.current) return;
     const revision = noteRevision.current;
@@ -310,7 +313,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : tab === "items" ? (
         <>
-          <Field label="Add something" value={note} onInput={value => { noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint="One short line. Passwords and keys are refused." />
+          <Field label="Add something" value={note} onInput={value => { noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
             <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />

@@ -9,6 +9,7 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { publishSidebar } from "./ui/sidebar";
+import { watchSeams } from "./seams";
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -88,6 +89,8 @@ async function boot() {
   } else {
     render(<Chat c={c} />, root);
   }
+  // Living seams (labs): what lands in the message box from another pane, by kind only.
+  watchSeams();
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
