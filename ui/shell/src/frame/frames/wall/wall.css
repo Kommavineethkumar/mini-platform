@@ -31,6 +31,9 @@
 :root[data-frame="wall"][data-pointer="coarse"] { --wall-row: 44px; }
 
 :root[data-frame="wall"] .shell { background: var(--wall-ultra); transition: background .3s; }
+/* The wall's white labels are drawn for its own ultramarine. Liquid Glass makes .shell transparent (liquid.css, same weight and earlier),
+   which left them on the bare backdrop at 3.5:1 on the real window, so the wall keeps its colour under glass too. */
+:root[data-frame="wall"][data-material="liquid"] .shell { background: var(--wall-ultra); }
 
 /* ───────────── the shapes ───────────── */
 :root[data-frame="wall"] .wall-sh {
