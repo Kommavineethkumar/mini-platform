@@ -72,11 +72,11 @@ it.each(["pending", "failed"])("protects saved release sign-offs when the checkl
   });
 
   await act(async () => { render(<App />, host); });
-  const mode = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name)!;
+  const mode = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
   const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
   await act(() => mode("Release gates").click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  const field = host.querySelector('input[placeholder="QA smoke pass"]') as HTMLInputElement;
   await act(() => {
     field.value = "New smoke check";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -115,10 +115,10 @@ it("adds only the current sign-off text when input and Add happen before repaint
   mocks.store.set(key(workspace, "milestones"), [{ id: "release", title: "Launch" }]);
   mocks.store.set(signs, [existing]);
   await act(() => render(<App />, host));
-  const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name)!;
+  const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
   await act(() => find("Release gates").click());
   await vi.waitFor(() => expect(find("Add sign-off")).toBeDefined());
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  const field = host.querySelector('input[placeholder="QA smoke pass"]') as HTMLInputElement;
   const enter = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
   await act(() => enter("Earlier text"));
   await vi.waitFor(() => expect((find("Add sign-off") as HTMLButtonElement).disabled).toBe(false));
@@ -146,7 +146,7 @@ it("does not paint a completed sign-off save onto a different release checklist"
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.textContent).toContain("Original A"));
   const write = (title: string) => act(() => {
-    const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+    const field = host.querySelector('input[placeholder="QA smoke pass"]') as HTMLInputElement;
     field.value = title;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -189,7 +189,7 @@ it.each(["refreshes", "needs a read-only retry"])("preserves another window’s 
   const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.textContent).toContain("QA"));
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  const field = host.querySelector('input[placeholder="QA smoke pass"]') as HTMLInputElement;
   await act(() => { field.value = "New gate"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
   await vi.waitFor(() => expect(add().disabled).toBe(false));
