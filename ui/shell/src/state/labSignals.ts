@@ -99,3 +99,6 @@ export const labSurface = signal(false);
 
 /** Fork the moment, desk scope (labs.fork): "Fork from here" in Rewind the desk opens a new Room laid out as the desk was. Needs labs.tape. */
 export const labFork = signal(false);
+
+/** Rooms on a tablet (labs.tabletrooms): at tablet width or on a touch-first screen, Rooms as a sheet of cards, swipes between rooms, two panes and a slide-over. */
+export const labTabletRooms = signal(false);

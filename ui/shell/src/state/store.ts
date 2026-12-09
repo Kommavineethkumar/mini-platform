@@ -2,7 +2,8 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
-import { labKind, labPremended, labTide, labTideLine } from "./labSignals";
+import { labKind, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
+import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
 import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
@@ -191,7 +192,12 @@ export type SidebarMode = "full" | "rail" | "hidden";
 export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
-export const maxPanes = computed(() => maxPanesFor(winW.value));
+/** The main pointer is a finger (`(pointer: coarse)`). Followed as a convertible switches by state/tabletRoomsStore.ts. */
+export const coarsePointer = signal(typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches);
+/** Rooms on a tablet (labs.tabletrooms, state/tabletRooms.ts): the window is tablet-sized or touch-first, and the lab is on. */
+export const tabletMode = computed(() => tabletModeFor({ on: labTabletRooms.value, width: winW.value, coarse: coarsePointer.value }));
+/** Columns a split may hold here. In the tablet mode a split holds three: two side by side and the slide-over (Panes.tsx). */
+export const maxPanes = computed(() => (tabletMode.value ? TABLET_COLS : maxPanesFor(winW.value)));
 
 // ------------------------------------------------------------------ theme
 export type ThemePref = "light" | "dark" | "system";
