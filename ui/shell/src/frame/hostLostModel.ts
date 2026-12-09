@@ -70,6 +70,8 @@ export interface BootInput {
   /** How many times the card has asked the host since it appeared, and when it appeared. */
   tries?: number;
   since?: number;
+  /** The host answered the card's ask, but this window had just started again by itself and still did not start. */
+  answered?: boolean;
 }
 
 const SAFE = "This window had not opened anything yet, so nothing in it was lost.";
@@ -79,6 +81,18 @@ export function bootWords(i: BootInput): BootWords {
   const kind = bootFailure(i.error, { code: i.code });
   const raw = i.error.replace(/\s+/g, " ").trim();
   const details = raw || undefined;
+  if (kind === "host" && i.answered) {
+    return {
+      kind,
+      title: "Mini could not open this window",
+      happened: "Mini’s host answers now, but this window started again by itself and still could not open your desk.",
+      safe: SAFE,
+      todo: "Reload the window. If this card comes back, quit Mini and open it again.",
+      action: { id: "reload", label: "Reload the window" },
+      retries: false,
+      details,
+    };
+  }
   if (kind === "host") {
     const n = i.tries ?? 0;
     const tried = n > 0 && i.since !== undefined ? ` It has asked again ${n} ${n === 1 ? "time" : "times"} since ${clockTime(i.since)}.` : "";
@@ -135,4 +149,26 @@ export function hostAnswered(outcome: { ok: true } | { ok: false; error: unknown
   if (outcome.ok) return true;
   const e = outcome.error as { status?: unknown } | null;
   return !!e && typeof e === "object" && typeof e.status === "number" && e.status > 0;
+}
+
+/** When this window last started again by itself (session storage, so it lasts a reload and ends with the window). */
+const RESTART_KEY = "mini.premended.restarted";
+/** One restart by itself in this long. A window that comes straight back to the card with the host answering has a fault
+ *  a reload does not mend, so the card stops and leaves the reload to a press, in place of reloading every two seconds. */
+export const RESTART_QUIET_MS = 60_000;
+/** How long one ask may take before it counts as no answer, so a host that never replies cannot hold the card on "Trying again". */
+export const PROBE_TIMEOUT_MS = 10_000;
+
+/**
+ * Whether the card may start the window again by itself now, noting that it does. False when it did so within
+ * `RESTART_QUIET_MS`, and when the note cannot be kept (then nothing would stop a loop).
+ */
+export function mayRestart(store: Store | undefined, now = Date.now()): boolean {
+  try {
+    if (!store) return false;
+    const last = Number(store.getItem(RESTART_KEY));
+    if (Number.isFinite(last) && last > 0 && now >= last && now - last < RESTART_QUIET_MS) return false;
+    store.setItem(RESTART_KEY, String(now));
+    return store.getItem(RESTART_KEY) === String(now);
+  } catch { return false; }
 }
