@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -259,6 +259,14 @@ export const LABS: readonly Lab[] = [
     sentence: "When the Agent splits a task across sub-agents, you see its plan, a live card for each sub-agent and the merged summary with the time running them at once saved, and you choose how many run at once.",
     where: "Agent, when a reply runs sub-agents side by side",
     switch: { kind: "app", app: AGENT_APP, key: "labsCrew" },
+  },
+  // Not from the hub's ranking: a design canvas's gesture (a comment pinned on an element goes straight to the agent).
+  {
+    id: "annotate",
+    name: "Comments to the Agent",
+    sentence: "Comment on a shape in Canvas and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat.",
+    where: "Canvas toolbar: \"Comment for the Agent\"",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsAnnotate" },
   },
 ];
 
