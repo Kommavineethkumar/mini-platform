@@ -1,0 +1,74 @@
+// @vitest-environment happy-dom
+// Long real-world content (a path with no spaces, a three-button question with wordy labels, a long failure message)
+// must stay inside its box. The rules live in tokens.css and flow.css; this pins them, since happy-dom does no layout.
+// The same content is looked at in a real browser by tools/content-shots.mjs.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { MenuItem, Table, ToastStack, clampedTitle, longTip, plainLabel } from "./index";
+
+const tokens = readFileSync("src/tokens.css", "utf8");
+const flow = readFileSync("src/flow.css", "utf8");
+/** The declarations of the first rule whose selector list contains `sel`. */
+const rule = (css: string, sel: string): string => {
+  const at = css.indexOf(sel);
+  if (at < 0) return "";
+  const open = css.indexOf("{", at);
+  return css.slice(open + 1, css.indexOf("}", open));
+};
+
+describe("long words wrap inside overlays and state panels", () => {
+  it("dialog and sheet titles, subtitles and bodies break an unbroken word", () => {
+    expect(rule(tokens, ".mini-dialog :is(.dh .tt, .dh .st, .db), .mini-sheet :is(.dh .tt, .dh .st, .db)")).toContain("overflow-wrap: break-word");
+  });
+  it("an empty state never grows wider than its box, and its title and line wrap", () => {
+    expect(rule(tokens, ".mini-empty {")).toContain("max-width: 100%");
+    expect(rule(tokens, ".mini-empty .et")).toContain("overflow-wrap: break-word");
+    expect(rule(tokens, ".mini-empty .es")).toContain("overflow-wrap: break-word");
+    expect(rule(tokens, ".mini-empty .es")).toContain("min(340px, 100%)");
+    expect(rule(tokens, ".mini-empty .ea")).toContain("flex-wrap: wrap");
+  });
+  it("the loading panel's title and line wrap too", () => {
+    expect(rule(flow, ".flow-state-load :is(.et, .es)")).toContain("overflow-wrap: break-word");
+    expect(rule(flow, ".flow-state .mini-empty")).toContain("min(380px, 100%)");
+  });
+});
+
+describe("a wordy button label wraps instead of pushing buttons out of view", () => {
+  const sel = ":is(.mini-dialog .df, .mini-sheet .df, .mini-empty .ea, .mini-toast .ta, .mini-fail-acts) > .btn";
+  it("covers dialog and sheet footers, empty-state actions, toast actions and failure-card actions", () => {
+    const r = rule(tokens, sel);
+    expect(r).toContain("max-width: 100%");
+    expect(r).toContain("white-space: normal");
+    expect(r).toContain("overflow-wrap: break-word");
+  });
+  it("comes after the base .btn rule, which says nowrap", () => {
+    expect(tokens.indexOf(sel)).toBeGreaterThan(tokens.indexOf(".btn{"));
+  });
+  it("toast actions wrap onto a second row instead of leaving the toast", () => {
+    expect(rule(tokens, ".mini-toast .ta {")).toContain("flex-wrap: wrap");
+  });
+});
+
+describe("toast text", () => {
+  let root: HTMLElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+
+  it("clamps with an ellipsis even when it is one unbroken word", () => {
+    const r = rule(tokens, ".mini-toast .tt {");
+    expect(r).toContain("-webkit-line-clamp");
+    expect(r).toContain("overflow-wrap: break-word");
+  });
+  it("carries the whole message as a tooltip when it is long, and none when it is short", () => {
+    const long = "Could not save the quarterly planning document because the disk is full. Free some space, then try again.";
+    expect(clampedTitle({ text: "Saved" })).toBeUndefined();
+    expect(clampedTitle({ text: long, sub: "Nothing was lost" })).toBe(`${long}\nNothing was lost`);
+    expect(clampedTitle({ text: <b>rich</b> })).toBeUndefined();
+    act(() => { render(<ToastStack items={[{ id: 1, text: long }, { id: 2, text: "Saved" }]} onDismiss={() => {}} />, root); });
+    const tt = [...root.querySelectorAll<HTMLElement>(".mini-toast .tt")];
+    expect(tt.map((el) => el.getAttribute("title"))).toEqual([null, long]);
+  });
+});
+

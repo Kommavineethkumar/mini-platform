@@ -19,6 +19,13 @@ export interface StackToast {
 
 const GAP = 8;
 
+/** The whole message as a tooltip: a toast shows two or three lines, and a long one is otherwise unreadable past the ellipsis. */
+export function clampedTitle(t: Pick<StackToast, "text" | "sub">): string | undefined {
+  const parts = [t.text, t.sub].filter((p): p is string | number => typeof p === "string" || typeof p === "number").map(String);
+  const all = parts.join("\n");
+  return all.length > 60 ? all : undefined;
+}
+
 export function ToastStack({ items, onDismiss, max = 3, label = "Notifications", center }: { items: StackToast[]; onDismiss: (id: StackToast["id"]) => void; max?: number; label?: string; center?: boolean }) {
   const [open, setOpen] = useState(false);
   const [heights, setHeights] = useState<Record<string, number>>({});
@@ -116,7 +123,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss }: { t: St
       onPointerDown={onDown as any} onPointerMove={onMove as any} onPointerUp={onUp} onPointerCancel={onUp}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); leave(); } }}>
       <span class={`ti${t.attention ? " mini-attn" : ""}`} style={t.attention ? { borderRadius: 999 } : undefined}><Icon name={icon} size={15} /></span>
-      <span class="tt">{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
+      <span class="tt" title={clampedTitle(t)}>{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
       {t.actions && t.actions.length > 0 && (
         <span class="ta">
           {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}
