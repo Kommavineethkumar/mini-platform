@@ -707,6 +707,25 @@ describe("presenter", () => {
     expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Shared docs.example and the selected text.");
     await act(async () => { press("Copy invite code"); });
     expect(copyText).toHaveBeenCalledWith("walkthrough:walkthrough-abc/u-asha");
+    expect(toast).toHaveBeenCalledWith("Invite code copied");
+  });
+
+  it.each([true, false])("drops stale walkthrough invite copy feedback after switching project (%s)", async copied => {
+    await start();
+    let finish!: (ok: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { finish = resolve; });
+    copyText.mockReturnValueOnce(pending);
+    try {
+      await act(async () => { press("Copy invite code"); });
+      expect(copyText).toHaveBeenCalledExactlyOnceWith("walkthrough:walkthrough-abc/u-asha");
+      await changeContext({ ...originalContext, project: "project-other" });
+      expect(walkthroughOn()).toBe(false);
+      await act(async () => { finish(copied); await pending; });
+      expect(toast).not.toHaveBeenCalled();
+      expect(copyText).toHaveBeenCalledTimes(1);
+    } finally {
+      finish(copied);
+    }
   });
 
   it("does not publish a highlight that finished reading after its tab navigated", async () => {
