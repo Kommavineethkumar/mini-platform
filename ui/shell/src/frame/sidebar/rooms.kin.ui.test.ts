@@ -259,3 +259,36 @@ describe("Kin in Rooms: found by the Agent, cited by Notes", () => {
     expect(rowIn("notes", "dq").querySelector(".rm-kin-rel")!.textContent).toBe("cited by it");
   });
 });
+
+describe("Kin in Rooms: a page saved to Notes", () => {
+  beforeEach(() => { labKin.value = true; });
+  const rowIn = (appId: string, id: string) => root.querySelector(`[data-entry="${appId}\u001f${id}"]`) as HTMLElement;
+  // apps/notes `sourceLinks`: a pinned note saved from a Browser tab cites that tab, naming the Browser.
+  const saved: SbEntry = { appId: "notes", id: "n1", kind: "item", title: "Ring buffer notes", lastActiveAt: 9, from: [{ rel: "cites", id: "t1", appId: "browser" }] };
+
+  it("marks the tab as cited in the note, and pulling its thread lights the note with how it is related; nothing moves", () => {
+    apps.value = [app("browser", "Browser"), app("notes", "Notes")];
+    sidebarEntries.value = [...THREAD, saved];
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    focusedId.value = "b";
+    saveAsRoom({ name: "Research" });
+    draw();
+    expect(rowOf("t1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cited in Ring buffer notes, 2 related");
+    expect(rowIn("notes", "n1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cites Ring buffers");
+    const before = JSON.stringify(layout.value);
+    act(() => { kinShown.value = "browser\u001ft1"; });
+    expect(rowIn("notes", "n1").querySelector(".rm-kin-rel")?.textContent).toBe("cites it");
+    const item = [...root.querySelectorAll<HTMLElement>(".rm-kin-item")].find((b) => b.getAttribute("aria-label")?.startsWith("Ring buffer notes"));
+    expect(item?.getAttribute("aria-label")).toBe("Ring buffer notes, cites it");
+    expect(JSON.stringify(layout.value)).toBe(before);
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it("with the lab off the tab carries no mark", () => {
+    labKin.value = false;
+    apps.value = [app("browser", "Browser"), app("notes", "Notes")];
+    sidebarEntries.value = [...THREAD, saved];
+    draw();
+    expect(rowOf("t1").querySelector(".rm-kin-mark")).toBeNull();
+  });
+});

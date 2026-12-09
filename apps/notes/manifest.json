@@ -56,6 +56,10 @@
           "app": {
             "type": "string",
             "description": "App the capture was sent from"
+          },
+          "kinFrom": {
+            "type": "string",
+            "description": "Kin: the sending app's own sidebar entry the capture came from, such as a Browser tab. Kept as a cites link only when another app sent it; ids only"
           }
         },
         "required": [
@@ -694,7 +698,8 @@
         "text": "{$.title}\n\n{$.text}",
         "url": "$.url",
         "sourceTitle": "$.sourceTitle",
-        "app": "$.app"
+        "app": "$.app",
+        "kinFrom": "$.kinFrom"
       }
     }
   ],
