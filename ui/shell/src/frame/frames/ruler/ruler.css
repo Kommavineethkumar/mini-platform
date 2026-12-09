@@ -93,6 +93,7 @@
 :root[data-frame="ruler"] .ruler-key { --hit: 32px; display: flex; align-items: center; gap: var(--sp-15); width: auto; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"] .ruler-key > svg { display: none; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-key { --hit: 44px; min-width: var(--hit); justify-content: center; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="ruler"] .ruler-key { padding-inline: var(--sp-15); margin-inline: calc(var(--sp-15) * -1); } /* room inside the focus ring: it sat 3px from the word, so the ring read as a box clipped to the text */
 :root[data-frame="ruler"] .ruler-key .ruler-lb { flex: none; color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
 
@@ -152,6 +153,7 @@
 /* Pressed: the mock's one press state (its send button's scale(.9)), on every rail and header key so a press reads before release. */
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x):active:not(:disabled) svg,
 :root[data-frame="ruler"] .ruler-me:active .ruler-av { transform: scale(.9); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x) svg, :root[data-frame="ruler"] .ruler-av { transition: transform .1s; } /* SPINE-6: the mock's tools are neutral, the accent is the rail's current tick; the split icon and label already say which state it is in */
 /* Pressed on the parts with no icon to shrink: a row's tick thickens and its name settles, the text keys (Search, Layout) settle. Without this a press looked the same as a hover. */
 :root[data-frame="ruler"] .ruler-hit:active .ruler-mark::before { top: calc(50% - 1.5px); height: 3px; background: var(--ink); }
@@ -191,4 +193,5 @@
 }
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own ruler, not the whole window. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="ruler"] .ruler { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }

@@ -258,6 +258,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .qo .res { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 9px; border-radius: var(--r-sm); font-size: 12.5px; }
 .ed .qo .res[aria-selected="true"] { background: var(--sel); }
 .ed .qo .res .n { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .qo .res svg { flex: none; }
 .ed .qo .res .n b { font-weight: var(--fw-semibold); color: var(--ink); }
 .ed .qo .res .d { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -270,6 +271,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-status.err { color: var(--danger-ink); }
 .ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-25); font-size: 12.5px; border-radius: var(--r-md); margin-top: var(--sp-05); }
 .ed .fif-file svg { color: var(--muted); flex: none; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .fif-file .n { font-weight: var(--fw-semibold); white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-file .d { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-file .c { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
@@ -341,7 +343,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Compare dialog (rendered in a portal, so not under .ed): two readable columns that wrap instead of cutting lines. */
 .ed-cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .ed-cmp section { min-width: 0; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed-cmp h3 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed-cmp pre { margin: 0; padding: var(--sp-2) var(--sp-25); max-height: 42vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); background: var(--wash); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
 .ed-cmp pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (max-width: 560px) { .ed-cmp { grid-template-columns: minmax(0, 1fr); } }

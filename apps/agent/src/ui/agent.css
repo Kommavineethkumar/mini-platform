@@ -116,6 +116,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
   .composer:not(.hero) .bar { flex-wrap: wrap; }
   .composer:not(.hero) .bar > .pick-model { max-width: 50%; }
 }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pick { height: 24px; padding: 0 var(--sp-2); border-radius: var(--r-sm); border: 0; background: var(--fill2); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 5px; color: var(--ink); white-space: nowrap; }
 .pick:hover { background: var(--sel); }
 .pick[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
@@ -159,6 +160,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .trace { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; row-gap: var(--sp-2); column-gap: var(--sp-3); align-items: center; font-family: var(--mono); font-size: var(--fs-sm); }
 .trace .lab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trace .lane { position: relative; height: 8px; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .trace .bar { position: absolute; top: 0; height: 8px; border-radius: var(--r-xs); background: var(--ink); min-width: 4px; }
 .trace .bar.model { background: var(--agent); }
 .trace .bar.waiting { background: var(--hair2); }
@@ -561,6 +563,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-inspector-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); }
 .ag-ctx-breakdown { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ag-ctx-bar { display: flex; height: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ag-ctx-bar > * { height: 100%; min-width: 1px; background: var(--agent); }
 .ag-ctx-bar > :nth-child(2n) { background: var(--ok); }
 .ag-ctx-bar > :nth-child(3n) { background: var(--warn-ink); }
@@ -597,6 +600,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-palette-item[aria-selected="true"], .ag-palette-item.on { background: var(--sel); }
 .ag-palette-item kbd, .ag-shortcuts-grid kbd { margin-left: auto; padding: 1px 5px; border-radius: 5px; background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-micro); }
 .ag-shortcuts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-15) var(--sp-5); margin: 0; font-size: var(--fs-sm); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ag-shortcuts-grid > * { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-25); min-height: 28px; }
 
 /* ---------------------------------------------------------------- stream: markdown, diffs, plans, reviews, tool views */
@@ -984,6 +988,7 @@ button.todo-strip:hover { background: var(--hover); }
 /* A failed run is one danger box over the artwork: the cushion carries the danger tint, the note inside draws no second box. */
 .ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
 /* The kit's ErrorNote paints its own wash inline, so this one rule needs !important: without it the note's wash stacked on the box's and the row showed a seam at the Retry button. */
+/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .ag-art-thread .run-failed > [role="alert"] { background: transparent !important; }
 .ag-art-thread .run-stopped { align-self: flex-start; }
 .ag-art-thread :is(.bot-welcome-id, .bot-turn, .run-working) { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); }
@@ -1009,6 +1014,7 @@ button.todo-strip:hover { background: var(--hover); }
 .dark .ag-hero { --hero-glass: rgba(10,12,9,.48); --hero-glass-filter: blur(32px) saturate(1.55); --hero-chip: rgba(10,12,9,.52); --hero-rim: rgba(255,255,255,.09); --hero-top: rgba(255,255,255,.08); }
 /* The header floats over the artwork as its buttons alone, so the forest runs to the top edge. */
 .ag-hero .ag-head { position: absolute; top: 8px; left: 10px; right: 10px; z-index: 4; padding: 0; border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ag-hero .ag-head > * { pointer-events: auto; }
 .ag-hero .ag-head .ib, .ag-hero .ag-head .ag-follow { background: rgba(8,10,6,.42); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); }
 /* Following sits in the same row of glass buttons over the artwork: same plate, ink that reads on it. On, it is a pressed
@@ -1059,6 +1065,7 @@ button.todo-strip:hover { background: var(--hover); }
 .hero-skills-h { font-size: var(--fs-lead); color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.5); margin-bottom: var(--sp-3); }
 .hero-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .hero-chip { height: 31px; max-width: 100%; padding: 0 var(--sp-3) 0 var(--sp-25); border: 0; border-radius: 9px; display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--hero-chip); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: inset 0 0 0 1px var(--hero-rim); transition: box-shadow var(--dur-fast) var(--ease); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .hero-chip svg { color: var(--muted); flex: none; }
 .hero-chip:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
 /* "Your bots" under the skills: the same chips, each led by the bot's avatar in the state it is in now */
@@ -1251,9 +1258,11 @@ button.todo-strip:hover { background: var(--hover); }
 .ph-card.waiting .ph-status, .ph-card.paused .ph-status { color: var(--warn-ink); }
 .ph-time { flex: none; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ph-ring { position: relative; flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--agent-ink); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ph-ring svg { position: absolute; inset: 0; }
 .ph-ring-track { fill: none; stroke: var(--hair2); stroke-width: 2; }
 .ph-ring-arc { fill: none; stroke: var(--agent); stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray var(--dur-slow, .3s) var(--ease, ease-out); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ph-ring.spin svg { animation: ph-spin 1.1s linear infinite; }
 .ph-ring.waiting .ph-ring-arc, .ph-ring.paused .ph-ring-arc { stroke: var(--warn-ink); }
 .ph-ring.done { color: var(--ok-ink); }

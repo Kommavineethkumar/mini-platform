@@ -287,6 +287,7 @@
 
 /* Sidebar colour (Appearance): the shell's tint washes the hub's list card; the window ground keeps the pack's own colour. */
 :root[data-frame="dial"] .shell { background: var(--shell-glass); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="dial"] .dl-card { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }
 
 /* No tabs, chats or lists to show: no empty pill. */

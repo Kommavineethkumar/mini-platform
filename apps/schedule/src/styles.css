@@ -75,6 +75,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) 0; border-radius: 0; border-left: 3px solid var(--k); border-bottom: 1px solid var(--hair); }
 .schedule-app .row.past { border-left-color: color-mix(in srgb, var(--k) 40%, transparent); }
 .schedule-app .row.past .row-open { color: var(--ink2); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .schedule-app .row-open { flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; padding: 7px var(--sp-2); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
 .schedule-app .row-open:hover { background: var(--row, var(--sel)); }
 .schedule-app .row-time { flex: none; width: 150px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

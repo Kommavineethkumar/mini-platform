@@ -81,6 +81,7 @@
 /* each pane is transparent: its strip sits on the tint; its body is the card */
 :root[data-frame="tint"] .pbody { background: var(--ground); border-radius: var(--tint-r-view); box-shadow: var(--tint-view); overflow: hidden; }
 /* a framed app lives in the frame layer, above the card, and takes its corners from the pane: give the pane the card's, so the app is clipped to them */
+/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 :root[data-frame="tint"] .shell .panes[data-cols] > .pane { border-radius: var(--tint-r-view) !important; } /* over the shell's per-position corners and the frame skeleton's zero */
 /* an empty slot is a card too: below the strip row, the same corners and lift, the same 5px each side of a seam */
 :root[data-frame="tint"] .shell .panes > .slot-empty { margin-top: var(--tint-bar); border-radius: var(--tint-r-view); background: var(--ground); box-shadow: var(--tint-view); }
@@ -137,6 +138,7 @@
 :root[data-frame="tint"] .tint-tile .tint-ic { width: 17px; height: 17px; }
 /* A hit box takes its drawn shape's radius, so the keyboard ring (drawn 2px inside it) follows the shape and not a square about it. */
 :root[data-frame="tint"] :is(.tint-ib, .tint-tile, .tint-add) { border-radius: var(--tint-r-md); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="tint"] .tint-x { border-radius: var(--tint-r-sm); }
 :root[data-frame="tint"] :is(.tint-ib, .tint-x, .tint-add, .tint-tile, .tint-item, .tint-hit, .tint-lead, .tint-pill):focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; }
 
@@ -243,6 +245,7 @@
 @container tint-pane (max-width: 720px) { :root[data-frame="tint"] .tint-lead .tint-lb { display: none; } }
 :root[data-frame="tint"] .tint-strip[data-aside] .tint-lead .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
 /* the pane is the container the field's widths are measured in (cqi), as in the mock */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="tint"] .pane { container: tint-pane / inline-size; }
 /* the strip's two flexible side groups (lead and tools) are equal, so the field between them is centred in the strip, as in the mock */
 :root[data-frame="tint"] .tint-start { flex: none; display: flex; align-items: center; gap: var(--sp-1); }

@@ -43,9 +43,11 @@
 /* A finger needs more room than a pointer: rows grow, the drawn marks do not. */
 :root[data-frame="leaf"][data-pointer="coarse"] { --leaf-row: 44px; }
 
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="leaf"] .shell { background: var(--ground); }
 
 /* ───────────── the leaf: a column with a red margin line at its right edge ───────────── */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="leaf"] .leaf {
   position: absolute; z-index: 5; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
   display: flex; flex-direction: column; box-sizing: border-box; width: var(--leaf-w); padding: var(--frame-traffic-top, 0px) var(--sp-4) 0 var(--sp-5);
@@ -240,6 +242,7 @@
 :root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x, .leaf-key, .leaf-status):active:not(:disabled),
 :root[data-frame="leaf"] .leaf-me:active svg { color: var(--leaf-mark); }
 /* The mock's account hover: the name underlined in the accent. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="leaf"] .leaf-me:focus-visible { outline-offset: calc(var(--sp-05) * -1); border-radius: var(--r-xs); } /* the person's button is the window's bottom edge: its ring stays inside */
 :root[data-frame="leaf"] .leaf-me:is(:hover, :focus-visible) .leaf-lb { text-decoration: underline; text-decoration-color: var(--leaf-mark); text-underline-offset: 4px; }
 :root[data-frame="leaf"] .leaf-scrawl {
@@ -261,6 +264,7 @@
 /* The animated marks, stilled by the person's setting, or by the system's when they left it unset. */
 :root[data-frame="leaf"][data-motion="reduced"] :is(.leaf-tick, .leaf-scrawl),
 :root[data-frame="leaf"][data-motion="reduced"] :is(.leaf-hit[aria-current="true"], .leaf-row[data-st="working"]) .leaf-lb::after { animation: none; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="leaf"][data-motion="reduced"] .leaf { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root[data-frame="leaf"]:not([data-motion="full"]) :is(.leaf-tick, .leaf-scrawl),
@@ -280,6 +284,7 @@
 }
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own page, not the whole window. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="leaf"] .leaf { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }
 
 /* The open drawer lies over the page: a soft edge shadow to the page behind it, so that reads as behind, not as a second column.

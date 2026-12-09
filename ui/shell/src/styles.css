@@ -146,6 +146,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair3), 0 1px 3px color-mix(in srgb, var(--ink) 6%, transparent); }
 .phead { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; }
 /* A long app name gives way like the title does: it ends in an ellipsis and the header's buttons stay in view. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .phead .app { color: var(--ink2); font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .phead .sep { color: var(--muted); }
 .phead .ttl { font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
@@ -194,7 +195,9 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Two empty slots side by side share one line: each drops its ring on the shared side and its corners there, so the
    seam's own 1px line (the grip, which every pair of columns has) is the only line between them, never two rings.
    Frames skin the ring with --slot-ring and --slot-ring-w, and its corners with --pane-r. */
+/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .panes > .slot-empty[data-join-right] { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; box-shadow: inset var(--slot-ring-w, 1.5px) 0 0 0 var(--slot-ring, var(--hair2)), inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)); }
+/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .panes > .slot-empty[data-join-left] { border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); }
 .panes > .slot-empty[data-join-left][data-join-right] { box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)); }
 .slot-empty .apps { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; max-width: 320px; }
@@ -390,6 +393,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-responsive { flex: 1; min-width: 0; min-height: 0; display: flex; container-type: inline-size; }
 @container (max-width: 620px) {
   .set-layout { flex-direction: column; }
+  /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .set-layout > nav { width: 100% !important; max-height: min(240px, max(96px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
   .set-layout .set-hits { max-height: 84px; overflow-y: auto; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
@@ -409,6 +413,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: 7px; cursor: pointer; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--hover) !important; }
 /* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
+/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .set-layout > nav .row[aria-current] { color: var(--ink) !important; }
 .set-layout > nav .row:active { background: var(--press) !important; }
 .set-layout > nav .row:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
@@ -633,6 +638,7 @@ body { overscroll-behavior: none; }
 .resume-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The strip is the stage's top edge: it takes the stage's rounded corner so the two never disagree. */
 .shell:not(.nosb):not([data-skin="immersive"]) .main > .resume-strip { border-top-left-radius: var(--stage-r); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .main.has-banddock .resume-strip { top: calc(-1 * (var(--resume-h, 36px) + var(--bdock-h))); }
 .resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); cursor: pointer; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }

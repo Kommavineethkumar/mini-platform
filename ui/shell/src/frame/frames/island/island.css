@@ -338,5 +338,6 @@
 
 /* The shelf grows with what is open, and sits over the page: bound it so a long list scrolls inside the island and never reaches the top
    of the window, where it would cover the pane's tag and the page's own header. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="island"] .is-shelf { max-height: min(60 * var(--dvh), calc(100 * var(--dvh) - var(--is-h) - var(--is-gap) - 140px)); }
 :root[data-frame="island"] .is-isle[data-open] .is-rows { overflow-y: auto; overscroll-behavior: contain; }

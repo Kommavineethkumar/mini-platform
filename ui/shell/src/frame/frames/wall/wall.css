@@ -124,6 +124,7 @@
    row's flow, taking no press): display: none made it unfocusable until the row had focus, so Shift+Tab from the next row skipped it. */
 :root[data-frame="wall"] .wall-x { --hit: 28px; --draw: 28px; margin-right: var(--sp-15); color: inherit; }
 :root[data-frame="wall"] .wall-row:not(:hover, :focus-within, :has(.wall-hit[aria-current="true"])) .wall-x { position: absolute; opacity: 0; pointer-events: none; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="wall"][data-pointer="coarse"] .wall-x { --hit: 44px; margin-right: 0; }
 :root[data-frame="wall"] .wall-x::after { border-radius: var(--r-round); transition: background .15s; }
 :root[data-frame="wall"] .wall-x:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .16); }
@@ -156,6 +157,7 @@
   --hit: 30px; --draw: 30px; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: var(--wall-key-ink);
   /* As wide as the mock's text-sized key ("⌘K" is about 1.6em), rounded up to a whole pixel so the footer's buttons
      and the account row that fills the rest all land on whole pixels. */
+  /* biome-ignore lint/suspicious/noDuplicateProperties: duplicate is a deliberate fallback declaration for engines that drop the later value */
   width: auto; width: round(up, calc(1.65em + 22px + var(--hit) - var(--draw)), 1px); justify-content: center;
 }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-key { --hit: 44px; }

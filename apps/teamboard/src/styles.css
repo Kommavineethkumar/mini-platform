@@ -129,6 +129,7 @@ button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1
 .inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); }
 .inp.sm { height: var(--icon-hit); font-size: var(--fs-sm); padding: 0 var(--sp-6) 0 var(--sp-2); width: auto; max-width: 170px; border-radius: var(--r-sm); }
 /* Native selects: the closed face is drawn as the kit's Select and Listbox draw it (a thin chevron in --muted), so a sheet that mixes the three reads as one. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 select.inp, select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; padding-right: var(--sp-8);
   background-image: linear-gradient(45deg, transparent calc(50% - .75px), var(--muted) calc(50% - .75px), var(--muted) calc(50% + .75px), transparent calc(50% + .75px)), linear-gradient(135deg, transparent calc(50% - .75px), var(--muted) calc(50% - .75px), var(--muted) calc(50% + .75px), transparent calc(50% + .75px));
   background-size: 4.5px 4.5px; background-repeat: no-repeat; background-position: calc(100% - 14.5px) calc(50% + 1px), calc(100% - 10px) calc(50% + 1px); }

@@ -83,6 +83,7 @@
 :root[data-frame="poster"] .po-body:has(.po-run[data-bare]) { flex: 1 0 auto; }
 :root[data-frame="poster"] .po-run[data-bare] { flex: 0 0 calc(var(--po-row) + 27px); }
 :root[data-frame="poster"] .po-grp { margin-bottom: var(--sp-5); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="poster"] .po-h {
   margin: 0; padding: var(--sp-15) 0 var(--sp-1); border-top: 4px solid var(--k);
   font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-bold); letter-spacing: .04em; text-transform: uppercase;

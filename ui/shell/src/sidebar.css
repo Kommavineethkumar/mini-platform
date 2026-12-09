@@ -201,6 +201,7 @@
 .sb-pilerow:hover .sb-th { left: calc(var(--i) * 7px); }
 .sb-loose { display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--row, 28px)); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-15) 0 var(--sp-2); border-radius: var(--r-md); flex: none; color: var(--sb-label2); }
 /* The button fills the row (its hit area is the whole row height, never just the text line); a button centres its text vertically itself. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .sb-loose .t { flex: 1; align-self: stretch; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-loose button.t:hover { color: var(--sb-label); }
 /* The count is a button as tall as its row (a 24px target at the least), with room about the words for its focus ring: the
@@ -381,6 +382,7 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
   background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop));
 }
 /* Above live native pages (lifted) no blur reaches them: the sheet is solid there, like every other overlay. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-overlays-lifted] .sidebar.sheet { background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); }
 
 /* ---- direct manipulation (B2): lifted row, insertion hairline, folder and pile drop targets ---- */
@@ -505,6 +507,7 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 /* In the 68px rail each line truncates on one line and the full status is the badge's tooltip (EnvironmentMenu.tsx). */
 .sb-env.rail { max-width: 100%; box-sizing: border-box; }
 .sb-env.rail .sb-env-line { max-width: 100%; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .sb-env.rail .sb-env-line > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-env-name { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sb-env-state { flex: none; }

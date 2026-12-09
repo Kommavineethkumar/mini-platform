@@ -118,7 +118,9 @@
    labels of a light sidebar over black fell to 3.9 to 4.1:1 at the edge of their strokes (4.3 to 4.7 while key), and now
    hold 4.5 (real window, glassScrim.test.ts computes the inks). The alphas are TINT_FLOOR_DENSE; keep them equal.
    --lg-floor is the thinnest floor, TINT_FLOOR, for a panel the scrim above does not reach (Tint's own sidebar below). */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-material="liquid"] .shell { --lg-scrim: rgb(255 255 255 / .88); --lg-scrim-content: rgb(255 255 255 / .9); --lg-floor: rgb(255 255 255 / .72); } /* style-ok: equal TINT_FLOOR_DENSE and TINT_FLOOR, pinned by glassScrim.test.ts */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-material="liquid"].dark .shell { --lg-scrim: rgb(0 0 0 / .9); --lg-scrim-content: rgb(0 0 0 / .92); --lg-floor: rgb(0 0 0 / .76); } /* style-ok: equal TINT_FLOOR_DENSE and TINT_FLOOR, pinned by glassScrim.test.ts */
 :root[data-material="liquid"][data-glass-key="off"] .shell [data-glass]:not([data-glass-tint="content"]) { background-color: var(--lg-scrim); }
 :root[data-material="liquid"][data-glass-key="off"] .shell [data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }
