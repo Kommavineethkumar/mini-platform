@@ -20,6 +20,12 @@ use std::sync::Arc;
 /// `(request id, state, decided-at, stored reason)` of a recent request with the same idempotency key.
 pub type GatewayIdempotencyCandidate = (String, String, i64, Option<String>);
 
+/// Creation identity without a copy of the template's name or contents.
+pub struct TemplateCreation {
+    pub template_id: Option<String>,
+    pub created_at: i64,
+}
+
 /// Immutable result of one explicitly reviewed rollout promotion attempt.
 pub struct RolloutPromotionOutcome {
     pub review: String,
@@ -394,6 +400,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn listings_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<Vec<Listing>>;
 
     // templates
+    fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<TemplateCreation>>;
+    fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()>;
     fn insert_template(&mut self, t: &Template) -> MiniResult<()>;
     fn template_by_id(&mut self, id: &str) -> MiniResult<Option<Template>>;
     fn update_template(&mut self, t: &Template) -> MiniResult<()>;

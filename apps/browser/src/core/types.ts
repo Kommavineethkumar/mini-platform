@@ -83,6 +83,8 @@ export interface Settings {
   labsGathered: boolean;
   /** Labs, Pinch to shorten (ui/Reader.tsx, @mini/kit zoom): pinch an article in Reader to shorten it. Off by default. */
   labsZoom: boolean;
+  /** Labs, Downloads land (core/landing.ts): a finished download lands as a card at the bottom of the pane, with a shelf of recent ones. Off by default. */
+  labsDownloads: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -98,6 +100,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsAskWhere: false,
   labsGathered: false,
   labsZoom: false,
+  labsDownloads: false,
 };
 
 export const KV = {
@@ -120,6 +123,8 @@ export const KV = {
   owners: "browser.owners",
   /** Recent downloads (never from private tabs). */
   downloads: "browser.downloads",
+  /** Labs, Downloads land: the ids of downloads taken off the shelf (ids only, never names or paths; never private rows). */
+  downloadShelf: "browser.downloadShelf",
   /** Site icons by host: small data URLs the sidebar shows. */
   icons: "browser.icons",
   /** Tiny page thumbnails by tab (Stacks piles). */

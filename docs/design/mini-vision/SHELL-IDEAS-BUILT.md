@@ -103,3 +103,101 @@ shell test suite.
   removes only what that import added (new Browser actions `browser.bookmarks.import.v1` and `.undo.v1`).
 - Chrome, Safari and Firefox boxes show that they need Mini's desktop app to read the profile. Passwords stay sealed and
   the shell never reads one. Host contract for profile readers and the sealed box: MOVING-BUILT.md.
+
+## Accessibility that previews (`settings.html#access`)
+- Switch: Settings › Labs › Accessibility that previews (`labs.a11ypreview`), on by default (works end to end in the shell,
+  needs nothing new from the host, never touches the Agent). Off, Appearance › Look keeps the old rows.
+- On, Settings › Appearance gets an Accessibility group. Motion, Text size, Reduce transparency and Increase contrast move
+  there from Look (the same settings and keys, not copies), joined by two new settings, Bigger targets
+  (`appearance.targets`: `html[data-targets]`, finger-sized hit tokens under a mouse, wins over Compact) and Colour filter
+  (`appearance.colorFilter`: greyscale on the root, so panes and app frames follow), and by Check colour vision
+  (red-, green- or blue-blind simulation, Machado 2009 matrices as SVG filters). That check is a look and is never kept.
+- Each choice first repaints the real shell (this page, sidebar, panes; app frames follow motion through the shell's
+  `motion` message) without storing anything. A bar lists the changes, the numbers measured on a sample of the real UI
+  before and after (body text px, secondary text and border contrast ratios, button height, animation length) and a
+  one-minute countdown. Apply keeps it through the existing setters (localStorage and core settings, as before); Put back,
+  Escape, leaving the page or the minute running out keep nothing. After Apply, "Put back how it was" (in the page for
+  10 minutes and on the toast) restores only what that Apply changed.
+- With the lab off, Bigger targets and Colour filter rows appear in Look only while they are on, so they can always be
+  turned off. index.html applies both before the first paint.
+- Missing: text size and bigger targets do not reach app frames (no `textSize`/`targets` message yet, only motion does);
+  forced colours cannot be set in-app and is not imitated; reduce transparency and the colour filter show no number; no
+  side-by-side two-pane miniature as in the hub mock (the real shell is the preview); not run in a live Mini, so the
+  cost of a root filter over app frames in WebKit is unmeasured.
+- Code: ui/shell/src/state/a11yPreview.ts (pure), a11yPreviewStore.ts, appearance.ts (targets, colour filter),
+  pages/settings/AccessibilityPreview.tsx, a11yPreview.css, styles.css (data-targets, data-filter, data-vision).
+
+## Downloads land (`browse.html#downloads-land`)
+- Switch: Settings › Labs › Downloads land (the Browser app's own setting `labsDownloads`, like Look again and Ask from
+  where it asked, because it lives inside the Browser), off by default.
+- When a download this Browser pane started finishes, a card lands in a strip under the page of that pane (in the pane's
+  flow, so it never covers a native page): the file's kind, name, size and site. Up to three cards sit side by side; the
+  oldest settles onto the shelf after 20 s, never while the pointer or focus is on the strip. Failed, cancelled, blocked
+  and reloaded downloads never land.
+- A card can be dragged into another pane or app: it carries the file's location (`text/uri-list` as a file:// URL,
+  `text/plain`, and `application/x-mini-download` with name and location), never the address it came from. Every drag has
+  buttons: Open (PDFs only, through the existing `open.file` intent to Reader, only on a press), Copy location, Put on the
+  shelf. Nothing is ever opened or run on its own.
+- The shelf: recent finished downloads (7 days, at most 8), opened from the strip or from Shelf in the Downloads list.
+  Taking one off the shelf keeps it in the Downloads list and the file where it was saved; only its id is stored
+  (`browser.downloadShelf`, never for private downloads).
+- Missing: filing into a folder (the Browser has no file-system access and Files takes no drops yet, so "file it" is
+  Copy location or a drag into an app that accepts a path), dragging to Finder or the system file manager as a real file
+  (needs an OS drag from the host), pinning a card "beside its link" in the page, and handing a file to the Agent inbox.
+  Not yet tried in a running Mini, where a drop onto another app's pane depends on the engine passing HTML drags between
+  frames.
+- Code: apps/browser/src/core/landing.ts (rules), landing.ts (live state), ui/Landing.tsx (strip and cards), the Shelf
+  button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; Labs entry in ui/shell/src/state/labs.ts.
+
+## Seasons (`start.html#seasons`)
+- Switch: Settings › Labs › Seasons (`labs.seasons`), off by default.
+- The person names up to six seasons (Settings › General › Seasons, the season chip's "Edit seasons…", or the palette's
+  "Edit seasons"; the editor is the `seasons` core page). Empty, it starts from Work (weekdays 9:00 to 18:00) and Weekend
+  (Friday 18:00 to Sunday night), or makes one from what is on now. Each season brings, all optional: a room it enters, the
+  rooms it places at the top of the Rooms list, what Mini opens when it starts (`general.startPage`, never where the
+  organisation fixed it), and Do Not Disturb while it is on. Its schedule is up to six times (weekdays, from, to, past
+  midnight allowed); where two overlap, the higher season in the list wins.
+- Always says which season is on and why: a chip in the top bar with the name (never colour alone), the because line
+  behind it ("Because your schedule has Work on weekdays 9:00 to 18:00.", "Because you chose it at 9:12. It stays until
+  Friday 18:00, when your schedule brings Weekend."), and a quiet line in the first empty pane.
+- The schedule asks first: when a season's time comes the chip, the empty pane and one toast offer it ("It is Friday
+  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch). The
+  person can let it change without asking; it then changes and says so, with Go back. A season chosen by hand, or gone
+  back to, holds until the schedule's next change. Nothing is offered or changed while locked or presenting.
+- Changing season: the room through `enterRoom` (one undo step, old views parked, not closed), the pins through
+  `placeRooms` (new in roomsStore, model `placeExactly` in rooms.ts), the start page and Do Not Disturb (timed to the
+  schedule's next change) through core settings. Each change records what it changed; Go back (toast, chip menu, editor,
+  palette) puts exactly that back once: the panes only while they are still the ones it set, Do Not Disturb only if a
+  season turned it on (turning it off by hand hands it back to the person).
+- Kept on this device only: `localStorage["mini.seasons.v1"]` plus the two local core settings. Nothing is sent, loaded
+  or run.
+- Missing: the window tint per season, the browser identity and agent memory per season (both need their apps), the
+  calendar as a schedule source, switching workspace with a season (a season's rooms apply only in its own workspace,
+  and say so elsewhere), and per-app quiet rules (it uses Mini's one Do Not Disturb).
+- Code: ui/shell/src/state/seasons.ts, seasonsStore.ts, frame/SeasonChip.tsx, frame/SeasonCard.tsx,
+  frame/seasonsCommands.ts, pages/seasons/.
+
+## Glance-safe: One glance, four audiences, with Glance-safe lock as a surface (`command.html#glance`, `shell.html#glance-lock`)
+- Switch: Settings › Labs › Glance-safe (`labs.glance`), off by default. One audience model, as CRITIQUE.md asks: the lock-screen
+  concept is a surface of it (the away card), not a second idea.
+- Four audiences, loudest first: Just you, Someone beside me, Sharing or presenting, Away. Mini uses the quietest of what you set and
+  what it notices, so noticing something can only hide more. Noticed by itself: Mini is locked (away), Presenting is on (sharing),
+  no input in Mini's window for 2, 5 (default), 10 or 15 minutes or never (away, until the next input). Set by you: someone beside
+  you, and sharing when another app shares the screen (Mini can't see that; picking Sharing turns Presenting on, picking anyone else
+  turns it off). A `__MINI_SHELL__.screenShared(bool)` slot is ready for the desktop; nothing sends it yet.
+- What steps down, in-window: notices in the Tide from an app, or carrying a request's words, become "Chat sent a notice"; request
+  notices and the island's "Needs you" lines say only "Agent is asking you something" and are never answered in place (Review only);
+  sidebar rows lose subtitle, thumbnail and chart label beside you, and while sharing their titles become the site or kind except
+  the row on screen; away, every title. Anything but "just you" also sets the shared privacy step (`audienceContext.presenting`), so
+  private sidebar rows, widgets, Mise, the menu bar popover and the notch island step down exactly as they do for Presenting.
+- The chip at the top of the window always shows the audience; one tap goes back to Just you, or from Just you to the last quieter
+  audience you picked. Its arrow lists all four with what each changes and why Mini is where it is ("Noticed" or "You set").
+  Palette: "Who's looking: …". Settings › Privacy and data › Who's looking: the switch, the away time and the plain note on what is
+  noticed and what is manual. Stepping away covers the window with the time and counts only until you press I'm back (the pointer
+  alone doesn't lift it). Everything is local: two preferences in localStorage (`mini.glance.v1`), nothing sent.
+- Missing: native notifications follow the host's own Presenting rule, not "beside" or idle away; screen-capture detection needs the
+  desktop; typing inside a native page doesn't reach the shell, so a long spell of it can read as away; pages you open yourself
+  (Requests, the review card), the runtime switcher's thumbnails and palette previews are not changed; per-widget levels from the
+  hub's lock mock are not built (widgets use the existing private/secret marks). Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/glanceSafe.ts, glanceSafeStore.ts, frame/GlanceSafe.tsx, frame/glanceCommands.ts,
+  pages/settings/PrivacyGlance.tsx.

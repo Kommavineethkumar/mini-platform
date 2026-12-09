@@ -8,7 +8,7 @@
 import { computed, effect, signal } from "@preact/signals";
 import { api } from "../api/client";
 import { announce } from "./announce";
-import { lockedNow, presenting } from "./audience";
+import { audienceContext, lockedNow } from "./audience";
 import { labMise } from "./labs";
 import type { ShellLayout } from "./layout";
 import {
@@ -46,7 +46,7 @@ const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric
 
 /** The proposals for now, best first. Empty with the lab off, while locked or while presenting. */
 export const miseProposals = computed<MiseProposal[]>(() => {
-  if (!labMise.value || lockedNow.value || presenting.value) return [];
+  if (!labMise.value || lockedNow.value || audienceContext.value.presenting) return [];
   const now = miseClock.value;
   const l = layout.value;
   const maxCols = maxPanes.value;

@@ -48,21 +48,29 @@ pub fn create_template(
 ) -> MiniResult<Template> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
-    let scope_id = match scope_kind {
-        ScopeKind::Org => org.id.clone(),
+    let scope_id = template_scope(tx, &org.id, scope_kind, scope_id)?;
+    insert_template(tx, user, org.id, scope_kind, scope_id, name, items)
+}
+
+fn template_scope(tx: &mut dyn Tx, org: &str, scope_kind: ScopeKind, scope_id: Option<&str>) -> MiniResult<String> {
+    match scope_kind {
+        ScopeKind::Org => Ok(org.to_string()),
         ScopeKind::Workspace => {
             let w = orgs::find_ws(tx, scope_id.ok_or_else(|| MiniError::invalid("scopeId is required for workspace templates."))?)?;
-            if w.org_id != org.id {
+            if w.org_id != org {
                 return Err(MiniError::invalid("That workspace is not in this organization."));
             }
-            w.id
+            Ok(w.id)
         }
-        _ => return Err(MiniError::invalid("Templates are for an org or a workspace.")),
-    };
+        _ => Err(MiniError::invalid("Templates are for an org or a workspace.")),
+    }
+}
+
+fn insert_template(tx: &mut dyn Tx, user: &User, org: String, scope_kind: ScopeKind, scope_id: String, name: &str, items: Vec<TemplateItem>) -> MiniResult<Template> {
     check_items(tx, &items)?;
     let t = Template {
         id: new_id("tpl"),
-        org_id: org.id.clone(),
+        org_id: org,
         scope_kind,
         scope_id,
         name: clean_name(name, "Template name")?,
@@ -71,8 +79,90 @@ pub fn create_template(
         updated_at: now_ms(),
     };
     tx.insert_template(&t)?;
-    audit(tx, Some(&org.id), Some(user), "template.create", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
+    audit(tx, Some(&t.org_id), Some(user), "template.create", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
     Ok(t)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TemplateCreationIn {
+    expected_actor_id: String,
+    expected_org_id: String,
+    scope_kind: ScopeKind,
+    scope_id: String,
+    name: String,
+    items: Vec<TemplateItem>,
+}
+
+fn template_operation_org(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str) -> MiniResult<Org> {
+    if !(16..=128).contains(&operation.len())
+        || !operation.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return Err(MiniError::invalid("Invalid template operation ID."));
+    }
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
+    Ok(org)
+}
+
+fn template_receipt(org: &str, operation: &str, state: &str) -> Value {
+    json!({"orgId": org, "operationId": operation, "state": state})
+}
+
+fn recorded_template(tx: &mut dyn Tx, org: &str, id: &str) -> MiniResult<Template> {
+    tx.template_by_id(id)?.filter(|t| t.org_id == org)
+        .ok_or_else(|| MiniError::not_found("Recorded template is unavailable."))
+}
+
+fn existing_template_receipt(t: &Template, operation: &str, created_at: i64) -> Value {
+    let mut result = template_receipt(&t.org_id, operation, if t.updated_at == created_at { "recorded" } else { "changed" });
+    result["templateId"] = json!(t.id);
+    result["scopeKind"] = json!(t.scope_kind);
+    result["scopeId"] = json!(t.scope_id);
+    result["createdAt"] = json!(created_at);
+    result
+}
+
+pub fn read_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str) -> MiniResult<Value> {
+    let org = template_operation_org(tx, user, org_key, operation)?;
+    let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? else {
+        return Ok(template_receipt(&org.id, operation, "not_recorded"));
+    };
+    let Some(id) = receipt.template_id else {
+        return Ok(template_receipt(&org.id, operation, "removed"));
+    };
+    let t = recorded_template(tx, &org.id, &id)?;
+    Ok(existing_template_receipt(&t, operation, receipt.created_at))
+}
+
+pub fn write_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str, input: TemplateCreationIn) -> MiniResult<Value> {
+    let org = template_operation_org(tx, user, org_key, operation)?;
+    if input.expected_actor_id != user.id {
+        return Err(MiniError::forbidden("The signed-in administrator changed. Review the template again."));
+    }
+    if input.expected_org_id != org.id {
+        return Err(conflict("The organization changed. Review the template again."));
+    }
+    if let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? {
+        let Some(id) = receipt.template_id else {
+            return Ok(template_receipt(&org.id, operation, "removed"));
+        };
+        let t = recorded_template(tx, &org.id, &id)?;
+        if t.updated_at != receipt.created_at {
+            return Ok(existing_template_receipt(&t, operation, receipt.created_at));
+        }
+        if t.scope_kind != input.scope_kind || t.scope_id != input.scope_id || t.name != clean_name(&input.name, "Template name")? || t.items != input.items {
+            return Err(conflict("This operation already recorded different template details."));
+        }
+        return Ok(existing_template_receipt(&t, operation, receipt.created_at));
+    }
+    let scope_id = template_scope(tx, &org.id, input.scope_kind, Some(&input.scope_id))?;
+    if scope_id != input.scope_id {
+        return Err(conflict("The template destination changed. Review it again."));
+    }
+    let t = insert_template(tx, user, org.id, input.scope_kind, scope_id, &input.name, input.items)?;
+    tx.record_template_creation(&t, operation)?;
+    Ok(existing_template_receipt(&t, operation, t.updated_at))
 }
 
 pub fn list_templates(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {

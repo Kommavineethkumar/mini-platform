@@ -28,6 +28,8 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent, or the same from the icon's or tab's menu; tap the tab in front; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
+| Reel | Core setting `labs.reel` | ⌘K: the rolling first word (⌥↑ ⌥↓, click or wheel) | Off: the motion has not been seen in a running Mini |
+
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
 | First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
@@ -197,6 +199,18 @@ The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the 
   - Together with Pair: drop a tab on the Agent's icon, then talk and point at the page. The words, the marks and their pictures land in the chat that already has the page attached, beside it, instead of a second Agent in the side panel.
 - Not built: pop-out windows and the top band, pictures from apps other than the Browser, a marked sentence to a named bot.
 
+### Shades (from a reference, not in the hub's queue)
+
+From a design post ("50 shades of composer"): one message box that changes shape with what is going on, instead of status, requests and tools living elsewhere. Agent app setting `labsShades`, off by default. Pure part `apps/agent/src/ui/shades.ts`, view `apps/agent/src/ui/Shades.tsx`.
+
+- First round (PR 24): a live line over the box with what the run is doing and for how long, a request waiting for you docked there (Review opens the shell's review, as from the card), what came of it for a moment after, dictation where the device has speech recognition, Research and Ensemble as removable chips, and the workspace and branch under the box.
+- Second round: the box covers the whole run, not only its middle.
+  - How it ended. A run that failed, was stopped or was cut off stays on the line in words ("The run failed: …") with Send again (the same `retryRun` as the thread's retry) and a dismiss, until a new run starts. A run you watched finish says "Done in 1m 05s · 6 steps · you allowed 2" for a moment; one that hit its step or token limit says which. A chat opened after its run finished says nothing.
+  - A short question answered on the line. When the agent asks something with up to four choices, the choices sit on the line and a press answers through the shell (`question.answer`), exactly as the card in the thread does; a typed answer, several questions or a hand-off still go to the card (More / Answer).
+  - With Crew on too, a split across sub-agents shows on the line as a dot per sub-agent in its crew colour (beating while it works) and the count in words ("Crew: 2 working, 1 waiting, 1 returned"), with Show to bring the crew card into view. When Porthole is on its card already says this, so the line leaves it to Porthole.
+- Nothing here answers a request: requests are still reviewed in the shell. Tests: `apps/agent/test/shades.test.tsx`, `apps/agent/test/shades-round2.test.tsx`.
+- Not built: typing a question's answer in the box itself, and the line's look in a running Mini.
+
 ### Crew (from a reference, not in the hub's queue)
 
 From a design post ("One agent plans. Four agents build"): a lead agent's plan fans out to sub-agents that run side by side, each on a card that follows it live, and the results merge back into one summary that says how much faster running them at once was. Mini already had the engine (`delegate_parallel`, up to 4 children); Crew changes how it reads and lets the person narrow it. Agent app setting `labsCrew`, off by default.
@@ -204,6 +218,7 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - `apps/agent/src/core/crew.ts` is the pure model: each child's phase (waiting for a slot, working, trying again, returned, failed, stopped), what the lead is doing (N working, writing summary, done), the summary (the lead's next words after the fan-out step), and tokens, cost, wall time against one-after-another time with the speed-up.
 - `apps/agent/src/ui/CrewCard.tsx` replaces the fan-out grid while the lab is on: the lead's plan with one colour per sub-agent, rails down to a card per sub-agent (model, time, short title, latest step, result, tokens and cost, details and its trace), rails back into the summary, the four figures, "N× faster than one after another" and Copy summary. Stop stops the lead run.
 - "At once 1 2 3 4" on the card saves the app setting `crewConcurrency`. With the lab on, the loop runs at most that many children of one call at once, counting the ones that take turns (`Slots` in `core/subagents.ts`); it only narrows today's limit of 4, never widens it, and with the lab off nothing changes. A change takes effect on the next split.
+- With Shades on too, the crew also shows in the message box's live line: a dot per sub-agent in its colour and the count in words, with Show to bring this card into view (see Shades).
 - Not built: a "Run again" button (re-sending a turn takes the earlier answer out of the chat), and the card's look in a running Mini.
 
 ### Theme wipe (from a reference, not in the hub's queue)
@@ -218,6 +233,16 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - The easter egg became ⌘-Tab for the way Mini looks: holding both Shift keys sweeps in the theme you used before this one, with its name and a swatch of its accent on its ground beside the knob. Hold on after it lands and, after a short pause, the one before that follows, back through the last six themes you used (kept on this device as `mini.themeWipe.recent`); let go mid-sweep and you stay on the last one that landed. With no other theme used yet it is still the light/dark flip.
 - Why not cycle through every pack: Mini ships nine and a portal can add many more, so holding through all of them is slow and mostly passes ones you don't use. The ones you used last are the ones you are comparing, and the first step is nearly always the one you want.
 - Not built: dragging the handle to compare.
+
+### Reel (from a reference, not in the hub's queue)
+
+- From a motion post: a search line whose one word rolls like a slot reel to pick where to look, turns into a "Searching…" pill, then lands its finds as cards that each name who they came from.
+- `ui/shell/src/frame/palette/reel.ts` (pure) and `reel.css`: in ⌘K's All scope, a word before the field shows where the search looks (Everywhere, then Tabs, Notes, Files, Chats, Tasks, Recipes, each only when an installed app answers for it), with its neighbours blurred above and below. ⌥↑ / ⌥↓ in the field, a click (Shift+click back) or the scroll wheel roll it, and the new word rolls in from the side it came from.
+- On a stop, only that place's apps are asked (`searchWorkspace(…, kinds)` skips the other sources), a pill says "Searching Notes…" with a spinner and then "3 found in Notes" or "Nothing in Notes", and the finds land one after another as cards, each under its app's icon and name. Apps, actions and views step aside; "Ask the agent" stays. Everywhere is the palette as before, with the pill only while it searches.
+- Themes stop (the step past the reference): roll the word to Themes and every theme is a card with its colours as a swatch and where it comes from (Mini's own, Ships with Mini, Installed, Yours). Moving the selection tries that theme on the whole window a moment later, through a cross-fade where the browser has view transitions; the pill says "Trying Night · ↵ keep · esc put back". Return keeps it (the same path as the Themes gallery's Use, layout included); Escape, closing the bar or rolling away puts the theme in use back. Only colours are tried on: the window keeps the frame it is drawn in now, since the frame is drawn by the shell and changes only when a theme is kept. Mini's own look can be tried on only from Mini's own frame; elsewhere its card says to press Return. The floating palette leaves Themes out, as it is a window of its own.
+- With Theme wipe on as well, Return plays the wipe between the two themes by the same path as the Themes gallery: the window goes back to the theme in use, the line sweeps across in the kept pack's own reveal with its name riding the handle, and the kept theme comes in behind it whole, frame and layout included, then is saved when the line lands. It joins the recent themes that holding both Shift keys walks back through. Reduced motion, no view transitions, or a sweep already on screen make it a plain switch. Both labs stay off by default.
+- Reduced motion (Mini's setting or the system's) drops the roll, the pill's entrance and the cards' landing, and slows the spinner.
+- Not built: rolling the word by voice, a stop per app beyond the built-in sources, stacking the cards as a fanned deck, trying a theme's whole frame on before it is kept.
 
 ### Glide (not from the hub's ranking)
 
@@ -337,6 +362,8 @@ From a design post about commenting on a canvas to instruct an agent. Canvas set
 - Round four (Talk and point): `pnpm typecheck`, `lint:style` and `check:case` pass; Shell tests pass except the same `storeRemoteLayout.test.ts` failure, Voice tests all pass.
 - Crew: agent `pnpm typecheck`, `lint:style` and `check:case` pass; the new tests (`crew.test.ts`, `crew-card.test.tsx`) and the Shell Labs tests pass.
 - Round five: `pnpm typecheck` and `lint:style` pass. Shell 3990 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1572 and SDK 1332 pass; Agent 3007 pass with the same `bot-face-sites.test.tsx` failure; the Rust `kin_tests` pass on the shared cases.
+- Reel: `pnpm typecheck`, `lint:style` and the Biome counts match main; Shell tests pass except the same `storeRemoteLayout.test.ts` failure.
+
 - Round six: `pnpm typecheck` and `lint:style` pass. Shell 4196 pass with the same `storeRemoteLayout.test.ts` failure; Kit 810, Browser 1583 and SDK 1374 pass; Agent 3107 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.

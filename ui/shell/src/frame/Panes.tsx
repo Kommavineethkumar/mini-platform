@@ -36,6 +36,7 @@ import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
 import { MiseCard } from "./MiseCard";
+import { SeasonCard } from "./SeasonCard";
 import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
 import "./magnet.css";
@@ -272,6 +273,7 @@ function EmptySlot({ index, style, mise }: { index: number; style: Record<string
   const open = (appId: string) => openView({ appId, slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId) });
   return (
     <div class="slot-empty" data-slot={index} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+      {mise && <SeasonCard />}
       {mise && <MiseCard />}
       <Icon name="lay1" size={20} />
       <div>Open something here</div>
