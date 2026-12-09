@@ -3,6 +3,12 @@
    kit's tokens, so a frame retunes all of it by setting tokens on `:root[data-frame="..."]` (see "frames" at the end).
    What moves, why, and what was left still: docs/design/design-system/motion.md. */
 
+/* ---------------------------------------------------------------- whole-window changes (state/crossfade.ts)
+   Light to dark, another pack, a saved Look: the old pixels fade into the new. The transition's layer takes no pointer
+   events, so the window can be used while it fades. */
+::view-transition { pointer-events: none; }
+:root[data-crossfade]::view-transition-old(root), :root[data-crossfade]::view-transition-new(root) { animation-duration: var(--dur-slow); animation-timing-function: var(--ease-in-out); }
+
 /* ---------------------------------------------------------------- exits (kit exit.ts)
    Each surface leaves the way it came. Distances and scales are the kit's tokens (--motion-shift, --motion-pop), so a
    frame that retunes them retunes every exit below.

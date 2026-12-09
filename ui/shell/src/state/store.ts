@@ -29,6 +29,7 @@ import { magneticAttach, setPeerTitles } from "./magnet";
 import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
 import { appMotion, createMotionSync } from "./motion";
+import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { narrowHides } from "./packLayout";
@@ -195,7 +196,7 @@ mq?.addEventListener?.("change", (e) => { systemDark.value = e.matches; });
 export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
 
 export function setTheme(pref: ThemePref) {
-  themePref.value = pref;
+  crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
   ls.set("mini.theme", pref);
   void (async () => {
     try {
