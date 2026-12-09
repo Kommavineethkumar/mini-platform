@@ -95,7 +95,9 @@ export function App() {
   const [bookmarkPending, setBookmarkPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, paintDraft] = useState("");
+  const currentDraft = useRef("");
+  const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
   const draftRevision = useRef(0);
   const writingFile = useRef(false);
@@ -385,15 +387,16 @@ export function App() {
       return;
     }
     const revision = draftRevision.current;
+    const text = currentDraft.current;
     const view = previewRequest.current;
     writingFile.current = true;
     setSavingFile(true);
     setSaveError("");
     try {
-      const saved = await api.write(selection, draft, openedRevision);
+      const saved = await api.write(selection, text, openedRevision);
       if (view !== previewRequest.current) return;
       setOpenedRevision(saved.revision);
-      setPreview((old) => old ? { ...previewOf(selection, draft, saved.bytes), hint: old.hint } : old);
+      setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const unchanged = revision === draftRevision.current;
       if (unchanged) setEdit(false);
       setError("");

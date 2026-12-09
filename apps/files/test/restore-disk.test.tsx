@@ -213,6 +213,40 @@ it("keeps a private edit when an external save changes the opened file", async (
   }
 });
 
+it("writes the latest file draft before repaint and keeps newer typing while it saves", async () => {
+  const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
+  let release: () => void = () => {};
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await writeFile(f, "Original fixture");
+    wired.write.mockImplementation(async (path: string, content: string, expectedRevision: string) => {
+      await wait;
+      return worker["files.write.v1"]({ path, content, expectedRevision }, ctx);
+    });
+    await act(() => render(<App />, rootEl));
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Original fixture"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const save = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save file");
+    if (!area || !save) throw new Error("Missing file editor controls");
+    const type = (value: string) => { area.value = value; area.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("Previous draft"));
+    await act(() => { type("Latest at Save"); save.click(); save.click(); });
+    expect(wired.write.mock.calls).toEqual([["fixture.txt", "Latest at Save", expect.any(String)]]);
+    await act(() => type("Newer unsaved draft"));
+    await act(async () => { release(); await wait; });
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Earlier edit saved. Newer typing is still unsaved."));
+    expect(await readFile(f, "utf8")).toBe("Latest at Save");
+    expect(area.value).toBe("Newer unsaved draft");
+    expect(writes).toEqual(["Latest at Save"]);
+    await press("Save file");
+    await vi.waitFor(() => expect(writes).toEqual(["Latest at Save", "Newer unsaved draft"]));
+  } finally {
+    release();
+    await cleanup();
+  }
+});
+
 it("saves a rejected draft only to a deliberately named new file", async () => {
   const { root, f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
   const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
