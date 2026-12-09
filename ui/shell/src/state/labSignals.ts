@@ -14,3 +14,4 @@ export const labPremended = signal(false);
 export const labRecall = signal(false);
 export const labSeams = signal(false);
 export const labGravity = signal(false);
+export const labHyper = signal(false);

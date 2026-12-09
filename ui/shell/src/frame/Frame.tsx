@@ -61,6 +61,8 @@ import { wireFrameLink } from "./layoutEdit/frameLink";
 import { handleCentrally } from "./bridge";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
+import { shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
+import { HyperMap } from "./HyperMap";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -74,7 +76,7 @@ function runShellKey(k: ShellKey) {
 }
 // Keyboard focus in an app frame keeps keydown from the shell's window; the frame's SDK runtime forwards the reserved
 // combos instead. Not while the layout editor is on: its keys come first in the shell too.
-function wireShellKeys() { handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runShellKey(msg.combo); }); }
+function wireShellKeys() { handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off" && shellKeyStillBound(msg.combo)) runShellKey(msg.combo); }); }
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room
  * kept for them (`.traffic`) is trafficRoom(), read at render: it is released in full screen, where they are hidden. */
@@ -163,6 +165,12 @@ function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // The person's own keys and the Hyper layer (Settings › Shortcuts, state/shortcuts.ts): a moved key or a Hyper chord
+      // runs here; a default key whose action moved away is left to the page. Not while the layout editor has the keyboard.
+      if (layoutEditPhase.peek() === "off") {
+        const own = shortcutKey(e);
+        if (own !== "default") return;
+      }
       // The layout editor (⌘⇧E always; Esc, Enter, ⌘Z, ⇧⌘Z and Delete only while editing). First, so nothing else takes its keys.
       const combo = !e.repeat && !e.isComposing && !e.defaultPrevented ? comboOf(e, isMac) : null;
       if (combo && (combo === "Mod+Shift+E" || layoutEditPhase.peek() !== "off")) {
@@ -234,7 +242,7 @@ function useGlobalKeys() {
 export { Overlays };
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -316,6 +324,7 @@ export function Frame() {
       <RuntimeSwitcher />
       {/* The layout editor (frame/layoutEdit/): outside every region, so overrides never reach it. */}
       <LayoutEditHost />
+      <HyperMap />
       <Overlays />
     </div>
   );
