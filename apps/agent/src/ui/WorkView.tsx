@@ -139,34 +139,40 @@ function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
 }
 
 /** Whether a bot takes team work, from whom it starts at once, and whether it may split work among my other bots. */
-export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation }) {
+type BotWorkSettingsProps = { c: Controller; conv: Conversation };
+
+export function BotWorkSettings(props: BotWorkSettingsProps) {
+  return <ScopedBotWorkSettings key={props.conv.id} {...props} />;
+}
+
+function ScopedBotWorkSettings({ c, conv }: BotWorkSettingsProps) {
   const team = c.workTeam();
-  const [accepts, setAccepts] = useState<AcceptsFrom>(conv.botAcceptsFrom ?? "owner");
+  const accepts = conv.botAcceptsFrom ?? "owner";
+  const on = !!conv.botTakesWork;
+  const mayAssign = !!conv.botMayAssign;
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [assignError, setAssignError] = useState("");
-  useEffect(() => { setAccepts(conv.botAcceptsFrom ?? "owner"); }, [conv.botAcceptsFrom]);
-  const save = async (on: boolean, from: AcceptsFrom) => {
+  const save = async (change: () => Promise<void>, reportError: (message: string) => void) => {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setNote("");
-    try {
-      await c.setBotTakesWork(conv.id, on, from);
-      setNote(on ? "Registered: tasks can be assigned to it on the team's boards." : "Off: nobody can give it new tasks.");
-    } catch (e) {
-      setNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
-    } finally { setBusy(false); }
-  };
-  // The switch shows what is saved: a failed save is said next to it and the box goes back to the saved state.
-  const assign = async (want: boolean) => {
-    setBusy(true);
     setAssignError("");
     try {
-      await c.setBotMayAssign(conv.id, want);
+      await change();
     } catch (e) {
-      setAssignError(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
-    } finally { setBusy(false); }
+      reportError(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   };
-  const on = !!conv.botTakesWork;
+  const register = (next: boolean, from: AcceptsFrom) => save(async () => {
+    await c.setBotTakesWork(conv.id, next, from);
+    setNote(next ? "Registered: tasks can be assigned to it on the team's boards." : "Off: nobody can give it new tasks.");
+  }, setNote);
   const id = `work-accepts-${conv.id}`;
   return (
     <section class="bs-card" aria-label="Work">
@@ -174,16 +180,16 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
       {!team ? <div class="hint" role="status">Bots take tasks on team boards only in a team workspace you are signed in to.</div> : (
         <>
           <label class="bs-row">
-            <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void save((e.target as HTMLInputElement).checked, accepts)} />
+            <input type="checkbox" checked={on} disabled={busy} onChange={({ currentTarget }) => { const next = currentTarget.checked; currentTarget.checked = on; void register(next, accepts); }} />
             <span>Can take work</span>
           </label>
           <div class="hint">You can assign tasks to {conv.title} on the team's boards; so can colleagues, if your organization shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.</div>
           <label class="lbl" for={id}>Colleagues who can see it and give it work (while your organization shares bots)</label>
-          <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={(e) => { const v = (e.target as HTMLSelectElement).value as AcceptsFrom; setAccepts(v); void save(true, v); }}>
+          <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={({ currentTarget }) => { const next = ACCEPTS_FROM.find(value => value === currentTarget.value); currentTarget.value = accepts; if (next && next !== accepts) void register(true, next); }}>
             {ACCEPTS_FROM.map((a) => <option value={a} key={a}>{ACCEPTS_TEXT[a]}</option>)}
           </select>
           <label class="bs-row">
-            <input type="checkbox" checked={!!conv.botMayAssign} disabled={busy} onChange={(e) => void assign((e.target as HTMLInputElement).checked)} />
+            <input type="checkbox" checked={mayAssign} disabled={busy} onChange={({ currentTarget }) => { const next = currentTarget.checked; currentTarget.checked = mayAssign; void save(async () => { await c.setBotMayAssign(conv.id, next); }, setAssignError); }} />
             <span>May assign work</span>
           </label>
           <div class="hint">A lead bot: it may split a task it is given into subtasks for your other bots that take work, at most three levels deep.</div>
