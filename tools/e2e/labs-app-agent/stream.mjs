@@ -8,7 +8,7 @@ const POSTED = "STREAMTHREE written from the stream itself #ferry";
 const OFF = "Stream is off. You can turn it on in Settings";
 
 export default async function stream(t) {
-  const { assert, AGENT, page, agent, api, until, trace, check, snap, watch, quiet, openShell, openAgent, setLab, labReads } = t;
+  const { assert, AGENT, page, agent, api, until, trace, text, check, snap, watch, quiet, openShell, openAgent, setLab, labReads } = t;
 
   await check("stream: notes show as one timeline with #tags as lists, the box saves to Notes, an entry comes back later, and off closes it", async () => {
     const note = async (text) => api("POST", "actions/invoke", { action: "notes.create.v1", input: { text } });
@@ -60,13 +60,13 @@ export default async function stream(t) {
         if (await allow.isVisible().catch(() => false)) await allow.click().catch(() => undefined);
         await t.delay(500);
       }
-      trace("stream body:", (await root.innerText()).replace(/\s+/g, " ").slice(0, 600));
+      trace("stream body:", (await text(root)).replace(/\s+/g, " ").slice(0, 600));
       throw new Error("the stream never showed the notes");
     };
     await settle();
 
     // One timeline: both notes, newest day grouping, the words as written.
-    const body = async () => (await root.innerText()).replace(/\s+/g, " ");
+    const body = async () => (await text(root)).replace(/\s+/g, " ");
     assert.match(await body(), /STREAMONE harbour lights were out again/, "on: the first note is in the timeline");
     assert.match(await body(), /STREAMTWO ask the council about the ferry/, "on: the second note is in the timeline");
     assert.ok((await view.locator(".st-day").count()) >= 1, "on: entries are grouped by day");
@@ -101,9 +101,9 @@ export default async function stream(t) {
     // Companions: the rail says what one is and offers to add one (it only reads).
     const companions = view.locator(".st-companions");
     await companions.waitFor();
-    assert.match(await companions.innerText(), /companions/i, "on: the companions rail is there");
+    assert.match(await text(companions), /companions/i, "on: the companions rail is there");
     await companions.getByRole("button", { name: "Add a companion" }).click();
-    assert.match(await companions.innerText(), /It only reads your notes/, "on: adding a companion says it only reads");
+    assert.match(await text(companions), /It only reads your notes/, "on: adding a companion says it only reads");
     await companions.getByRole("button", { name: "Cancel" }).click();
 
     // Any entry can come back later: pick a time, the clock stays pressed and says when.
@@ -138,8 +138,8 @@ export default async function stream(t) {
     await settle();
     const back = view.locator(".st-back");
     await back.waitFor({ timeout: 20000 });
-    assert.match(await back.innerText(), /back for you/i, "reload: the due entry is back by the box");
-    assert.match(await back.innerText(), /STREAMONE harbour lights/, "reload: with the words that were written");
+    assert.match(await text(back), /back for you/i, "reload: the due entry is back by the box");
+    assert.match(await text(back), /STREAMONE harbour lights/, "reload: with the words that were written");
     assert.match(await body(), /STREAMTHREE/, "reload: what was posted is still in the timeline");
     await snap(page, "labs-app-agent-stream-back");
     await back.getByRole("button", { name: "Mark done" }).click();
@@ -150,7 +150,7 @@ export default async function stream(t) {
     await setLab("stream", "labsStream", false);
     await labReads("stream", false);
     const off = page.frameLocator(`${frameSel}`).first().locator(".st-off");
-    await until("the open stream to say it is off", async () => (await off.count()) > 0 && (await off.first().innerText()).includes(OFF), 20000);
+    await until("the open stream to say it is off", async () => (await off.count()) > 0 && (await text(off.first())).includes(OFF), 20000);
     assert.equal(await page.frameLocator(frameSel).first().locator(".st-root").count(), 0, "off again: the timeline is gone from the open view");
     await snap(page, "labs-app-agent-stream-off");
     const gone = await palette();

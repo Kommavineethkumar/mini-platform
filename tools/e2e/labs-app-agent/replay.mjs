@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export default async function (t) {
-  const { assert, agent, page, until, delay, text, host, trace } = t;
+  const { assert, agent, page, until, delay, text, host } = t;
   const FILE = "replay-notes.md";
   const ORIGINAL = "The original line, before any run changed it.\n";
   const CHANGED = "The changed line, written by the second run.\n";
