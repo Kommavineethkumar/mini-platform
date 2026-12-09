@@ -54,7 +54,7 @@ it("ignores input, match stepping and option clicks after closing the current Fi
   const state = { ...FIND_CLOSED, open: true, query: "fixture" };
   const button = (label: string) => {
     const found = [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === label || b.title === label);
-    if (!found) throw new Error("Missing Find control: " + label);
+    if (!found) throw new Error(`Missing Find control: ${label}`);
     return found;
   };
   const mount = (key: string) => act(() => render(<FindBar key={key} state={state} focusTick={0} onStep={step} onClose={close} onChange={change} />, root));

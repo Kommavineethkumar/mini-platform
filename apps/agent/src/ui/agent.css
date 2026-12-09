@@ -1374,3 +1374,45 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-shade-dots i.stopped { opacity: .2; }
 @keyframes ag-shade-beat { 50% { transform: scale(.7); } }
 @media (prefers-reduced-motion: reduce) { .ag-shade-dots i.working { animation: none; } }
+
+/* Labs · The night crew (NightCrew.tsx): a board, three colleagues and a standup. */
+.nc-page { height: 100%; overflow: auto; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.nc-head { display: flex; align-items: flex-start; gap: var(--sp-3); justify-content: space-between; }
+.nc-head h2 { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-1); font-size: var(--fs-head); }
+.nc-head p { margin: 0; max-width: 70ch; }
+.nc-ctl { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+.nc-ctl input[type="range"] { accent-color: var(--accent); min-width: 160px; }
+.nc-budget { display: inline-flex; gap: var(--sp-15); align-items: baseline; }
+.nc-live { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); }
+.nc-note { margin: 0; font-size: var(--fs-meta); }
+.nc-err { color: var(--danger); margin: 0; font-size: var(--fs-meta); }
+.nc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 320px); gap: var(--sp-4); align-items: start; }
+@media (max-width: 760px) { .nc-grid { grid-template-columns: minmax(0, 1fr); } }
+.nc-crew { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--sp-2); }
+.nc-member { padding: var(--sp-25); border-radius: var(--r-md); background: var(--wash); display: flex; flex-direction: column; gap: var(--sp-1); }
+.nc-member.off { opacity: 0.6; }
+.nc-mhead { display: flex; align-items: baseline; gap: var(--sp-15); }
+.nc-tools, .nc-spend { font-size: var(--fs-meta); }
+.nc-meter { height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
+.nc-meter-fill { display: block; height: 100%; background: var(--agent); }
+.nc-add { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.nc-add .inp { flex: 1; min-width: 200px; }
+.nc-guess { font-size: var(--fs-meta); }
+.nc-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-25); align-items: start; }
+.nc-col { min-width: 0; }
+.nc-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.nc-colh { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-15); font-size: var(--fs-meta); text-transform: uppercase; }
+.nc-none { font-size: var(--fs-meta); margin: 0; }
+.nc-card { padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 var(--bw) var(--hair); display: flex; flex-direction: column; gap: var(--sp-1); }
+.nc-card.need { box-shadow: inset 0 0 0 var(--bw) var(--warn); }
+.nc-ctitle { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; overflow-wrap: anywhere; }
+.nc-cwhy { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
+.nc-cact { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
+.nc-more, .nc-link { border: 0; padding: 0; background: transparent; font: inherit; font-size: var(--fs-meta); cursor: pointer; text-align: left; text-decoration: underline; }
+.nc-link { color: var(--accent); }
+.nc-result { white-space: pre-wrap; font-size: var(--fs-meta); padding: var(--sp-15); border-radius: var(--r-sm); background: var(--wash); max-height: 240px; overflow: auto; }
+.nc-paper { padding: var(--sp-3); border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.nc-paper h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
+.nc-paper h4 { margin: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-meta); text-transform: uppercase; }
+.nc-paper p { margin: 0 0 var(--sp-15); }
+.nc-needs, .nc-lines { margin: 0; padding-left: var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); }

@@ -235,7 +235,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
         if (hasArea(at0)) {
           const pane = s.el.closest<HTMLElement>(".pane");
           const side = s.el.closest<HTMLElement>(".sidebar");
-          const stack: Stack = side ? (side.classList.contains("sheet") ? "sheet" : "sidebar") : pane?.classList.contains("lifting") ? "lifted" : "pane";
+          const stack: Stack = side ? (side.classList.contains("sheet") ? "sheet" : "sidebar") : pane?.classList.contains("lifting") ? "lifted" : pane?.hasAttribute("data-slide-over") ? "over" : "pane";
           let at = at0;
           let lift: Lift | null = null;
           if (pane && (pane.style.transform || stack === "lifted")) {
@@ -250,7 +250,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           if (side) covered = (stack === "sidebar" && drag !== null && drag !== id) || (isOccluded && menuOver(side, at, layer));
           // A pane's frame is cut to the stage, which scrolls stacked panes on a narrow window; its corners are read
           // on the part that shows, so a cut edge on the sheet's rounded corner takes the sheet's radius.
-          if (stack === "pane" && !lift) {
+          if ((stack === "pane" || stack === "over") && !lift) {
             if (main === undefined) main = stageBox(layer);
             const c = clipTo(at, main);
             const shown = c?.box ?? at;

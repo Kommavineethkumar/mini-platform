@@ -107,3 +107,8 @@
 .sf-spot-list { max-height: 50vh; overflow: auto; }
 .sf-spot-head { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-15) var(--sp-2) var(--sp-05); }
 .sf-spot-keys { display: flex; gap: var(--sp-2); align-items: center; }
+/* Moldable by talking: still befores and afters of lists, bar charts and trees. */
+.sf-still-fig { margin: 0; min-width: 0; }
+.sf-still-fig figcaption { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding-bottom: var(--sp-05); }
+.sf-still-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sf-still-indent { padding-left: calc(var(--level, 0) * 14px); } /* style-ok: the tree view's own indent step */

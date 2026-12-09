@@ -19,7 +19,10 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 /** The same data as a table view: graph edges, treemap paths and sizes, bar labels and values. */
 export function toTable(spec: Chart): Extract<ViewSpec, { kind: "table" }> {
   if (spec.kind === "bars") {
-    return { kind: "table", columns: ["Label", "Value"], rows: spec.items.map((i) => ({ cells: [i.label, `${i.n}${spec.unit ? ` ${spec.unit}` : ""}`], value: i.value })) };
+    return {
+      kind: "table", columns: ["Label", "Value"],
+      rows: spec.items.map((i) => ({ cells: [i.label, `${i.n}${spec.unit ? ` ${spec.unit}` : ""}`], value: i.value, ...(i.tone ? { tone: i.tone, note: i.note } : {}) })),
+    };
   }
   if (spec.kind === "treemap") {
     return { kind: "table", columns: ["Path", "Size"], rows: spec.items.map((i) => ({ cells: [i.path ?? i.label, String(i.size)], value: i.value })) };
@@ -34,11 +37,15 @@ export function toTable(spec: Chart): Extract<ViewSpec, { kind: "table" }> {
   return { kind: "table", columns: ["From", "To", "Kind"], rows: [...edges, ...alone] };
 }
 
+/** A bar marked by a change made by talking is drawn in its tone and always carries its word after the value. */
 function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspect }) {
-  const [rowH, labelW, valueW, W] = [24, 120, 90, 420];
+  const noteW = Math.max(0, ...items.map((i) => (i.note ? i.note.length * 7 + 14 : 0)));
+  const [rowH, labelW, valueW] = [24, 120, 90 + noteW];
+  const W = 330 + valueW;
   const max = Math.max(1, ...items.map((i) => i.n));
   const top = items.reduce((a, b) => (b.n > a.n ? b : a), items[0]);
-  const summary = `Bar chart, ${items.length} bars${top ? `, largest ${top.label} at ${top.n}${unit ? ` ${unit}` : ""}` : ""}.`;
+  const marked = items.filter((i) => i.note).length;
+  const summary = `Bar chart, ${items.length} bars${top ? `, largest ${top.label} at ${top.n}${unit ? ` ${unit}` : ""}` : ""}${marked ? `, ${marked} marked` : ""}.`;
   return (
     <svg class="mo-chart" role="img" aria-label={summary} viewBox={`0 0 ${W} ${Math.max(rowH, items.length * rowH)}`}>
       {items.map((it, i) => {
@@ -46,8 +53,11 @@ function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspe
         return (
           <g transform={`translate(0 ${i * rowH})`} onClick={() => onInspect(it.value, it.label)}>
             <text class="mo-svg-text" x={labelW - 8} y={16} text-anchor="end">{clip(it.label, 18)}</text>
-            <rect class="mo-bar" x={labelW} y={5} width={w} height={14} rx={2} />
-            <text class="mo-svg-text mo-num" x={labelW + w + 6} y={16}>{it.n}{unit ? ` ${unit}` : ""}</text>
+            <rect class={`mo-bar${it.tone ? ` mo-bar-${it.tone}` : ""}`} x={labelW} y={5} width={w} height={14} rx={2} />
+            <text class="mo-svg-text mo-num" x={labelW + w + 6} y={16}>
+              {it.n}{unit ? ` ${unit}` : ""}
+              {it.note && <tspan class={`mo-bar-note mo-bar-note-${it.tone ?? "warn"}`} dx={8}>{it.note}</tspan>}
+            </text>
           </g>
         );
       })}

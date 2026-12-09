@@ -7,7 +7,8 @@
 // action, and a private pane stays empty.
 import { announce } from "./announce";
 import { forkPlan, forkSummary, type ForkInfo } from "./forkMoment";
-import { tapeRecord } from "./deskTapeStore";
+import { restorable, type TapeMoment } from "./deskTape";
+import { rewindOpen, rewindPick, tapePreview, tapeRecord } from "./deskTapeStore";
 import { labFork, labTape } from "./labs";
 import { CORE, columns, dockOf, type Mode, type ShellLayout } from "./layout";
 import { surfaceAppFor } from "./layoutModeModel";
@@ -124,4 +125,33 @@ export function keepFork(id: string): boolean {
   const r = roomsState.peek().rooms.find((x) => x.id === id);
   if (ok && r) announce(`Kept ${r.name}`);
   return ok;
+}
+
+// ------------------------------------------------------------------ what the command bar offers (frame/forkCommands.ts)
+// Read with `.value` so a list built while rendering follows them.
+
+/**
+ * The moment Tape's scrubber is on, when it can be forked (both labs on, an earlier moment, not all private): Rewind the
+ * desk's scrubber while it is open, else the Tape frame the panes show as a diagram (hovered or pressed in the sidebar).
+ */
+export function scrubbedMoment(): TapeMoment | null {
+  if (!labFork.value || !labTape.value) return null;
+  const id = rewindOpen.value ? rewindPick.value : tapePreview.value;
+  const m = id ? tapeRecord().moments.find((x) => x.id === id) : undefined;
+  return m && restorable(m) ? m : null;
+}
+
+/** The fork room on screen that is not kept yet (where Keep, Back and Close apply), or null. */
+export function liveForkRoom(): Room | null {
+  if (!labFork.value) return null;
+  const r = currentRoom.value;
+  return r?.fork && !r.fork.kept ? r : null;
+}
+
+/** Where Back goes from a fork: the room it was forked from, by its name now, "the desk" it left in no room, or null when that desk is gone. */
+export function forkBackTo(f: ForkInfo): string | null {
+  void roomsState.value;
+  const p = forkParent(f);
+  if (p) return p.name;
+  return f.back ? "the desk" : null;
 }
