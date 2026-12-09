@@ -102,3 +102,6 @@ export const labSurface = signal(false);
 
 /** Fork the moment, desk scope (labs.fork): "Fork from here" in Rewind the desk opens a new Room laid out as the desk was. Needs labs.tape. */
 export const labFork = signal(false);
+
+/** Change it by pointing, in place (labs.pointlive): an app's plain choice changes right in the pointing panel, with Undo. */
+export const labPointLive = signal(false);

@@ -24,6 +24,7 @@ import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
+import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { Lanes } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
@@ -361,7 +362,8 @@ const KIN_INDENT_MAX = 4;
  * from it, each with how it is related ("opened it", "opened Durable queues", "opened from it"). When the thread is longer
  * than one step the row itself is shown in its place, and each step is indented a little. Arrow keys move between them,
  * Enter opens one that is still open, Escape (or Done) puts everything back. An open Browser relative also has "Open
- * beside" (kinBeside.ts): the person's press puts it and the row in two panes, with Undo.
+ * beside" (kinBeside.ts): the person's press puts it and the row in two panes, with Undo. When two or more Browser tabs on
+ * the thread can go together, "Stack N tabs" (kinStack.ts) puts them in one new stack on the person's press, with Undo.
  */
 function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -386,6 +388,8 @@ function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[];
     return () => el.removeEventListener("keydown", onKey);
   }, [k]);
   const close = () => { hideKin(); focusRowOf(k); };
+  // "Make a stack" (spec 3.8): the thread's Browser tabs in one new stack, on the person's press, with Undo.
+  const stack = stackPlanFor(entry, list);
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
   const back = list.filter((r) => r.dir === "from");
   const on = list.filter((r) => r.dir === "to");
@@ -422,6 +426,12 @@ function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[];
       <div class="rm-kin-head">
         <Icon name="branch" size={12} />
         <span class="t">{opener ? `Opened from ${kinName(opener)}` : `${list.length} related`}</span>
+        {stack && (
+          <button type="button" class="rm-ghost rm-kin-stack" title={`Put ${stack.tabs.length} Browser tabs from this thread in one stack`}
+            aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread`} onClick={() => { void makeKinStack(entry, list); }}>
+            <Icon name="layers" size={12} />{stackLabel(stack)}
+          </button>
+        )}
         <button type="button" class="rm-ghost" onClick={close} aria-label="Done, show all tabs">Done</button>
       </div>
       <ul class="rm-kin-list" aria-label={`${list.length} related`} data-long={long ? "" : undefined}>
