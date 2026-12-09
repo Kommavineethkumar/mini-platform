@@ -884,7 +884,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 @keyframes mini-bot-pulse { 50% { opacity: .55; } }
 @keyframes mini-bot-breathe { 50% { transform: scale(1.035); } }
 :root[data-motion="reduced"] .mini-bot *, :root[data-motion="reduced"] .mini-bot *::after { animation: none; }
-:root[data-frame="hidden"] .mini-bot *, :root[data-frame="hidden"] .mini-bot *::after { animation: none; }
+:root[data-frame-hidden] .mini-bot *, :root[data-frame-hidden] .mini-bot *::after, :root[data-frame="hidden"] .mini-bot *, :root[data-frame="hidden"] .mini-bot *::after { animation: none; } /* data-frame="hidden" is what apps built before data-frame-hidden still write */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .mini-bot *, :root:not([data-motion="full"]) .mini-bot *::after { animation: none; }
 }
