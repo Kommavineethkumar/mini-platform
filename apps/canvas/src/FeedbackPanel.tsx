@@ -130,7 +130,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       // Use exactly the revision rendered with the button, not a merge against a newer copy.
       await room.update(v.id, { ...v.value, ...resolution(done ? me : null, Date.now()) }, { ifSeq: seq });
     } catch (e) {
-      if (liveRoom.current !== room) return;
+      if (liveRoom.current !== room || liveFocus.current !== focus) return;
       setProblem(e instanceof CollabConflictError ? "This thread changed. Review its current state before resolving or reopening it."
         : isCollabPermissionError(e) ? "Your access to this canvas is view only, so the thread was not updated." : explain(e));
     }

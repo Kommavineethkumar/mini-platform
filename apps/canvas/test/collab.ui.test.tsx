@@ -2487,6 +2487,37 @@ describe("Comments on frames", () => {
     } finally { room.refuseAfter(Infinity); }
   });
 
+  it("keeps a delayed Resolve refusal off a different frame", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const id = noteId("t");
+    await notes.update(id, newThread("asha1:1", ASHA, "Review the original frame", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await vi.waitFor(() => expect(pins()).toHaveLength(1));
+    await click(need(pins()[0], "feedback pin"));
+    await vi.waitFor(() => expect(button("Resolve")?.disabled).toBe(false));
+    const room = net.room(FEEDBACK_ROOM);
+    room.pause(); room.refuseAfter(0);
+    try {
+      await click(button("Resolve"));
+      expect(room.waiting).toBe(1);
+      await pickFrame(2);
+      await vi.waitFor(() => expect(field("Comment on Frame 2")).not.toBeNull());
+    } finally { room.resume(); }
+    await tick(60);
+    expect(host.textContent).not.toContain("The portal refused these ops.");
+    expect(notes.get(id)?.value).toMatchObject({ resolved: null });
+    await pickFrame(1);
+    await vi.waitFor(() => expect(button("Resolve")?.disabled).toBe(false));
+    try {
+      await click(button("Resolve"));
+      await vi.waitFor(() => expect(host.textContent).toContain("The portal refused these ops."));
+      expect(notes.get(id)?.value).toMatchObject({ resolved: null });
+    } finally { room.refuseAfter(Infinity); }
+  });
+
   it("does not clear a different frame's draft when the first frame's send is acknowledged late", async () => {
     const asha = await teammate();
     await twoFrames(asha);
