@@ -108,8 +108,12 @@ shell test suite.
   (`Lab.alsoNeeds`, `labWaitsOn`). It records nothing of its own.
 - Rewind the desk gets "Fork from here" under the scrubber (off for "The desk now" and for a moment whose panes were all
   private). It opens a new Room named "Fork of <room> at <time>" (the room the moment stood in, else "the desk"), laid out
-  at the moment's split, with fresh views: a page reopens at its address (the Browser's `url` param), a core page as it
-  was, anything else as it is now (its current saved version). A private pane, or one from while Mini was locked or
+  at the moment's split, with fresh views: a page reopens at its address in a view of its own (the Browser's `url` param
+  with `fresh: true`; the tab's own routing params, like `tabId`, are dropped), a core page as it was, anything else as it
+  is now (its current saved version). With `fresh` the Browser opens a new tab in that view even when a tab elsewhere already
+  has the address, so the fork never takes that tab from the desk you left or sends you to it; a later document of the view
+  finds its own tab again by owner and address (apps/browser/src/viewHandoff.ts `applyFresh`). Without `fresh` the Browser
+  is unchanged. A private pane, or one from while Mini was locked or
   Presenting, stays empty, and so does an app that is not installed. Params that could start something (replay, resume,
   autorun and the like) are dropped, so no agent step is run again and nothing is replayed. Replay is untouched.
 - The desk you are on is left as it is: its room is saved as it is, its views are parked (not closed), one undo step goes
@@ -117,14 +121,22 @@ shell test suite.
 - Rooms shows the branch while you are in a fork you have not kept: the desk you left and the fork side by side as two
   small screens, how each pane came back, the note of each pane that could not be put back, and Keep fork, Back and Close
   fork (Close goes back first, then deletes the fork with the usual ten-second Undo). A kept fork is an ordinary room whose
-  row still says where it came from. Each pane that opened as it is now wears "As it is now" in its header; an empty column
-  says why it is empty.
+  row still says where it came from. Each pane that opened as it is now wears "As it is now" in its header; where the
+  classic header is not drawn (a pack frame's own pane head, or a pane alone on the stage) it is a thin band under the head
+  with the reason written out. An empty column says why it is empty, under any frame.
+- The command bar lists, only when they apply: "Fork from here" while Tape's scrubber is on an earlier moment that can be
+  forked (Rewind the desk's scrubber while it is open, else the Tape frame the panes show; Tape on too), and "Keep fork",
+  "Back to <room>" (or "Back to the desk"; left out once that desk is gone) and "Close fork" while you are in a fork you
+  have not kept. They run the same code as the buttons. Rewind's dialog sits above the command bar, so while it is open the
+  row is reached by a shortcut or the menu; `rewindPick` in state/deskTapeStore.ts says where its scrubber stands.
 - Missing: the run and everything scopes (an agent-log prefix: CRITIQUE's "moment" needs an append-only agent log, which
   Mini does not keep), scroll and selection inside a pane, the address's query (the tape never keeps it), archived copies of
-  pages, palette commands for Keep and Close, and the notes on a pack frame's own pane heads.
-- Code: ui/shell/src/state/forkMoment.ts, forkMomentStore.ts, frame/ForkBranch.tsx, frame/forkBranch.css; `openNewRoom` in
-  state/roomsStore.ts, `Room.fork` in state/rooms.ts; "Fork from here" in frame/DeskTape.tsx. Tests forkMoment.test.ts,
-  forkMomentStore.test.ts, frame/forkBranch.ui.test.ts.
+  pages, a "Fork from here" button on the Tape sidebar's own frames, and the command bar drawn above Rewind the desk.
+- Code: ui/shell/src/state/forkMoment.ts, forkMomentStore.ts, frame/ForkBranch.tsx, frame/forkBranch.css,
+  frame/forkCommands.ts; `openNewRoom` in state/roomsStore.ts, `Room.fork` in state/rooms.ts; "Fork from here" in
+  frame/DeskTape.tsx; the band in frame/Panes.tsx `Pane`; `fresh` in apps/browser/src/viewHandoff.ts. Tests
+  forkMoment.test.ts, forkMomentStore.test.ts, frame/forkBranch.ui.test.ts, frame/forkMore.ui.test.ts,
+  apps/browser/src/viewHandoff.test.ts.
 
 ## Shortcuts page and the Hyper key (`settings.html#hyper`, SET-04)
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
@@ -1162,34 +1174,59 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   sentenceApp.test.ts, sentenceApp.ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
 
 ## One surface (`apps.html#one-surface`; CRITIQUE row 3/5/2: Notion databases, Tana supertags, Obsidian Bases)
-- Switch: Settings › Labs › One surface (`labs.surface`), off by default. Core, because it spans apps. With it off, Notes and
-  Canvas behave exactly as before: the strip never shows and nothing is linked.
-- Built: Notes ↔ Canvas. Above an open note, "Put on a canvas" places the same note on the canvas open beside it (or opens
-  Canvas beside first) as a sticky, a live reference, not a copy. Edit it in either place and the other follows. The note
-  shows "Also on: Launch canvas" with "Open on Launch canvas"; a selected linked sticky shows "Also on: Notes" with "Open in
-  Notes". "Make a separate copy" in either place breaks the link and keeps both texts as they are.
-- Deleting never deletes elsewhere, and says so first: Notes' delete dialog says "It stays on Launch canvas, which no longer
-  follows this note." and the toast "Note moved to Trash. Still on Launch canvas."; deleting a linked sticky says "Removed from
-  this board only. It is still in Notes, which no longer follows this sticky."
-- How: the shell keeps which items are one object (keyed by a stable `obj_` id, with a revision per object and per place) in
-  this device's storage; each app keeps its own item as always and follows the object's text with a three-way merge, so a
-  change made in one place is never overwritten by an older one from the other, and the note or sticky being typed in is
-  left alone until it is saved. Text longer than a sticky holds (4000 characters) is refused, never cut. No new network calls,
-  no manifest change, nothing from the Rust host, and nothing an agent can call (the shell → app commands are shell-only).
-- Rules held in code: only notes and boards on this device take part (a team note or team board would carry the other app's
-  words to the team); not a view-only note or board, Trash, a conflict, a copy of a board or a full canvas, each refused in
-  words. Only the app that has an item in an object can change, open from or leave it, and the shell takes the app from the
-  sending frame, never from the message. Turning the lab off forgets every link.
+- Switch: Settings › Labs › One surface (`labs.surface`), off by default. Core, because it spans apps. With it off, Notes, Canvas
+  and the Team board behave exactly as before: no strip, no "Also on", no column question, and nothing is linked.
+- Built: Notes ↔ Canvas ↔ Team board, one object shown up to three ways. Above an open note, "Put on a canvas" places the same
+  note on the canvas open beside it (or opens Canvas beside first) as a sticky, and "Put on a board" places it as a card on the
+  Team board's personal board (or opens the Team board beside first), in the column the person picks there ("Put this note on
+  your board?", To Do / Doing / Done, "Put on board" or "Not now"). Each is a live reference, not a copy. Edit it in any place
+  and the others follow. The note shows "Also on: Launch canvas, Personal board" with "Open on Launch canvas" and "Open on
+  Personal board", and offers whichever "Put on …" it is not on yet; a selected linked sticky shows "Also on: Notes, Personal
+  board" with "Open in Notes" and "Open on Personal board"; a linked card shows "Also on: Notes, Launch canvas" on its face, and
+  its sheet shows the same line with "Open in Notes" and "Open on Launch canvas". "Make a separate copy" in any place takes
+  that place out and keeps every text as it is; the other two stay linked to each other.
+- Deleting never deletes elsewhere, and says so first: Notes' delete dialog says "It stays on Launch canvas and Personal board,
+  which no longer follow this note."; the card's delete dialog says "It is removed from this board only. Notes and Launch canvas
+  keep it, and no longer follow this card." and the toast "Task deleted. Still in Notes and Launch canvas."; deleting a linked
+  sticky says "Removed from this board only. It is still in Notes and Personal board, which no longer follow this sticky." A
+  card deleted elsewhere (an agent's `teamboard.tasks.delete`, say) leaves the object the next time the board reads itself.
+- How: the shell keeps which items are one object (keyed by a stable `obj_` id, with a revision per object and per place, at
+  most one item per app) in this device's storage; each app keeps its own item as always and follows the object's text with a
+  three-way merge, so a change made in one place is never overwritten by an older one from another, and the note, sticky or
+  card being edited is left alone until it is saved (a card: until its sheet closes). One "Put on …" at a time: a second waits
+  until the first is taken ("It is still on its way to Canvas."). Because the Team board asks the person first, the shell waits
+  up to two minutes for a take (the board closes its question at 100 seconds) and the new card joins at the revision it was
+  offered, so a note typed in meanwhile reaches the card next and is never undone. A card's title is the note's first line
+  with words (200 characters at most; the rest of a longer line starts the notes, no word lost) and its notes are the lines
+  below, as written; a card that shows the object's text reads as exactly that text, so the board's own tidying (a trimmed
+  title, a blank first line left out) is never sent back as an edit. Text longer than a sticky holds (4000 characters) is
+  refused, never cut. No new network calls, no manifest change, nothing from the Rust host, and nothing an agent can call (the
+  shell → app commands `surface.state` and `surface.take` stay shell-only).
+- Rules held in code: only notes and boards on this device take part. The Team board takes part only with its personal board
+  (a local workspace's, kept in `storage.kv` on this device); in an organisation's workspace the board is a team's, so it
+  answers the take with "This is your team's board, and a linked card stays on this device. Only your personal board, in a
+  local workspace, can hold one." and Notes' button says team boards are not offered. Team notes and team canvas boards stay
+  refused as before; not a view-only note or board, Trash, a conflict, a copy of a board or a full canvas, each refused in
+  words. A linked card's title and notes are recorded as written by `external:One surface`, never as the owner's own words, so
+  a bot assigned that card waits for its owner to start it (no new agent power). Only the app that has an item in an object can
+  change, open from or leave it, and the shell takes the app from the sending frame, never from the message. Turning the lab
+  off forgets every link.
 - Bridge: app → shell `surface.hello / put / edit / seen / unlink / open`, shell → app commands `surface.state` and
   `surface.take` (CONTRACT § 5 "One surface").
-- Missing: the Team board as the third view ("Put on a board", a card whose column follows a status), dragging a note across
-  panes to place it, putting a sticky into Notes from the Canvas side, team workspaces and boards, keeping the link through
-  an Undo of a delete on the canvas (Undo brings the sticky back unlinked), links that survive turning the lab off, an agent
-  edit to a linked note reaching the canvas before Notes is next open, and a look in a running Mini.
+- Missing: a card whose column follows a status (skipped: it needs a status rule on notes and stickies that does not exist),
+  organisation boards and team workspaces (refused on purpose: nothing reaches a team), the Table and Timeline views showing
+  "Also on" (only the Board view's cards and the sheet do), picking among several boards (Team board keeps one board on this
+  device, the local workspace's personal board, so the person picks it by the Team board they open and picks the column),
+  putting a sticky or a card into Notes from their side, dragging a note across panes to place it, keeping the link through an
+  Undo of a delete on the canvas, links that survive turning the lab off, an agent edit reaching the other places before the
+  app it edited is next open (an agent's edit to a linked card does reach the note and sticky once the board reads it, as an
+  agent's edit to a linked note already reached the canvas), and a look in a running Mini.
 - Code: sdk/types/oneSurface.ts; sdk/js/src/oneSurface.ts (`mini.surface`); ui/shell/src/state/oneSurface.ts (pure),
   state/oneSurfaceStore.ts (wired in frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts and App.tsx;
-  apps/canvas/src/surface.ts and App.tsx. Tests: sdk/js/test/oneSurface.test.ts, state/oneSurface.test.ts,
-  state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x).
+  apps/canvas/src/surface.ts and App.tsx; apps/teamboard/src/surface.ts (pure), BoardSurface.tsx (`useBoardSurface`, the column
+  question and the sheet's strip), Board.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts,
+  state/oneSurface.test.ts, state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
+  apps/teamboard/test/surface.test.ts and surface.ui.test.tsx.
 
 ## Moldable by talking (apps hub, Labs `moldtalk`, Moldable's own `labsMoldTalk`, off by default)
 
@@ -1200,30 +1237,52 @@ change to that spec, previewed on the same value the Tools surface already previ
 - Switch: Settings › Labs › Moldable by talking, which is Moldable's own manifest setting `labsMoldTalk` (`{kind:"app"}`, new
   `MOLDABLE_APP` constant in ui/shell/src/state/labs.ts), off by default. main.tsx follows it live (`mini.on("settings")`).
 - Where: Moldable › Tools, under a view's preview: "Say what to change", with up to three suggestions built from the view's own
-  columns. A request such as "Put the due date first and make overdue rows red" becomes one proposed change per part (here a
-  Layout change and a Style change). Each shows a one-line summary and a small, still Before and After table of the part it
-  touches (a mark shows the rows it marks, a filter the rows it would hide). Accept and Reject are per change; nothing is saved
-  until a change is accepted. Pieces it could not use are listed with the reason ("no column in this view is called that",
-  "the view already looks like that", "none of the changes I know fits it") and the list of what it does understand.
+  columns, items or nodes (each one checked to be understood). A request such as "Put the due date first and make overdue rows
+  red" becomes one proposed change per part (here a Layout change and a Style change). Each shows a one-line summary and a
+  small, still Before and After of the part it touches, drawn in the view's own shape: a table, a list, a bar chart, or a
+  tree's lines (a mark shows what it marks, a filter what it would hide, a group its headers). Accept and Reject are per change;
+  nothing is saved until a change is accepted. Pieces it could not use are listed with the reason ("no column in this view is
+  called that", "the view already looks like that", "a tree keeps its own order", "only a table groups its rows under
+  headers", "none of the changes I know fits it") and what that kind of view does understand.
 - Accepted changes are data on that one tool (`Tool.changes`, saved with the tool in storage.kv), applied in order to what its
   `build` returns (core/session.ts `registerView`). "Changes made by talking" lists them with an Undo each; it stays visible with
-  the lab off, so an undo is always in reach. Changes survive Duplicate and redefining the view from Play.
-- What a change can be (core/molds.ts): move a column first or last, hide or rename a column, sort or group by a column, hide rows
-  or show only rows (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y"),
-  mark rows red, orange or green with a word beside the colour (colour is never the only sign; new `tone`/`note` on table rows,
-  drawn by BasicViews' `RowNote`), and show only the first N rows. Table views only; any other view says so.
+  the lab off, so an undo is always in reach. Changes survive Duplicate and redefining the view from Play. A change a kind of
+  view cannot take (a column move on a list, say, if the tool returns a list for some value) is skipped for that view.
+- What a change can be (core/molds.ts):
+  - Tables: move a column first or last, hide or rename a column, sort rows, group rows by a column, hide rows or show only rows
+    (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y", "where X is over
+    N"), mark rows red, orange or green with a word beside the colour (colour is never the only sign; `tone`/`note` on rows,
+    drawn by BasicViews' `RowNote`), and show only the first N rows.
+  - Group by is real now: rows sit under a header per value (`<tbody>` per group, `th scope="rowgroup"`: "owner: Maya, 2 rows"),
+    groups A to Z with an empty value last. The spec carries `groupBy`, each row its `group` and the table `groups` (each group's
+    size in the whole view, so a header counts right in a preview or before "Show more"). A grouped table stays grouped: a later
+    sort sorts within each group (also the header-click sort), a limit counts in group order, a rename of the column follows,
+    hiding the column keeps the groups. "Group by" used to be a sort; a stored sort from before stays a sort.
+  - Lists (read as `item` and `detail`): sort (A to Z, by the detail), hide or show only items (a value, "named …",
+    "containing …", over or under a number on the detail), mark items with a tone and a word, show only the first N.
+  - Bar charts (read as `label` and `value`; the unit's words name the value too): sort (highest first, A to Z), hide or show only
+    bars, colour bars by a rule ("colour bars over 100 red", "make the late bar orange") with the word drawn after the value in
+    the chart (`mo-bar-note`), in its summary ("2 marked") and in its Table twin, show only the top N.
+  - Trees (read as `name` and `detail`): open to a depth ("open two levels", "expand to depth 3", "expand everything" up to 8,
+    "collapse all"; spec `open`, which TreeView opens until a screenful is shown), hide nodes by a rule with everything under them
+    ("hide nodes named test", "containing …"), mark nodes with a tone and a word. Changes to a tree are lazy (children are read
+    only when the tree opens them), and understanding or previewing reads at most 500 nodes, 6 levels deep, and says so when it
+    stops there. A tree takes no sort, no first N and no "show only" (it would hide the nodes above), and says why.
 - Safety: the rules are local and fixed: no model, no network, no new capability, and no agent involvement. A change is never
-  code: stored changes are checked against the known shapes (`cleanChanges`) and anything else is dropped, so nothing in a stored
-  change can run or reach another app's code or data. The Agent's tools and actions are unchanged.
+  code: stored changes are checked against the known shapes (`cleanChanges`, now also `group` and `expand` with depth 0 to 8) and
+  anything else is dropped, so nothing in a stored change can run or reach another app's code or data. The Agent's tools and
+  actions are unchanged.
 - Model path, not built: Moldable has no agent or model path today. Builder's (`agent.ask.v1`, read mode, dry run) would need
   `actions.invoke` added to Moldable's manifest, a new permission for every install, so it was left for a decision. The proposal
   format (`Change` with a `Mold`) is what a model would have to return, checked by the same `cleanChanges`.
-- Missing: true grouping with group headers (group is a sort that keeps equal rows together, and says so); bars-in-cells and other
-  cell styles from the hub's sketch; list, bars and tree views; the ⌘/Ctrl+Shift+K shortcut; the chat docked in the Inspector pane.
-  Not looked at in a running Mini.
-- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks), ui/MoldTalk.tsx (`MoldTalk`, `TalkedChanges`), ToolPreview,
-  ToolEditor, Tools, BasicViews (`RowNote`), core/views.ts (row `tone`/`note`), core/session.ts, services.ts (`Labs`), main.tsx,
-  manifest.json (`labsMoldTalk`); ui/shell/src/state/labs.ts, pages/settings/search.ts. Tests: apps/moldable/test/molds.test.ts,
+- Missing: bars-in-cells and other cell styles from the hub's sketch; graph and treemap views (they say so); hiding a list's
+  detail; a group's own sort order ("groups by size"); the ⌘/Ctrl+Shift+K shortcut; the chat docked in the Inspector pane. Not
+  looked at in a running Mini.
+- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks), ui/MoldTalk.tsx (`MoldTalk`, `StillView`,
+  `TalkedChanges`), ToolPreview, ToolEditor, Tools, BasicViews (`RowNote`, `GroupHead`, TableView groups, ListView and TreeView
+  marks, TreeView `open`), ChartViews (bar tones and words, `toTable`), core/views.ts (`Tone`, row `tone`/`note`/`group`, table
+  `groupBy`/`groups`, tree `open`), core/session.ts, services.ts (`Labs`), main.tsx, manifest.json (`labsMoldTalk`), styles.css,
+  surfaces.css; ui/shell/src/state/labs.ts, pages/settings/search.ts. Tests: apps/moldable/test/molds.test.ts,
   test/ui-moldtalk.test.tsx, ui/shell/src/state/labs.ui.test.ts.
 
 ## The web, rewritten for you (`frontier.html#rewritten-web`; CRITIQUE row 3/4/3: Arc Boosts, Safari Reader, Perplexity Pages)
@@ -1266,3 +1325,170 @@ change to that spec, previewed on the same value the Tools surface already previ
   ui/Reader.tsx (`onRewrite`); setting in core/types.ts, state.ts and manifest.json; Labs entry in ui/shell/src/state/labs.ts.
   Tests: core/rewrite.test.ts, rewrite.test.ts, ui/Rewrite.test.tsx, ui/Main.rewrite.test.ts, settings.rewrite.test.ts,
   ui/shell/src/state/labs.ui.test.ts.
+
+## Rooms on a tablet (`mobile.html#tablet-rooms`; CRITIQUE row 1/3/3: iPadOS Stage Manager, Split View and Slide Over)
+- Switch: core `labs.tabletrooms` (Settings › Labs › Rooms on a tablet), off by default. Shell only: no Rust, no native code,
+  no new app, storage key or permission. With it off `tabletMode` is false at every width and pointer, so the panes, their
+  breakpoints, `maxPanes`, the band and the Rooms sidebar are exactly as before (tested at 640, 800 and 1366 px, mouse and touch).
+- The mode (`state/tabletRooms.ts` `tabletModeFor`, `tabletMode` in store.ts): the lab is on and the window is 640 to 1024 px
+  wide, or the main pointer is a finger (`(pointer: coarse)`, followed as a convertible switches) at 640 px or wider. A wide
+  window with a mouse is never in it, so nothing changes at desktop widths. While it is on, `html[data-tablet-rooms]` lifts
+  the kit's hit-target tokens (`--hit`, `--hit-sm`, `--icon-hit`, `--row`, `--menu-row`, `--seg-h`) to 44 px, and every
+  control the mode adds is at least 44 px.
+- Two panes and a slide-over (`frame/Panes.tsx`): in the mode a split may hold three columns (`maxPanes` is 3), two stand side
+  by side and never stack (Panes writes `data-tablet` instead of `data-cols`, so the reflow rules leave them alone; 2 x 280 px
+  and the rail fit from 640 px), and the third waits on the trailing edge as a slide-over. Shut, its pane is not drawn and a
+  tab on the edge names it ("Slide over Terminal"); out, it lies over the right pane (its frame rides on a new frame-layer
+  stack, `over`, z 5) with a bar of Pin in left, Pin in right and Close. Pin in swaps it into that side of the split in one
+  undo step and the pane it replaces waits in the slide-over, so two always stand side by side. Escape, Close, or focusing a
+  side-by-side pane puts it back; the tab gets the focus back. A three-pane room from the desktop folds this way and says so
+  when entered ("Entered Ferry, 2 panes side by side and Terminal in the slide-over"); its miniature's third cell says "in the
+  slide-over".
+- The Rooms sheet (`frame/TabletRooms.tsx`): a Rooms button in the top band (only in the mode) and the palette's "Show rooms as
+  cards" open a modal bottom sheet of room cards, each drawn with the Rooms miniature, named for assistive tech by the room,
+  its panes and "you are here". The room you are in takes the focus; arrows (rows aware), Home and End move between cards, Tab
+  goes round inside, Escape, Done, the scrim or a drag down on the grabber close it and give the focus back. A card enters its
+  room; "Save this screen" saves the panes as a room. It closes by itself when the window leaves the mode.
+- Swipes (`installSwipes`): on the shell's own surfaces, two fingers travelling level the same way, or one finger along the
+  bottom 24 px of the window, at least 80 px and twice as far across as down: left is the next room, right the previous one
+  (`stepRoom`, the palette's Next and Previous room). Never on a field, a dialog, a grip, the sheet or the slide-over, never
+  with a mouse, and not at all outside the mode.
+- Reduced motion: the slide, the sheet's rise and the bar's fade are off (`data-motion="reduced"` and the system setting).
+- Palette: Show rooms as cards, Show or hide the slide-over, Pin the slide-over in on the left / right (listed only in the mode).
+- Defaults taken: the slide-over is `min(max(280px, 42%), 420px)` wide; an edge swipe is the bottom edge (the iPadOS app
+  switcher's), so the left and right edges stay the page's back gesture and the slide-over's tab.
+- Not built, or not checked: an app's frame keeps its own touches, so a two-finger swipe over a page does not reach the shell
+  (only over the band, the rail, the gaps and the dock); while the slide-over is out it holds the overlay like other shell
+  overlays, so native pages show as pictures until it goes back in; no landscape/portrait rail switch (the hub's portrait
+  overlay rail); no iPadOS scenes or Android freeform mapping (needs a mobile host). Not yet looked at in a running Mini or on
+  a touch screen: the slide-over's frame placement and the sheet's look are unseen.
+- Code: ui/shell/src/state/tabletRooms.ts (pure), state/tabletRoomsStore.ts, frame/TabletRooms.tsx, frame/tabletRooms.css,
+  frame/tabletRoomsCommands.ts; changes in state/store.ts (`coarsePointer`, `tabletMode`, `maxPanes`), state/roomsStore.ts (the
+  enter announcement), frame/Panes.tsx, frame/layer/FrameLayer.tsx and geometry.ts, frame/sidebar/Miniature.tsx (the cell's
+  label), frame/TopBand.tsx, frame/FrameOverlays.tsx, frame/Frame.tsx, frame/commands.ts; Labs entry in state/labs.ts.
+  Tests: state/tabletRooms.test.ts, frame/tabletRooms.ui.test.ts, frame/layer/geometry.test.ts, state/labs.ui.test.ts.
+
+## Say it, land it (`mobile.html`, Companion; core Labs `sayland`, off by default)
+- Switch: core lab `labs.sayland` (signal `labSayLand`, Settings › Labs › Say it, land it), off by default. It gates both ends:
+  with it off the Mac publishes no Room digest, so the phone shows no Capture tab (only a note saying where to turn it on, while
+  older captures still wait), and a capture that reaches the Mac anyway is ignored.
+- Phone (apps/remote): a Capture tab beside the controls when the phone is paired. The person types, or presses Speak when the
+  browser offers on-device speech (`processLocally`, checked with `SpeechRecognition.available`); speech that might go to a
+  provider is never used, and the source tag says which ("Speech: on this phone" or "Typing (your keyboard's mic works too)").
+  What Mini understood shows as chips: Heard (only when speech was unsure and offered alternatives), Where (a Room, or "What is
+  open on the Mac"), To ("A line in Notes", or "A draft question for the Agent" when the words say ask or compare), When (today,
+  tomorrow, a weekday). An unsure chip is marked and must be settled before "Send to the Mac" wakes up; a line under the chips
+  says where it will land and why ("Will land in Garden › Notes, because you said “garden”", or "“seeds” is in its recent items").
+- Room matching is local (`sayland.ts` `scoreRooms`): words against Room names (whole name 1, part of it by share) and the titles
+  of each Room's recent items (0.1 a word, at most 0.3); a match is sure at 0.5 with a 0.25 lead. No network call is made.
+- Queue: every capture is kept on the phone (`mini.remote.<session>.sayland`, at most 20, never dropping one still to land). The
+  link tag says "offline: captures wait here"; each item reads Waiting, Sent, Waiting for <Room>, Landed, Held (with the Mac's
+  reason) or Undone, with Undo and Clear. Waiting items go when the link is live; a Sent item not acknowledged in 30 s goes again
+  and the Mac drops the repeat by id.
+- Wire: the only path is the existing relay link. The Mac publishes a small digest (`core.sayland` status item: Room names, the
+  current Room, up to 30 recent-item words a Room, results of the last 12 captures; no words while the Mac is locked, private
+  entries never). The phone sends a core `focus_app` command (`viewId: "sayland"`, `openIfClosed: false`), which the host already
+  passes to the shell as `remote.command` without opening anything. No Rust changes.
+- Mac (ui/shell `saylandStore.ts`): a capture for the Room that is open lands at once; one for another Room waits in an inbox and
+  says so in a toast with "Go to <Room>", landing when that Room is entered. Landing uses the patch-cable call `cable.in` on the
+  Room's Notes (a line appended; Notes refuses in a team workspace, a view-only note, Trash or a conflict, and the reason goes back
+  to the phone) or the Agent (the text is put in the composer as a draft and never sent; no run starts). The pane glows for 2.4 s
+  (`data-sayland`, outline, still under reduced motion), a toast offers Undo (`cable.undo`), and the result shows on the phone.
+- Defaults taken: Notes unless ask or compare is said; the date lands as "(Fri, Dec 11)" after the line; a Room matched by recent
+  words alone is unsure. Not built: widget, share sheet and lock-screen entries; the hub's Who chip (no contacts store); a Mac-side
+  list of waiting lines beyond the toast; the "Say it, see it" chip code is shell-only, so the phone has its own small chip model.
+  Not yet tried on a real phone against a running Mini.
+- Code: apps/remote/src/sayland.ts (digest, understanding, chips, queue, wire), src/ui/speech.ts, src/ui/sayLandQueue.ts,
+  src/ui/Capture.tsx, src/ui/Mobile.tsx (tab), src/model.ts and protocol.ts (digest from status items), the `.sl-*` rules in
+  src/styles.css; ui/shell/src/state/sayland.ts (inbox, results, parse), saylandStore.ts, remoteSyncModel.ts and remoteSync.ts
+  (publish, route), frame/Panes.tsx and frame/sayland.css (glow); Labs entry in state/labs.ts, labSignals.ts, settings search.
+  Tests: apps/remote/test/sayland.test.ts, capture.test.tsx, ui.test.tsx; ui/shell/src/state/sayland.test.ts,
+  saylandStore.ui.test.ts, remoteSync.test.ts, labs.ui.test.ts.
+
+## Pocket Mini: one-thumb ⌘K (`mobile.html#pocket-mini`, Labs `pocket`, Remote's own `labsPocket`, off by default)
+
+CRITIQUE row 2/2/4 ("iOS AssistiveTouch, Material speed-dial FAB, Samsung Edge Panel"). The hub says to try it first inside the
+Companion's own command bar, so it lives in Remote's phone view (apps/remote, `Mobile.tsx`), above or inside its command strip.
+
+- Switch: Settings › Labs › Pocket Mini, which is Remote's own manifest setting `labsPocket` (`{kind:"app"}`, new `REMOTE_APP`
+  constant in ui/shell/src/state/labs.ts), off by default. Remote reads it live: inside Mini from `mini.on("settings")`, on a paired
+  phone from Remote's own entry in the snapshot (`readSettings` in src/ui/state.ts).
+- Where: the phone remote (a paired phone, or Remote at phone width inside Mini). One ⌘K button sits under the thumb, floating just
+  above the command strip on the thumb's side. Pressing it fans out, on an arc the thumb already sweeps, up to three commands and
+  then "Search <app>", always the last stop. The search stop opens a bottom sheet listing every command the bar offers for that app
+  with a search field that takes the keyboard (Enter runs the first match).
+- Which commands (src/pocket.ts `pocketCommands`): only the ones the Touch Bar already offers for the app Remote follows, in this
+  order: the person's pins for that app, the app's shown top-bar actions, one-tap actions, actions that need input, then the app's
+  hidden top-bar actions. A top-bar action that runs the same action with the same input as an earlier row is left out. Every
+  press goes through the bar's own `launch`, so a form opens first where input is needed and a destructive, external or
+  "confirm" action asks once first, exactly as on the bar; the feedback keys (`tb:<id>`, `act:<id>`) are the bar's, so the
+  spinner and check are shared. No new actions, nothing new sent, nothing new for the Agent.
+- The fan follows the pane: it reads `ctl.target.app`, which already follows the desktop's active app, then its focused view (the
+  top view of a stack, the focused pane of a split), or the app the person pinned Remote to. If that app changes while the fan or
+  the sheet is open, they close (rather than change under the thumb) and a screen-reader line says so.
+- Hands and dock: two small toggles at the top of the open fan. "Left hand" mirrors the arc and moves the button to the left;
+  "Dock to bar" puts the button inside the command strip at the thumb's end, so it covers nothing. Both are kept on this device
+  only (`localStorage` `mini.remote.pocket`), like the strip-mode choice.
+- Back: while the fan or its sheet is open, one history entry stands for it, so the browser's or the system's back closes it first
+  (on Android, the system back; on iOS, the browser's own back). Closing it another way takes that entry off. No edge swipes.
+- Keyboard and screen reader: the button names the app ("Commands for Notes") and carries `aria-expanded`/`aria-controls`; the
+  fan is a named group (a `fieldset`) of buttons with roving focus, landing on the first stop; each stop has a description of what
+  pressing it does ("Runs at once", "Asks once before it runs", "Asks for details first", "Every command for Notes, 2 more").
+  Arrow keys move round the arc the way it bends (Up and Right towards search for a right thumb, mirrored for a left one), wrap
+  at the ends, Home and End jump; Escape closes and returns focus to the button. Reduced motion drops the fan's animation.
+- Defaults taken: three commands plus search (four stops, as in the hub); arc radius 168 px from 168° to 100°; a right thumb,
+  floating, until the person changes it.
+- Not built: the shell at phone widths. "The bar knows the pane" computes the pane's own commands inside `Palette.tsx` and runs
+  them through that component's own state (its input forms, the risky-action second press, verb rows), so a fan in the shell
+  would need that run path lifted out of the palette first; it was not reusable cleanly as it stands, so no core lab was added.
+  Also not built: live-run controls (Pause/Stop) on the fan (they stay on the strip), ranking by what the person actually used,
+  and a native host (Companion app) placement above the home indicator and Android three-button navigation. Not looked at on a
+  real phone or in a running Mini.
+- Code: apps/remote/src/pocket.ts (commands, fan, arc points, arrow keys, search match, prefs), src/ui/Pocket.tsx (`Pocket`,
+  `PocketSheet`, `usePocketPrefs`, `useBackCloses`), src/ui/Mobile.tsx (placement in the strip), the `.pocket*` rules in
+  src/styles.css, src/ui/state.ts (`labsPocket`), manifest.json; ui/shell/src/state/labs.ts, pages/settings/search.ts.
+  Tests: apps/remote/test/pocket.test.ts, test/pocket.ui.test.tsx, test/model.test.ts (manifest settings),
+  ui/shell/src/state/labs.ui.test.ts.
+
+## The night crew (`frontier.html#night-crew`; CRITIQUE row 2/3/3: Devin, Cursor background agents, Manus, Copilot agent)
+- Switch: Settings › Labs › The night crew. It lives entirely in the Agent, so the switch is the Agent's own setting
+  `labsNightCrew` (manifest, `core/settings.ts`), off by default; no core signal. With it on, the Agent's palette offers
+  "Open the night crew" (view `nightcrew`); with it off that view only says how to turn it on.
+- Three named colleagues with roles: Wren (researcher, reads anything the Agent may read), Tally (bookkeeper, reads sheets,
+  files and notes), Ode (scribe, reads notes and files, writes the draft on its card). A board of cards kept on this device
+  (the Agent's own store, key `nightcrew:board`): Queue, Working, Done, Needs you. Tasks go to whoever their words suggest
+  (the hub's rule) or to the one picked; a queued card can be moved to someone else. Each colleague can be put on or off duty.
+- The budget is one number for the night in tokens (the unit each run already counts and limits, `Run.tokens` and
+  `tokenBudget`), never money, split evenly between those on duty and shown as a meter per colleague. Each card's run gets its
+  colleague's remaining share as its `tokenBudget`, on a platform without `askBudget`, so the loop itself stops it at the
+  budget (`reason: "budget"`); the card then says "Stopped at a checkpoint: …'s share of … tokens ran out on this card", keeps
+  what it had, and the rest of that colleague's cards wait with "Not started: … share is used". Capped cards go again next night.
+- Nothing runs until the person presses Run the night; there is no timer that starts work (the only interval is a heartbeat
+  that marks a running night as alive). Stop the night aborts one signal shared by every colleague's run: all stop at once
+  and their cards go back to the queue. A night whose view closed is found later (no heartbeat for 90 s) and its working
+  cards go back to the queue, saying so; nothing restarts by itself. A second window sees the night running and only looks.
+- Never more than the person already allows (`core/nightcrew.ts`): each run's mode is `stricterMode(person's mode, "read")`;
+  its actions are the read-only ones (`sideEffect: "none"`) of its role that the person's rules neither deny nor hold; the
+  person's deny and ask rules go with it (an allow is dropped, it could only matter for a write); memory is off for its
+  runs (neither used nor kept); no plan, worktree or research steps. Its platform lists and invokes only those actions and has no `ask`,
+  `askBudget`, mail, work, background commands or worktrees; a request for a yes that reached the host anyway is withdrawn at
+  once and read as a no. A `beforeToolCall` hook (hooks only tighten, core/gate.ts) lets through its own reads and the loop's
+  checklist, and denies everything else (writes, sends, deletes, hand-offs, sub-agents, questions to the person).
+- Anything that needs a yes is not done: a denied call, a withdrawn request or a "Question:" line in the colleague's reply
+  becomes a question card in Needs you; Ode's finished drafts add a "Read the draft" card ("Nothing was sent; sending it is
+  yours"). The standup on the right: "Overnight: N done, M need you", tokens used of the budget, how the night ended if it
+  did not run to the end, Needs you first (questions, then drafts, then stopped tasks), then one line per colleague. Each
+  card's chat opens beside the board. Nothing is sent, posted or messaged.
+- Run path: the engine's `runTurn` with the Agent view's own platform and `runOptions()` for a new run (the same path as
+  Playbooks and the chat Schedules), narrowed by `crewRunOptions`, `crewPlatform` and `crewHooks`; each card runs in a chat of
+  its own (`Controller.nightCrewHost`). The colleagues work side by side, each through its own cards in order.
+- Missing: lending a pane to the crew (agents write to no pane at all, so "never a pane you did not lend them" holds by
+  having nothing to lend yet); writes the person already allows without asking (Tally's own sheet tab, Ode's notes) are left
+  out on purpose; a headless `mini serve` night; a night that goes on with the Agent view closed; a model-written standup;
+  cards moved by drag; the Commons board shared with people. Not yet looked at in a running Mini with a real model.
+- Code: apps/agent/src/core/nightcrew.ts (crew, board, narrowing, `runNight`, standup), ui/nightCrewDesk.ts (load, save,
+  run, Stop, heartbeat), ui/NightCrew.tsx and the `.nc-*` rules in ui/agent.css, the `nightcrew` view in main.tsx and
+  manifest.json, `nightCrewHost` in ui/controller.ts, the palette entry in ui/CommandPalette.tsx; Labs entry in
+  ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests: apps/agent/test/nightcrew.test.ts (the
+  model and the night through the real loop), test/nightcrew-ui.test.tsx (the view, Stop, the palette, the controller's
+  host), ui/shell/src/state/labs.ui.test.ts.

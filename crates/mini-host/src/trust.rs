@@ -689,7 +689,9 @@ pub fn own_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResu
     if !looks_like_address(value) {
         return Err(bad("value must be an email address"));
     }
-    let value = value.to_lowercase();
+    // ASCII case only, as the accounts' addresses are folded (`card::own_of`): Unicode case folding turns a look-alike
+    // such as the Kelvin sign (U+212A) into a plain `k`, and a look-alike is not the person's address.
+    let value = value.to_ascii_lowercase();
     let r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
     if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
         return Err(MiniError::forbidden("Only the agent that made a request can ask about it."));
@@ -704,7 +706,7 @@ pub fn own_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResu
         return Ok(json!({ "own": false }));
     }
     let ctx: Context = serde_json::from_value(r.detail["context"].clone()).unwrap_or_default();
-    let own = crate::card::own_of(state, &ctx).addresses.iter().any(|a| a.to_lowercase() == value);
+    let own = crate::card::own_of(state, &ctx).addresses.iter().any(|a| a.to_ascii_lowercase() == value);
     Ok(json!({ "own": own }))
 }
 
@@ -715,9 +717,13 @@ fn looks_like_address(v: &str) -> bool {
 
 /// Does some string in `input` carry `value` (lower case) as one of its tokens? A string is split on commas, semicolons,
 /// whitespace and angle brackets, so "Name <a@b.example>" and "a@b.example, c@d.example" both carry their addresses.
+/// Case is folded for ASCII only, so a look-alike letter never matches. A string with a quoted local part
+/// (`"x a@b.example y"@else.example` is one address, at else.example) carries nothing: splitting it would find an address
+/// inside another address.
 fn input_carries(input: &Value, value: &str) -> bool {
     match input {
-        Value::String(s) => s.split(|c: char| c == ',' || c == ';' || c == '<' || c == '>' || c.is_whitespace()).any(|t| t.to_lowercase() == value),
+        Value::String(s) if s.contains("\"@") => false,
+        Value::String(s) => s.split(|c: char| c == ',' || c == ';' || c == '<' || c == '>' || c.is_whitespace()).any(|t| t.eq_ignore_ascii_case(value)),
         Value::Array(a) => a.iter().any(|v| input_carries(v, value)),
         Value::Object(o) => o.values().any(|v| input_carries(v, value)),
         _ => false,

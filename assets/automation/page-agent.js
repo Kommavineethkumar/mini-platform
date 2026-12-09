@@ -625,7 +625,10 @@
       var ref = `${TAG}-${++counter}`;
       byRef.set(ref, weak(parentEl || rootDoc.documentElement));
       textRefs.push(ref);
-      nodes.push({ ref: ref, role: 'text', name: clip(txt, MAX_NAME) });
+      var node = { ref: ref, role: 'text', name: clip(txt, MAX_NAME) };
+      // A run of text acts through its element (a click on it lands there), so that is where it is said to be.
+      if (opts.bounds && parentEl) node.bounds = boundsOf(parentEl);
+      nodes.push(node);
       refs.push(ref);
     }
 

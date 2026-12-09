@@ -189,6 +189,42 @@ describe("What your apps can touch", () => {
     expect(navigate).toHaveBeenCalled();
   });
 
+  it("a dev-folder grant, alone or beside an asked-for one, has no Revoke here: it could not be undone", async () => {
+    const { api, calls } = fakeApi([
+      grant("d1", "dev.lumen.term", "host.pty", "dev"),
+      grant("d2", "dev.mini.voice", "device.microphone", "request"),
+      grant("d3", "dev.mini.voice", "device.microphone", "dev"),
+    ]);
+    await mount(api);
+    act(() => { tile("host.pty").click(); });
+    expect(root.querySelector('button[aria-label^="Revoke"]')).toBeNull();
+    act(() => { tile("device.microphone").click(); });
+    expect(root.querySelector('button[aria-label^="Revoke"]')).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("a revoke that fails part-way puts back what it struck and shows what the host holds now", async () => {
+    const { api, calls } = fakeApi([
+      grant("p1", "dev.mini.voice", "device.microphone", "request"),
+      grant("p2", "dev.mini.voice", "device.microphone", "request"),
+    ]);
+    const strike = api.revokeTrust.getMockImplementation();
+    api.revokeTrust.mockImplementation(async (line: string) => {
+      if (line === "grant:p2") throw Object.assign(new Error("The host is busy."), { status: 500 });
+      await strike?.(line);
+    });
+    const { notify } = await mount(api);
+    act(() => { tile("device.microphone").click(); });
+    const before = api.grants.mock.calls.length;
+    act(() => { byLabel("Revoke Microphone for Voice").click(); });
+    await flush();
+    expect(calls).toEqual(["strike grant:p1", "restore grant:p1"]);
+    expect(notify).not.toHaveBeenCalled();
+    expect(api.grants.mock.calls.length).toBeGreaterThan(before);
+    expect(q('[data-testid="touch-revoked"]')).toBeNull();
+    expect(byLabel("Revoke Microphone for Voice")).toBeTruthy();
+  });
+
   it("automatic access has no Revoke, and Open goes to the app's Library page", async () => {
     const { api } = fakeApi();
     const { navigate } = await mount(api);

@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
 import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
 import { PINS_KEY, PREFS_KEY } from "../src/model";
+import { digestItem, type SayDigest } from "../src/sayland";
 import { REMOTE as REMOTE_APP, snapshot as fixtureSnapshot } from "./fixtures";
 
 const snapshot = (...args: Parameters<typeof fixtureSnapshot>) => ({ ...fixtureSnapshot(...args), contextBoundActions: true });
@@ -707,6 +708,37 @@ describe("phone remote over a relay pairing link", () => {
       expect(cardButtons()).toEqual(["Don't allow"]);
       expect(host.textContent).toContain("without a stated amount");
     });
+  });
+
+  it("shows Capture only once the Mac publishes its Rooms (labs.sayland), and a capture goes over the link as a core focus", async () => {
+    localStorage.clear();
+    const env = linkEnv("");
+    env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
+    await act(async () => { await mount(host, { linkEnv: env.env as never }); });
+    await flush();
+    const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
+    expect(tabNames()).not.toContain("Capture");
+    const es = FakeES.all.at(-1);
+    if (!es) throw new Error("no event stream");
+    await act(async () => { es.open(); });
+    const rooms: SayDigest = { v: 1, rooms: [{ id: "rm_plan0001", name: "Weekly plan", words: [] }], current: null, results: [] };
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [digestItem(rooms) as never] })); });
+    await flush();
+    expect(tabNames()).toContain("Capture");
+    await click(btn("Topbar"));
+    expect(host.querySelector(".m-body")?.textContent).not.toContain("Say it, land it");
+    await click(btn("Capture"));
+    const ta = host.querySelector<HTMLTextAreaElement>(".sl textarea");
+    if (!ta) throw new Error("no capture field");
+    await act(async () => { ta.value = "Weekly plan: book the venue"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(btn("Send to the Mac"));
+    const cmd = env.requests.find((r) => r.url.endsWith("/command") && r.body.op === "focus_app");
+    expect(cmd?.body).toMatchObject({ op: "focus_app", appId: "core", viewId: "sayland", openIfClosed: false, target: "host", params: { sayland: 1, kind: "capture", line: "Book the venue", room: "rm_plan0001", to: "notes" } });
+    expect(host.querySelector(".sl-item")?.textContent).toContain("Sent to the Mac.");
+    // The lab turned off on the Mac: the tab stays while a capture is still on its way, and nothing new is sent.
+    await act(async () => { es.emit("snapshot", snapshot()); });
+    await flush();
+    expect(tabNames()).toContain("Capture");
   });
 
   it("reuses a saved token, and shows the Pair Remote card when there is none or it was revoked", async () => {

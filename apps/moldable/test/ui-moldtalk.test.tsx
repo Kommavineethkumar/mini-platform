@@ -14,10 +14,10 @@ const DATA = `const tasks = [
 ];`;
 const VIEW = 'defineView({ title: "Tasks", priority: 4, when: (v) => Array.isArray(v), build: (v) => table(v) });';
 
-async function open(moldTalk: boolean, changes?: unknown) {
+async function open(moldTalk: boolean, changes?: unknown, view = VIEW, data = DATA) {
   const t = makeProps();
-  await t.services.session.run(DATA);
-  await t.services.session.saveTool({ id: "tasks", title: "Tasks", source: VIEW, enabled: true, ...(changes ? { changes: changes as never } : {}) });
+  await t.services.session.run(data);
+  await t.services.session.saveTool({ id: "tasks", title: "Tasks", source: view, enabled: true, ...(changes ? { changes: changes as never } : {}) });
   current = mount(<Tools {...t.props} labs={{ moldTalk }} />);
   await settle();
   return { ...t, ui: current };
@@ -143,5 +143,106 @@ describe("Moldable by talking", () => {
     await settle();
     expect(session.listTools()[0].changes).toHaveLength(1);
     expect(status(t.ui)).toContain("Accepted");
+  });
+});
+
+const ROWS = `const tasks = [
+  { title: "Ship notes", owner: "Maya", n: 12 },
+  { title: "Fix login", owner: "Dev", n: 3 },
+  { title: "Write docs", owner: "Maya", n: 30 },
+];`;
+const LIST = 'defineView({ title: "Tasks", priority: 4, when: (v) => Array.isArray(v), build: (v) => list(v, (x) => x.title, (x) => x.owner) });';
+const BARS = 'defineView({ title: "Tasks", priority: 4, when: (v) => Array.isArray(v), build: (v) => bars(v, (x) => x.n, (x) => x.title) });';
+const NODES = `const tasks = [
+  { title: "src", kids: [{ title: "main.ts", kids: [] }, { title: "test", kids: [{ title: "a.test.ts", kids: [] }] }] },
+  { title: "docs", kids: [{ title: "intro.md", kids: [] }] },
+];`;
+const TREE = 'defineView({ title: "Tasks", priority: 4, when: (v) => Array.isArray(v), build: (v) => tree(v, (x) => x.kids, (x) => x.title) });';
+const preview = (ui: NonNullable<typeof current>, sel: string) => ui.qa(`section[aria-label="Preview"] > ${sel}`);
+const acceptFirst = async (ui: NonNullable<typeof current>) => {
+  await click(need(ui.q('button[aria-label^="Accept:"]'), "Accept"));
+  await settle();
+};
+
+describe("Moldable by talking: groups, lists, bar charts and trees", () => {
+  it("groups table rows under a header with a count, in the preview and once accepted, and undoes it", async () => {
+    const t = await open(true, undefined, VIEW, ROWS);
+    await propose(t.ui, "group by owner");
+    const hunk = need(t.ui.q(".sf-hunk"), "hunk");
+    expect(hunk.textContent).toContain('Group rows by "owner"');
+    expect(hunk.textContent).toContain('under 2 headers by "owner": Dev (1), Maya (2)');
+    const after = hunk.querySelectorAll("table")[1];
+    expect([...after.querySelectorAll(".mo-group-head th")].map((th) => th.textContent)).toEqual(["owner: Dev1 row", "owner: Maya2 rows"]);
+    expect(t.ui.q('section[aria-label="Preview"] > div .mo-group-head')).toBeNull();
+
+    await acceptFirst(t.ui);
+    const heads = t.ui.qa('section[aria-label="Preview"] > div .mo-table tbody.mo-group th[scope="rowgroup"]');
+    expect(heads.map((th) => th.textContent)).toEqual(["owner: Dev1 row", "owner: Maya2 rows"]);
+    const items = t.ui.qa('section[aria-label="Preview"] > div .mo-table tbody tr.mo-item');
+    expect(items.map((r) => r.querySelector("td")?.textContent)).toEqual(["Fix login", "Ship notes", "Write docs"]);
+    expect(items.map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+    await click(need(t.ui.q('button[aria-label^="Undo: Group"]'), "Undo"));
+    await settle();
+    expect(t.ui.q('section[aria-label="Preview"] > div .mo-group-head')).toBeNull();
+  });
+
+  it("marks a list item with a word as well as a colour, previewed as a list", async () => {
+    const t = await open(true, undefined, LIST, ROWS);
+    await propose(t.ui, "sort A to Z and mark Fix login green");
+    const hunks = t.ui.qa(".sf-hunk");
+    expect(hunks.map((h) => need(h.querySelector(".sf-hunk-part")).textContent)).toEqual(["Items", "Style"]);
+    expect(need(hunks[1].querySelectorAll("figure")[1], "after").textContent).toContain("Fix login");
+    expect(hunks[1].querySelectorAll("figure")[1].querySelector(".mo-tone-ok .mo-row-note")?.textContent).toBe("Fix login");
+    await click(need(t.ui.q('button[aria-label^="Accept: Mark"]'), "Accept"));
+    await settle();
+    const options = preview(t.ui, '[role="listbox"]')[0].querySelectorAll('[role="option"]');
+    expect([...options].map((o) => o.className.includes("mo-tone-ok"))).toEqual([false, true, false]);
+    expect(options[1].querySelector(".mo-row-note")?.textContent).toBe("Fix login");
+    expect(t.services.session.listTools()[0].changes).toMatchObject([{ part: "Style", mold: { op: "mark", column: "item" } }]);
+  });
+
+  it("colours bars by a rule and draws the word beside the value, in the chart and its table", async () => {
+    const t = await open(true, undefined, BARS, ROWS);
+    await propose(t.ui, "colour bars over 10 red");
+    const hunk = need(t.ui.q(".sf-hunk"), "hunk");
+    expect(hunk.textContent).toContain('Colour bars red, with the word "Over 10", where the value is over 10');
+    expect(hunk.querySelectorAll("figure svg")).toHaveLength(2);
+    await acceptFirst(t.ui);
+    const chart = need(preview(t.ui, ".mo-charted")[0], "chart");
+    expect(chart.querySelectorAll("rect.mo-bar-danger")).toHaveLength(2);
+    expect([...chart.querySelectorAll(".mo-bar-note")].map((n) => n.textContent)).toEqual(["Over 10", "Over 10"]);
+    expect(chart.querySelector("svg")?.getAttribute("aria-label")).toContain("2 marked");
+    await click(need(t.ui.byText('[role="radio"], button', "Table"), "Table"));
+    await settle();
+    expect(need(preview(t.ui, ".mo-charted")[0]).querySelectorAll("tr.mo-tone-danger .mo-row-note")).toHaveLength(2);
+  });
+
+  it("opens a tree to a depth and hides nodes by a rule, each previewed as lines", async () => {
+    const t = await open(true, undefined, TREE, NODES);
+    const items = () => preview(t.ui, '[role="tree"]')[0].querySelectorAll('[role="treeitem"]');
+    expect(items()).toHaveLength(2);
+    await propose(t.ui, "open two levels and hide nodes named test");
+    const hunks = t.ui.qa(".sf-hunk");
+    expect(hunks).toHaveLength(2);
+    expect(need(hunks[0].querySelectorAll("figure")[1]).querySelectorAll("li")).toHaveLength(6);
+    expect(hunks[1].textContent).toContain("1 node matches and would be hidden, with everything under it.");
+    await click(need(t.ui.q('button[aria-label^="Accept: Open"]'), "Accept"));
+    await settle();
+    expect([...items()].map((i) => i.textContent)).toEqual(["src", "main.ts", "test", "a.test.ts", "docs", "intro.md"]);
+    await click(need(t.ui.q('button[aria-label^="Accept: Hide"]'), "Accept"));
+    await settle();
+    expect([...items()].map((i) => i.textContent)).toEqual(["src", "main.ts", "docs", "intro.md"]);
+    await click(need(t.ui.q('button[aria-label^="Undo: Open"]'), "Undo"));
+    await settle();
+    expect([...items()].map((i) => i.textContent)).toEqual(["src", "docs"]);
+  });
+
+  it("names what a tree cannot take, and what it does understand", async () => {
+    const t = await open(true, undefined, TREE, NODES);
+    await propose(t.ui, "sort by name");
+    const missed = need(t.ui.q(".sf-talk-missed"), "missed");
+    expect(missed.textContent).toContain("sort by name");
+    expect(missed.textContent).toContain("a tree keeps its own order");
+    expect(missed.textContent).toContain("open the tree a number of levels deep");
   });
 });

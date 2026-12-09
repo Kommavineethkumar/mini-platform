@@ -3,6 +3,7 @@
 // window tiling, installed OS apps, system commands, and open tabs/bookmarks/history/agent chats from installed apps (P6).
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
+import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Banner, BotAvatar, Button, Checkbox, Icon, IconButton, Kbd, Pill, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
@@ -101,6 +102,8 @@ const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "mov
 const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 const NO_ANSWERS: BarAnswer[] = [];
+// Recent answers switched off (or the bar it rides on): what was kept goes with it, so turning it on again starts empty.
+effect(() => { if (!(labBar.value && labBarAnswers.value)) forgetBarAnswer(); });
 /** A DOM id for a result (ids may hold URLs). */
 export const optionId = (id: string) => `pal-${id.replace(/[^\w:.-]/g, "_")}`;
 
@@ -213,13 +216,14 @@ export function readBarSelection(focusedId: string | null | undefined): BarSelec
 
 async function runAction(a: ActionInfo, input: Record<string, unknown>) {
   try {
+    const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
     const r = await api.invoke({ action: a.id, input });
     recordAction(a.appId, a.id); // AK10: a count on this device, nothing else
     // Recipes by doing (labs.recdo): kept only while the person is recording, and never a password, card or code field.
     void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status);
     if (r.status === "ok") {
       // The bar keeps what it answered (labs.bar), in this window's memory only, to list over that app's pane.
-      if (labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, activeWorkspaceId.peek());
+      if (labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, ws);
       const msg = r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
       toast(msg, { icon: "check" });
     } else if (r.status === "pending") {
@@ -755,6 +759,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return box ? ghostLineBox(box) : null;
   }, [appPreview, place, anchoredTo, barApp, wW, wH, lay]);
   useEffect(() => { setSel(0); setClue(false); }, [q, scope, source]);
+  // Half-remembered switched off under an open clue form or sketch (Settings in another window): it goes with its rows.
+  useEffect(() => { if (!recallOn) setClue(false); }, [recallOn]);
   const roll = (dir: 1 | -1) => { setRollDir(dir); setReel(rollReel(stops, source, dir)); };
   const reelStop = stops.find((st) => st.id === source);
   // The pill: "Searching…" while the answer for this query and stop is on its way; on a stop, what it found after.

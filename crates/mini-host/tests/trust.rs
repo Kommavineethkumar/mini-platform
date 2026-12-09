@@ -863,6 +863,72 @@ async fn the_agent_asks_whether_an_address_its_stained_call_carries_is_the_perso
     t.host.stop().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn own_is_exact_a_look_alike_or_an_address_inside_another_is_not_the_persons_own() {
+    // Two signed-in accounts: each one's address is the person's own, whichever organization the call was made in.
+    let account = |id: &str, email: &str| mini_store::AccountRow {
+        id: id.into(),
+        portal_url: "http://127.0.0.1:9".into(),
+        user: json!({ "id": id, "email": email, "name": "Kim" }),
+        me: json!({ "orgs": [{ "id": "org1", "name": "Acme", "workspaces": [] }] }),
+        status: "online".into(),
+        token_item: None,
+        created_at: now_ms(),
+        updated_at: now_ms(),
+    };
+    let t = T::start_with(move |profile| {
+        let s = mini_store::Store::open(&profile.join("mini.db")).unwrap();
+        s.account_upsert(&account("acct1", "kim@acme.test")).unwrap();
+        s.account_upsert(&account("acct2", "kim@home.example")).unwrap();
+    })
+    .await;
+    let own_url = format!("{}/api/v1/cap/actions.invoke/own", t.host.url());
+    let stain = json!({"from": ["mail.example"], "to": "acme.test"});
+    let own = |body: Value| call("POST", own_url.clone(), &t.agent, Some(body));
+    let ask = |input: Value| {
+        let (t, stain) = (&t, stain.clone());
+        async move { t.invoke_stained("work.send.v1", input, "run_1", stain).await.1["request"].as_str().expect("a stained send asks").to_string() }
+    };
+
+    // Either account's address, wherever the input holds it: in a list, in a nested object, beside a name.
+    let both = ask(json!({"to": ["kim@acme.test", {"cc": [{"address": "Kim <KIM@home.example>"}]}], "text": "x"})).await;
+    for v in ["kim@acme.test", "kim@home.example"] {
+        let (st, r) = own(json!({"request": both, "value": v})).await;
+        assert_eq!((st, &r), (200, &json!({"own": true})), "{v}");
+    }
+
+    // A look-alike is another address. The Kelvin sign (U+212A) lower-cases to a plain k under Unicode case folding, and
+    // full-width letters fold to plain ones under NFKC (which the Agent's matcher applies before it asks).
+    let kelvin = "\u{212A}im@acme.test";
+    let wide = "\u{FF4B}\u{FF49}\u{FF4D}@acme.test";
+    let alike = ask(json!({"to": [kelvin, wide, "kim+refunds@acme.test", "kim@acme.test.evil.example"], "text": "x"})).await;
+    for v in ["kim@acme.test", kelvin, wide, "kim+refunds@acme.test", "kim@acme.test.evil.example"] {
+        let (st, r) = own(json!({"request": alike, "value": v})).await;
+        assert_eq!((st, &r), (200, &json!({"own": false})), "{v}");
+    }
+
+    // A quoted local part holds the person's address inside an address at another site: that is one recipient, elsewhere.
+    let inside = ask(json!({"to": "\"x kim@acme.test y\"@evil.example", "text": "x"})).await;
+    let (st, r) = own(json!({"request": inside, "value": "kim@acme.test"})).await;
+    assert_eq!((st, &r), (200, &json!({"own": false})), "inside a quoted local part");
+    // A quoted name beside the address is still the address.
+    let named = ask(json!({"to": "\"Kim, at home\" <kim@home.example>", "text": "x"})).await;
+    let (st, r) = own(json!({"request": named, "value": "kim@home.example"})).await;
+    assert_eq!((st, &r), (200, &json!({"own": true})), "a quoted display name");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn own_is_false_for_every_address_when_nobody_is_signed_in() {
+    let t = T::start().await;
+    let own_url = format!("{}/api/v1/cap/actions.invoke/own", t.host.url());
+    let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "me@acme.test", "text": "x"}), "run_1", json!({"from": ["mail.example"], "to": "acme.test"})).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let (st, r) = call("POST", own_url, &t.agent, Some(json!({"request": id, "value": "me@acme.test"}))).await;
+    assert_eq!((st, &r), (200, &json!({"own": false})));
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- Stain's own health check
 
 /// Every value in the stain stats body is a number, a bool or null: nothing from a call's input, its sites or recipients.

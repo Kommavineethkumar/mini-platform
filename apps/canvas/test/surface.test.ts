@@ -2,7 +2,7 @@
 // cannot hold a linked sticky, the sticky a note becomes, and what a delete here says of the note.
 import { describe, expect, it } from "vitest";
 import { buildTree, type Doc, type Shape, type ShapeId } from "../src/model";
-import { STICKY_H, STICKY_W, boardWhere, deletedWords, stickyHeight, stickyShape, surfaceRefusal, surfaceShapeParam, textOfShape } from "../src/surface";
+import { STICKY_H, STICKY_W, boardWhere, deletedWords, openLabel, separateWords, stickyHeight, stickyShape, surfaceRefusal, surfaceShapeParam, textOfShape } from "../src/surface";
 
 const ok = { team: false, copy: false, readOnly: false, status: "open", full: false };
 
@@ -47,5 +47,10 @@ describe("One surface in Canvas", () => {
   it("a delete here says the note stays", () => {
     expect(deletedWords(["Notes"])).toBe("Removed from this board only. It is still in Notes, which no longer follows this sticky.");
     expect(deletedWords([])).toMatch(/the other place/);
+    expect(deletedWords(["Notes", "Personal board"])).toBe("Removed from this board only. It is still in Notes and Personal board, which no longer follow this sticky.");
+    expect(separateWords(["Notes"])).toBe("Separate now: Notes keeps its own copy and no longer follows this sticky.");
+    expect(separateWords(["Notes", "Personal board"])).toBe("Separate now: Notes and Personal board keep their own copy and no longer follow this sticky.");
+    expect(openLabel({ app: "dev.mini.notes", appName: "Notes", where: "Notes" })).toBe("Open in Notes");
+    expect(openLabel({ app: "dev.mini.teamboard", appName: "Team board", where: "Personal board" })).toBe("Open on Personal board");
   });
 });
