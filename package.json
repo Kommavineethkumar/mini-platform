@@ -11,6 +11,7 @@
     "test": "pnpm -r test",
     "check:case": "node tools/check-case.mjs",
     "lint": "node tools/lint-ratchet.mjs",
+    "lint:biome": "node tools/lint-ratchet.mjs --biome-only",
     "lint:style": "node tools/lint-style.mjs",
     "test:lint-style": "node --test tools/lint-style.test.mjs",
     "shots:capture": "node tools/shots/capture.mjs",
