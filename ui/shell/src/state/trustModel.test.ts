@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  alwaysLimits, bindOf, cardFor, cardFromLegacy, commandRisk, displayedRisk, expiryFor, kindOf, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  alwaysLimits, bindOf, cardFor, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
   offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, statusOf, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
@@ -467,6 +467,17 @@ describe("the ledger's lines (spec 6.2)", () => {
     expect(lineFromHost(host({ kind: "bogus" as never }), 0).kind).toBe("other");
   });
 
+  it("reads a harness line with the agent's own name (TRUST-HOST.md Part 3)", () => {
+    const l = lineFromHost(host({
+      id: "harness:ag1:1", ref: { store: "harness", id: "ag1:1" }, source: "harness", who: { kind: "harness", name: "Claude Code", harness: "claude" },
+      action: "editor.write.v1", where: "~/Projects/mini-docs", whereLabel: "~/Projects/mini-docs", scope: { kind: "session", label: "This conversation" },
+      expiresAt: null, endsWith: "session", revocable: "end-session",
+    }), 0);
+    expect(l).toMatchObject({ source: "harness", who: { kind: "harness", name: "Claude Code", harness: "claude" }, expiresAt: null, status: "active", revocable: "end-session" });
+    expect(l.sentence).toBe("Let Claude Code edit (editor.write) in ~/Projects/mini-docs");
+    expect(lineFromHost(host({ who: { kind: "harness", name: "" } }), 0).sentence).toBe("Let the agent do anything in Notes");
+  });
+
   it("takes a rule's own end when the host sends one", () => {
     expect(lineFromRule(rule({ expiresAt: 50 }), 0).expiresAt).toBe(50);
   });
@@ -478,5 +489,54 @@ describe("the ledger's lines (spec 6.2)", () => {
     expect(statusOf(2 * day, 0)).toBe("expiring");
     expect(statusOf(1, 2)).toBe("expired");
     expect(statusOf(10 * day, 0, 5)).toBe("revoked");
+  });
+});
+
+describe("a refused decision (TRUST-HOST.md Decide, Part 2)", () => {
+  const refusal = (reason: string) => ({ code: "invalid_input", message: "x", detail: { reason } });
+  const card = (kind: ActionKind, risk: Risk, o: OfferOpts = {}): ApprovalCard => ({ ...cardFromLegacy(req({ risk })), kind, risk, offers: offersFor(kind, risk, { bound: "~/Projects", ...o }) });
+
+  it("knows the host's reasons and nothing else", () => {
+    expect(decideRefusal(refusal("blocked"))?.keep).toEqual(["deny"]);
+    expect(decideRefusal(refusal("stained"))?.keep).toEqual(["deny", "once"]);
+    expect(decideRefusal(refusal("lasting_needs_ledger"))?.text).toMatch(/made in Settings/);
+    expect(decideRefusal(refusal("toString"))).toBeUndefined();
+    expect(decideRefusal(refusal("something_new"))).toBeUndefined();
+    expect(decideRefusal(new Error("x"))).toBeUndefined();
+    expect(decideRefusal(null)).toBeUndefined();
+  });
+
+  it("leaves only Don't allow on a blocked card, with nothing primary", () => {
+    const c = narrowForRefusal(card("edit", "low"), decideRefusal(refusal("blocked")));
+    expect(c.offers.map((o) => o.id)).toEqual(["deny"]);
+    expect(c.offers.some((o) => o.primary)).toBe(false);
+  });
+
+  it("leaves Allow once and Don't allow on a stained request, Allow once primary", () => {
+    const before = card("edit", "low");
+    expect(before.offers.map((o) => o.id)).toEqual(["deny", "once", "task", "always"]);
+    const c = narrowForRefusal(before, decideRefusal(refusal("stained")));
+    expect(c.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    expect(c.offers.find((o) => o.primary)?.id).toBe("once");
+  });
+
+  it("drops only Always when a lasting yes is made in the ledger", () => {
+    const c = narrowForRefusal(card("edit", "low"), decideRefusal(refusal("lasting_needs_ledger")));
+    expect(c.offers.map((o) => o.id)).toEqual(["deny", "once", "task"]);
+    expect(c.offers.find((o) => o.primary)?.id).toBe("task");
+  });
+
+  it("drops the task yes when the host won't give one, and keeps every offer for a wrong place", () => {
+    for (const r of ["task_yes_not_offered", "task_yes_needs_place", "no_place_to_bind"]) {
+      expect(narrowForRefusal(card("edit", "low"), decideRefusal(refusal(r))).offers.map((o) => o.id)).not.toContain("task");
+    }
+    expect(narrowForRefusal(card("edit", "low"), decideRefusal(refusal("where_not_a_parent"))).offers.map((o) => o.id)).toEqual(["deny", "once", "task", "always"]);
+  });
+
+  it("never narrows away Don't allow, and changes nothing without a refusal", () => {
+    const c = card("edit", "low");
+    expect(narrowForRefusal(c, undefined)).toBe(c);
+    const noDeny = { ...c, offers: c.offers.filter((o) => o.id !== "deny") };
+    expect(narrowForRefusal(noDeny, decideRefusal(refusal("stained"))).offers.map((o) => o.id)).toEqual(["deny", "once"]);
   });
 });

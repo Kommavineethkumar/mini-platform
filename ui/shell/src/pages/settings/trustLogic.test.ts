@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { TrustLine as HostTrustLine, Rule } from "@mini/types";
 import { HostError } from "../../api/client";
 import {
-  emptyLineForm, endText, endTone, groupLines, hostLedgerLines, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk, parseStruck, restoreBody,
-  restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
+  HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
+  lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -111,9 +111,42 @@ describe("lines from the host's read model", () => {
     expect(summary(lines, NOW)).toBe("3 yeses, 1 end this week, 1 show no end");
   });
 
+  const harness = (o: Partial<HostTrustLine> = {}): HostTrustLine => line({
+    id: "harness:ag1:1", ref: { store: "harness", id: "ag1:1" }, source: "harness", who: { kind: "harness", name: "Claude Code", harness: "claude" },
+    action: "editor.write.v1", where: "~/p", whereLabel: "~/p", scope: { kind: "session", label: "This conversation" }, expiresAt: null,
+    endsWith: "session", revocable: "end-session", ...o,
+  });
+
+  it("shows a harness line as ending with the conversation, never as a missing end (TRUST-HOST.md Part 3)", () => {
+    const [h] = hostLedgerLines([harness()], NOW);
+    expect(isHarnessLine(h)).toBe(true);
+    expect(isHarnessLine(hostLedgerLines([line()], NOW)[0])).toBe(false);
+    expect([endText(h, NOW), endTone(h), showsNoEnd(h)]).toEqual(["Ends with the conversation", "active", false]);
+    expect(summary([h], NOW)).toBe("1 yes");
+    expect(groupLines([h]).map((g) => g.who)).toEqual(["Claude Code"]);
+    const [gone] = hostLedgerLines([harness({ status: "revoked", revokedAt: NOW - 60_000 })], NOW);
+    expect(endText(gone, NOW)).toBe("Struck 1 min ago");
+  });
+
+  it("offers two ways to end the agent, after this turn first", () => {
+    expect(HARNESS_ENDS.map((e) => [e.when, e.label])).toEqual([["after_turn", "End after this turn"], ["now", "End now"]]);
+  });
+
+  it("says when the agent ends after a harness strike", () => {
+    const [h] = hostLedgerLines([harness()], NOW);
+    expect(struckMessage(h, "after_turn")).toBe("Struck: Let Claude Code edit (editor.write) in ~/p. Mini ends Claude Code after this turn. Claude Code will ask again.");
+    expect(struckMessage(h, "now")).toBe("Struck: Let Claude Code edit (editor.write) in ~/p. Mini ended Claude Code. Claude Code will ask again.");
+    expect(struckMessage(hostLedgerLines([line()], NOW)[0])).toBe("Struck: Let the agent do anything in Notes. It will ask next time.");
+  });
+
+  it("has a plain Pi row with no dashes", () => {
+    expect(PI_ROW).toBe("Pi runs without tools. Nothing to allow.");
+  });
+
   it("says plainly why a restore was refused", () => {
     const e = new HostError(409, { code: "conflict" as never, message: "conflict", detail: { reason: "expired_while_struck" } });
     expect(restoreRefusal(e)).toMatch(/reached its end while it was struck/);
+    expect(restoreRefusal(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "harness_cannot_restore" } }))).toMatch(/can't come back/);
     expect(restoreRefusal(new HostError(500, { code: "internal", message: "x" }))).toBeUndefined();
   });
 });
@@ -174,6 +207,15 @@ describe("Add a line (spec 6.8)", () => {
 
   it("says plainly why the host refused a line", () => {
     expect(lineRefusal(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "confirm_mismatch" } }))).toMatch(/not the one shown/);
+  });
+
+  it("reads the host's own sentence from a confirm_mismatch", () => {
+    const e = new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "confirm_mismatch", sentence: " Let the agent pay up to 50 GBP at shop.example " } });
+    expect(mismatchSentence(e)).toBe("Let the agent pay up to 50 GBP at shop.example");
+    expect(lineRefusal(e)).toMatch(/now the one shown/);
+    expect(mismatchSentence(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "confirm_mismatch" } }))).toBeUndefined();
+    expect(mismatchSentence(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "bad_line", sentence: "s" } }))).toBeUndefined();
+    expect(mismatchSentence(new Error("x"))).toBeUndefined();
     expect(lineRefusal(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "other" } }))).toBeUndefined();
   });
 });

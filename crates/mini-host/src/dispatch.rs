@@ -7,7 +7,7 @@ use crate::{trust, trust_model};
 use mini_contract::{
     new_id, now_ms, ActionDef, ActionKind, Actor, ApprovalRequest, Context, Decision, ErrorCode, Event, Grant, Handler,
     InstalledApp, InvokeRequest, InvokeResponse, MiniError, MiniResult, RequestKind, RequestStatus, Risk, Rule,
-    RuleDecision, RuleOrigin, Scope, ScopeKind, SideEffect, Stain, AUTO_GRANTED,
+    OfferId, RuleDecision, RuleOrigin, Scope, ScopeKind, SideEffect, Stain, AUTO_GRANTED,
 };
 use mini_store::{ActionApprovalScope, CallPlace};
 use serde_json::{json, Value};
@@ -612,7 +612,10 @@ impl Drop for WithdrawOnDrop {
 
 /// Ask the person whether the local agent `agent` may make one of its own tool calls, and wait for the
 /// answer. The agent runs the tool with its own access, outside Mini, so there is no action or
-/// permission to name: "always allow" stores no rule here and lasts only as long as the agent keeps it.
+/// permission to name. The request carries a card Mini builds from the call (spec 8): its cells come
+/// from the structured call where the harness sent one, and from the agent's words, marked as such,
+/// where it did not. "Allow for this conversation" stores no rule here: the agent keeps it, and Mini
+/// records it as a harness line that lasts as long as the agent's process (TRUST-HOST.md Part 3).
 /// If the turn is dropped while this waits, the request is withdrawn.
 pub(crate) async fn agent_permission(state: &S, asker: &Actor, agent: &str, ask: PermissionAsk) -> Permission {
     let summary = if ask.title.is_empty() {
@@ -620,32 +623,84 @@ pub(crate) async fn agent_permission(state: &S, asker: &Actor, agent: &str, ask:
     } else {
         format!("{agent} wants to use its own tool: {}", ask.title)
     };
-    let risk = match ask.kind.as_str() {
-        "read" | "search" | "think" => Risk::Low,
-        "edit" | "delete" | "move" | "execute" => Risk::High,
-        _ => Risk::Medium,
-    };
     let (app_id, task) = match asker {
         Actor::Agent { run_id, app_id } => (Some(app_id.as_str()), Some(run_id.as_str())),
         Actor::App { app_id } => (Some(app_id.as_str()), None),
         _ => (None, None),
     };
-    let detail = json!({
+    let harness = ask.process.and_then(|p| state.acp_sessions.harness().who(p));
+    let call = crate::card::HarnessCall {
+        agent,
+        harness: harness.as_ref().map(|(h, _)| *h),
+        title: &ask.title,
+        agent_kind: &ask.kind,
+        tool: ask.tool.as_deref(),
+        input: ask.input.as_ref(),
+        cwd: ask.cwd.as_deref(),
+        lasting: ask.lasting.is_some(),
+    };
+    let mut detail = json!({
         "agent": agent,
         "tool": ask.kind,
         "agentOffers": ask.offered,
-        "about": "The agent runs this with its own access, outside Mini. A lasting choice is kept by the agent, not by Mini.",
+        "about": "The agent runs this with its own access, outside Mini. A lasting choice is kept by the agent, not by Mini, until Mini ends the agent.",
     });
-    let request = new_request(RequestKind::Action, asker, app_id, None, None, summary, detail, risk, task);
+    if let Some(h) = &harness {
+        detail["harness"] = json!(h.0);
+    }
+    if let Some(tool) = &ask.tool {
+        detail["harnessTool"] = json!(tool);
+    }
+    let mut request = new_request(RequestKind::Action, asker, app_id, None, None, summary, detail, Risk::Medium, task);
+    let card = crate::card::harness(&request, &call);
+    request.risk = card.risk;
+    let (kind, risk) = (card.kind, card.risk);
+    let where_ = card.offers.iter().find_map(|o| o.bound.clone()).filter(|b| b != "this conversation");
+    if let Ok(v) = serde_json::to_value(&card) {
+        request.detail["cardKind"] = json!(kind);
+        if let Some(w) = &where_ {
+            request.detail["where"] = json!(w);
+        }
+        // The command the card shows, so the host's own risk of the request agrees with the card's (TRUST-HOST.md).
+        if let Some(command) = ask.input.as_ref().and_then(|i| i["command"].as_str()).filter(|_| kind == ActionKind::Run) {
+            request.detail["input"] = json!({ "command": command });
+        }
+        request.detail["card"] = v;
+    }
     let Ok(request) = create_request(state, request) else { return Permission::Unanswered };
     let _withdraw = WithdrawOnDrop { state: state.clone(), id: request.id.clone() };
     let Ok(decided) = wait_request(state, &request.id, MAX_WAIT_MS).await else { return Permission::Unanswered };
-    match (decided.status, decided.decision) {
+    let answer = match (decided.status, decided.decision) {
         (RequestStatus::Denied, _) => Permission::Refused,
         (RequestStatus::Allowed, Some(Decision::AllowOnce)) => Permission::Once,
         (RequestStatus::Allowed, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere | Decision::AllowAlways)) => Permission::Lasting,
         _ => Permission::Unanswered,
+    };
+    // The agent keeps a lasting choice only when it offered one; Mini shows it while the agent's process runs.
+    if let (Permission::Lasting, Some(covers), Some(process)) = (answer, ask.lasting, ask.process) {
+        let grant = crate::harness::Grant {
+            kind,
+            action: covers,
+            r#where: where_.unwrap_or_else(|| "*".into()),
+            risk,
+            request_id: decided.id.clone(),
+            via: decided.detail["decidedVia"].as_str().map(String::from),
+        };
+        if let Some(line) = state.acp_sessions.harness().record(process, grant) {
+            state.log(
+                &Actor::User,
+                decided.app_id.as_deref(),
+                "trust.created",
+                None,
+                format!("Allowed for this conversation: {}", decided.summary),
+                "ok",
+                json!({ "line": format!("harness:{}", line.id), "createdFrom": { "requestId": decided.id, "via": line.grant.via } }),
+                None,
+                None,
+            );
+        }
     }
+    answer
 }
 
 /// Wait until the request leaves `pending`, or `timeout_ms` passes.
@@ -785,8 +840,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
             m.insert("decidedVia".into(), Value::String(v.into()));
         }
     }
-    if decision == Decision::AllowTask && r.task.is_none() {
-        // No task to cover: behave like allow_once.
+    if decision == Decision::AllowTask && r.task.is_none() && !is_harness_ask(&r) {
+        // No task to cover: behave like allow_once. (A harness's "Allow for this conversation" covers its conversation.)
         r.decision = Some(Decision::AllowOnce);
     }
     if !state.store.request_finish(&r)? {
@@ -876,8 +931,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
 }
 
 /// A harness's own permission ask (`agent_permission`): an action request that names no action. Its lasting choice is
-/// kept by the agent, not by Mini, so the Trust limits on lasting and task yeses wait for spec step 10.
-fn is_harness_ask(r: &ApprovalRequest) -> bool {
+/// kept by the agent, not by Mini: the harness line (TRUST-HOST.md Part 3), not a rule or a task yes.
+pub(crate) fn is_harness_ask(r: &ApprovalRequest) -> bool {
     r.kind == RequestKind::Action && r.action.is_none() && r.capability.is_none()
 }
 
@@ -914,7 +969,17 @@ fn place_or_parent(where_: &str, is_site: bool, value: &str) -> Option<String> {
 /// decision, which makes nothing lasting (T7).
 fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&Value>, by: &str) -> MiniResult<Option<Lasting>> {
     let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
-    if r.kind == RequestKind::Question || is_harness_ask(r) || is_mcp_consent || decision == Decision::Deny {
+    if is_harness_ask(r) {
+        // The harness keeps its own lasting choice (spec step 10): "Allow for this conversation" is the card's task offer,
+        // and a lasting choice the card did not offer (high risk, or nothing the agent keeps) is refused. An ask from before
+        // the host built harness cards keeps every choice it had.
+        let lasting = matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere | Decision::AllowAlways);
+        if lasting && crate::card::of(r).is_some_and(|c| !c.offers.iter().any(|o| o.id == OfferId::Task)) {
+            return Err(trust_refusal("This can only be allowed once.", "task_yes_not_offered"));
+        }
+        return Ok(None);
+    }
+    if r.kind == RequestKind::Question || is_mcp_consent || decision == Decision::Deny {
         return Ok(None);
     }
     let kind = trust_model::kind_of(r);

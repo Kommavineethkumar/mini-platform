@@ -60,8 +60,11 @@ function Cell({ term, c, undo }: { term: string; c: CardCell; undo?: UndoCell })
   );
 }
 
-/** The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. */
-export function ApprovalCardBody({ card, extra }: { card: ApprovalCard; extra?: ComponentChildren }) {
+/**
+ * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
+ * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left.
+ */
+export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string }) {
   const who = card.who.kind === "external" ? `Guest · ${card.who.name}${card.via === "mcp" ? " · via MCP" : ""}` : card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
@@ -81,6 +84,7 @@ export function ApprovalCardBody({ card, extra }: { card: ApprovalCard; extra?: 
       </dl>
       {card.blocked && <div class="ac-note danger" role="note">{card.blocked}</div>}
       {card.flags.map((f) => [f, flagNote(card, f)] as const).filter(([, note]) => note).map(([f, note]) => <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}
+      {refusal && <div class="ac-note warn ac-refused" role="alert">{refusal}</div>}
       {card.preview && (
         <pre class={`ac-preview ${card.preview.kind}`} tabIndex={0} aria-label="Exactly what will happen">
           {card.preview.text}{card.preview.more ? `\n…and ${card.preview.more} more` : ""}

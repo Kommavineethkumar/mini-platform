@@ -35,6 +35,7 @@ async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u
         let mut resp = match method.as_str() {
             "GET" => a.get(&url).header("Authorization", &token).call(),
             "DELETE" => a.delete(&url).header("Authorization", &token).call(),
+            "PATCH" => a.patch(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes),
             "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes),
             _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes),
         }
@@ -627,5 +628,185 @@ async fn the_ledger_makes_a_line_the_person_typed_back() {
         let (st, _) = call("POST", format!("{}{p}", t.host.url()), &t.agent, Some(b)).await;
         assert!(st == 401 || st == 403, "{p} by an app: {st}");
     }
+    t.host.stop().await.unwrap();
+}
+
+/// A stand-in for Claude Code: each turn asks to run `ls`, offering a lasting rule, and says what it was sent back ("kept"
+/// when the rule came back for this process only). A turn saying "Hang" never finishes; one saying "Slow" waits for a
+/// file. Every turn writes down the process it reached.
+const CLAUDE: &str = r#"#!/bin/sh
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"initialize","response":{"models":[{"value":"shared"}]}}}' ;;
+    *'"subtype":"get_usage"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"error","request_id":"get_usage","error":"none"}}' ;;
+    *'"type":"control_response"'*)
+      case "$frame" in *'"destination":"session"'*) said=kept ;; *'"behavior":"allow"'*) said=once ;; *) said=no ;; esac
+      printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"%s"}}}\n' "$said"
+      printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"","usage":{"input_tokens":3,"output_tokens":2}}' ;;
+    *'"type":"user"'*)
+      printf '%s\n' "$$" >> "$0.pids"
+      case "$frame" in
+        *Hang*) : ;;
+        *Slow*)
+          while [ ! -f "$0.go" ]; do sleep 0.05; done
+          printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"slow"}}}'
+          printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"","usage":{"input_tokens":3,"output_tokens":2}}' ;;
+        *) printf '%s\n' '{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls","description":"List the files"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"ls"}],"behavior":"allow","destination":"localSettings"}]}}' ;;
+      esac ;;
+  esac
+done
+"#;
+
+/// TRUST-HOST.md Part 3: a harness's "Allow for this conversation" is a harness line in the ledger for exactly as long as
+/// its agent's process runs. Striking it ends the agent, now (failing the running turn) or after the turn; it cannot be
+/// restored. The card is built from the call Claude Code sent.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_harness_yes_lives_with_its_agent_and_striking_it_ends_the_agent() {
+    use mini_contract::{CapCall, CapOutput, Capability};
+    use mini_host::caps_crate::model::ModelCap;
+    use std::os::unix::fs::PermissionsExt;
+    let t = T::start().await;
+    let home = t.dir.path().join("claude-home");
+    std::fs::create_dir(&home).unwrap();
+    let command = home.join("claude");
+    std::fs::write(&command, CLAUDE).unwrap();
+    std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let pids = || std::fs::read_to_string(home.join("claude.pids")).unwrap_or_default().lines().map(String::from).collect::<Vec<_>>();
+    let (st, row) = t.sh("POST", "/api/v1/models/acp", Some(json!({"name": "Claude Code", "command": command, "args": [], "allowTurns": true}))).await;
+    assert_eq!(st, 200, "{row}");
+    let id = row["id"].as_str().unwrap().to_owned();
+    let (st, r) = t.sh("POST", &format!("/api/v1/models/acp/{id}/check"), Some(json!({}))).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, r) = t.sh("PATCH", &format!("/api/v1/models/acp/{id}"), Some(json!({"allowTurns": true}))).await;
+    assert_eq!(st, 200, "{r}");
+
+    let turn = |conversation: &str, messages: Value| {
+        let call = ModelCap::default().call(CapCall {
+            actor: Actor::User,
+            app_id: None,
+            context: Context { workspace: "local:test".into(), account: None, org: None, project: None },
+            op: "complete".into(),
+            args: json!({"provider": id, "model": "shared", "messages": messages, "stream": false, "promptCacheKey": conversation}),
+            constraints: Value::Null,
+            env: t.host.env(),
+        });
+        tokio::spawn(call)
+    };
+    let text = |out: MiniResult<CapOutput>| match out {
+        Ok(CapOutput::Json(reply)) => reply["text"].as_str().unwrap_or_default().to_owned(),
+        Ok(_) => panic!("expected a completed reply"),
+        Err(e) => panic!("the turn failed: {}", e.message),
+    };
+    let user = |said: &str| json!({"role": "user", "content": said});
+    let asked = || async {
+        for _ in 0..400 {
+            let (_, inbox) = t.sh("GET", "/api/v1/requests?status=pending", None).await;
+            if let Some(r) = inbox.as_array().and_then(|all| all.first()) {
+                return r.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the agent's question never reached the person");
+    };
+    let harness_lines = || async { t.lines().await.into_iter().filter(|l| l["source"] == "harness").collect::<Vec<_>>() };
+    let (pids_of, turn_of, asked_of, lines_of, text_of, tt) = (&pids, &turn, &asked, &harness_lines, &text, &t);
+    let reached = move |n: usize| async move {
+        for _ in 0..400 {
+            if pids_of().len() >= n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the turn never reached the agent");
+    };
+    // A first turn that asks, answered "Allow for this conversation"; returns the line it made.
+    let allowed = move |conversation: &'static str| async move {
+        let first = turn_of(conversation, json!([{"role": "user", "content": "First"}]));
+        let request = asked_of().await;
+        let (st, d) = tt.decide(request["id"].as_str().unwrap(), json!({"decision": "allow_task"})).await;
+        assert_eq!(st, 200, "{d}");
+        assert_eq!(text_of(first.await.unwrap()), "kept", "the agent keeps the rule for this process only");
+        let lines = lines_of().await;
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        (request, lines[0].clone())
+    };
+
+    // The card states the call itself; the lasting choice is the conversation's, and the agent keeps it.
+    let (request, line) = allowed("conv-a").await;
+    let card = &request["detail"]["card"];
+    assert_eq!(card["who"], json!({"kind": "harness", "name": "Claude Code", "harness": "claude"}), "{card}");
+    assert_eq!((&card["kind"], &card["risk"], &request["risk"]), (&json!("run"), &json!("low"), &json!("low")), "{card}");
+    assert_eq!((&card["what"]["text"], &card["what"]["source"]), (&json!("Run: ls"), &json!("mini")), "{card}");
+    assert!(card["where"]["text"].as_str().unwrap().starts_with("Terminal · "), "{card}");
+    assert_eq!(card["preview"], json!({"kind": "command", "text": "ls"}), "{card}");
+    assert_eq!(card["because"], json!({"text": "Claude Code says: \"List the files\"", "by": "agent"}), "{card}");
+    assert_eq!((&card["cost"]["text"], &card["undo"]["state"]), (&json!("Not stated"), &json!("readonly")), "{card}");
+    let labels: Vec<&str> = card["offers"].as_array().unwrap().iter().map(|o| o["label"].as_str().unwrap()).collect();
+    assert_eq!(labels, ["Don't allow", "Allow once", "Allow for this conversation"], "{card}");
+    assert_eq!(card["note"], "Claude Code keeps this until it exits or Mini ends it (idle 10 minutes).", "{card}");
+
+    // The line, in the shape TRUST-HOST.md Part 3 gives.
+    let line_id = line["id"].as_str().unwrap().to_owned();
+    assert!(line_id.starts_with(&format!("harness:{id}:")), "{line}");
+    assert_eq!(line["ref"], json!({"store": "harness", "id": line_id.trim_start_matches("harness:")}), "{line}");
+    assert_eq!(line["who"], json!({"kind": "harness", "name": "Claude Code", "id": id, "harness": "claude"}), "{line}");
+    assert_eq!(line["scope"], json!({"kind": "session", "label": "This conversation"}), "{line}");
+    assert_eq!(
+        (&line["decision"], &line["kind"], &line["action"], &line["risk"], &line["expiresAt"], &line["endsWith"], &line["revocable"], &line["status"]),
+        (&json!("allow"), &json!("run"), &json!("Bash(ls)"), &json!("low"), &Value::Null, &json!("session"), &json!("end-session"), &json!("active")),
+        "{line}"
+    );
+    assert!(about(line["givenAt"].as_i64().unwrap(), now_ms()), "{line}");
+    assert!(t.lines().await.iter().all(|l| l["source"] != "task"), "the request is not also a task yes");
+    let (st, rules) = t.sh("GET", "/api/v1/rules", None).await;
+    assert_eq!((st, rules.as_array().map(Vec::len)), (200, Some(0)), "the agent keeps it, not a Mini rule: {rules}");
+
+    // It cannot be restored: the process that kept it is gone, or will be.
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/restore"), None).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("harness_cannot_restore")), "{r}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), Some(json!({"when": "later"}))).await;
+    assert_eq!(st, 400, "{r}");
+
+    // Struck now, mid-turn: the turn fails with Mini's words and the line goes with the agent.
+    let hang = turn("conv-a", json!([user("First"), {"role": "assistant", "content": "kept"}, user("Hang")]));
+    reached(2).await;
+    assert_eq!(pids()[0], pids()[1], "the kept agent took the next turn");
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), Some(json!({"when": "now"}))).await;
+    assert_eq!((st, &r["line"]["status"]), (200, &json!("revoked")), "{r}");
+    let failed = hang.await.unwrap().err().expect("the turn was ended");
+    assert_eq!(failed.message, "Mini ended this agent because you struck its permission.");
+    assert!(harness_lines().await.is_empty(), "the line ended with its agent");
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=100", None).await;
+    for kind in ["trust.created", "trust.revoked"] {
+        assert!(acts.as_array().unwrap().iter().any(|a| a["kind"] == kind && a["detail"]["line"] == line_id.as_str()), "{kind}: {acts}");
+    }
+
+    // Struck after the turn (the default), mid-turn: the line shows struck until the turn ends, then the agent is not kept.
+    let (_, line) = allowed("conv-c").await;
+    let line_id = line["id"].as_str().unwrap().to_owned();
+    let seen = pids().len();
+    let slow = turn("conv-c", json!([user("First"), {"role": "assistant", "content": "kept"}, user("Slow")]));
+    reached(seen + 1).await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), None).await;
+    assert_eq!((st, &r["line"]["status"]), (200, &json!("revoked")), "{r}");
+    let listed = t.line(&line_id).await.expect("listed while its turn runs");
+    assert_eq!(listed["status"], "revoked", "{listed}");
+    std::fs::write(home.join("claude.go"), "").unwrap();
+    assert_eq!(text(slow.await.unwrap()), "slow", "the turn finished");
+    assert!(harness_lines().await.is_empty(), "the agent was not kept after its turn");
+
+    // Struck while the agent waits for its next turn: it ends at once, and the next turn starts a new one.
+    let (_, line) = allowed("conv-b").await;
+    let line_id = line["id"].as_str().unwrap().to_owned();
+    let kept_pid = pids().last().unwrap().clone();
+    let (st, _) = t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), None).await;
+    assert_eq!(st, 200);
+    assert!(harness_lines().await.is_empty());
+    let next = turn("conv-b", json!([user("First"), {"role": "assistant", "content": "kept"}, user("Slow")]));
+    assert_eq!(text(next.await.unwrap()), "slow");
+    assert_ne!(pids().last().unwrap(), &kept_pid, "a new agent took the turn");
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line_id}/revoke"), None).await;
+    assert_eq!(st, 404, "the line is gone with its agent: {r}");
     t.host.stop().await.unwrap();
 }

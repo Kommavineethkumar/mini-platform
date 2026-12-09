@@ -136,3 +136,21 @@ interface TrustLine {
 - `confirm` must equal the sentence the host builds for the line (returned by `POST /api/v1/trust/lines/preview` with the same body minus `confirm`, as `{ sentence, expiresAt }`), or the line is refused with `reason: "confirm_mismatch"`.
 - A pay line covers a call only when the action declares its amount (`card.cost.money`), the currency matches and the amount is at most `amountMax`. Otherwise the call asks.
 - Returns `{ line }`; logs `trust.created` with `via: "settings"`; emits `trust.changed`.
+
+# Part 3: harness yeses (spec step 10)
+
+- `PermissionAsk` gains `tool`, `input` and `cwd`. Claude Code (`can_use_tool`) and Codex fill them from the structured call, so `agent_permission` can build a card with `source: "agent"` cells where Mini only has the agent's words (spec 8).
+- Harness cards say "Allow for this conversation" for the lasting choice. Choosing it records a harness line in an in-memory registry on `HostState`; the line dies with the agent's process.
+- `/trust` lists them:
+
+```ts
+{
+  id: "harness:<agentId>:<n>", ref: { store: "harness", id: "<agentId>:<n>" }, source: "harness",
+  decision: "allow", who: { kind: "harness", name: "Claude Code", harness: "claude" | "codex" | "acp" },
+  kind, action, where, whereLabel, scope: { kind: "session", label: "This conversation" },
+  risk, givenAt, expiresAt: null, endsWith: "session", revocable: "end-session", status: "active"
+}
+```
+
+- `POST /api/v1/trust/{harness line}/revoke` takes an optional body `{ when: "after_turn" | "now" }` (default `after_turn`) and ends the kept agent process (`Sessions::end_thread`). A turn ended now fails with "Mini ended this agent because you struck its permission." Restore is refused with `conflict`, `reason: "harness_cannot_restore"`.
+- For ACP agents (T6) the lasting choice is kept with a plain warning in the card's note: "This agent keeps this choice itself. Mini can end it by ending the agent."

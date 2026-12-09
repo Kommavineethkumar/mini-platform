@@ -342,21 +342,32 @@ export interface Rule {
   createdFrom?: { requestId?: string; via?: string };
   /** The kind the host worked out when the rule was made from a request. */
   kind?: ActionKind;
+  /** The risk the line was made at (a line made in the ledger: the person's reading, never below the kind's floor). */
+  risk?: Risk;
+  /** What a line made in the ledger is limited to (a pay line's `amountMax`). TRUST-HOST.md Part 2. */
+  constraints?: RuleConstraints;
 }
+/** What a rule made in the ledger is limited to, beyond its action and place (kept in `rules.meta_json`). */
+export interface RuleConstraints { amountMax?: { value: number; currency: string } }
 
 /** The kind of action a request is, as the approval card and the ledger name it (TRUST-SPEC.md 5.2, TRUST-HOST.md). */
 export type ActionKind =
   | "send" | "pay" | "delete" | "edit" | "run" | "site" | "share" | "install" | "guest"
   | "credential" | "connect" | "update" | "other";
 
+/** The harness an agent runs in, on a harness line and a harness card (TRUST-HOST.md Part 3). */
+export type HarnessKind = "claude" | "codex" | "acp";
+
 /** One line of `GET /api/v1/trust` (TRUST-HOST.md "The read model"): a lasting or task yes, or a block, with its end. */
 export interface TrustLine {
-  /** `"rule:<id>"`, `"req:<id>"` or `"grant:<id>"`: the id revoke and restore take. */
+  /** `"rule:<id>"`, `"req:<id>"`, `"grant:<id>"` or `"harness:<agentId>:<n>"`: the id revoke and restore take. */
   id: string;
-  ref: { store: "rule" | "request" | "grant"; id: string };
-  source: "you" | "task" | "guest" | "org" | "app";
+  ref: { store: "rule" | "request" | "grant" | "harness"; id: string };
+  /** `harness`: an agent's "Allow for this conversation", kept until its process ends (TRUST-HOST.md Part 3). */
+  source: "you" | "task" | "guest" | "org" | "app" | "harness";
   decision: RuleDecision;
-  who: { kind: "agent" | "external" | "any" | "user" | "app"; name: string; id?: string };
+  /** `harness` names the agent ("Claude Code") and which harness runs it. */
+  who: { kind: "agent" | "external" | "any" | "user" | "app" | "harness"; name: string; id?: string; harness?: HarnessKind };
   kind: ActionKind;
   /** `"mail.send.v1"`, `"notes.*"`, `"cap:vault.fill"`. */
   action: string;
@@ -364,16 +375,18 @@ export interface TrustLine {
   where: string;
   /** The place, or `"Anywhere"`. */
   whereLabel: string;
-  scope: { kind: "everywhere" | "workspace" | "project" | "task"; id?: string; label: string };
+  /** `session`: a harness line, "This conversation". */
+  scope: { kind: "everywhere" | "workspace" | "project" | "task" | "session"; id?: string; label: string };
   risk: Risk;
   givenAt: number;
   givenVia?: string;
-  /** `null`: no end (only legacy local rules and org lines). */
+  /** `null`: no end date (legacy local rules, org lines, and harness lines, which end with the conversation). */
   expiresAt: number | null;
-  endsWith?: "task" | "time";
+  endsWith?: "task" | "time" | "session";
   /** A local allow rule made before yeses had an end. */
   legacy?: boolean;
-  revocable: "now" | "admin-only";
+  /** `end-session`: striking it ends the agent (after this turn or now), and it can't be restored. */
+  revocable: "now" | "admin-only" | "end-session";
   locked?: { orgId: string };
   /** `expiring`: ends within 3 days. */
   status: "active" | "expiring" | "revoked";
@@ -381,7 +394,12 @@ export interface TrustLine {
   createdFrom?: { requestId?: string; via?: string };
   uses?: number;
   lastUsedAt?: number;
+  /** What a line made in the ledger is limited to (a pay line's `amountMax`). */
+  constraints?: RuleConstraints;
 }
+
+/** The body of `POST /api/v1/trust/{harness line}/revoke`: when to end the agent (default `after_turn`). TRUST-HOST.md Part 3. */
+export interface TrustRevokeBody { when: "after_turn" | "now" }
 
 /**
  * A line the person makes in the ledger (`POST /api/v1/trust/lines/preview`, TRUST-HOST.md Part 2 "Making a line"). The action
@@ -401,8 +419,11 @@ export interface TrustLineDraft {
 }
 /** `POST /api/v1/trust/lines`: the draft and the sentence the person typed back, which must equal the host's. */
 export interface TrustLineCreate extends TrustLineDraft { confirm: string }
-/** `POST /api/v1/trust/lines/preview`: the sentence to type back, and when the line would end (`null`: never). */
-export interface TrustLinePreview { sentence: string; expiresAt: number | null }
+/**
+ * `POST /api/v1/trust/lines/preview`: the sentence to type back, when the line would end (`null`: never), and the risk and kind
+ * the host will make it at (the risk never below the kind's floor). Hosts before Part 2 left out `risk` and `kind`.
+ */
+export interface TrustLinePreview { sentence: string; expiresAt: number | null; risk?: Risk; kind?: ActionKind }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";

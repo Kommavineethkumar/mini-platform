@@ -1862,9 +1862,11 @@ async fn preview_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody
     ok(off_worker(move || Ok(crate::trust::preview_line(&s, &new_line(b)?)?)).await?)
 }
 
-async fn revoke_trust(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+/// `POST /api/v1/trust/{lineId}/revoke`, with an optional body `{ when: "after_turn" | "now" }` for a harness line.
+async fn revoke_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::trust::RevokeBody>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::revoke(&s, &id)?) }))).await?)
+    let when = b.end()?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::revoke_when(&s, &id, when)?) }))).await?)
 }
 
 async fn restore_trust(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {

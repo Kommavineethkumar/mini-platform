@@ -33,3 +33,9 @@
 .tl-add-err { font-size: var(--fs-sm); color: var(--danger-ink); }
 .tl-add-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-end; }
 .tl-add-row .btn.primary { max-width: 100%; white-space: normal; text-align: left; }
+/* A harness line (TRUST-HOST.md Part 3): striking it offers two ways to end the agent; once struck it can't come back. */
+.tl-end { display: flex; flex-wrap: wrap; gap: var(--sp-1); justify-content: flex-end; }
+.tl-gone { font-size: var(--fs-meta); }
+/* The static Pi row: nothing to strike. */
+.tl-static { padding-bottom: var(--sp-2); }
+.tl-row.static { background: var(--fill); box-shadow: none; }

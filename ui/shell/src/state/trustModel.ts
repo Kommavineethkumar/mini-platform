@@ -718,6 +718,47 @@ export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean
   return { expiresInMs: ms, ...(bindToPlace ? { where: "site" } : {}) };
 }
 
+// ---------------------------------------------------------------- a refused decision (TRUST-HOST.md "Decide", Part 2)
+
+/** The reasons the host gives when it refuses a decision on a request (`invalid_input`, `detail.reason`). */
+export type DecideRefusalReason =
+  | "blocked" | "stained" | "lasting_needs_ledger" | "task_yes_not_offered" | "task_yes_needs_place" | "no_place_to_bind" | "where_not_a_parent";
+
+/** A refused decision: what to say on the card, and the offers still left (Don't allow always among them). */
+export interface DecideRefusal { reason: DecideRefusalReason; text: string; keep: readonly OfferId[] }
+
+const ALL_OFFERS: readonly OfferId[] = ["deny", "once", "task", "always"];
+const DECIDE_REFUSALS: Record<DecideRefusalReason, Omit<DecideRefusal, "reason">> = {
+  // A blocked card (pay with no stated amount) has only Don't allow.
+  blocked: { text: "Mini won't let anything spend without a stated amount. This can only be declined.", keep: ["deny"] },
+  // A stained request acts like `injection`: only Allow once and Don't allow.
+  stained: { text: "This has text from other sites, so it can only be allowed once.", keep: ["deny", "once"] },
+  lasting_needs_ledger: { text: "A lasting yes for this is made in Settings, in Agent and access. You can allow it once here.", keep: ["deny", "once", "task"] },
+  task_yes_not_offered: { text: "This can only be allowed once.", keep: ["deny", "once"] },
+  task_yes_needs_place: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
+  no_place_to_bind: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
+  where_not_a_parent: { text: "The place must be where this goes, or a folder or site that holds it. Pick another place.", keep: ALL_OFFERS },
+};
+
+/**
+ * A decision the host refused, in plain words, with the offers it leaves (TRUST-HOST.md "Decide" and Part 2). `undefined` for
+ * any other error, which is shown as usual. The same pattern as the ledger's `restoreRefusal` and `lineRefusal`.
+ */
+export function decideRefusal(e: unknown): DecideRefusal | undefined {
+  const d = (e as { detail?: unknown } | null)?.detail;
+  const reason = isRecord(d) ? d.reason : undefined;
+  if (typeof reason !== "string" || !Object.hasOwn(DECIDE_REFUSALS, reason)) return undefined;
+  return { reason: reason as DecideRefusalReason, ...DECIDE_REFUSALS[reason as DecideRefusalReason] };
+}
+
+/** The card after a refusal: only the offers the refusal leaves, Don't allow first, Allow once primary if the primary went. */
+export function narrowForRefusal(card: ApprovalCard, r: DecideRefusal | undefined): ApprovalCard {
+  if (!r) return card;
+  const offers = card.offers.filter((o) => r.keep.includes(o.id));
+  if (!offers.some((o) => o.id === "deny")) offers.unshift(offersFor(card.kind, card.risk, { blocked: true })[0]);
+  return { ...card, offers: r.keep.length === 1 ? offers.map((o) => ({ ...o, primary: false })) : withPrimary(offers) };
+}
+
 // ---------------------------------------------------------------- the ledger (spec 6)
 
 export type TrustSource = "you" | "task" | "harness" | "guest" | "org" | "app";
@@ -730,7 +771,7 @@ export type TrustStatus = "active" | "expiring" | "expired" | "revoked" | "ended
  */
 export interface TrustLine extends Omit<HostTrustLine, "source" | "who" | "status" | "locked" | "scope" | "risk"> {
   source: TrustSource;
-  who: { kind: HostTrustLine["who"]["kind"] | "harness"; name: string; id?: string };
+  who: HostTrustLine["who"];
   sentence: string;
   locked?: { orgId: string; orgName: string };
   status: TrustStatus;
@@ -778,6 +819,7 @@ export function statusOf(expiresAt: number | null, now: number, revokedAt?: numb
 function whoName(who: HostTrustLine["who"]): string {
   if (who.kind === "agent" || who.kind === "user" || who.kind === "any") return WHO_NAME[who.kind];
   if (who.kind === "external") return who.name || WHO_NAME.external;
+  if (who.kind === "harness") return who.name || "the agent";
   return who.name || "an app";
 }
 

@@ -3,7 +3,7 @@
 // The lines come from the host's read model (GET /api/v1/trust, TRUST-HOST.md), which keeps struck lines for 30 days and
 // restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
 // (GET /api/v1/rules), with a struck line kept on this Mac for 30 days so it can be made again.
-import type { ActionKind, TrustLine as HostTrustLine, Risk, Rule, TrustLineDraft } from "@mini/types";
+import type { ActionKind, TrustLine as HostTrustLine, Risk, Rule, TrustLineDraft, TrustRevokeBody } from "@mini/types";
 import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, type TrustLine } from "../../state/trustModel";
 
 export const STRUCK_KEY = "mini.trust.struck.v1";
@@ -83,6 +83,7 @@ export function summary(lines: TrustLine[], now: number): string {
 export function endText(l: TrustLine, now: number): string {
   if (l.locked) return "Until your organisation changes it";
   if (l.status === "revoked") return l.revokedAt ? `Struck ${agoWords(now - l.revokedAt)}` : "Struck";
+  if (isHarnessLine(l)) return "Ends with the conversation";
   if (l.endsWith === "task" && (l.expiresAt === null || l.expiresAt > now)) return "Ends with the task";
   if (l.expiresAt === null) return l.legacy ? "Made before yeses had an end date" : "No end date shown";
   const date = new Date(l.expiresAt).toLocaleDateString([], { day: "numeric", month: "long" });
@@ -105,24 +106,49 @@ export function endTone(l: TrustLine): string {
   if (l.status === "revoked") return l.status;
   // A task yes always ends within hours (the 8-hour cap): it is not amber for that.
   if (l.endsWith === "task") return l.status === "expiring" ? "active" : l.status;
+  // A harness line ends with its conversation: it has no date, and that is not a missing end.
+  if (isHarnessLine(l)) return "active";
   if (l.expiresAt === null && !l.locked) return "never";
   return l.status;
 }
 
 /** A line with no end that the person should look at: a legacy yes, or one whose end Mini can't read (older host). */
 export const showsNoEnd = (l: TrustLine): boolean =>
-  l.decision === "allow" && l.expiresAt === null && !l.locked && l.status !== "revoked" && l.endsWith !== "task";
+  l.decision === "allow" && l.expiresAt === null && !l.locked && l.status !== "revoked" && l.endsWith !== "task" && !isHarnessLine(l);
+
+/**
+ * A harness line (TRUST-HOST.md Part 3): an agent's "Allow for this conversation", kept until its process ends. Striking it ends
+ * the agent, after this turn or now, and it can't be restored.
+ */
+export const isHarnessLine = (l: Pick<TrustLine, "source" | "revocable" | "endsWith">): boolean =>
+  l.source === "harness" || l.revocable === "end-session" || l.endsWith === "session";
+
+/** The two ways to strike a harness line, the default first (TRUST-HOST.md Part 3). */
+export const HARNESS_ENDS: readonly { when: TrustRevokeBody["when"]; label: string }[] = [
+  { when: "after_turn", label: "End after this turn" },
+  { when: "now", label: "End now" },
+];
+
+/** The static row for Pi (TRUST-SPEC.md 6.11 "Harness only"): Pi is started without tools, so it never asks. */
+export const PI_ROW = "Pi runs without tools. Nothing to allow.";
 
 /** The plain words for a refused restore; `undefined` for any other error (the usual message is shown). */
 export function restoreRefusal(e: unknown): string | undefined {
   const d = (e as { detail?: unknown } | null)?.detail;
   const reason = d && typeof d === "object" ? (d as { reason?: unknown }).reason : undefined;
   if (reason === "expired_while_struck") return "This yes reached its end while it was struck, so it can't come back. The agent will ask next time, and you can allow it again then.";
+  if (reason === "harness_cannot_restore") return "This agent was ended, so its yes can't come back. It will ask again.";
   return undefined;
 }
 
-/** What a strike announces (spec 6.11): the sentence and what happens next. */
-export const struckMessage = (l: TrustLine): string => `Struck: ${l.sentence}. It will ask next time.`;
+/** What a strike announces (spec 6.11): the sentence and what happens next. A harness line says when the agent ends. */
+export const struckMessage = (l: TrustLine, when?: TrustRevokeBody["when"]): string => {
+  if (!isHarnessLine(l)) return `Struck: ${l.sentence}. It will ask next time.`;
+  const name = l.who.name.charAt(0).toUpperCase() + l.who.name.slice(1);
+  return when === "now"
+    ? `Struck: ${l.sentence}. Mini ended ${l.who.name}. ${name} will ask again.`
+    : `Struck: ${l.sentence}. Mini ends ${l.who.name} after this turn. ${name} will ask again.`;
+};
 
 /** The rule to create again on Restore: the same pattern, place, who and decision. */
 export const restoreBody = (r: Rule): Omit<Rule, "id" | "createdAt" | "source"> => ({
@@ -217,6 +243,21 @@ export const typedBack = (typed: string, sentence: string | undefined): boolean 
 export function lineRefusal(e: unknown): string | undefined {
   const d = (e as { detail?: unknown } | null)?.detail;
   const reason = d && typeof d === "object" ? (d as { reason?: unknown }).reason : undefined;
-  if (reason === "confirm_mismatch") return "The sentence you typed is not the one shown. Type it again exactly as it reads.";
+  if (reason === "confirm_mismatch") {
+    return mismatchSentence(e)
+      ? "Mini's sentence for this line is now the one shown. Type it again exactly as it reads."
+      : "The sentence you typed is not the one shown. Type it again exactly as it reads.";
+  }
   return undefined;
+}
+
+/**
+ * The host's own sentence on a `confirm_mismatch` refusal (`detail.sentence`, TRUST-HOST.md Part 2), so the sheet can show it
+ * and the person can type it again. `undefined` for any other error or a host that did not send one.
+ */
+export function mismatchSentence(e: unknown): string | undefined {
+  const d = (e as { detail?: unknown } | null)?.detail;
+  if (!d || typeof d !== "object") return undefined;
+  const { reason, sentence } = d as { reason?: unknown; sentence?: unknown };
+  return reason === "confirm_mismatch" && typeof sentence === "string" && sentence.trim() ? sentence.trim() : undefined;
 }

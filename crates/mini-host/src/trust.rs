@@ -40,6 +40,9 @@ pub struct LineWho {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// For a harness line: `claude`, `codex` or `acp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -122,15 +125,15 @@ fn who_of_rule(actor_kind: &str) -> LineWho {
         "user" => "you",
         _ => "anyone",
     };
-    LineWho { kind: actor_kind.to_string(), name: name.into(), id: None }
+    LineWho { kind: actor_kind.to_string(), name: name.into(), id: None, harness: None }
 }
 
 fn who_of_actor(actor: &Actor) -> LineWho {
     match actor {
-        Actor::Agent { app_id, .. } => LineWho { kind: "agent".into(), name: actor.label(), id: Some(app_id.clone()) },
-        Actor::External { agent_id, name } => LineWho { kind: "external".into(), name: name.clone(), id: Some(agent_id.clone()) },
-        Actor::App { app_id } => LineWho { kind: "app".into(), name: app_id.clone(), id: Some(app_id.clone()) },
-        Actor::User | Actor::System => LineWho { kind: "user".into(), name: "you".into(), id: None },
+        Actor::Agent { app_id, .. } => LineWho { kind: "agent".into(), name: actor.label(), id: Some(app_id.clone()), harness: None },
+        Actor::External { agent_id, name } => LineWho { kind: "external".into(), name: name.clone(), id: Some(agent_id.clone()), harness: None },
+        Actor::App { app_id } => LineWho { kind: "app".into(), name: app_id.clone(), id: Some(app_id.clone()), harness: None },
+        Actor::User | Actor::System => LineWho { kind: "user".into(), name: "you".into(), id: None, harness: None },
     }
 }
 
@@ -279,7 +282,7 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         id,
         source: "app".into(),
         decision: g.decision,
-        who: LineWho { kind: "app".into(), name, id: Some(g.app_id.clone()) },
+        who: LineWho { kind: "app".into(), name, id: Some(g.app_id.clone()), harness: None },
         kind,
         action,
         r#where: "*".into(),
@@ -309,6 +312,37 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
 const TASK_WINDOW_MS: i64 = mini_contract::TASK_YES_MAX_MS + DAY_MS;
 
 /// Tombstones of `ns`, dropping those past their 30 days.
+/// A harness line (TRUST-HOST.md Part 3): a lasting yes a harness keeps for itself, alive while its agent's process runs.
+pub(crate) fn line_from_harness(line: &crate::harness::Line) -> TrustLine {
+    let g = &line.grant;
+    TrustLine {
+        id: format!("harness:{}", line.id),
+        r#ref: LineRef { store: "harness".into(), id: line.id.clone() },
+        source: "harness".into(),
+        decision: RuleDecision::Allow,
+        who: LineWho { kind: "harness".into(), name: line.agent_name.clone(), id: Some(line.agent_id.clone()), harness: Some(line.harness.into()) },
+        kind: g.kind,
+        action: g.action.clone(),
+        r#where: g.r#where.clone(),
+        where_label: where_label(&g.r#where),
+        scope: LineScope { kind: "session".into(), id: None, label: "This conversation".into() },
+        risk: g.risk,
+        given_at: line.given_at,
+        given_via: g.via.clone(),
+        expires_at: None,
+        ends_with: Some("session".into()),
+        legacy: None,
+        revocable: "end-session".into(),
+        locked: None,
+        status: status_of(None, 0, line.revoked_at),
+        revoked_at: line.revoked_at,
+        created_from: Some(RuleOrigin { request_id: Some(g.request_id.clone()), via: g.via.clone() }),
+        uses: None,
+        last_used_at: None,
+        constraints: None,
+    }
+}
+
 fn tombstones(state: &HostState, ns: &str, now: i64) -> MiniResult<Vec<(String, Value)>> {
     let mut out = Vec::new();
     for (k, v) in state.store.kv_get_prefix(ns, "")? {
@@ -333,7 +367,8 @@ pub fn lines(state: &HostState, include_blocks: bool) -> MiniResult<Vec<TrustLin
     }
     let ended = state.ended_tasks.lock().unwrap().clone();
     for r in state.store.request_task_yeses(now - TASK_WINDOW_MS, MAX_LINES * 2)? {
-        if r.task.as_deref().is_some_and(|t| ended.contains(t)) {
+        // A harness's "Allow for this conversation" is its harness line below, not a task yes.
+        if r.task.as_deref().is_some_and(|t| ended.contains(t)) || crate::dispatch::is_harness_ask(&r) {
             continue;
         }
         let Some(line) = line_from_task_yes(state, &r, now) else { continue };
@@ -354,6 +389,7 @@ pub fn lines(state: &HostState, include_blocks: bool) -> MiniResult<Vec<TrustLin
             out.push(line);
         }
     }
+    out.extend(state.acp_sessions.harness().lines().iter().map(line_from_harness));
     tombstones(state, ENDED_NS, now)?; // only pruned here: an ended line is not listed
     if !include_blocks {
         out.retain(|l| l.decision == RuleDecision::Allow);
@@ -427,7 +463,7 @@ pub fn note_use(state: &HostState, line_id: &str, action: &str) {
 
 fn parse_line_id(line_id: &str) -> MiniResult<(&str, &str)> {
     let (store, id) = line_id.split_once(':').ok_or_else(|| MiniError::not_found("No such line."))?;
-    if id.is_empty() || !matches!(store, "rule" | "req" | "grant") {
+    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness") {
         return Err(MiniError::not_found("No such line."));
     }
     Ok((store, id))
@@ -458,9 +494,40 @@ fn live_task_yes(state: &HostState, id: &str) -> MiniResult<ApprovalRequest> {
 /// `POST /api/v1/trust/{lineId}/revoke`: strike a line. A rule or grant is deleted and kept as a tombstone for 30 days;
 /// a task yes gets `detail.revokedAt`. Org lines are refused. Returns the struck line.
 pub fn revoke(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
+    revoke_when(state, line_id, crate::harness::End::AfterTurn)
+}
+
+/// The body of `POST /api/v1/trust/{lineId}/revoke`: for a harness line, when its agent ends (default after the turn).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RevokeBody {
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+impl RevokeBody {
+    pub(crate) fn end(&self) -> MiniResult<crate::harness::End> {
+        match self.when.as_deref() {
+            None | Some("after_turn") => Ok(crate::harness::End::AfterTurn),
+            Some("now") => Ok(crate::harness::End::Now),
+            Some(_) => Err(MiniError::invalid("`when` is after_turn or now.").with_detail(json!({ "reason": "bad_when" }))),
+        }
+    }
+}
+
+/// [`revoke`], with when a harness line's agent ends: a harness line is struck by ending the agent process that keeps it
+/// (`Sessions::end_thread`), now or once its running turn finishes. It cannot be restored.
+pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness::End) -> MiniResult<TrustLine> {
     let now = now_ms();
     let (store, id) = parse_line_id(line_id)?;
     let line = match store {
+        "harness" => {
+            let (line, process) = state.acp_sessions.harness().strike(id).ok_or_else(|| MiniError::not_found("No such line. Its agent may have ended."))?;
+            state.acp_sessions.end_thread(process, when);
+            let mut line = line_from_harness(&line);
+            line.status = "revoked".into();
+            line.revoked_at.get_or_insert(now);
+            line
+        }
         "rule" => {
             let rule = state.store.rule_get(id)?.ok_or_else(|| MiniError::not_found("No such line."))?;
             if rule.source != "local" {
@@ -511,6 +578,11 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
     let now = now_ms();
     let (store, id) = parse_line_id(line_id)?;
     let line = match store {
+        // The agent that kept it was ended, so there is nothing to put back: it will ask again.
+        "harness" => {
+            return Err(MiniError::new(ErrorCode::Conflict, "This agent was ended, so its yes cannot come back. It will ask again.")
+                .with_detail(json!({ "reason": "harness_cannot_restore" })))
+        }
         "rule" | "grant" => {
             let line_id = format!("{store}:{id}");
             let stone = state

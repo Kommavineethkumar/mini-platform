@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ApprovalRequest } from "@mini/types";
-import { api } from "../api/client";
+import { api, HostError } from "../api/client";
 import { pendingRequests, reviewRequestId } from "../state/store";
 import { RequestReview } from "./Overlays";
 
@@ -169,3 +169,53 @@ describe("the approval card in the review dialog", () => {
   });
 });
 
+
+describe("a decision the host refuses (TRUST-HOST.md Decide, Part 2)", () => {
+  const refuse = (reason: string) => decide.mockImplementationOnce(async () => { throw new HostError(400, { code: "invalid_input" as never, message: "Refused.", detail: { reason } }); });
+  const site = () => req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } });
+  const refusalNote = () => document.querySelector(".ac-refused");
+
+  it("says a stained refusal on the card and leaves only Allow once and Don't allow", async () => {
+    refuse("stained");
+    open(site());
+    wait(520);
+    await act(async () => { button("Allow northwind.example for this task")!.click(); await Promise.resolve(); });
+    expect(refusalNote()?.textContent).toBe("This has text from other sites, so it can only be allowed once.");
+    expect(refusalNote()?.getAttribute("role")).toBe("alert");
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(reviewRequestId.value).toBe("req_a"); // still open: the person decides again
+    wait(520);
+    await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenLastCalledWith("req_a", "allow_once", undefined);
+  });
+
+  it("says a blocked refusal on the card and leaves only Don't allow", async () => {
+    refuse("blocked");
+    open(site());
+    wait(520);
+    await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
+    expect(refusalNote()?.textContent).toContain("without a stated amount");
+    expect(offerLabels()).toEqual(["Don't allow"]);
+  });
+
+  it("closes the scope sheet and drops Always when a lasting yes is made in Settings", async () => {
+    refuse("lasting_needs_ledger");
+    open(site());
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    expect(document.querySelector(".ac-sheet")).toBeNull();
+    expect(refusalNote()?.textContent).toMatch(/made in Settings/);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task"]);
+  });
+
+  it("shows any other refusal as an error, and keeps every offer", async () => {
+    decide.mockImplementationOnce(async () => { throw new HostError(500, { code: "internal", message: "The host fell over." }); });
+    open(site());
+    wait(520);
+    await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
+    expect(refusalNote()).toBeNull();
+    expect(document.body.textContent).toContain("The host fell over.");
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Always for this…"]);
+  });
+});

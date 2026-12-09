@@ -2,9 +2,11 @@
 // Strike is one press with no confirm (it only tightens) and a Restore for 30 days. Org lines come first and are locked.
 // Lines come from the host's read model (GET /api/v1/trust); an older host without it gets lines built from its rules.
 // "Add a line" (spec 6.8) is offered here and nowhere else, and only by a host that makes lines (TRUST-HOST.md Part 2).
+// A harness line (an agent's "Allow for this conversation", TRUST-HOST.md Part 3) is struck by ending the agent, after this turn
+// or now, and never comes back. Pi asks nothing, and a static row says so.
 import "./trustLedger.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { ActionKind, Risk, Rule } from "@mini/types";
+import type { ActionKind, Risk, Rule, TrustRevokeBody } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, Segmented, Select, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { rulesTick } from "../../state";
@@ -12,8 +14,9 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import { humanError } from "../common/errors";
 import { Loading } from "../common/ui";
 import {
-  EXACT_KINDS, LINE_KIND_OPTIONS, STRUCK_DAYS, STRUCK_KEY, emptyLineForm, endLabel, endText, endTone, groupLines, hostLedgerLines, ledgerLines, lineDraft, lineEnd, lineEnds,
-  lineProblems, lineRefusal, lineRisk, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines,
+  EXACT_KINDS, HARNESS_ENDS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, emptyLineForm, endLabel, endText, endTone, groupLines, hostLedgerLines, isHarnessLine,
+  ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage,
+  summary, typedBack, viewLines,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
 } from "./trustLogic";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
@@ -32,6 +35,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
   const [said, setSaid] = useState("");
   const [adding, setAdding] = useState(false);
   const [noLines, setNoLines] = useState(false);
+  // The harness line whose two ways to end are showing (TRUST-HOST.md Part 3).
+  const [ending, setEnding] = useState<string | undefined>();
   const addRef = useRef<HTMLButtonElement | null>(null);
   const act = useAction();
   // The host's read model; `null` from an older host (404), which keeps the rules-derived ledger below.
@@ -48,12 +53,13 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
   const groups = groupLines(shown);
   const keep = (next: Struck[]) => { setStruck(next); kvSet(STRUCK_KEY, JSON.stringify(next)); };
 
-  const strike = async (l: TrustLine) => {
+  const strike = async (l: TrustLine, when?: TrustRevokeBody["when"]) => {
     if (l.locked) return;
     if (l.fromHost) {
-      const ok = await act.run(() => api.revokeTrust(l.id));
+      const ok = await act.run(() => (when ? api.revokeTrust(l.id, { when }) : api.revokeTrust(l.id)));
       if (ok === undefined) return;
-      setSaid(struckMessage(l));
+      setEnding(undefined);
+      setSaid(struckMessage(l, when));
       void trust.reload();
       reload();
       return;
@@ -128,6 +134,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
                       <div class="tl-sentence">{l.sentence}</div>
                       <div class="tl-chips">
                         <span class="tl-chip">{SOURCE_WORD[l.source]}</span>
+                        {isHarnessLine(l) && <span class="tl-chip">{l.scope?.label || "This conversation"}</span>}
                         <span class="tl-chip">{l.whereLabel}</span>
                         <span class="tl-chip">Given {new Date(l.givenAt).toLocaleDateString([], { day: "numeric", month: "short" })}</span>
                         <span class={`tl-chip end ${endTone(l)}`}>{endText(l, now)}</span>
@@ -135,6 +142,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
                     </div>
                     <div class="tl-act">
                       {l.locked ? <span class="tl-lock" title={`Set by ${l.locked.orgName}`}><Icon name="lock" size={13} /> Set by {l.locked.orgName}</span>
+                        : isHarnessLine(l) && l.fromHost ? (
+                          l.status === "revoked" ? <span class="muted tl-gone">It will ask again.</span>
+                            : ending === l.id ? <EndChoices busy={act.busy} onPick={(when) => void strike(l, when)} onCancel={() => setEnding(undefined)} />
+                            : l.decision === "allow" ? <Button size="sm" disabled={act.busy} onClick={() => setEnding(l.id)}>Strike</Button>
+                            : null)
                         : l.revocable !== "now" ? null
                         : l.status === "revoked" ? <Button size="sm" disabled={act.busy} onClick={() => void restore(l)}>Restore</Button>
                         : l.decision === "allow" && l.status !== "expired" ? <Button size="sm" disabled={act.busy} onClick={() => void strike(l)}>Strike</Button>
@@ -147,10 +159,33 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
           ))}
         </div>
       )}
+      {view === "yes" && fromHost && !query && (
+        <section class="tl-static" aria-label="Pi">
+          <h4 class="tl-who">Pi</h4>
+          <ul class="tl-list"><li class="tl-row static"><div class="tl-main"><div class="tl-sentence">{PI_ROW}</div></div></li></ul>
+        </section>
+      )}
       <div role="status" class="tl-said" style={{ fontSize: textPx(12.5) }}>{said}</div>
       <div class="muted" style={{ fontSize: textPx(12) }}>A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this Mac"}.</div>
       <ErrorNote error={act.error ?? (trust.data === undefined ? trust.error : undefined)} />
     </SettingGroup>
+  );
+}
+
+/**
+ * Striking a harness line (TRUST-HOST.md Part 3): Mini ends the agent, after this turn (the default, focused) or now. Esc or
+ * Cancel keeps the line.
+ */
+function EndChoices({ busy, onPick, onCancel }: { busy: boolean; onPick: (when: TrustRevokeBody["when"]) => void; onCancel: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>("button")?.focus(); }, []);
+  return (
+    <div class="tl-end" ref={ref} role="group" aria-label="End the agent" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+      {HARNESS_ENDS.map((c, i) => (
+        <Button key={c.when} size="sm" kind={i === 0 ? "primary" : undefined} disabled={busy} onClick={() => onPick(c.when)}>{c.label}</Button>
+      ))}
+      <Button size="sm" kind="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+    </div>
   );
 }
 
@@ -201,11 +236,17 @@ function AddLine({ onCancel, onMade, onMissing }: { onCancel: () => void; onMade
   const matches = typedBack(typed, current?.sentence);
   const make = async () => {
     if (!draft || !current || !matches) return;
+    const got: { sentence?: string } = {};
     const made = await act.run(async () => {
       try { return await api.createTrustLine({ ...draft, confirm: typed.trim() }); }
-      catch (e) { const plain = lineRefusal(e); throw plain ? new Error(plain) : e; }
+      catch (e) {
+        // The host's own sentence on a mismatch (TRUST-HOST.md Part 2): show it, and let the person type it again.
+        got.sentence = mismatchSentence(e);
+        const plain = lineRefusal(e); throw plain ? new Error(plain) : e;
+      }
     });
-    if (made !== undefined) onMade(current.sentence);
+    if (made !== undefined) { onMade(current.sentence); return; }
+    if (got.sentence) { setPreview({ key, sentence: got.sentence, expiresAt: current.expiresAt }); setTyped(""); }
   };
   const err = (k: FieldName) => (touched[k] ? problems[k] : undefined);
   const endsOn = current?.expiresAt ? new Date(current.expiresAt).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }) : undefined;

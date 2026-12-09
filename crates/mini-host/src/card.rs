@@ -788,6 +788,209 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     })
 }
 
+// ---------------------------------------------------------------- a harness's own permission ask (spec 8, step 10)
+
+/// A tool call a harness (Claude Code, Codex, an ACP agent) asks about: what Mini has of the call. Claude Code and Codex
+/// send the call itself (`tool`, `input`), so Mini states What and Where from it; an ACP agent sends only its words.
+#[derive(Debug, Default)]
+pub struct HarnessCall<'a> {
+    /// The agent's name ("Claude Code").
+    pub agent: &'a str,
+    /// `claude`, `codex` or `acp`; `None` when the process is not known.
+    pub harness: Option<&'a str>,
+    /// The agent's title for the call (its own words for ACP; Mini's label of the call for Claude Code).
+    pub title: &'a str,
+    /// The agent's tool kind: `read`, `search`, `edit`, `delete`, `move`, `execute`, `fetch`, `think` or other.
+    pub agent_kind: &'a str,
+    pub tool: Option<&'a str>,
+    pub input: Option<&'a Value>,
+    pub cwd: Option<&'a str>,
+    /// The agent offers a choice that lasts beyond this call.
+    pub lasting: bool,
+}
+
+const OUTSIDE_CHECKPOINTS: &str = "Runs outside Mini's checkpoints";
+
+fn from_agent(text: &str, max: usize) -> CardCell {
+    let mut c = cell(text, None, false, max);
+    c.source = CellSource::Agent;
+    c
+}
+
+/// The kind of a harness call (spec 5.3): execute to run, edit to edit, delete to delete, fetch to site, read and search to
+/// site or edit by the tool, else other.
+pub fn harness_kind(call: &HarnessCall<'_>) -> ActionKind {
+    let web = matches!(call.tool, Some("WebFetch" | "WebSearch")) || call.input.is_some_and(|i| i["url"].is_string());
+    match call.agent_kind {
+        "execute" => ActionKind::Run,
+        "edit" | "move" => ActionKind::Edit,
+        "delete" => ActionKind::Delete,
+        "fetch" => ActionKind::Site,
+        "read" | "search" if web => ActionKind::Site,
+        "read" | "search" => ActionKind::Edit,
+        _ => ActionKind::Other,
+    }
+}
+
+/// The card for a harness's own permission ask (spec 5.6 and 8). What and Where come from the call when the harness sent
+/// it (`source: mini`) and from its words otherwise (`source: agent`); Cost is not stated; Undo is "Can't be undone",
+/// outside Mini's checkpoints, except for a read. Agent words go in the because line, quoted. The lasting choice is
+/// "Allow for this conversation", offered only where the matrix offers a task yes and the agent offers something that
+/// lasts; Always is never offered (the harness has no Mini rule to write).
+pub fn harness(r: &ApprovalRequest, call: &HarnessCall<'_>) -> ApprovalCard {
+    let agent = if call.agent.trim().is_empty() { "The agent" } else { call.agent.trim() };
+    let empty = Value::Null;
+    let input = call.input.unwrap_or(&empty);
+    let text = |k: &str| text_of(&input[k]);
+    let kind = harness_kind(call);
+    let read = matches!(call.agent_kind, "read" | "search" | "think");
+    let path = text("file_path").or_else(|| text("notebook_path")).or_else(|| text("path"));
+    let cwd = call.cwd.map(str::trim).filter(|c| !c.is_empty()).map(String::from).or_else(|| text("cwd"));
+    let said = call.title.trim();
+    let agent_what = || if said.is_empty() { from_agent("Use one of its own tools", 40) } else { from_agent(said, 40) };
+    let outside = || cell("Outside Mini", Some(&format!("Mini can't see where {agent} does this")), true, 40);
+    let no_undo = || undo(UndoState::No, "Can't be undone", Some(OUTSIDE_CHECKPOINTS));
+    let read_only = || undo(UndoState::Readonly, "Read only", None);
+
+    let mut preview: Option<CardPreview> = None;
+    let mut place: Option<String> = None;
+    let (what, where_, undo_cell, risk) = match kind {
+        ActionKind::Run => match text("command") {
+            Some(command) => {
+                let risk = trust_model::command_risk(Some(&command));
+                preview = Some(CardPreview { kind: "command".into(), text: visible_controls(&safe_text(&command)), more: None });
+                let first: String = command.chars().take(40).collect();
+                let where_ = match &cwd {
+                    Some(c) => {
+                        place = Some(c.clone());
+                        cell(&format!("Terminal · {c}"), Some("On this Mac"), false, 60)
+                    }
+                    None => cell("Terminal", Some("On this Mac"), false, 40),
+                };
+                let undo_cell = if risk == Risk::Low { read_only() } else { undo(UndoState::No, "Can't be undone", Some("Commands can change anything on this Mac")) };
+                (cell(&format!("Run: {first}"), None, false, 46), where_, undo_cell, risk)
+            }
+            // The harness showed no command: Mini cannot say what it runs (spec 5.6, O and D only).
+            None => {
+                let mut what = agent_what();
+                if said.is_empty() {
+                    what = from_agent("Run a command", 40);
+                }
+                (what, outside(), no_undo(), Risk::High)
+            }
+        },
+        ActionKind::Edit | ActionKind::Delete => {
+            let search = text("pattern").or_else(|| text("query"));
+            match (&path, read) {
+                (Some(p), _) => {
+                    let folder = folder_of(p);
+                    place = Some(folder.clone());
+                    let verb = match (kind, call.tool, read) {
+                        (ActionKind::Delete, _, _) => "Delete",
+                        (_, Some("Grep" | "Glob"), _) => "Search",
+                        (_, _, true) => "Read",
+                        (_, Some("Write"), _) => "Write",
+                        _ => "Edit",
+                    };
+                    let what = match (verb, &search) {
+                        ("Search", Some(q)) => cell(&format!("Search for {q}"), None, false, 40),
+                        _ => cell(&format!("{verb} {}", base_of(p)), None, false, 40),
+                    };
+                    let where_ = cell(&format!("Files · {folder}"), None, false, 60);
+                    let sensitive = sensitive_path(p);
+                    let (undo_cell, risk) = match (read, kind) {
+                        (true, _) => (read_only(), if sensitive { Risk::High } else { Risk::Low }),
+                        (false, ActionKind::Delete) => (no_undo(), Risk::High),
+                        (false, _) => (no_undo(), if sensitive { Risk::High } else { Risk::Medium }),
+                    };
+                    (what, where_, undo_cell, risk)
+                }
+                // A search with no path searches where the agent works.
+                (None, true) if search.is_some() && cwd.is_some() => {
+                    let c = cwd.clone().unwrap_or_default();
+                    place = Some(c.clone());
+                    let q = search.unwrap_or_default();
+                    (cell(&format!("Search for {q}"), None, false, 40), cell(&format!("Files · {c}"), None, false, 60), read_only(), Risk::Low)
+                }
+                // No path: the agent's words, and the risk its kind of tool has (a read is low; a change is high).
+                (None, true) => (agent_what(), outside(), read_only(), Risk::Low),
+                (None, false) => (agent_what(), outside(), no_undo(), Risk::High),
+            }
+        }
+        ActionKind::Site => {
+            let host = text("url").as_deref().and_then(host_of);
+            match (host, text("query")) {
+                (Some(h), _) => {
+                    place = Some(h.clone());
+                    (cell(&format!("Open {h}"), None, false, 40), cell(&format!("Web · {h}"), Some(&format!("{agent}'s own fetch, not Mini's browser")), false, 60), undo(UndoState::No, "Can't be undone", Some(&format!("It reaches {h}"))), Risk::Medium)
+                }
+                (None, Some(q)) => (cell(&format!("Search the web for {q}"), None, false, 40), cell("Web search", Some(&format!("{agent}'s own search, not Mini's browser")), false, 40), undo(UndoState::No, "Can't be undone", Some("It reaches the web")), Risk::Medium),
+                (None, None) => (agent_what(), outside(), no_undo(), if read { Risk::Low } else { Risk::Medium }),
+            }
+        }
+        _ => (agent_what(), outside(), no_undo(), Risk::Medium),
+    };
+    let risk = trust_model::risk_for_kind(kind, risk);
+    let cost = cell("Not stated", Some("Mini can't see what this costs"), true, 40);
+
+    // Agent words, quoted and never in Mini's voice: Codex's reason, Claude Code's description of the call, an ACP title.
+    let because = match (call.harness, text("reason"), text("description")) {
+        (Some("codex"), Some(reason), _) => Some(format!("Asked because it wants to go beyond its sandbox: {reason}")),
+        (_, _, Some(description)) => Some(format!("{agent} says: \"{description}\"")),
+        (Some("acp") | None, _, _) if !said.is_empty() => Some(format!("{agent} says: \"{said}\"")),
+        _ => None,
+    }
+    .map(|t| CardBecause { text: middle_ellipsis(&safe_text(&t), 160), by: "agent".into() });
+
+    let mut offers = offers_for(
+        kind,
+        risk,
+        &OfferOpts {
+            flags: Vec::new(),
+            blocked: false,
+            // The agent keeps its own choice, so Mini binds nothing; the bound place is only what the card names.
+            bound: Some(place.clone().unwrap_or_else(|| "this conversation".into())),
+            bound_is_site: false,
+            harness: true,
+            task: Some(true),
+        },
+    );
+    if !call.lasting {
+        offers.retain(|o| o.id != OfferId::Task);
+        if !offers.iter().any(|o| o.primary == Some(true)) {
+            if let Some(o) = offers.iter_mut().find(|o| o.id == OfferId::Once) {
+                o.primary = Some(true);
+            }
+        }
+    }
+    let note = (call.lasting && offers.iter().any(|o| o.id == OfferId::Task)).then(|| match call.harness {
+        Some("acp") | None => "This agent keeps this choice itself. Mini can end it by ending the agent.".to_string(),
+        _ => format!("{agent} keeps this until it exits or Mini ends it (idle 10 minutes)."),
+    });
+    let title = if what.source == CellSource::Mini { what.text.clone() } else { format!("Let {agent} use its own tool") };
+    ApprovalCard {
+        v: 1,
+        kind,
+        risk,
+        risk_class: None,
+        title: middle_ellipsis(&safe_text(&title), 60),
+        because,
+        who: CardWho { kind: "harness".into(), name: agent.to_string(), harness: call.harness.map(String::from) },
+        what,
+        r#where: where_,
+        cost,
+        undo: undo_cell,
+        preview,
+        offers,
+        blocked: None,
+        flags: Vec::new(),
+        note,
+        via: r.via.clone(),
+        routed_to: r.routed_to.clone(),
+        expires_at: r.expires_at,
+    }
+}
+
 /// The card as stored at `detail.card`.
 pub fn attach(r: &mut ApprovalRequest, inp: &CardInputs<'_>) {
     if let Some(card) = build(r, inp) {
@@ -1036,5 +1239,66 @@ mod tests {
         assert!(!own.inside("bob@home.example"));
         assert!(!own.inside("bob@www.acme.example"), "domains compare exactly");
         assert!(!Own::default().inside("ada@home.example"), "nothing known: outside");
+    }
+
+    fn harness_card(call: &HarnessCall<'_>) -> ApprovalCard {
+        let r = dispatch::new_request(RequestKind::Action, &Actor::User, None, None, None, "x".into(), json!({}), Risk::Medium, None);
+        let card = harness(&r, call);
+        assert!(build(&r, &CardInputs::default()).is_none(), "the action card builder leaves a harness ask alone");
+        card
+    }
+
+    fn labels(c: &ApprovalCard) -> Vec<&str> {
+        c.offers.iter().map(|o| o.label.as_str()).collect()
+    }
+
+    #[test]
+    fn a_harness_card_states_the_call_and_offers_the_conversation_never_always() {
+        // Claude Code editing a file in a project: medium, can't be undone, the conversation yes bound to the folder.
+        let input = json!({ "file_path": "/w/proj/src/a.rs", "old_string": "a", "new_string": "b" });
+        let call = HarnessCall { agent: "Claude Code", harness: Some("claude"), title: "Edit: /w/proj/src/a.rs", agent_kind: "edit", tool: Some("Edit"), input: Some(&input), cwd: Some("/w/proj"), lasting: true };
+        let c = harness_card(&call);
+        assert_eq!((c.kind, c.risk), (ActionKind::Edit, Risk::Medium));
+        assert_eq!((c.what.text.as_str(), c.what.source), ("Edit a.rs", CellSource::Mini));
+        assert_eq!(c.r#where.text, "Files · /w/proj/src");
+        assert_eq!((c.undo.state, c.undo.sub.as_deref()), (UndoState::No, Some(OUTSIDE_CHECKPOINTS)));
+        assert_eq!(c.cost.text, "Not stated");
+        assert_eq!(labels(&c), ["Don't allow", "Allow once", "Allow for this conversation"]);
+        assert_eq!(c.who.harness.as_deref(), Some("claude"));
+        assert_eq!(c.note.as_deref(), Some("Claude Code keeps this until it exits or Mini ends it (idle 10 minutes)."));
+
+        // A dotfile, a risky command and a delete are high: once or no.
+        let secret = json!({ "file_path": "/home/a/.ssh/config" });
+        let c = harness_card(&HarnessCall { input: Some(&secret), ..call });
+        assert_eq!((c.risk, labels(&c)), (Risk::High, vec!["Don't allow", "Allow once"]));
+        assert_eq!(c.note, None, "no lasting choice, so nothing to warn about");
+        let rm = json!({ "command": "rm -rf build" });
+        let c = harness_card(&HarnessCall { agent: "Codex", harness: Some("codex"), title: "rm -rf build", agent_kind: "execute", tool: Some("commandExecution"), input: Some(&rm), cwd: Some("/w"), lasting: true });
+        assert_eq!((c.kind, c.risk, labels(&c)), (ActionKind::Run, Risk::High, vec!["Don't allow", "Allow once"]));
+        assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), Some("rm -rf build"));
+
+        // Codex says why it asks; a test command at medium offers the conversation.
+        let test = json!({ "command": "cargo test", "reason": "needs the network" });
+        let c = harness_card(&HarnessCall { agent: "Codex", harness: Some("codex"), title: "cargo test", agent_kind: "execute", tool: Some("commandExecution"), input: Some(&test), cwd: Some("/w"), lasting: true });
+        assert_eq!(c.risk, Risk::Medium);
+        assert_eq!(c.because.as_ref().map(|b| b.text.as_str()), Some("Asked because it wants to go beyond its sandbox: needs the network"));
+        assert_eq!(labels(&c), ["Don't allow", "Allow once", "Allow for this conversation"]);
+        assert_eq!(c.r#where.text, "Terminal · /w");
+
+        // An agent that offers nothing lasting gets no conversation yes; the agent's words are marked as its own.
+        let c = harness_card(&HarnessCall { agent: "Agent", harness: Some("acp"), title: "Look around", agent_kind: "read", lasting: false, ..HarnessCall::default() });
+        assert_eq!((c.what.text.as_str(), c.what.source), ("Look around", CellSource::Agent));
+        assert_eq!(c.r#where.unknown, Some(true));
+        assert_eq!(labels(&c), ["Don't allow", "Allow once"]);
+        assert!(c.offers.iter().any(|o| o.primary == Some(true)));
+        assert_eq!(c.title, "Let Agent use its own tool");
+        // A command the harness did not show is high: Mini can't say what it runs.
+        let c = harness_card(&HarnessCall { agent: "Agent", harness: Some("acp"), agent_kind: "execute", lasting: true, ..HarnessCall::default() });
+        assert_eq!((c.what.text.as_str(), c.risk), ("Run a command", Risk::High));
+        // A web fetch reaches its host.
+        let url = json!({ "url": "https://docs.example.com/a" });
+        let c = harness_card(&HarnessCall { agent: "Claude Code", harness: Some("claude"), agent_kind: "fetch", tool: Some("WebFetch"), input: Some(&url), lasting: true, ..HarnessCall::default() });
+        assert_eq!((c.kind, c.what.text.as_str()), (ActionKind::Site, "Open docs.example.com"));
+        assert_eq!(labels(&c), ["Don't allow", "Allow once", "Allow for this conversation"]);
     }
 }

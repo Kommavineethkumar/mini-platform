@@ -2,7 +2,7 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
@@ -606,8 +606,11 @@ export const api = {
     try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${opts.includeBlocks ? "?include=blocks" : ""}`); }
     catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
-  /** Strike a line: a rule or grant is removed with a 30-day tombstone, a task yes ends now. Org lines are refused. */
-  revokeTrust: (lineId: string) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/revoke`),
+  /**
+   * Strike a line: a rule or grant is removed with a 30-day tombstone, a task yes ends now. Org lines are refused. A harness line
+   * (TRUST-HOST.md Part 3) ends its agent: `body.when` is `after_turn` (the host's default) or `now`; it can't be restored.
+   */
+  revokeTrust: (lineId: string, body?: TrustRevokeBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/revoke`, body),
   /** Put a struck line back within 30 days, same id and end; `conflict` with `reason: "expired_while_struck"` if it ended meanwhile. */
   restoreTrust: (lineId: string) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/restore`),
   /**
