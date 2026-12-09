@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { PACK_FRAMES } from "../../state/frameOptions";
 import { FRAMES } from "./registry";
-import { FRAME_SIDEBAR_OPTIONS, frameOptionNote, frameSupports, type SidebarOption } from "./capabilities";
+import { FRAME_SIDEBAR_OPTIONS, frameHasTopBar, frameOptionNote, frameSupports, NO_TOP_BAR_NOTE, type SidebarOption } from "./capabilities";
 
 const OPTIONS: SidebarOption[] = ["layout", "collapse", "hoverReveal", "colour", "transparency", "width"];
 
@@ -23,5 +23,9 @@ describe("frame sidebar capabilities", () => {
       expect(note, f).toBeTruthy();
       expect(note!.length, f).toBeLessThan(140);
     }
+  });
+  it("only classic has the top bar the island sits in, and the note for the others is one short sentence", () => {
+    for (const f of PACK_FRAMES) expect(frameHasTopBar(f), f).toBe(f === "classic");
+    expect(NO_TOP_BAR_NOTE.length).toBeLessThan(140);
   });
 });

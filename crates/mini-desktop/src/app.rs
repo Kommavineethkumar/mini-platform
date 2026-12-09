@@ -648,6 +648,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             make_ipc,
             notify,
             vibrant,
+            ground: crate::window_state::Ground::load(&profile),
             #[cfg(windows)]
             backdrop,
         },
@@ -822,6 +823,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
                         ShellIpc::Glass(g) => native.glass(&win, g),
                         ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
+                        // Only the main window's ground is the next start's first frame.
+                        ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {
+                            if win == crate::registry::MAIN_WINDOW {
+                                crate::window_state::Ground { rgb, dark }.save_with(&profile, native.saver());
+                            }
+                        }
                         // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
                         ShellIpc::Window(WindowOp::Close) => {
                             if native.is_aux(&win) {

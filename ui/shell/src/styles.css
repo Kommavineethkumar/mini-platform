@@ -52,7 +52,9 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
 .tb-layouts { display: flex; align-items: center; gap: var(--sp-05); }
 .tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--r-sm); color: var(--ink2); }
-.tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
+.tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+/* The count that is on keeps its fill and hairline under the pointer (a hovered neighbour has the fill alone), a shade deeper. */
+.tb-layouts .ib[data-on="1"]:hover:not(:disabled) { background: var(--sel); background-image: linear-gradient(var(--hover), var(--hover)); }
 .tb-layouts .ib:disabled { opacity: .35; }
 /* The band's right-hand cluster: one flex group, so the shell can measure it (TopBand.tsx writes --tb-right-w for the mic chip). */
 .tb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; min-width: 0; }
@@ -114,8 +116,9 @@ button { -webkit-tap-highlight-color: transparent; }
    Frames may skin it: --pane-switch-h (strip height), --pane-switch-bg, --pane-switch-on (selected tab), --pane-switch-r. */
 /* Never shorter than a target plus its padding: 44px tabs under a finger, whatever height a frame asks for. */
 .panes[data-switch], .pane-switch { --ps-h: max(var(--pane-switch-h, 34px), calc(var(--hit) + 2 * var(--sp-05))); }
-.panes[data-switch] { top: calc(var(--ps-h) + var(--sp-1)); }
-.pane-switch { position: absolute; left: 0; right: 0; top: 0; height: var(--ps-h); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
+/* --stage-strip: the height of a row a frame keeps inside the stage, above the switcher (the restored-session strip, frames.css). */
+.panes[data-switch] { top: calc(var(--stage-strip, 0px) + var(--ps-h) + var(--sp-1)); }
+.pane-switch { position: absolute; left: 0; right: 0; top: var(--stage-strip, 0px); height: var(--ps-h); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
   border-radius: var(--pane-switch-r, var(--r-lg)); background: var(--pane-switch-bg, color-mix(in srgb, var(--ink) 6%, transparent)); }
 .pane-switch::-webkit-scrollbar { display: none; }
 .pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - var(--sp-05)); background: transparent; color: var(--ink2); font: inherit;
@@ -479,6 +482,16 @@ body { overscroll-behavior: none; }
 .shell[data-tint="orange"], .shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .14); }
 .shell[data-tint="green"], .shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .13); }
 .shell[data-tint="blue"], .shell:has(> .sidebar[data-tint="blue"]) { --shell-tint: rgba(10, 132, 255, .13); }
+/* A wash darkens a light surface and lightens a dark one, so whatever is drawn on it loses contrast, and the two greys have the
+   least to spare (a pack's faint may sit right at 4.5:1). Where the wash is drawn the greys are these two: stepped toward the ink
+   by what the strongest wash costs (more in the dark, where a wash costs more), so secondary text and marks read as they did.
+   The agent's ink steps with them: it is drawn on the agent's own tint, which a wash dulls further. With no colour picked all
+   three are as they are. */
+.shell { --muted-washed: var(--muted); --faint-washed: var(--faint); --agent-ink-washed: var(--agent-ink); }
+.shell:is([data-tint="orange"], [data-tint="green"], [data-tint="blue"]) { --muted-washed: color-mix(in srgb, var(--muted) 86%, var(--ink)); --faint-washed: color-mix(in srgb, var(--faint) 80%, var(--ink)); --agent-ink-washed: color-mix(in srgb, var(--agent-ink) 88%, var(--ink)); }
+.dark .shell:is([data-tint="orange"], [data-tint="green"], [data-tint="blue"]) { --muted-washed: color-mix(in srgb, var(--muted) 80%, var(--ink)); --faint-washed: color-mix(in srgb, var(--faint) 72%, var(--ink)); }
+/* Mini's own sidebar and top band sit on the washed plane. */
+.shell > :is(.sidebar, .topband) { --muted: var(--muted-washed); --faint: var(--faint-washed); --agent-ink: var(--agent-ink-washed); }
 .shell:not(.nosb):not([data-skin="immersive"]) .main { border-radius: var(--stage-r) 0 0 0; }
 .shell[data-stage="full-skin"] .main { border-radius: 0; box-shadow: none; }
 

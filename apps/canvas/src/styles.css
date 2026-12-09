@@ -94,3 +94,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-choice input { width: auto; }
 .canvas-app .wk-row { display: grid; grid-template-columns: 1fr; gap: var(--sp-1); padding-bottom: var(--sp-15); border-bottom: 1px dashed var(--hair); }
 .canvas-app .wk-facilitate { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
+
+/* A select drawn like the kit's Select: no native arrow or popup chrome, a quiet chevron from tokens. */
+.canvas-app .wk-field select, .canvas-app .wk-row select { appearance: none; -webkit-appearance: none; padding-right: var(--sp-8); background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - var(--sp-4)) 50%, calc(100% - var(--sp-3)) 50%; background-size: var(--sp-1) var(--sp-1); background-repeat: no-repeat; }

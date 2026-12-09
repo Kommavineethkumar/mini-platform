@@ -1,0 +1,70 @@
+// @vitest-environment happy-dom
+// The inactive-window guarantee: with the native tint not drawn at all (macOS does that when the window is not key),
+// the scrim liquid.css puts under glass keeps every ink the sidebar uses at 4.5:1 (text) over the worst backdrop for
+// its scheme, pure white for dark and pure black for light. Computed from the tokens and the CSS, not from a capture.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { blendOver, contrastRatio } from "@mini/kit";
+import { GLASS_KEY_ATTR, syncGlassKey, TINT_FLOOR } from "./glassBridge";
+
+const css = readFileSync(resolve(process.cwd(), "src/frame/liquid.css"), "utf8");
+const tokens = readFileSync(resolve(process.cwd(), "../kit/src/tokens.css"), "utf8");
+
+/** Every declaration block whose selector is exactly `selector`, joined. */
+function rule(src: string, selector: string): string {
+  let out = "", from = 0;
+  for (;;) {
+    const i = src.indexOf(selector + " {", from);
+    if (i < 0) break;
+    const start = src.indexOf("{", i) + 1;
+    out += src.slice(start, src.indexOf("}", i)) + ";";
+    from = start;
+  }
+  if (!out) throw new Error(`no rule ${selector}`);
+  return out;
+}
+function scrim(name: string, dark: boolean): { rgb: [number, number, number]; alpha: number } {
+  const sel = dark ? ':root[data-material="liquid"].dark .shell' : ':root[data-material="liquid"] .shell';
+  const m = new RegExp(`${name}:\\s*rgb\\((\\d+) (\\d+) (\\d+) / (\\.?[\\d.]+)\\)`).exec(rule(css, sel));
+  if (!m) throw new Error(`no ${name} in ${sel}`);
+  return { rgb: [+m[1], +m[2], +m[3]], alpha: +m[4] };
+}
+/** The ink a liquid glass root resolves: its own override if it has one, else the base scheme's. */
+function ink(name: string, dark: boolean): string {
+  const glass = dark ? ':root[data-material="liquid"].dark, [data-material="liquid"] .dark, [data-material="liquid"] .mini.dark' : ':root[data-material="liquid"], [data-material="liquid"] .mini';
+  const base = dark ? ".dark, .mini.dark" : ":root, .mini";
+  const re = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`);
+  const m = re.exec(rule(tokens, glass)) ?? re.exec(rule(tokens, base));
+  if (!m) throw new Error(`no ${name} for ${dark ? "dark" : "light"}`);
+  return m[1];
+}
+
+describe("glass scrim while the window is not key", () => {
+  for (const dark of [true, false]) {
+    const worst: [number, number, number] = dark ? [255, 255, 255] : [0, 0, 0];
+    for (const [kind, varName, floor] of [["chrome", "--lg-scrim", TINT_FLOOR.chrome], ["content", "--lg-scrim-content", TINT_FLOOR.content]] as const) {
+      const s = scrim(varName, dark);
+      it(`${dark ? "dark" : "light"} ${kind}: alpha equals the tint floor, base is the scheme's`, () => {
+        expect(s.alpha).toBe(floor[dark ? "dark" : "light"]);
+        expect(s.rgb).toEqual(dark ? [0, 0, 0] : [255, 255, 255]);
+      });
+      for (const name of ["--ink", "--ink2", "--muted", "--faint"]) {
+        it(`${dark ? "dark" : "light"} ${kind}: ${name} is 4.5:1 over the worst backdrop`, () => {
+          const bg = blendOver(s.rgb, s.alpha, worst);
+          expect(contrastRatio(ink(name, dark), bg)).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    }
+  }
+  it("is applied to chrome glass and to content glass, only while the key attribute is off", () => {
+    expect(css).toContain(':root[data-material="liquid"][data-glass-key="off"] .shell [data-glass]:not([data-glass-tint="content"]) { background-color: var(--lg-scrim); }');
+    expect(css).toContain(':root[data-material="liquid"][data-glass-key="off"] .shell [data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }');
+  });
+  it("syncGlassKey sets and restores the root attribute", () => {
+    syncGlassKey(document, false);
+    expect(document.documentElement.getAttribute(GLASS_KEY_ATTR)).toBe("off");
+    syncGlassKey(document, true);
+    expect(document.documentElement.getAttribute(GLASS_KEY_ATTR)).toBe("on");
+  });
+});

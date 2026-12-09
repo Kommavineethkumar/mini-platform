@@ -1,11 +1,11 @@
 // "Continue a chat" routine: each run sends a prompt into an existing agent chat on a schedule.
-import { Button, Checkbox, Field, Segmented, Select, Sheet, TextArea } from "@mini/kit";
+import { Button, Checkbox, Field, LinkButton, Segmented, Select, Sheet, TextArea, NumberField, TimeField } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, deviceZone, describeSchedule, deviceTzOffset, defaultCatchUp, newId, parseSchedulePreset, validateSchedule, validZone, zoneOffsetAt } from "../core";
 import { tzName } from "./RoutineSheet";
 import { type RoutineRow, api, explain } from "./api";
-import { DayPicker } from "./parts";
+import { DayPicker, EventTrigger } from "./parts";
 
 type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
 
@@ -113,17 +113,17 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
         <Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
       </>}>
       <Field label="Name" value={label} onInput={setLabel} placeholder="Morning check-in" />
-      {!unavailable && <label>Bot / Chat selector
-        <select aria-label="Bot / Chat selector" value={chat} onChange={(e) => { const value = (e.target as HTMLSelectElement).value; if (value === "+create") setCreating(true); else setChat(value); }}>
-          <option value="">Select a Bot or chat</option>
-          <optgroup label="Bots">{conversations?.filter((c) => c.bot).map((c) => <option value={c.id}>{c.title} · Bot</option>)}</optgroup>
-          <optgroup label="Chats">{conversations?.filter((c) => !c.bot).map((c) => <option value={c.id}>{c.title}</option>)}</optgroup>
-          {chat && !conversations?.some((c) => c.id === chat) && <option value={chat}>{routine?.heartbeat?.chatTitle ?? chat}</option>}
-          <option value="+create">+ Create a new Bot</option>
-        </select>
-      </label>}
+      {!unavailable && <Select<string> label="Bot / Chat selector" value={chat}
+        options={[
+          { value: "", label: "Select a Bot or chat" },
+          ...(conversations ?? []).filter((c) => c.bot).map((c) => ({ value: c.id, label: `${c.title} · Bot` })),
+          ...(conversations ?? []).filter((c) => !c.bot).map((c) => ({ value: c.id, label: c.title })),
+          ...(chat && !conversations?.some((c) => c.id === chat) ? [{ value: chat, label: routine?.heartbeat?.chatTitle ?? chat }] : []),
+          { value: "+create", label: "+ Create a new Bot" },
+        ]}
+        onChange={(value) => { if (value === "+create") setCreating(true); else setChat(value); }} />}
       {creating && <div><Field label="Bot name" value={botTitle} onInput={setBotTitle} /><Field label="Bot role" value={botRole} onInput={setBotRole} /><TextArea label="Bot instructions" value={botInstructions} onInput={setBotInstructions} rows={3} /><Button disabled={!botTitle.trim()} onClick={() => void createBot()}>Create Bot</Button></div>}
-      {unavailable && <div><button type="button" onClick={() => setAdvanced(!advanced)}>Advanced: enter chat ID</button>{advanced && <Field label="Chat ID" value={chat} onInput={setChat} mono placeholder="conv_…" />}</div>}
+      {unavailable && <div><LinkButton tone="accent" size="sm" expanded={advanced} onClick={() => setAdvanced(!advanced)}>Advanced: enter chat ID</LinkButton>{advanced && <Field label="Chat ID" value={chat} onInput={setChat} mono placeholder="conv_…" />}</div>}
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <div>
         <div class="lbl">Runs</div>
@@ -132,18 +132,15 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       {kind === "days" && <DayPicker days={days} onChange={setDays} />}
       {kind === "interval" ? (
         <div class="rc-two">
-          <Field label="Every" value={every} onInput={setEvery} type="number" />
+          <NumberField label="Every" value={every === "" ? null : Number(every)} onInput={(v) => setEvery(v == null ? "" : String(v))} steppers />
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
-      ) : kind === "cron" ? <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono /> : <Field label="At" value={at} onInput={setAt} type="time" />}
+      ) : kind === "cron" ? <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono /> : <TimeField label="At" value={at} onInput={setAt} />}
       <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
       <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
       <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this message and try again after the session ends (never past the next scheduled run). Run now always runs." />
-      <label>Event trigger (optional)
-        <input class="inp" list="routine-events" value={trigger} onInput={(e) => setTrigger((e.target as HTMLInputElement).value)} placeholder="Choose or enter an event" />
-        <datalist id="routine-events"><option value="teamboard.task.assigned" /><option value="teamboard.task.moved" /><option value="notes.updated" /><option value="portal.bot.published" /></datalist>
-      </label>
-      {trigger && <Field label="Cooldown (seconds)" type="number" value={cooldown} onInput={setCooldown} />}
+      <EventTrigger value={trigger} onChange={setTrigger} />
+      {trigger && <NumberField label="Cooldown (seconds)" value={cooldown === "" ? null : Number(cooldown)} onInput={(v) => setCooldown(v == null ? "" : String(v))} steppers />}
       <Select<Mode> label="The agent may" value={mode} onChange={setMode} options={[{ value: "read", label: "Read only (safe unattended)" }, { value: "ask", label: "Ask before acting" }]} />
       <div class="rc-sub">Ask before acting queues approvals in Needs You when allowed on the Bot.</div>
       <div class="rc-sub">Your Agent mode setting still applies: this can only lower it. After 5 failed runs in a row the routine pauses itself. If the chat is deleted it pauses too.</div>

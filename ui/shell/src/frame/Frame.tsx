@@ -2,7 +2,7 @@
 import { wireLabs } from "../state/labs";
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, useExit } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, openCore, paletteOpen,
@@ -231,6 +231,13 @@ function useGlobalKeys() {
 }
 
 export { Overlays };
+/** The dimmed layer behind the sidebar sheet. Its own component so it fades out when the sheet closes (kit exit.ts). */
+function SidebarScrim() {
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div ref={ref} class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />;
+}
+
 export function Frame() {
   useGlobalKeys();
   useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); }, []);
@@ -315,7 +322,7 @@ export function Frame() {
       <FrameLayer />
       {!def && sidebarSheet.value && (mode !== "full") && (
         <>
-          {!peek && <div class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />}
+          {!peek && <SidebarScrim />}
           <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
         </>
       )}
