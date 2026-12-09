@@ -121,6 +121,24 @@ describe("tags and backlinks", () => {
     expect(host.querySelector(".bar .grow")?.textContent).toBe("Missing Note");
   });
 
+  it("does not create a linked note after Cancel retires its review", async () => {
+    await mount();
+    await click(tab("Preview"));
+    const missingLink = () => host.querySelector(".md-wiki.missing")!;
+    await click(missingLink());
+    const confirm = buttons(/^Create note$/)[0]!;
+    await act(() => { buttons(/^Cancel$/)[0]!.click(); confirm.click(); });
+    await tick();
+    expect(apiMocks.create).not.toHaveBeenCalled();
+    expect(host.querySelector(".bar .grow")?.textContent).toBe("Plan");
+
+    await click(missingLink());
+    await act(() => { const create = buttons(/^Create note$/)[0]!; create.click(); create.click(); });
+    await tick();
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("Missing Note\n\n", false, "local:ws_1");
+    expect(host.querySelector(".bar .grow")?.textContent).toBe("Missing Note");
+  });
+
   it("view params open a tag filter and a mode", async () => {
     sdk.params = { tag: "#Home", mode: "split" };
     await mount();
