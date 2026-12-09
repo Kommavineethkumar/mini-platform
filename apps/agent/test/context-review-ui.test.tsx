@@ -192,6 +192,27 @@ describe("controller review steps (Prompt 35)", () => {
   const conv = { id: "c1", title: "", createdAt: 1, updatedAt: 1, items: [], history: [], projectId: "alpha" } as unknown as Conversation;
   const brief: ContextAttachment = { kind: "text", label: "brief", text: "BRIEF" };
 
+  it("keeps the newest context review when an earlier preview arrives late", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv, [brief]);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const list = vi.spyOn(p, "listTools").mockImplementationOnce(async () => { await held; return p.actions; });
+    const pending = reviews.openReview(h, "Earlier draft");
+    try {
+      await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+      await reviews.openReview(h, "Replacement draft");
+    } finally {
+      release();
+      await pending;
+    }
+    expect(h.state.contextReview?.text).toBe("Replacement draft");
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("Replacement draft");
+    expect(sent).toHaveLength(0);
+  });
+
   it("opens, removes an item, and launches with exactly the kept items; the draft is cleared", async () => {
     const body = { current: "ALPHA-RULES" };
     const p = agentsHost(body);

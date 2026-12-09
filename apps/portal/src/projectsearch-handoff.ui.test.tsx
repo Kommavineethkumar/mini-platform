@@ -18,20 +18,11 @@ it("only hands project search picks to Agent while their search is open", async 
   const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
   const results = normSearch({ project, results: [{ id: "s1", source: "note", title: "A shared note", projectId: "p1" }] }, "p1");
   const snap: Snapshot = { id: "s1", projectId: "p1", workspaceId: "ws1", title: "A shared note", kind: "note", authorId: "u1", createdAt: 1, body: "Synthetic source" };
-  const checkbox = () => {
-    const c = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
-    if (!c) throw new Error("no checkbox");
-    return c;
-  };
-  const button = (label: string) => {
-    const b = [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === label);
-    if (!b) throw new Error(`no ${label} button`);
-    return b;
-  };
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
   const draw = () => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root);
   const choose = async () => {
     await act(async () => { button("Search").click(); });
-    act(() => checkbox().click());
+    act(() => (root.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
     await act(async () => { button("Ask the Agent with 1").click(); });
   };
   let finish!: (s: Snapshot) => void;
