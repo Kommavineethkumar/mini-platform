@@ -1620,6 +1620,51 @@
       "handler": "worker"
     },
     {
+      "id": "browser.bookmarks.import.v1",
+      "title": "Import bookmarks from a file",
+      "description": "Reads an exported bookmarks file (Netscape HTML from Safari, Chrome, Arc, Edge or Firefox) and adds the new bookmarks. With dryRun it only says what would move. Only web links are kept; returns a batch id that can undo the import.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "html": { "type": "string", "description": "The text of the bookmarks file" },
+          "dryRun": { "type": "boolean", "description": "Only count what would move" },
+          "source": { "type": "string", "description": "Where the file came from, like Chrome" }
+        },
+        "required": ["html"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "recognized": { "type": "boolean" },
+          "found": { "type": "number" },
+          "added": { "type": "number" },
+          "duplicates": { "type": "number" },
+          "overCap": { "type": "number" },
+          "newFolders": { "type": "number" },
+          "foldersAdded": { "type": "number" },
+          "batch": { "type": ["string", "null"] }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.bookmarks.import.undo.v1",
+      "title": "Undo a bookmark import",
+      "description": "Removes the bookmarks one import added, and the folders it created once they are empty.",
+      "input": {
+        "type": "object",
+        "properties": { "batch": { "type": "string", "description": "The batch id the import returned" } },
+        "required": ["batch"]
+      },
+      "output": {
+        "type": "object",
+        "properties": { "found": { "type": "boolean" }, "removed": { "type": "number" }, "foldersRemoved": { "type": "number" } }
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
       "id": "browser.snooze.wake.v1",
       "title": "Bring snoozed tabs back",
       "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",

@@ -935,6 +935,33 @@ describe("teammate", () => {
     }
   });
 
+  it("does not remember a room that ends during the local bookmark read", async () => {
+    const meta = { by: "u-asha", seq: 1, value: { title: "Walkthrough", started: 17 } };
+    room.get.mockReturnValue(meta);
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    await flush();
+    localWalkthrough.get.mockClear();
+    let release!: (entry: undefined) => void;
+    const held = new Promise<undefined>(resolve => { release = resolve; });
+    localWalkthrough.get.mockReturnValueOnce(held);
+    try {
+      await act(async () => { press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(localWalkthrough.get).toHaveBeenCalledTimes(1));
+      room.get.mockReturnValue({ ...meta, seq: 2, value: { ...meta.value, ended: 18 } });
+      await act(async () => { release(undefined); await held; });
+      await vi.waitFor(() => expect(toast).toHaveBeenCalled());
+      expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
+      expect(savedWalkthroughs.size).toBe(0);
+      expect(toast).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough.");
+      expect(checkWalkthrough).not.toHaveBeenCalled();
+      expect(openRoom).toHaveBeenCalledTimes(1);
+      expect(openTab).not.toHaveBeenCalled();
+    } finally {
+      release(undefined);
+    }
+  });
+
   it("rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked", async () => {
     const me = { id: "u-me", name: "Me" };
     const meta = { by: "u-asha", seq: 1, value: { title: "Walkthrough", started: 17 } };

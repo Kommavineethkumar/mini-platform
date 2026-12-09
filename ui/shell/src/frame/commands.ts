@@ -7,6 +7,8 @@ import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
 import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
+import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
+import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
@@ -42,6 +44,7 @@ import { announce } from "../state/announce";
 import { focusView } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
+import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
 function focusPaneAt(i: number): void {
@@ -174,6 +177,10 @@ export const COMMANDS: Record<string, () => void> = {
   ...POINT_COMMANDS,
   // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
   ...CAIRN_COMMANDS,
+  // The data receipt (labs.receipt; frame/receiptCommands.ts).
+  ...RECEIPT_COMMANDS,
+  // Desk Tape: Rewind the desk, Tape and forgetting (labs.tape; frame/tapeCommands.ts).
+  ...TAPE_COMMANDS,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -231,12 +238,16 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...ROOMS_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,
   ...CAIRN_PALETTE_COMMANDS,
+  ...RECEIPT_PALETTE_COMMANDS,
+  ...TAPE_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */
 export function paletteCommands(): typeof PALETTE_COMMANDS {
   return [
     ...PALETTE_COMMANDS,
+    // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
+    ...misePaletteCommands(),
     ...otherWorkspaces().map((w) => ({
       name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
@@ -261,6 +272,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(WORKSPACE)) return switchToWorkspace(name.slice(WORKSPACE.length));
   // "Layouts I had" (labs.recall; frame/recallCommands.ts): bring back a recorded layout.
   if (name.startsWith(RECALL_PREFIX)) return runRecallCommand(name);
+  // Mise en place (labs.mise; frame/miseCommands.ts): set a desk up, or put the panes back.
+  if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);

@@ -69,7 +69,7 @@ const FILES: Record<string, string[]> = {
   appearance: ["Appearance", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background"], shortcuts: ["Shortcuts"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About"], agent: ["AgentAccess", "TrustLedger"],
   models: ["Models"], agents: ["Agents"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
-  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal"],
+  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape"],
 };
 const BUILT: Record<string, string[]> = {
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
