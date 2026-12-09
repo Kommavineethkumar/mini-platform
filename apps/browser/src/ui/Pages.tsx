@@ -3,7 +3,7 @@ import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { signal } from "@preact/signals";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
+import { Badge, Button, Chip, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml } from "../core/bookmarkImport";
 import { groupByDay, searchHistory } from "../core/history";
 import type { HistoryEntry, SearchEngine } from "../core/types";
@@ -12,7 +12,9 @@ import { mini } from "../mini";
 import { allHistory, bm, bookmarks, clearHistory, history, loadHostHistory, mutateBookmarks, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
 import { LookAgainForget } from "./LookAgainForget";
-import { snapshots } from "../lookAgain";
+import { lookAgainOn, snapshots } from "../lookAgain";
+import { historyChipText, historyOpensAtChange, historyRowTitle } from "../core/lookAgainHistory";
+import { historyChangeFor, lookUpHistoryChanges, resetHistoryChanges, type HistoryViewer } from "../lookAgainHistory";
 
 // ---------------------------------------------------------------- start page
 
@@ -244,8 +246,12 @@ export const agentMarker = (h: { runName?: string }) => (h.runName ? `Agent · $
 const sameVisit = (a: HistoryEntry, b: HistoryEntry) => a.id && b.id ? a.id === b.id :
   a.url === b.url && a.visitedAt === b.visitedAt && a.by === b.by && a.profile === b.profile && a.run === b.run;
 
-/** History rows say which profile a visit was in, and open again in that profile (Prompt 33). */
-export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string): void }) {
+/**
+ * History rows say which profile a visit was in, and open again in that profile (Prompt 33). With Look again on (Labs), a row whose
+ * page holds changes not looked at yet wears "2 changes since Tue", and a plain click opens it at the change (`onOpenAtChange`);
+ * Option-click opens it as it is now. `viewer` is the tab History is shown in: a private or Agent tab shows no counts.
+ */
+export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: string, profile?: string): void; onOpenAtChange?(url: string, profile?: string): void; viewer?: HistoryViewer }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
   const [confirm, setConfirm] = useState(false);
@@ -269,6 +275,11 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
   useEffect(() => { void loadHostHistory(); }, []);
   const rows = useMemo(() => searchHistory(allHistory.value, q, 400, by === "all" ? undefined : by), [allHistory.value, q, by]);
   const groups = useMemo(() => groupByDay(rows), [rows]);
+  // Look again: one local read per page shown, afresh each time the page is shown.
+  const lookOn = lookAgainOn.value && !!onOpenAtChange;
+  useEffect(() => { resetHistoryChanges(); }, []);
+  useEffect(() => { if (lookOn) void lookUpHistoryChanges(rows, viewer); }, [rows, lookOn, viewer?.private, viewer?.agent]);
+  const now = Date.now();
   const time = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   return (
     <div class="int"><div class="int-in">
@@ -285,16 +296,20 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
       {groups.map((g) => (
         <section key={g.label} aria-label={g.label}>
           <div class="start-sec" style={{ margin: "var(--sp-15) 0" }}>{g.label}</div>
-          {g.entries.map((h) => (
+          {g.entries.map((h) => { const ch = lookOn ? historyChangeFor(h, viewer) : undefined; return (
             <div class="hist-row" key={h.id ?? h.url + h.visitedAt}>
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
-              <button type="button" class="lnk" onClick={() => onOpen(h.url, h.by === "you" ? h.profile : undefined)} title={h.url}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span></button>
+              <button type="button" class="lnk" onClick={(e) => {
+                const profile = h.by === "you" ? h.profile : undefined;
+                if (onOpenAtChange && historyOpensAtChange(ch, { alt: e.altKey, meta: e.metaKey, shift: e.shiftKey })) { resetHistoryChanges(); onOpenAtChange(h.url, profile); }
+                else onOpen(h.url, profile);
+              }} title={historyRowTitle(h.url, ch, now)}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
               <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => { void remove(x => sameVisit(x, h)); if (h.by === "you") void snapshots().forgetPage(h.url, h.profile).catch(() => {}); }} />
             </div>
-          ))}
+          ); })}
         </section>
       ))}
     </div></div>

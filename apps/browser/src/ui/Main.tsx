@@ -65,7 +65,7 @@ import { LensPanel } from "./EngineLens";
 import { lensLabel, lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
-import { dismissLookAgain, openAtChange, reloadOrLookAgain } from "../lookAgainReload";
+import { dismissLookAgain, openAtChange, openNewTabAtChange, reloadOrLookAgain } from "../lookAgainReload";
 import { bandRowChanges, showTabChanges } from "../lookAgainBar";
 import { barChipText, barChipTitle, opensAtChange } from "../core/lookAgainBar";
 import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
@@ -752,7 +752,8 @@ export function Main() {
           {/* Visible hands (Labs): only over a page the Browser paints itself; a native page would cover it. Empty with the switch off. */}
           {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
-          {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
+          {internal === "history" && <HistoryPage viewer={tab} onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })}
+            onOpenAtChange={(u, profile) => void openNewTabAtChange(u, profile, () => openTab(u, { after: tab?.id, profile: profile ?? null })).catch(toastErr)} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
