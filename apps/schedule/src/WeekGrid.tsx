@@ -164,7 +164,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
   }, [days, shown, overlaysByDay]);
 
   const nudge = (e: KeyboardEvent, entry: Entry<ScheduleEvent>, locked: boolean) => {
-    if (locked || !e.altKey) return;
+    if (locked || !e.altKey || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
     const side = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (!dir && !side) return;

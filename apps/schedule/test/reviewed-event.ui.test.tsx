@@ -120,3 +120,41 @@ it.each(["keyboard", "drag", "resize"] as const)("does not overwrite a teammate'
     title: edited.value.title, notes: edited.value.notes, start: +start + 15 * 60000,
   }), { ifSeq: edited.seq });
 });
+
+it("leaves composed and already-handled shortcuts alone before a deliberate keyboard move", async () => {
+  const start = new Date(); start.setHours(11, 0, 0, 0);
+  const entry: CollabEntry<ScheduleEvent> = {
+    id: "keyboard-event", seq: 6, by: "a", at: +start,
+    value: { title: "Keyboard event", kind: "meeting", start: +start, end: +start + 3600000,
+      host: { id: "a", name: "Author" }, attendees: [] },
+  };
+  fixture.entries = [entry];
+  const update = vi.fn(async () => {});
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    close() {}, update, get: (id: string) => id === entry.id ? entry : undefined,
+  }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
+  const control = root.querySelector<HTMLButtonElement>(".ev-body")!;
+  control.focus();
+  const shortcut = (init: KeyboardEventInit = {}) =>
+    new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true, ...init });
+  const composing = shortcut({ isComposing: true, shiftKey: true });
+  const legacyComposition = shortcut();
+  Object.defineProperty(legacyComposition, "keyCode", { value: 229 });
+  const handled = shortcut();
+  handled.preventDefault();
+  await act(() => { for (const key of [composing, legacyComposition, handled]) control.dispatchEvent(key); });
+  expect(update).not.toHaveBeenCalled();
+  expect(composing.defaultPrevented).toBe(false);
+  expect(legacyComposition.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(control);
+
+  const fresh = shortcut();
+  await act(() => { control.dispatchEvent(fresh); });
+  expect(fresh.defaultPrevented).toBe(true);
+  expect(update).toHaveBeenCalledExactlyOnceWith(entry.id, { ...entry.value, start: +start + 15 * 60000,
+    end: entry.value.end + 15 * 60000 }, { ifSeq: entry.seq });
+});
