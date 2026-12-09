@@ -13,19 +13,19 @@ describe("labs", () => {
     expect(labOn(undefined, true)).toBe(true);
     expect(labOn("false", true)).toBe(true);
     expect(labOn(false, true)).toBe(false);
-    const dflt = { kin: false, point: true, paper: false, customs: false, touch: true, bar: true, premended: true, recall: false, seams: false, gravity: true, tide: true, copycall: false, hyper: false, cairn: false, journal: false, pair: false, talkpoint: false };
+    const dflt = { kin: true, point: true, paper: false, customs: false, touch: true, bar: true, premended: true, recall: false, seams: false, gravity: true, tide: true, copycall: false, hyper: false, cairn: false, journal: false, pair: false, talkpoint: false };
     expect(coreLabsFrom(undefined)).toEqual(dflt);
     expect(coreLabsFrom({})).toEqual(dflt);
   });
 
   it("only fully working labs are on by default, and each can be turned off", () => {
-    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["point", "touch", "bar", "premended", "gravity", "tide"]);
+    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["kin", "point", "touch", "bar", "premended", "gravity", "tide"]);
     expect(coreLabsFrom({ "labs.bar": false, labs: { touch: false } })).toMatchObject({ bar: false, touch: false, point: true });
   });
 
   it("reads core switches flat or nested", () => {
     expect(coreLabsFrom({ "labs.kin": true })).toMatchObject({ kin: true, paper: false, recall: false });
-    expect(coreLabsFrom({ labs: { customs: true } })).toMatchObject({ kin: false, customs: true, paper: false });
+    expect(coreLabsFrom({ labs: { customs: true } })).toMatchObject({ kin: true, customs: true, paper: false });
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
