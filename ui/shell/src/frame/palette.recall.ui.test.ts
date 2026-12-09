@@ -235,7 +235,8 @@ describe("Half-remembered, round ten: how sure, and the floating palette", () =>
     await act(async () => { chip("rcl-sure", "Room Write").click(); });
     expect(results()).toEqual([]);
     expect(root.querySelector(".rcl-count")!.textContent).toBe("Nothing fits what you are sure of.");
-    expect(root.querySelector(".rcl-empty")!.textContent).toMatch(/^Mark a clue maybe, or remove it/);
+    // Round thirteen: the form offers to loosen the weakest clue instead.
+    expect(root.querySelector(".rcl-empty")!.textContent).toMatch(/^Nothing left\. Loosen “yesterday”\?/);
     // Unpicking the room forgets that it was sure.
     await act(async () => { chip("rcl-room", "Write").click(); });
     expect(results()).toEqual(["Browser, Notes"]);
@@ -265,5 +266,42 @@ describe("Half-remembered, round ten: how sure, and the floating palette", () =>
     expect(bridge.dispatchPalettePayload).toHaveBeenCalledWith({ kind: "command", command: "recall:rc2" });
     expect(bridge.closeFloatingPalette).toHaveBeenCalled();
     settings.mockRestore();
+  });
+});
+
+describe("Half-remembered, round thirteen: how sure in words, and loosening", () => {
+  const results = () => [...root.querySelectorAll<HTMLElement>(".rcl-opt")].map((o) => o.querySelector(".a")!.textContent);
+  const whys = () => [...root.querySelectorAll<HTMLElement>(".rcl-opt")].map((o) => o.querySelector(".why")?.textContent ?? "");
+  const sureRow = () => [...root.querySelectorAll('[data-group="rcl-sure"] .rcl-chip')].map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-pressed")]);
+  const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>(".rcl button")].find((b) => b.textContent === text);
+  beforeEach(() => { localStorage.clear(); __resetRecallForTests(); seed(true); labRecall.value = true; });
+
+  it("typed sureness shows on the palette rows and seeds the How sure row like a pressed chip", async () => {
+    await open("definitely notes yesterday");
+    expect(option("Bring back this layout: Browser, Notes")!.textContent).toContain("Sure: Notes. Maybe, fits: yesterday.");
+    await act(async () => { option("Layouts I had…")!.click(); });
+    expect(sureRow()).toEqual([["Sure about Notes", "true"], ["Sure about Yesterday", "false"]]);
+    expect(results()).toEqual(["Browser, Notes", "Terminal, Notes"]);
+    expect(whys()).toEqual(["Sure: Notes. Maybe, fits: yesterday.", "Sure: Notes. Maybe, missed: a day off yesterday."]);
+  });
+
+  it("after Not it on every result, offers to loosen the weakest clue, and one press puts it back", async () => {
+    await open("definitely browser");
+    await act(async () => { option("Layouts I had…")!.click(); });
+    expect(results()).toEqual(["Browser, Notes"]);
+    expect(root.querySelector(".rcl-loosen")).toBeNull();
+    await act(async () => { root.querySelector<HTMLButtonElement>('.rcl-opt [aria-label^="Not it: Browser"]')!.click(); });
+    expect(results()).toEqual([]);
+    expect(root.querySelector(".rcl-loosen")!.textContent).toBe("Nothing left. Loosen “Browser”?Make it a maybe");
+    // Nothing comes back until the press.
+    await act(async () => { button("Make it a maybe")!.click(); });
+    expect(results()).toEqual(["Terminal, Notes"]); // the layout said Not it to stays hidden
+    expect(root.querySelector(".rcl-count")!.textContent).toContain("Made “Browser” a maybe.");
+    expect(sureRow()).toEqual([["Sure about Browser", "false"]]);
+    await act(async () => { button("Put it back")!.click(); });
+    expect(results()).toEqual([]);
+    expect(sureRow()).toEqual([["Sure about Browser", "true"]]);
+    expect(button("Put it back")).toBeUndefined();
+    expect(root.querySelector(".rcl-loosen")).not.toBeNull();
   });
 });
