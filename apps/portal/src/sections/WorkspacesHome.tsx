@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { Banner, Chip, LinkButton, ListRow, Section } from "@mini/kit";
 import type { ChipTone } from "@mini/kit";
 import * as api from "../portal";
+import { PortalError } from "../host";
 import { Async, EmptyState, Page, PageHead, run, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -46,7 +47,13 @@ function MemberWorkspaces() {
   const s = useSession();
   const org = bare(s.org.id);
   // Workspaces this member is not in are invisible to the server's list; the access endpoint names the ones they may ask for.
-  const asks = useResource<AccessOption[]>(async () => (await workspaceAccess(s.account, org).catch(() => undefined))?.available ?? [], [s.account, org]);
+  const asks = useResource<AccessOption[]>(async () => {
+    try { return (await workspaceAccess(s.account, org)).available; }
+    catch (e) {
+      if (e instanceof PortalError && e.status === 404) return []; // Older Portals lack this route.
+      throw e;
+    }
+  }, [s.account, org]);
   const [sent, setSent] = useState<Record<string, string[]>>({});
   const request = (o: AccessOption) => run({ done: (r: { approvers: string[] }) => sentWords(r.approvers.length ? r.approvers : o.approvers) },
     async () => {
@@ -90,11 +97,13 @@ function MemberWorkspaces() {
       ))}
     </ul>
   );
-  const askable = (asks.data ?? []).filter((o) => !res.data?.some((r) => bare(r.ws.id) === bare(o.workspaceId)));
+  const askable = (asks.loading || asks.error ? [] : asks.data ?? []).filter((o) => !res.data?.some((r) => bare(r.ws.id) === bare(o.workspaceId)));
   return (
     <Page>
       <PageHead title="Workspaces" sub="Where your organisation works together." />
-      <Async res={res} isEmpty={(d) => d.length === 0 && askable.length === 0}
+      {asks.loading && <div role="status">Checking workspace access…</div>}
+      {asks.error && <Banner tone="warn">Could not check which workspaces you can request access to. <LinkButton onClick={asks.reload}>Retry workspace access</LinkButton></Banner>}
+      <Async res={res} isEmpty={(d) => d.length === 0 && askable.length === 0 && !asks.loading && !asks.error}
         empty={<EmptyState icon="layers" title="No workspaces yet" sub="You are not in a workspace yet. An admin can add you to one." />}>
         {(items) => {
           const { mine, available } = splitWorkspaces(items);
