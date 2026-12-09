@@ -1,8 +1,8 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { mini, publishPackage, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { mini, publishPackage, toPortalError, uploadPackage } from "../host";
+import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useBusy, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";
@@ -90,26 +90,71 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
 // ---------------------------------------------------------------- review sheet (PA6 right side)
 
 
-export function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClose: () => void; onDecided: () => unknown }) {
+function useCatalogMutation(account: string, refresh: () => unknown) {
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef<AbortController>();
+  useLayoutEffect(() => () => { inFlight.current?.abort(); }, []);
+  const mutate = async (done: string, apply: () => Promise<unknown>, review?: Parameters<typeof confirmDialog>[0]) => {
+    if (inFlight.current || api.getAccount() !== account) return;
+    const scope = new AbortController();
+    inFlight.current = scope;
+    setBusy(true);
+    const current = () => !scope.signal.aborted && api.getAccount() === account;
+    try {
+      if (review && !(await confirmDialog({ ...review, signal: scope.signal }))) return;
+      if (!current()) return;
+      await apply();
+      if (!current()) return;
+      toast(done);
+      try { await refresh(); } catch { /* A failed refresh is shown by its own resource. */ }
+    } catch (e) {
+      if (current()) toast(toPortalError(e).message, "error");
+    } finally {
+      inFlight.current = undefined;
+      if (!scope.signal.aborted) setBusy(false);
+    }
+  };
+  return { busy, mutate, editingLocked: () => !!inFlight.current };
+}
+
+type ReviewSheetProps = { listing: Listing; onClose: () => void; onDecided: () => unknown };
+
+export function ReviewSheet(props: ReviewSheetProps) {
+  const s = useSession();
+  const account = api.getAccount();
+  const l = props.listing;
+  return <ScopedReviewSheet key={JSON.stringify([account, s.role, s.isOperator, l.id, l.packageId, l.version, l.status, l.versionBlockedAt])}
+    {...props} account={account} />;
+}
+
+function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheetProps & { account: string }) {
   const s = useSession();
   const [availability, setAvailability] = useState<"available" | "required">(listing.availability);
   const [note, setNote] = useState("");
-  const [busy, wrap] = useBusy();
+  const { busy, mutate } = useCatalogMutation(account, onDecided);
   const pending = listing.status === "pending";
   const name = listing.name ?? listing.packageId;
   const canRequire = listing.scopeKind === "org" || listing.scopeKind === "workspace";
   const scopeName = scopeLabel(s, listing.scopeKind, listing.scopeId);
 
-  const decide = (decision: "approve" | "reject" | "block") => wrap(async () => {
-    if (decision === "block" && !(await confirmDialog({ title: `Block ${name}?`, body: "A blocked version is blocked everywhere it is listed in this portal, and cannot be installed until someone approves it again.", confirmLabel: "Block" }))) return;
+  const decide = (decision: "approve" | "reject" | "block") => {
     const label = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "blocked";
-    return run({ done: `${name} ${label}` }, () => api.decideListing(listing.id, { decision, note: note.trim() || undefined, availability: decision === "approve" && canRequire ? availability : undefined }), onDecided);
-  });
-
-  const unblock = () => wrap(async () => {
-    if (!(await confirmDialog({ title: `Unblock ${name} ${listing.version}?`, body: "Members can install and update to this version again wherever it is still approved.", confirmLabel: "Unblock version" }))) return;
-    return run({ done: `${name} ${listing.version} unblocked` }, () => api.unblockVersion(listing.packageId, listing.version), onDecided);
-  });
+    return mutate(`${name} ${label}`, () => api.decideListing(listing.id, {
+      decision, note: note.trim() || undefined, availability: decision === "approve" && canRequire ? availability : undefined,
+    }), decision === "block" ? {
+      title: `Block ${name} ${listing.version}?`,
+      body: "A blocked version is blocked everywhere it is listed in this portal, and cannot be installed until someone approves it again.",
+      confirmLabel: "Block",
+    } : undefined);
+  };
+  const unblock = () => {
+    if (!s.isOperator || !listing.versionBlockedAt) return;
+    return mutate(`${name} ${listing.version} unblocked`, () => api.unblockVersion(listing.packageId, listing.version), {
+      title: `Unblock ${name} ${listing.version}?`,
+      body: "Members can install and update to this version again wherever it is still approved.",
+      confirmLabel: "Unblock version",
+    });
+  };
 
   return (
     <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={onClose}
@@ -132,9 +177,9 @@ export function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing;
       <ScanCard listing={listing} />
       <CapabilitiesCard listing={listing} />
 
-      {pending && canRequire && <Select label="Make it" value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
+      {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required" : "available"}.</div>}
-      {pending && <TextArea label="Note to the requester (optional)" rows={2} value={note} onInput={setNote} placeholder="Why you decided this" />}
+      {pending && <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={setNote} placeholder="Why you decided this" />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Rejected" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
     </Sheet>
   );
@@ -232,12 +277,19 @@ function Templates() {
   );
 }
 
-export function TemplateEditor({ target, targetName, existing, catalog, onSaved }: { target: string; targetName: string; existing?: Template; catalog: { id: string; name: string }[]; onSaved: () => Promise<void> }) {
+type TemplateEditorProps = { target: string; targetName: string; existing?: Template; catalog: { id: string; name: string }[]; onSaved: () => Promise<void> };
+
+export function TemplateEditor(props: TemplateEditorProps) {
   const s = useSession();
-  const org = bare(s.org.id);
+  const account = api.getAccount(), org = bare(s.org.id);
+  return <ScopedTemplateEditor key={JSON.stringify([account, org, props.target, props.existing?.id, props.existing?.updatedAt])}
+    {...props} account={account} org={org} />;
+}
+
+function ScopedTemplateEditor({ target, targetName, existing, catalog, onSaved, account, org }: TemplateEditorProps & { account: string; org: string }) {
   const [items, setItems] = useState<TemplateItem[]>(existing?.items ?? []);
   const [add, setAdd] = useState("");
-  const [busy, wrap] = useBusy();
+  const { busy, mutate, editingLocked } = useCatalogMutation(account, onSaved);
   const nameOf = (id: string) => catalog.find((c) => c.id === id)?.name ?? id;
   const dirty = JSON.stringify(items.map(({ packageId, required }) => ({ packageId, required }))) !== JSON.stringify((existing?.items ?? []).map(({ packageId, required }) => ({ packageId, required })));
   const addable = catalog.filter((c) => !items.some((i) => i.packageId === c.id));
@@ -248,8 +300,8 @@ export function TemplateEditor({ target, targetName, existing, catalog, onSaved 
       {items.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
         <Table rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b></span> },
-          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x)))} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
-          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} onClick={() => setItems(items.filter((x) => x.packageId !== i.packageId))}>Remove</Button> },
+          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editingLocked()) setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
+          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editingLocked()) setItems(items.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} />
       )}
       {items.length > 0 && (
@@ -262,14 +314,14 @@ export function TemplateEditor({ target, targetName, existing, catalog, onSaved 
         </Section>
       )}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
-        <Select label="Add an app" width={260} value={add} disabled={!addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={setAdd} />
-        <Button disabled={!add} onClick={() => { setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
+        <Select label="Add an app" width={260} value={add} disabled={busy || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editingLocked()) setAdd(value); }} />
+        <Button disabled={busy || !add} onClick={() => { if (editingLocked()) return; setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
         <span style={{ flex: 1 }} />
-        {existing && <Button kind="danger" disabled={busy} onClick={async () => {
-          if (!(await confirmDialog({ title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template" }))) return;
-          await wrap(() => run({ done: "Template deleted" }, () => api.deleteTemplate(existing.id), onSaved));
-        }}>Delete</Button>}
-        <Button kind="primary" disabled={busy || !dirty} onClick={() => wrap(() => run({ done: `Template saved for ${targetName.replace(/ \(everyone\)$/, "")}` }, () => existing ? api.putTemplate(existing.id, body) : api.createTemplate(org, body), onSaved))}>Save template</Button>
+        {existing && <Button kind="danger" disabled={busy} onClick={() => mutate("Template deleted", () => api.deleteTemplate(existing.id), {
+          title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template",
+        })}>Delete</Button>}
+        <Button kind="primary" disabled={busy || !dirty} onClick={() => mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
+          () => existing ? api.putTemplate(existing.id, body) : api.createTemplate(org, body))}>Save template</Button>
       </div>
     </div>
   );
