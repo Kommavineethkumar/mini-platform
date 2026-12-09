@@ -61,6 +61,9 @@ pub enum NativeNote {
     Shot { win: String, gen: u64, id: String, data: Result<String, String> },
     /// The shell page of window `win` started loading (a reload): whatever it held is gone.
     ShellLoading { win: String },
+    /// The web content process behind window `win`'s shell page ended (macOS took its memory back, or it crashed): the
+    /// web view is an empty pane until its page is loaded again.
+    ShellGone { win: String },
     /// The person pressed a pointer in a native page. Its owning shell receives no DOM event.
     PagePress { page: String, owner_gen: u64 },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
@@ -80,6 +83,30 @@ pub enum NativeNote {
 
 /// Posts a [`NativeNote`] to the event loop.
 pub type Notify = Arc<dyn Fn(NativeNote) + Send + Sync>;
+
+/// How often a shell whose web content process ended is loaded again: [`ShellRevivals::LIMIT`] times within
+/// [`ShellRevivals::WINDOW`], per window. A page that ends its process every time it loads is then left alone rather
+/// than reloaded for ever.
+#[derive(Default)]
+struct ShellRevivals(HashMap<String, VecDeque<Instant>>);
+
+impl ShellRevivals {
+    const LIMIT: usize = 3;
+    const WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+    /// Whether window `win`'s shell may be loaded again at `now`; a yes is counted.
+    fn allow(&mut self, win: &str, now: Instant) -> bool {
+        let seen = self.0.entry(win.to_string()).or_default();
+        while seen.front().is_some_and(|t| now.duration_since(*t) > Self::WINDOW) {
+            seen.pop_front();
+        }
+        if seen.len() >= Self::LIMIT {
+            return false;
+        }
+        seen.push_back(now);
+        true
+    }
+}
 
 /// Done callback of a snapshot: base64 PNG or an error message.
 type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
@@ -783,6 +810,8 @@ pub struct Native {
     notify: Notify,
     /// Limits `nativeClick` / `windowBlur` calls into the shells (see [`crate::edge`]).
     edge: Debounce,
+    /// Shells loaded again after their web content process ended ([`NativeNote::ShellGone`]).
+    shell_revivals: ShellRevivals,
     profile: PathBuf,
     pop_states: PopStates,
     pop_states_dirty: bool,
@@ -1026,6 +1055,7 @@ impl Native {
             downloads: downloads_dir(),
             notify,
             edge: Debounce::default(),
+            shell_revivals: ShellRevivals::default(),
             profile: profile.to_path_buf(),
             pop_states: PopStates::load(profile),
             pop_states_dirty: false,
@@ -2121,6 +2151,19 @@ impl Native {
                 self.url_poll.activity(Instant::now());
                 let dismiss = self.edge.allow(&owner.window, Edge::PagePress, Instant::now());
                 self.run_in_shell_of(&owner.window, &crate::scripts::native_page_press_script(&owner.view_instance, dismiss));
+            }
+            NativeNote::ShellGone { win } => {
+                // Nothing in the window can ask for this: the page went with its process. The shell restores its panes
+                // from what it saved, as after any reload.
+                if !self.shell_revivals.allow(&win, Instant::now()) {
+                    tracing::warn!(window = %win, "the shell's web content process keeps ending; not loading it again");
+                    return;
+                }
+                let Some(w) = self.win(&win) else { return };
+                tracing::warn!(window = %win, "the shell's web content process ended; loading the shell again");
+                if let Err(error) = w.main.reload() {
+                    tracing::warn!(window = %win, "could not load the shell again: {error}");
+                }
             }
             NativeNote::ShellLoading { win } => {
                 // A reloaded shell holds nothing: never leave pages hidden behind it.
@@ -4075,6 +4118,8 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
     let nav_host = host_url.clone();
     let ext_host = host_url.clone();
     let ipc_check = ipc_nonce;
+    #[cfg(target_os = "macos")]
+    let (gone_note, gone_win) = (notify.clone(), window_id.clone());
     let reload_note = notify;
     let builder = {
         #[cfg(target_os = "linux")]
@@ -4173,6 +4218,10 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         }
         None => builder,
     };
+    // macOS ends a web content process to take its memory back (and one can crash). The web view is then an empty pane
+    // with no page left to ask for anything, so native is told and loads the shell again ([`NativeNote::ShellGone`]).
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone { win: gone_win.clone() }));
     let mut builder = Some(builder);
     let mut built: Option<(WebView, Layer)> = None;
     for step in steps {
@@ -4830,6 +4879,31 @@ mod tests {
             idle.shown();
         }
         assert_eq!(releases, 0);
+    }
+
+    #[test]
+    fn a_shell_whose_process_ended_is_loaded_again_but_not_for_ever() {
+        let mut revivals = ShellRevivals::default();
+        let t0 = Instant::now();
+        let at = |secs: u64| t0 + std::time::Duration::from_secs(secs);
+        // Three in a minute, then no more: a page that ends its process on every load is left alone.
+        assert!(revivals.allow("main", at(0)));
+        assert!(revivals.allow("main", at(5)));
+        assert!(revivals.allow("main", at(10)));
+        assert!(!revivals.allow("main", at(15)));
+        // Each window is counted on its own.
+        assert!(revivals.allow("pop_1", at(15)));
+        // An hour of ordinary use later the window is helped again.
+        assert!(revivals.allow("main", at(3600)));
+    }
+
+    #[test]
+    fn every_shell_web_view_reports_its_process_ending() {
+        // One place builds a shell web view (main window and pop-outs); it must hand the ending to native, which reloads.
+        let src = include_str!("native.rs");
+        let builds = src.matches(".with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone").count();
+        assert_eq!(builds, 2, "the builder and this test");
+        assert!(src.contains("if let Err(error) = w.main.reload() {"), "ShellGone must load the shell again");
     }
 
     #[test]
