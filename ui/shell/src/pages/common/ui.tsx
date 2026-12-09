@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { labPremended } from "../../state/labSignals";
+import { humanError } from "./errors";
+import type { StagedFix } from "./fixPlanners";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
 /** Root of a page: fills the pane, positions sheets. */
@@ -30,12 +32,58 @@ export function Loading({ rows = 4 }: { rows?: number }) {
   );
 }
 
+/** Where a staged fix stands: staged (Fix it), running, applied (Undo), or undoing. */
+export type FixPhase = "staged" | "applying" | "applied" | "undoing";
+
+/** A staged fix with its state, from `useStagedFix`, for ErrorState's `fix`. */
+export interface HeldFix {
+  fix: StagedFix;
+  /** What went wrong, as it was when the fix was staged (kept while the fix runs and after, when the error itself is gone). */
+  message: string;
+  phase: FixPhase;
+  /** Why the last apply or undo did not work, in plain words. */
+  error?: string;
+  apply: () => void;
+  undo: () => void;
+}
+
+/** Holds a planner's staged fix (Pre-mended, fixPlanners.ts) and runs it. While it runs and after it ran, the card keeps the
+ *  fix it applied even though the error, and so the plan, are gone, so Undo stays within the card; after Undo the newest
+ *  plan shows again (or none, if nothing is wrong any more). Pass undefined when the lab is off. */
+export function useStagedFix(plan: StagedFix | undefined, message: string | undefined): HeldFix | undefined {
+  const [s, setS] = useState<{ phase: FixPhase; fix?: StagedFix; message?: string; error?: string; for?: string }>({ phase: "staged" });
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+  const set = (v: typeof s) => { if (live.current) setS(v); };
+  const fix = s.phase === "staged" ? plan : s.fix;
+  const said = (s.phase === "staged" ? message : s.message) ?? "";
+  if (!fix) return undefined;
+  return {
+    fix,
+    message: said,
+    phase: s.phase,
+    error: s.for === fix.id ? s.error : undefined,
+    apply: () => {
+      if (s.phase !== "staged") return;
+      set({ phase: "applying", fix, message: said });
+      fix.apply().then(() => set({ phase: "applied", fix, message: said }), (e) => set({ phase: "staged", error: humanError(e), for: fix.id }));
+    },
+    undo: () => {
+      if (s.phase !== "applied") return;
+      set({ phase: "undoing", fix, message: said });
+      fix.undo().then(() => set({ phase: "staged" }), (e) => set({ phase: "applied", fix, message: said, error: humanError(e), for: fix.id }));
+    },
+  };
+}
+
 /** X1 "Page failed to load": icon tile, what happened, one sentence of why, one primary action.
  *  With the Pre-mended lab on (labs.premended), the kit's three-part ErrorCard instead: What happened (`error`), What is safe
  *  (`safe`, drawn only when the caller passes it, because only the caller knows it is true) and One thing to do (`todo`, or
- *  "Try again." when there is a retry), with Try again as its one action and `details` behind Details. With the lab off the
- *  markup is exactly the old state; `safe`, `todo` and `details` are not drawn. */
-export function ErrorState({ error, onRetry, title = "Mini cannot load this", safe, todo, details }: {
+ *  "Try again." when there is a retry), with Try again as its one action and `details` behind Details. Given `fix` (a
+ *  planner's staged fix, from `useStagedFix`), ③ is the staged fix and its diff, the action is "Fix it", and once it ran the
+ *  card says what changed and offers Undo. With the lab off the markup is exactly the old state; `safe`, `todo`, `details`
+ *  and `fix` are not drawn. */
+export function ErrorState({ error, onRetry, title = "Mini cannot load this", safe, todo, details, fix }: {
   error: string;
   onRetry?: () => void;
   title?: string;
@@ -45,19 +93,39 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this", sa
   todo?: ComponentChildren;
   /** Technical words (a code, a log line) for the card's Details. */
   details?: ComponentChildren;
+  /** Pre-mended: the staged fix, from `useStagedFix`. Only drawn with the lab on. */
+  fix?: HeldFix;
 }) {
   if (labPremended.value) {
+    const ran = fix && (fix.phase === "applied" || fix.phase === "undoing");
+    const busy = fix && (fix.phase === "applying" || fix.phase === "undoing");
+    const failed = fix?.error && <span class="mini-fix-failed"> It did not work: {fix.error}</span>;
     return (
       <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
         <div style={{ width: "100%", maxWidth: 520 }}>
-          <ErrorCard
-            title={title}
-            happened={error}
-            safe={safe}
-            todo={todo ?? (onRetry ? "Try again." : undefined)}
-            action={onRetry && { label: "Try again", icon: "refresh", onClick: onRetry }}
-            details={details}
-          />
+          {fix ? (
+            <ErrorCard
+              title={ran ? "Fixed" : title}
+              tone={ran ? "ok" : "error"}
+              happened={error}
+              safe={safe}
+              staged={{ change: <>{ran ? fix.fix.done : fix.fix.summary}{failed}</>, diff: fix.fix.diff }}
+              labels={ran ? { staged: "What changed" } : undefined}
+              action={ran ? onRetry && { label: "Try again", icon: "refresh", onClick: onRetry } : { label: fix.phase === "applying" ? "Fixing…" : "Fix it", icon: "check", onClick: fix.apply, disabled: busy }}
+              undo={ran ? { label: fix.phase === "undoing" ? "Undoing…" : "Undo", onClick: fix.undo, disabled: busy } : undefined}
+              details={details}
+              attrs={{ "data-fix": fix.fix.id, "data-fix-phase": fix.phase }}
+            />
+          ) : (
+            <ErrorCard
+              title={title}
+              happened={error}
+              safe={safe}
+              todo={todo ?? (onRetry ? "Try again." : undefined)}
+              action={onRetry && { label: "Try again", icon: "refresh", onClick: onRetry }}
+              details={details}
+            />
+          )}
         </div>
       </div>
     );

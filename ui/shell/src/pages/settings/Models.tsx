@@ -2,9 +2,11 @@
 import { useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table, Toggle } from "@mini/kit";
 import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider, type ProviderQuotaWindow } from "../../api/client";
-import { modelsTick } from "../../state";
+import { contexts, modelsTick } from "../../state";
+import { labPremended } from "../../state/labSignals";
+import { planFix, routingError } from "../common/fixPlanners";
 import { useAction, useLoad, useWatch } from "../common/hooks";
-import { ErrorState, Loading } from "../common/ui";
+import { ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
@@ -26,6 +28,16 @@ export function Models(props: PageProps) {
       value: `${row.id}/${model}`, label: `${model} · ${row.name}`,
     })) : []),
   ];
+
+  // Pre-mended: a route to a model no provider offers (the host keeps routes when a provider is removed) is staged back to
+  // the provider default (fixPlanners.ts). Judged only once providers, registrations and routing have all loaded.
+  const seen = labPremended.value && providers.data && registrations.data && routing.data
+    ? { routing: routing.data, providers: providers.data, registrations: registrations.data } : undefined;
+  const routeErr = seen && routingError(seen);
+  const routeFix = useStagedFix(seen && routeErr ? planFix(routeErr, {
+    ...seen, inOrg: !!contexts.value?.active?.org,
+    update: async (change) => { const next = change(await api.routing()); await api.saveRouting(next); routing.set(next); },
+  }) : undefined, routeErr?.message);
 
   const setRoute = async (key: string, model: string) => {
     const next = { ...(routing.data ?? {}) };
@@ -65,6 +77,8 @@ export function Models(props: PageProps) {
       <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} />
 
       <SettingGroup id="routing" title="Routing" sub="Which model handles what. A chat can override it.">
+        {labPremended.value && routeFix ? <ErrorState title="Some tasks are routed to a model that is gone" error={routeFix.message} fix={routeFix} />
+          : routeErr ? <ErrorState title="Some tasks are routed to a model that is gone" error={routeErr.message} todo="Pick a model for each task below." /> : null}
         {routing.loading && !routing.data ? <Loading rows={3} /> : ROUTING_TASKS.map((t) => (
           <Setting id={`routing-${t.key}`} title={t.title} sub={t.sub}
             control={<Select label={t.title} width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}

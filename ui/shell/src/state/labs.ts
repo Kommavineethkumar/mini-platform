@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal, labPair, labTalkpoint } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -136,6 +136,28 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: BROWSER_APP, key: "labsAskWhere" },
   },
   {
+    id: "replay",
+    name: "Replay",
+    sentence: "Rewind an Agent conversation to an earlier message, taking back the file changes made after it, with an undo.",
+    where: "Agent chat: a message's \"Rewind to here\"",
+    switch: { kind: "app", app: AGENT_APP, key: "labsReplay" },
+  },
+  {
+    id: "tide",
+    name: "Tide",
+    sentence: "Notices pause while you point at or focus them, show how long they will stay, and keep their undo open a little longer.",
+    where: "Notices (toasts)",
+    defaultOn: true,
+    switch: { kind: "core", key: "labs.tide" },
+  },
+  {
+    id: "copycall",
+    name: "Copy as call",
+    sentence: "Hold Option in the command bar to see the command line behind each action, ready to copy.",
+    where: "Command bar (⌘K), holding Option",
+    switch: { kind: "core", key: "labs.copycall" },
+  },
+  {
     id: "hyper",
     name: "Hyper key",
     sentence: "A layer of Hyper chords (⌃⌥⇧⌘ held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.",
@@ -193,9 +215,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal, labPair, labTalkpoint };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

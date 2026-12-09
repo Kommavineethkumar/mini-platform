@@ -1,6 +1,7 @@
 import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
+import { labTide } from "./labSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
@@ -377,13 +378,21 @@ export const sortedIslandEntries = computed(() => sortEntries(islandEntries.valu
 export const livePending = computed(() => pendingRequests.value);
 
 // ------------------------------------------------------------------ toasts
-export interface ToastItem { id: number; text: string; action?: string; onAction?: () => void; icon?: string }
+/** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus). */
+export interface ToastItem { id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number }
 export const toasts = signal<ToastItem[]>([]);
 let toastSeq = 0;
 export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number } = {}): number {
   const id = ++toastSeq;
-  toasts.value = [...toasts.value.slice(-3), { id, text, action: o.action, onAction: o.onAction, icon: o.icon }];
-  setTimeout(() => dismissToast(id), o.ttl ?? (o.action ? 7000 : 4500));
+  const ttl = o.ttl ?? (o.action ? 7000 : 4500);
+  toasts.value = [...toasts.value.slice(-3), { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl }];
+  // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
+  // still up when the lab is turned off goes within one more ttl.
+  const arm = () => setTimeout(() => {
+    if (!labTide.peek()) dismissToast(id);
+    else if (toasts.peek().some((t) => t.id === id)) arm();
+  }, ttl);
+  arm();
   return id;
 }
 export const dismissToast = (id: number) => { toasts.value = toasts.value.filter((t) => t.id !== id); };

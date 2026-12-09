@@ -74,6 +74,25 @@ describe("ErrorCard", () => {
     expect(buttons()).toHaveLength(0);
   });
 
+  it("draws a staged fix in place of the thing to do, with its diff, and Undo after the action", () => {
+    const apply = vi.fn(), undo = vi.fn();
+    mount(<ErrorCard title="T" happened="H" staged={{ change: "Turn files off.", diff: ["− files: On", "+ files: Off"] }} action={{ label: "Fix it", onClick: apply }} undo={{ label: "Undo", onClick: undo }} />);
+    expect(card().getAttribute("data-staged")).toBe("true");
+    expect(facts().map(f => one("dt", f).textContent)).toEqual(["1What happened", "2Already staged"]);
+    expect([...root.querySelectorAll(".mini-fail-diff li")].map(li => li.getAttribute("data-sign"))).toEqual(["del", "ins"]);
+    expect(buttons().map(b => b.textContent?.trim())).toEqual(["Fix it", "Undo"]);
+    act(() => { buttons()[0].click(); buttons()[1].click(); });
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
+
+  it("tone ok (a fix that ran) is a status, not an alert", () => {
+    mount(<ErrorCard title="Fixed" happened="H" tone="ok" />);
+    expect(card().getAttribute("data-tone")).toBe("ok");
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(root.querySelector('[role="status"]')).not.toBeNull();
+  });
+
   it("a warning is a status, not an alert; class and id are forwarded", () => {
     mount(<ErrorCard title="T" happened="H" tone="warn" class="in-pane" id="e1" />);
     expect(root.querySelector('[role="alert"]')).toBeNull();

@@ -22,6 +22,7 @@ import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { findReplaced, relate } from "./slots";
 import { inRoom, roomTag, sameRoom } from "./rooms";
+import { stopFor, stopOf, type CustomsStop } from "./customs";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
 import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
@@ -537,6 +538,76 @@ export class MemoryEngine {
   async recall(query: string, ctx: MemoryContext, o: RecallOptions = {}): Promise<Hit[]> {
     const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => i.status === "active" || (o.includeDormant && i.status === "dormant"));
     return this.rank(query, pool, o, recallLimit(o.limit));
+  }
+
+  /**
+   * Customs (labs): the stop at the border for a read in a Room, or none. `query` is ranked over every note the run could
+   * reach if there were no wall (`visible`, Rooms ignored); the run is stopped when the best match is kept in another Room
+   * and clearly beats what its own Room has (`stopFor`). `id` is a read of one note by id. With no Room, never a stop.
+   * Returns where the note is kept and its id, never its text.
+   */
+  async across(ctx: MemoryContext, ask: { query?: string; id?: string }): Promise<CustomsStop | undefined> {
+    if (!ctx.room) return undefined;
+    const view = await this.view(ctx);
+    const pool: MemoryItem[] = [];
+    for (const { shard } of view) for (const i of shard.items) if (i.status === "active" && this.visible(i, ctx)) pool.push(i);
+    if (ask.id) {
+      const item = pool.find((i) => i.id === ask.id);
+      return item && !inRoom(item, ctx.room) ? stopOf(item) : undefined;
+    }
+    if (!ask.query || !contentSet(ask.query).size) return undefined;
+    return stopFor(this.rank(ask.query, pool, {}, 20), ctx.room);
+  }
+
+  /**
+   * Customs (labs): the person brings one note from another Room into the run's Room (`ctx.room`), as a copy tagged with
+   * this Room; the original stays where it was. Only the person may: any other author is refused, and no action calls
+   * this (it is reached only from the Agent's UI, on a press of a customs stop). Recorded on the copy (`brought`), in the
+   * change log (an add by the person, so Undo takes the copy back) and as a commit in the notes' history.
+   */
+  async bringAcross(id: string, ctx: MemoryContext, who: Who): Promise<SaveResult> {
+    if (who.author !== "person") return { status: "refused", code: "invalid", reason: "Only the person can bring a note into this room." };
+    if (!ctx.room) return { status: "refused", code: "invalid", reason: "This chat is not in a room." };
+    await this.migrate();
+    return this.serial(async () => {
+      const now = this.now();
+      for (const loc of this.visibleLocs(ctx)) {
+        const shard = await this.load(loc);
+        const src = shard.items.find((i) => i.id === id && this.visible(i, ctx));
+        if (!src) continue;
+        if (!src.room || src.room === ctx.room || (src.status !== "active" && src.status !== "dormant")) return { status: "refused", code: "invalid", reason: "That note is not kept in another room." };
+        if (src.digest) return { status: "refused", code: "invalid", reason: "A digest is rebuilt from its tasks, so it cannot be brought across." };
+        // Brought before, or this Room already says the same: nothing to copy.
+        const nt = normalize(src.text);
+        const have = shard.items.find((i) => i.room === ctx.room && (i.status === "active" || i.status === "dormant") && (i.brought?.itemId === src.id || normalize(i.text) === nt));
+        if (have) return { status: "duplicate", item: have };
+        if (shard.items.reduce((n, i) => n + (i.digest ? 0 : 1), 0) >= this.cfg.maxItemsPerScope) return { status: "refused", code: "limit", reason: `Memory holds ${this.cfg.maxItemsPerScope} items in this scope; forget some first.` };
+        // History (design 6.6): a checkpoint of what changed since the last commit, then the copy as its own commit.
+        const hist = await this.loadHist(loc);
+        if (hist) {
+          const last = hist.commits.length ? hist.commits[hist.commits.length - 1].at : 0;
+          const by = [...new Set(shard.log.filter((e) => e.at >= last).map((e) => e.by))].sort().join(", ") || "agent";
+          commitTree(hist, this.tree(shard, now - 1, ctx), { id: this.newId(), at: now - 1, by });
+        }
+        const copy = this.make({
+          type: src.type, text: src.text, detail: src.detail, scope: loc.scope, scopeId: loc.id, author: "person",
+          source: { kind: "sheet", at: now, ...(ctx.chatId ? { chatId: ctx.chatId } : {}) }, chats: ctx.chatId ? [ctx.chatId] : [],
+          status: "active", now, ctx, importance: src.importance, aliases: src.aliases, about: src.about, room: roomTag(ctx),
+        });
+        copy.brought = { from: src.room, ...(src.roomName ? { fromName: src.roomName } : {}), itemId: src.id, at: now };
+        if (src.type === "episode") {
+          copy.kept = src.kept;
+          copy.expiresAt = src.expiresAt ?? now + (src.kept ? this.cfg.keptDays : this.cfg.episodeDays) * DAY;
+        }
+        shard.items.unshift(copy);
+        const entry: LogEntry = { id: this.newId(), at: now, op: "add", itemId: copy.id, by: "person" };
+        shard.log.push(entry);
+        if (hist) commitTree(hist, this.tree(shard, now, ctx), { id: entry.id, at: now, by: "person", message: `Brought from ${src.roomName ?? "another room"}` });
+        await this.store(loc, shard, hist ? { hist, aboutMe: true } : { aboutMe: true });
+        return { status: "saved", item: copy, undo: entry.id };
+      }
+      return { status: "refused", code: "invalid", reason: "That note is gone." };
+    });
   }
 
   rank(query: string, pool: MemoryItem[], o: RecallOptions, limit: number): Hit[] {

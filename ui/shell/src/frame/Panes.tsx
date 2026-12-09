@@ -27,6 +27,10 @@ import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
 import { skinTarget } from "../state/stageModeModel";
 import { appSlotsOf } from "../state/launcherArrange";
 import { occlude } from "../state/occlusion";
+import { labSeams } from "../state/labs";
+import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
+import { dividerSeams } from "../state/seamDivider";
+import { SeamMark } from "./SeamMark";
 import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
@@ -317,7 +321,13 @@ function TabDropZone({ target, label }: { target: TabDropTarget; label: string }
       e.preventDefault(); e.stopPropagation();
       const tab = tabDrag.value;
       setTabDrag(null); setHot(false);
-      if (tab) { const request = tabDropRequest(layout.value, tab, target); if (request) openView(request); }
+      if (!tab) return;
+      const request = tabDropRequest(layout.value, tab, target);
+      if (!request) return;
+      openView(request);
+      // Living seams (labs): a tab moved onto another pane is a crossing; a no-op with the lab off.
+      const seam = tabDropSeam(tab, "instance" in target ? target.instance : undefined);
+      if (seam) recordSeam(seam);
     }}>{label}</div>;
 }
 
@@ -612,6 +622,8 @@ export function Panes() {
   const extInsert = !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
   const colPos = (i: number) => (n < 2 ? undefined : i === 0 ? "first" as const : i === n - 1 ? "last" as const : "mid" as const);
+  // Living seams (labs): the dividers something crossed this session. Not while a pane, tab or sidebar row is being dragged.
+  const seams = labSeams.value && dragId === null && !tabDrag.value && !extOn ? dividerSeams(seamPairsNow.value, slots, rendered) : [];
 
   return (
     <div class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={n} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: templateRows }}>
@@ -632,6 +644,10 @@ export function Panes() {
             onDblClick={() => setLayout(resetWidths(layout.value))} />
         );
       })}
+      {seams.map((sm) => (
+        <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)}
+          style={{ gridColumn: 2 * sm.index + 2, gridRow: spanAll ? "1" : "1 / -1" }} />
+      ))}
       {dock && dv && (
         <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }}
           aria-valuemin={dv.min} aria-valuemax={dv.max} aria-valuenow={dv.now} aria-valuetext={dv.text} aria-controls={`pane-${dock.id}`}
