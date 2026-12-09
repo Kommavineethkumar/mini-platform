@@ -318,7 +318,7 @@ export function selfTab(): string | null {
   const prev = typeof saved.self === "string" ? saved.self : null;
   const copied = prev !== null && prev !== browserSelf && prev in readMap(PRESENCE_KEY);
   tabName = typeof saved.key === "string" && saved.key && !copied ? saved.key.slice(0, 80) : `tab_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
-  try { sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: tabName, self: browserSelf })); } catch { /* private mode */ }
+  if (!PREVIEW) try { sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: tabName, self: browserSelf })); } catch { /* private mode */ }
   return tabName;
 }
 
@@ -326,6 +326,7 @@ function readSession<T>(key: string, empty: T): T {
   try { const v = JSON.parse(sessionStorage.getItem(key) ?? "null") as unknown; return v && typeof v === "object" ? (v as T) : empty; } catch { return empty; }
 }
 function writeSession(key: string, v: unknown): void {
+  if (PREVIEW) return; // a pack preview writes none of the person's storage
   try { sessionStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ }
 }
 

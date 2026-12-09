@@ -12,7 +12,7 @@ import { RequestCard } from "../src/ui/AskCard";
 import { Controller } from "../src/ui/controller";
 import { StainKept } from "../src/ui/StainKept";
 import { StainSent } from "../src/ui/StainSent";
-import { STAIN_KEPT_KEY } from "../src/ui/stainKept";
+import { STAIN_KEPT_KEY } from "../src/ui/stainKeptStore";
 
 function stub(settings: Record<string, unknown>) {
   const data = new Map<string, unknown>();
