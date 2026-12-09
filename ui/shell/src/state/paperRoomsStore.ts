@@ -28,6 +28,7 @@ import {
 } from "./passingPaper";
 import { selfWindowId, type RuntimePeer } from "./runtimeBus";
 import { setLockedPanes } from "./paneLocks";
+import { PREVIEW } from "./packPreview";
 
 /** How a pane's source is named when it was in no room. */
 export const LOOSE_NAME = "your Loose panes";
@@ -242,6 +243,7 @@ function readMap(key: string): Record<string, unknown> {
   } catch { return {}; }
 }
 function writeMap(key: string, map: Record<string, unknown>): void {
+  if (PREVIEW) return; // a pack preview shares the person's storage and is no window to lend to
   try { localStorage.setItem(key, JSON.stringify(map)); } catch { /* storage full or blocked */ }
 }
 

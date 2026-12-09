@@ -38,13 +38,13 @@ export function XraySection({ wvId }: { wvId: string }) {
   return (
     <div class="xray" style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }} aria-live="polite">
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Other sites this page reached</div>
-      {!x && !failed && <div class="muted" style={{ fontSize: 12.5 }}>Looking…</div>}
-      {failed && <div class="muted" style={{ fontSize: 12.5 }}>{failed}</div>}
-      {x && <div style={{ fontSize: 12.5 }}>{xraySummary(x)}</div>}
+      {!x && !failed && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Looking…</div>}
+      {failed && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{failed}</div>}
+      {x && <div style={{ fontSize: "var(--fs-sm)" }}>{xraySummary(x)}</div>}
       {shown.length > 0 && (
         <ul class="xray-list" aria-label="Other sites" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {shown.map((s) => (
-            <li key={s.site} title={s.origins.join("\n")} style={{ display: "flex", justifyContent: "space-between", gap: "var(--sp-2)", fontSize: 12.5 }}>
+            <li key={s.site} title={s.origins.join("\n")} style={{ display: "flex", justifyContent: "space-between", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
               <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{s.site} <span class="muted">· {siteDetail(s)}</span></span>
               <span class="muted" title={`${s.count} ${s.count === 1 ? "request" : "requests"}`}>{s.count}</span>
             </li>
@@ -53,9 +53,9 @@ export function XraySection({ wvId }: { wvId: string }) {
       )}
       {x && x.sites.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${x.sites.length}`}</Button>}
       {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={onPage} onClick={toggleOnPage}>Show on the page</Button>}
-      {drawFailed && <div class="muted" style={{ fontSize: 11.5 }}>This page can't show outlines right now.</div>}
-      {x && !x.complete && <div class="muted" style={{ fontSize: 11.5, paddingTop: "var(--sp-1)" }}>This computer's engine may miss some requests.</div>}
-      <div class="muted" style={{ fontSize: 11.5, paddingTop: "var(--sp-1)" }}>Counted since this page loaded. Only sites and counts, gone when the page closes.</div>
+      {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
+      {x && !x.complete && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>This computer's engine may miss some requests.</div>}
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Counted since this page loaded. Only sites and counts, gone when the page closes.</div>
     </div>
   );
 }
