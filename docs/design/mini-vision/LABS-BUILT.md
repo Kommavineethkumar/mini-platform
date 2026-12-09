@@ -23,7 +23,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
 | Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
-| Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off: Undo is not offered in the line yet, and native pages can cover it |
+| Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off: not yet seen in a running Mini |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
@@ -63,7 +63,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - `ui/shell/src/frame/layoutEdit/partRegistry.ts`: 16 shell parts (top bar and its parts, docked band, sidebar and its parts, pane header, pane body), each naming 2 to 5 Settings rows. Tests check that every pair is a real Settings row that Settings search lands on.
 - The palette command "Change it by pointing" (only with the lab on) starts pointing mode: hovering outlines the innermost part with its name, Tab and the arrows move in reading order, Enter or a click opens a popover of that part's settings with "Open in Settings", which opens the section and lights the row. The first Esc closes the popover, the second leaves. It holds native-page occlusion like the Lasso layer.
-- Not built: the ⌘, gesture, inline toggles in the popover, parts inside app frames, touch long-press.
+- Settings in place (next step): the popover is now a small panel by the part (a non-modal dialog named after the part, as in "Sidebar settings"). A row that is a plain choice is a live control, the same one Settings uses and through the same setter (`frame/layoutEdit/pointControls.ts`: theme, text size, accent, density, reduce transparency, increase contrast, sidebar layout, sidebar, hover reveal, sidebar color), so the change applies at once and is saved and synced as from Settings. Undo (a button, and ⌘Z or Ctrl+Z while the panel is open) takes the panel's changes back one row at a time; arrowing along one control is one step. Rows that are more than a choice (Look, the island, My layout, alerts, per-app looks) still open Settings on their row. Tab stays inside the panel, Esc or a press outside goes back to pointing and keeps what changed, changes and undos are announced.
+- Not built: the ⌘, gesture, parts inside app frames, touch long-press. Unchecked in a running Mini: whether the native Edit menu takes ⌘Z before the panel (the Undo button works either way).
 
 ## Round two
 
@@ -118,7 +119,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - "Forget what Mini saw" on the History page; clearing history also forgets the snapshots. Turning the switch off forgets everything.
 - The diff (round four): the baseline moves only when you open the diff, so a reload never hides a change. A chip by the address bar ("Changed since Tue: 2 paragraphs added, 1 removed") opens a panel with added paragraphs marked and removed ones struck; Escape returns focus to the chip. Dropped as noise: whitespace, paragraphs that only moved, paragraphs under 4 words, and pairs that differ only in numbers, dates or times. A page that changed on each of the last 3 visits gets no chip.
 - Round five: figures are judged by what is around them. Amounts with a currency, percentages, a figure near a price or fare word, and the one figure in a short paragraph are real changes, shown inline as "€22 → €24"; dates, relative times, counters and page-chrome numbers stay noise. A never-store list (mail, sign-in, bank, payment and health hosts, and account paths like /login and /checkout) plus "Never keep this site" in the panel, listed on the History page.
-- Not built: in-page marks, "Look again" in place of Reload, engine signals for signed-in pages, encryption per profile.
+- Round seven, marks in the page (`core/lookAgainMarks.ts`, `src/lookAgainMarks.ts`): "Show in page" in the diff, or the pin beside the chip, marks the added and changed passages on the page itself through the Browser's page-script path (`evalIn`, as find-in-page counting uses), with the CSS Custom Highlight API where the engine has it (the page's DOM is not touched) and boxes that ignore the pointer otherwise. Removed text is never sent to the page. Previous change, "2 of 4", Next change and Clear marks sit in the panel, or beside the chip when it is closed; [ and ] step, Escape clears (a second Escape closes the panel); each step is said to screen readers ("Change 2 of 4, added: …") and the current change is marked in the list. Marking counts as seeing the changes. Marks go with a load, an address change, the switch going off, "Never keep this site" and forgetting. Passages are found with whitespace and case set aside; a long one by its first and last 40 characters; ones no longer on the page are counted.
+- Not built: "Look again" in place of Reload, marks inside frames and shadow roots, engine signals for signed-in pages, encryption per profile.
 
 ### Half-remembered (queue row 8)
 
@@ -236,6 +238,8 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 ### Customs (rank 7), the crossing
 
 - When the wall stops a memory, "Ask in <room> instead" opens a short note (`apps/agent/src/ui/CustomsNote.tsx`): the question as it would be asked there, cleaned and kept short, for you to edit and copy. It copies the note only; Mini has no bridge call that lets an app switch Room, so nothing is moved for you.
+- The real crossing: the note's press, "Ask in <room>", sends the bridge request `room.ask` (`mini.ui.askInRoom`, `docs/CONTRACT.md` § 5). The shell never switches by itself: it shows its own card (`ui/shell/src/frame/RoomAskCard.tsx`, `state/roomAsk.ts`) with the Room's name, the question exactly as it will arrive, "Go to <room> and ask" and "Cancel". Only that press enters the Room and opens the Agent there with the question as an unsent draft in a new chat (`source: "customs"`, which the Agent never sends). Only the Agent, with the lab on, from a view on screen, for another Room of this workspace, gets the card; every other request is refused. Copy stays beside the ask, and becomes the only press when the shell refuses or fails, the lab is off, or the SDK is older.
+- Not built yet: the drafted question does not remember which run sent it, and the Agent pane it opens is saved with the Room's arrangement like any other pane (its hand-off params with it, so a cold reopen of that Room shows the draft again until it is sent or cleared).
 
 ### Replay (queue row 17), the scrubber
 
@@ -306,6 +310,29 @@ From a design post about commenting on a canvas to instruct an agent. Canvas set
 - How the run is found: the hand-off returns no run id, so Canvas reads the Agent's recent runs (`agent.runs.list.v1`, the read Voice uses) for a person's run, with no trigger and no parent, started just after the send, whose title is the one the Agent gives a chat that starts with these words; then it reads that run (`agent.run.get.v1`) every 4 seconds for up to 15 minutes. Both are reads through the `actions.invoke` capability Canvas already declares; its reason now says so. When no run turns up, the pin says the answer is in the Agent.
 - Sends and answers stay on this device, per board and person (20, for a week), never in the board's shared rooms. Add to chat sends nothing, so it leaves no pin.
 - Not built: a comment on several shapes or an area at once, an answer that edits the board, the answer card's look in a running Mini.
+
+## Round seven
+
+Change it by pointing (settings in place), Look again (marks in the page) and Customs (the real crossing) are in their own sections above.
+
+### Stain (rank 1), wash and Vouch
+
+- `apps/agent/src/core/stain-wash.ts`: which stained values can be washed, by exact match only: the person's own address, a contact, a recipient of an earlier send the person approved that ran and carried no stain, or a value in the person's own message (never a mail thread's, a task chat's or a worker's prompt). A per-run record of presses: a wash covers later calls in the run, a vouch ("I wrote this" / "I checked this") covers one step; Undo marks the value again.
+- The Agent's request card lists each stained value with its origin (`ui/StainValues.tsx`) and Wash, Vouch… or Undo; Vouch waits 800 ms before it can be pressed. Washing never changes the call or the stain the host is told about: the host still asks, with only Allow once and Don't allow.
+- Off by default. Not built: the shell's card showing a wash (the host refuses unknown stain fields until crates carry it), feeding the person's own addresses and contacts, swapping in a contact, keeping washes across a reload, a ledger entry.
+
+### Gravity (queue row 12), Pins as places
+
+- A pinned tab keeps the page it was pinned on as its place (`apps/browser/src/core/place.ts`, `Tab.home`). Following a link away shows "Away from …" on the entry, with "Back to …" and "Pin this page instead" in its menu; in the favourites grid a small pin in the tile's corner takes it back in one press (`ui/shell/src/state/places.ts`, `frame/sidebar/Arc.tsx`). Pinned tabs never sink.
+- The shell's corner pin rides on Gravity's switch (on); the Browser's line and menu entries show for every pinned tab, since they only add a way back and act only on a press.
+- Not built: remembered scroll and selection, a "moved" state, a Places section, places in Notes, Editor or PDF.
+
+### Tide (queue row 18), Missed notices finished
+
+- A notice's action (such as Undo) is kept for its own window and offered in the tray ("Undo for 6 s more"); used once, it is gone, and when the window passes the row says so. The window counts only while Mini's window is visible and focused, as the toast's own timer does.
+- The count slides along the bottom edge to a spot no native page covers; while the tray is open over a native page it holds occlusion (`tide` is liftable), and the 2 px line itself never holds.
+- Triage: a repeated notice is one row with "N times"; Keep pins a row through "Clear the rest"; Done replaces Remove; Right arrow is Done and Left arrow Keep on a row.
+- Still off by default: not seen in a running Mini. Not built: opening a notice in the pane that owns it, sorting by urgency.
 
 ## Checked, and not checked
 
