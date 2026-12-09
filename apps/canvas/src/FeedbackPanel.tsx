@@ -37,6 +37,8 @@ export interface FeedbackProps {
   onClose(): void;
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
   tagBots?: BoardBotsView;
+  /** Review round (Labs): names the shape a thread is pinned to, while it is on the canvas. */
+  pinnedName?(id: ShapeId): string | null;
 }
 
 const when = (t: number) => {
@@ -165,6 +167,7 @@ export function FeedbackPanel(p: FeedbackProps) {
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 resolutionPending={revisions.get(v.id)?.pending === true}
                 {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id) ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
+                {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
                 onReplying={(on) => setReplying(current => on ? v.id : current === v.id ? null : current)} onReply={(t) => addReply(v.id, t)}
                 onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={() => p.onShow(v.value.frame)} />
@@ -298,7 +301,7 @@ function ThreadItem(p: {
   view: ThreadView; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; replying: boolean;
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
-  tags?: readonly BoardBot[]; tagStatus?: TagStatus;
+  tags?: readonly BoardBot[]; tagStatus?: TagStatus; pinned?: string | null;
   onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(): void;
 }) {
   const { view: v } = p;
@@ -321,6 +324,7 @@ function ThreadItem(p: {
       )}
       <div class="chat-msg">
         <div class="chat-meta">{who(v.value.author)}<time dateTime={new Date(v.value.created).toISOString()}>{when(v.value.created)}</time></div>
+        {p.pinned && <p class="fb-on">On {p.pinned}</p>}
         <p class="chat-body">{v.value.text}</p>
       </div>
       {v.replies.length > 0 && (

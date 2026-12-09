@@ -10,7 +10,7 @@ import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin } from "../../state/labs";
-import { hallway, kinGraph, kinLabel, kinMarkLabel, paneKeyOf, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
+import { hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
   roomEntries, roomFromStack, rooms, saveAsRoom, suggestion, toggleKin, unplaceRoom,
@@ -65,10 +65,11 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const empty = !l.items.some((i) => i.slot === "pane" || i.slot === "dock");
 
   // ---- Kin (lab): a small mark on rows that have kin, "Show kin" in the row menu and on K, the thread listed under the row
+  // and every row on it lit (the chain it was opened from and what was opened from it), the rest dimmed.
   const kinOn = labKin.value;
   const graph: KinGraph | null = kinOn ? kinGraph(live, list) : null;
   const shownKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
-  const thread = shownKey && graph ? graph.of(shownKey) : [];
+  const thread = shownKey && graph ? graph.thread(shownKey) : [];
   const kinBy = new Map(thread.map((r) => [r.key, r] as const));
   const menuFor = (m: MenuAt) => {
     const k = keyOf(m.e);
@@ -82,12 +83,14 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const mine = graph ? graph.of(k) : [];
     const rel = kinBy.get(k);
     const mark = mine.length ? kinMarkLabel(mine) : "";
-    const meta = rel ? <span class="rm-kin-rel">{kinLabel(rel.rel, rel.dir)}</span>
+    // On a row, a relative further along the thread says only which way it is; the thread under the row says how.
+    const relWords = rel ? ((rel.depth ?? 1) > 1 ? (rel.dir === "from" ? "further back" : "further on") : kinLabel(rel.rel, rel.dir)) : "";
+    const meta = rel ? <span class="rm-kin-rel">{relWords}</span>
       : mine.length ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined;
     return (
       <Fragment key={k}>
         <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze pane={pane} sibs={sibs} meta={meta}
-          metaLabel={rel ? kinLabel(rel.rel, rel.dir) : mark || undefined} dim={!!shownKey && shownKey !== k && !rel} />
+          metaLabel={rel ? kinRelLabel(rel) : mark || undefined} dim={!!shownKey && shownKey !== k && !rel} />
         {shownKey === k && <KinThread entry={e} list={thread} here={cur} />}
       </Fragment>
     );
@@ -313,9 +316,14 @@ export function kinName(r: KinRelative): string {
   return r.private ? "A private tab" : r.title ?? "A closed tab";
 }
 
+/** How far a relative in the thread list is indented, at most this many steps. */
+const KIN_INDENT_MAX = 4;
+
 /**
- * Kin of one row, listed under it: where it came from and what came from it, each with how it is related ("opened it",
- * "opened from it"). Arrow keys move between them, Enter opens one that is still open, Escape puts everything back.
+ * The thread one row sits on, listed under it: the chain it was opened from, starting where it started, then what was opened
+ * from it, each with how it is related ("opened it", "opened Durable queues", "opened from it"). When the thread is longer
+ * than one step the row itself is shown in its place, and each step is indented a little. Arrow keys move between them,
+ * Enter opens one that is still open, Escape (or Done) puts everything back.
  */
 function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -338,7 +346,31 @@ function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[];
     return () => el.removeEventListener("keydown", onKey);
   }, [k]);
   const close = () => { hideKin(); focusRowOf(k); };
-  const opener = list.find((r) => r.dir === "from" && r.rel === "opened");
+  const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
+  const back = list.filter((r) => r.dir === "from");
+  const on = list.filter((r) => r.dir === "to");
+  const long = list.some((r) => (r.depth ?? 1) > 1);
+  const deepest = Math.max(0, ...back.map((r) => r.depth ?? 1));
+  const indent = (r: KinRelative | null) => (long ? Math.min(KIN_INDENT_MAX, r ? (r.dir === "from" ? deepest - (r.depth ?? 1) : deepest + (r.depth ?? 1)) : deepest) : 0);
+  const item = (r: KinRelative) => {
+    const label = kinRelLabel(r);
+    const closed = !r.entry;
+    const away = r.room && r.room.id !== here?.id ? r.room : null;
+    const extra = [closed ? "closed" : "", away ? `in ${away.name}` : ""].filter(Boolean);
+    return (
+      <li key={`${r.dir}:${r.key}`} style={long ? { "--rm-kin-d": indent(r) } : undefined}>
+        <button type="button" class="rm-kin-item" aria-label={[kinName(r), label, ...extra].join(", ")} aria-disabled={closed || r.private ? "true" : undefined}
+          onClick={() => { if (r.entry && !r.private) void sidebarCommand(r.entry, "activate"); }}>
+          {r.entry && !r.private ? <EntryIcon e={r.entry} size={13} /> : <Icon name="branch" size={13} />}
+          <span class="w">
+            <span class="t">{kinName(r)}</span>
+            <span class="sb-meta">{[label, ...extra].join(" · ")}</span>
+          </span>
+          {away && <span class="rm-dot" style={{ background: roomColor(away) }} aria-hidden="true" />}
+        </button>
+      </li>
+    );
+  };
   return (
     <section class="rm-kin" aria-label={`Related to ${entry.title}`} ref={ref}>
       <div class="rm-kin-head">
@@ -346,26 +378,18 @@ function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[];
         <span class="t">{opener ? `Opened from ${kinName(opener)}` : `${list.length} related`}</span>
         <button type="button" class="rm-ghost" onClick={close} aria-label="Done, show all tabs">Done</button>
       </div>
-      <ul class="rm-kin-list" aria-label={`${list.length} related`}>
-        {list.map((r) => {
-          const label = kinLabel(r.rel, r.dir);
-          const closed = !r.entry;
-          const away = r.room && r.room.id !== here?.id ? r.room : null;
-          const extra = [closed ? "closed" : "", away ? `in ${away.name}` : ""].filter(Boolean);
-          return (
-            <li key={`${r.dir}:${r.key}`}>
-              <button type="button" class="rm-kin-item" aria-label={[kinName(r), label, ...extra].join(", ")} aria-disabled={closed || r.private ? "true" : undefined}
-                onClick={() => { if (r.entry && !r.private) void sidebarCommand(r.entry, "activate"); }}>
-                {r.entry && !r.private ? <EntryIcon e={r.entry} size={13} /> : <Icon name="branch" size={13} />}
-                <span class="w">
-                  <span class="t">{kinName(r)}</span>
-                  <span class="sb-meta">{[label, ...extra].join(" · ")}</span>
-                </span>
-                {away && <span class="rm-dot" style={{ background: roomColor(away) }} aria-hidden="true" />}
-              </button>
-            </li>
-          );
-        })}
+      <ul class="rm-kin-list" aria-label={`${list.length} related`} data-long={long ? "" : undefined}>
+        {back.map(item)}
+        {long && (
+          <li class="rm-kin-here" aria-current="true" style={{ "--rm-kin-d": indent(null) }}>
+            <EntryIcon e={entry} size={13} />
+            <span class="w">
+              <span class="t">{entry.title}</span>
+              <span class="sb-meta">{entry.kind === "tab" ? "this tab" : "this one"}</span>
+            </span>
+          </li>
+        )}
+        {on.map(item)}
       </ul>
     </section>
   );

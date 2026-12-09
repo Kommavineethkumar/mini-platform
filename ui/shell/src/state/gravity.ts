@@ -1,14 +1,16 @@
 // Gravity (lab `labs.gravity`, design hub queue row 12): the recorder behind the tab weights in sidebarModel.ts. While the lab is
 // on it watches which sidebar tab is focused (the `selected` row) and credits visits and dwell to it; with the lab off it records
 // nothing and the Tabs lens sorts as it always has. Weights stay on this device (localStorage, at most `GRAVITY.maxKeys`), like the
-// sidebar's other per-row state, and are never kept for a pinned, private or redacted row.
+// sidebar's other per-row state, and are never kept for a pinned, private or redacted row. Floating back (a tab visited
+// `GRAVITY.floatVisits` times within `GRAVITY.floatWindowMs`) adds `GRAVITY.floatBoost` once and lights the row's cue for `CUE_MS`;
+// the visits it counts are kept in memory only.
 import { computed, effect, signal } from "@preact/signals";
 import { sidebarRowsPrivate } from "@mini/types";
 import { labGravity } from "./labs";
 import { entries } from "./sidebar";
 import {
-  GRAVITY_IDLE, decayed, forgetWeights, gravityEligible, gravityStep, isTabsSort, keyOf, parseWeights, pruneWeights, serializeWeights,
-  type GravityTrack, type SbEntry, type TabsSort, type Weights,
+  GRAVITY, GRAVITY_IDLE, addWeight, decayed, forgetWeights, gravityEligible, gravityStep, isTabsSort, keyOf, lastVisitOf, noteVisit,
+  parseWeights, pruneWeights, serializeWeights, type GravityTrack, type Returns, type SbEntry, type TabsSort, type Weights,
 } from "./sidebarModel";
 import { appById } from "./store";
 import { visibleInterval } from "./visibleInterval";
@@ -17,6 +19,8 @@ const WEIGHTS_KEY = "mini.sidebar.gravity";
 const SORT_KEY = "mini.sidebar.tabsSort";
 /** How often a long visit's dwell is credited while the window is visible. */
 const TICK_MS = 15_000;
+/** How long a tab that floated back shows its cue. */
+export const CUE_MS = 4_000;
 
 const local = typeof localStorage === "undefined" ? undefined : localStorage;
 const readJson = (k: string): unknown => { try { const v = local?.getItem(k); return v == null ? null : JSON.parse(v); } catch { return null; } };
@@ -36,6 +40,24 @@ export function weightOf(e: SbEntry, now: number = Date.now()): number {
   return decayed(gravityWeights.value[keyOf(e)], now);
 }
 
+/** When a row was last visited (its last credited weight or its own time). Reads `gravityWeights`. */
+export function lastVisit(e: SbEntry, now: number = Date.now()): number {
+  return lastVisitOf(e, gravityWeights.value[keyOf(e)], now);
+}
+
+/** Tabs that floated back in the last `CUE_MS` (by `keyOf`): the Tabs lens shows a brief cue on them in the weight sort. */
+export const floated = signal<ReadonlySet<string>>(new Set());
+const cueTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function cue(key: string) {
+  floated.value = new Set([...floated.peek(), key]);
+  const old = cueTimers.get(key);
+  if (old) clearTimeout(old);
+  cueTimers.set(key, setTimeout(() => {
+    cueTimers.delete(key);
+    const next = new Set(floated.peek()); next.delete(key); floated.value = next;
+  }, CUE_MS));
+}
+
 const appPrivate = (appId: string) => sidebarRowsPrivate(appById.peek().get(appId)?.manifest);
 const visible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
 
@@ -47,6 +69,7 @@ export function focusKeyOf(list: readonly SbEntry[], isPrivate: (appId: string) 
 }
 
 let track: GravityTrack = GRAVITY_IDLE;
+let returns: Returns = {};
 const sameWeights = (a: Weights, b: Weights) => a === b || JSON.stringify(serializeWeights(a)) === JSON.stringify(serializeWeights(b));
 
 /**
@@ -54,12 +77,19 @@ const sameWeights = (a: Weights, b: Weights) => a === b || JSON.stringify(serial
  * Reads storage first so two windows add to the same weights. Does nothing with the lab off.
  */
 export function gravityTick(now: number = Date.now(), list: readonly SbEntry[] = entries.peek()): void {
-  if (!labGravity.peek()) { track = GRAVITY_IDLE; return; }
+  if (!labGravity.peek()) { track = GRAVITY_IDLE; returns = {}; return; }
   const stored = parseWeights(readJson(WEIGHTS_KEY));
   const step = gravityStep(stored, track, focusKeyOf(list), now);
   track = step.track;
+  let weights = step.weights;
+  if (step.visited) {
+    const r = noteVisit(returns, step.visited, now);
+    returns = r.returns;
+    if (r.floated) { weights = addWeight(weights, step.visited, GRAVITY.floatBoost, now); cue(step.visited); }
+  }
   const priv = list.filter((e) => e.kind === "tab" && (e.private ?? appPrivate(e.appId))).map(keyOf);
-  const next = pruneWeights(forgetWeights(step.weights, priv), now);
+  if (priv.length) returns = Object.fromEntries(Object.entries(returns).filter(([k2]) => !priv.includes(k2)));
+  const next = pruneWeights(forgetWeights(weights, priv), now);
   if (next !== stored) writeJson(WEIGHTS_KEY, serializeWeights(next));
   if (!sameWeights(next, gravityWeights.peek())) gravityWeights.value = next;
 }
@@ -90,6 +120,10 @@ export function wireGravity(): void {
 /** Test hook: forget the visit being timed and the wiring, and read storage again. */
 export function resetGravityForTest(): void {
   track = GRAVITY_IDLE;
+  returns = {};
+  for (const t of cueTimers.values()) clearTimeout(t);
+  cueTimers.clear();
+  floated.value = new Set();
   wired = false;
   gravityWeights.value = parseWeights(readJson(WEIGHTS_KEY));
   const v = readJson(SORT_KEY);

@@ -20,6 +20,11 @@ export interface Thread {
   created: number;
   /** Who closed the thread and when; null while it is open. */
   resolved: { by: Author; at: number } | null;
+  /**
+   * Review round (Labs): the exact shape inside `frame` the comment is pinned to. Optional, so a Canvas without the lab
+   * still shows the thread on its frame, and a pin whose shape was deleted falls back to the frame.
+   */
+  shape?: ShapeId;
 }
 export interface Reply { kind: "reply"; thread: ThreadId; author: Author; text: string; created: number }
 export type Note = Thread | Reply;
@@ -60,6 +65,7 @@ export function validNote(id: string, value: unknown): string | null {
   if (!isTime(value.created)) return "the time is malformed";
   if (kind === "reply") return isThreadId(value.thread) ? null : "the reply belongs to no thread";
   if (!isShapeId(value.frame)) return "the frame id is malformed";
+  if (value.shape !== undefined && !isShapeId(value.shape)) return "the pinned shape id is malformed";
   const r = value.resolved;
   if (r !== null && (!isRecord(r) || authorProblem(r.by) || !isTime(r.at))) return "the resolution is malformed";
   return null;
@@ -116,8 +122,8 @@ export function noteId<K extends "t" | "r">(kind: K, rand: (n: number) => Uint8A
   return `${kind}:${s}`;
 }
 
-export function newThread(frame: ShapeId, author: Author, text: string, now: number): Thread {
-  return { kind: "thread", frame, author: cleanAuthor(author), text, created: now, resolved: null };
+export function newThread(frame: ShapeId, author: Author, text: string, now: number, shape?: ShapeId): Thread {
+  return { kind: "thread", frame, author: cleanAuthor(author), text, created: now, resolved: null, ...(shape && shape !== frame ? { shape } : {}) };
 }
 export function newReply(thread: ThreadId, author: Author, text: string, now: number): Reply {
   return { kind: "reply", thread, author: cleanAuthor(author), text, created: now };

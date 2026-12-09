@@ -139,8 +139,39 @@ describe("the approval card in the review dialog", () => {
     expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
     const note = [...document.querySelectorAll(".ac-note")].find((n) => n.textContent?.includes("docs.example"));
     expect(note?.textContent).toContain("Has text from docs.example that would be sent to mail.example");
-    expect(note?.classList.contains("danger")).toBe(true);
+    // Calm: the warn tone with the stain's hatch, never the danger tone a steered page gets.
+    expect(note?.classList.contains("warn")).toBe(true);
+    expect(note?.classList.contains("danger")).toBe(false);
+    expect(note?.classList.contains("ac-stain")).toBe(true);
+    expect(note?.querySelector(".ac-stain-mark")?.getAttribute("aria-hidden")).toBe("true");
     expect(note?.getAttribute("role")).toBe("note");
+  });
+
+  it("draws the host's stained card as the host built it: its stain line and only its two choices", () => {
+    const base = req();
+    // As crates/mini-host/src/card.rs builds it for a stained send: flag `stained`, its note, Allow once and Don't allow.
+    const card = {
+      v: 1, kind: "send", risk: "medium", title: "Send an email to accounts@northwind.example", who: { kind: "agent", name: "Agent" },
+      what: { text: "Send an email", source: "mini" }, where: { text: "Mail · accounts@northwind.example", source: "mini" },
+      cost: { text: "Free", source: "mini" }, undo: { text: "Can't be undone", state: "no", source: "mini" },
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }],
+      flags: ["stained"], note: "Has text from mail.google.com that would be sent to northwind.example", routedTo: "user", expiresAt: base.expiresAt,
+    };
+    open(req({ detail: { card, input: { to: ["accounts@northwind.example"] }, stain: { from: ["mail.google.com"], to: "northwind.example" } } }));
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    const lines = [...document.querySelectorAll(".ac-stain")];
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.textContent).toBe("Has text from mail.google.com that would be sent to northwind.example. Only a one-time yes is possible.");
+    expect(button("Allow for this task")).toBeUndefined();
+    expect(button("Always for this…")).toBeUndefined();
+  });
+
+  it("without a stain the card is unchanged: no stain line, the usual choices", () => {
+    // The same bound send as the stained one above, without its stain: a task yes is offered again.
+    open(req({ action: "mail.send.v1", detail: { input: { to: ["accounts@northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" } } }));
+    expect(document.querySelector(".ac-stain")).toBeNull();
+    expect(document.body.textContent).not.toContain("Has text from");
+    expect(offerLabels().length).toBeGreaterThan(2);
   });
 
   it("never widens a stained host card", () => {

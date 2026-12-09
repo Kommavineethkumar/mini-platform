@@ -14,12 +14,12 @@ import { coerceInput, initialValues, isReady, schemaToFields, type Field, type F
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, toast, apps, winH, winW } from "../state/store";
 import { CORE } from "../state/layout";
-import { labBar, labCopyCall, labReel } from "../state/labs";
+import { labBar, labCopyCall, labReel, labWipe } from "../state/labs";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
-import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
+import { keepThemeSteps, paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
 import { galleryList } from "../pages/themes/themesModel";
 import { liveLayout } from "../pages/settings/packSetters";
 import { choosePack } from "../state/packLayout";
@@ -40,7 +40,8 @@ import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, readSnippets, saveSnippets, type Snippet } from "./palette/content";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
-import { recallPaletteItems } from "./recallCommands";
+import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, recallClueItems, recallPaletteItems } from "./recallCommands";
+import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import {
   clearClipboardHistory, clipboardHistory, closeFloatingPalette, dispatchPalettePayload,
   launchSystemApp, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
@@ -265,6 +266,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [snippetTitle, setSnippetTitle] = useState("");
   const [snippetText, setSnippetText] = useState("");
   const [sel, setSel] = useState(0);
+  // Half-remembered's clue form (labs.recall), open in place of the list.
+  const [clue, setClue] = useState(false);
   // The host's full list (descriptions and input schemas, which the palette's search and forms need; slim app rows carry
   // neither) replaces the slim rows once it arrives, so app actions show on the first render with no request in the way.
   const [fetched, setFetched] = useState<ActionInfo[] | null>(null);
@@ -467,7 +470,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       extra.push(...systemItems);
     }
     // "Layouts I had" (labs.recall): recorded layouts this query finds; none with the lab off or nothing typed.
-    if (scope === "all" && !locked && !standalone) extra.push(...recallPaletteItems(query));
+    if (scope === "all" && !locked && !standalone) extra.push(...recallPaletteItems(query), ...recallClueItems(query));
     if (scope === "all" || scope === "snippets") {
       for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
         extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippet.text, keywords: ["snippet"], data: { snippet } });
@@ -553,7 +556,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
-  useEffect(() => { setSel(0); }, [q, scope, source]);
+  useEffect(() => { setSel(0); setClue(false); }, [q, scope, source]);
   const roll = (dir: 1 | -1) => { setRollDir(dir); setReel(rollReel(stops, source, dir)); };
   const reelStop = stops.find((st) => st.id === source);
   // The pill: "Searching…" while the answer for this query and stop is on its way; on a stop, what it found after.
@@ -576,15 +579,26 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const timer = setTimeout(() => paintSmoothly(() => applyThemePack(t.kind === "paint" && !same ? t.pack : active)), 90);
     return () => clearTimeout(timer);
   }, [triedKey]);
+  // Set while a kept theme sweeps in (Theme wipe lab), so closing the bar does not put the old one back under the line.
+  const keeping = useRef(false);
   useEffect(() => {
     if (source !== "themes") return;
-    return () => applyThemePack(packById(themePackPref.value));
+    return () => { if (!keeping.current) applyThemePack(packById(themePackPref.value)); };
   }, [source]);
   const keepTheme = (row: ThemeRow) => {
+    if (row.inUse) { close(); return; }
+    const old = packById(themePackPref.value);
+    keeping.current = true;
     close();
-    if (row.inUse) return;
-    if (choosePack(row.id, liveLayout)) toast(`Using ${row.name}.`, { icon: "check" });
-    else toast(`Mini could not use ${row.name}.`, { icon: "warn" });
+    void keepThemeSteps({
+      paintOld: () => applyThemePack(old),
+      paintNew: () => applyThemePack(row.id === null ? null : packById(row.id)),
+      save: () => choosePack(row.id, liveLayout),
+    }, { wipe: labWipe.peek() }).then((ok) => {
+      keeping.current = false;
+      if (ok) toast(`Using ${row.name}.`, { icon: "check" });
+      else { applyThemePack(packById(themePackPref.value)); toast(`Mini could not use ${row.name}.`, { icon: "warn" }); }
+    });
   };
   const pillShown = source === "themes" || phase === "searching" || (reelFocus && (phase === "found" || phase === "none"));
   const pillText = source === "themes" ? themePillText(triedRow, skipped) : reelStop ? reelPillText(phase, reelStop, ranked.found) : "";
@@ -694,6 +708,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         if (d.command === "openApps") { setScope("apps"); setQ(""); input.current?.focus(); return; }
         // "Search this workspace…": the palette is that search already; clear the field and stay, in the "All" scope.
         if (d.command === "workspaceSearch" && !standalone) { setScope("all"); setQ(""); input.current?.focus(); return; }
+        // "Layouts I had…": stay in the palette and open the clue form.
+        if (d.command === RECALL_CLUE && !standalone) { setClue(true); return; }
         close();
         if (standalone) {
           if (d.command) dispatchPalettePayload({ kind: "command", command: d.command });
@@ -805,6 +821,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); firstField.current?.focus(); }
+    else if (e.key === "Tab" && !e.shiftKey && !standalone && isRecallRow(cur)) { e.preventDefault(); setClue(true); }
   };
 
   const footVerb =
@@ -931,6 +948,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         );
       })()}
       {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Runs as you, with the text you typed.</div>}
+      {!standalone && isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} />}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
       {showCalls && cur.kind === "action" && <div class="pal-call-detail"><div class="lbl">Run it from a terminal</div><div class="mono-box">{callOf(cur)}</div></div>}
     </div>
@@ -992,6 +1010,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <Button type="submit" size="sm">Save snippet</Button>
         </form>}
         <div class="pal-body">
+          {clue ? <RecallClue seed={q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => { close(); runCommand(`${RECALL_PREFIX}${id}`); }} /> : <>
           <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
             {groups.map((g) => (
               <div key={g.key ?? g.kind} role="group" aria-label={g.title} data-group={g.key}>
@@ -1035,6 +1054,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             {!flat.length && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
           </div>
           {detail}
+          </>}
         </div>
         <div class="pal-foot" id="pal-hints">
           <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span><span><Kbd>⇥</Kbd> edit fields</span>

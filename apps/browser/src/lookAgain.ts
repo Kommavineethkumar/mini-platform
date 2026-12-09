@@ -7,8 +7,15 @@
 // change note and the address bar shows "Changed since Tue: …". Opening the diff panel is what counts as seeing the changes: the
 // baseline moves forward then, never on a reload or on time spent on the page, so the chip comes back on every visit until the
 // person has looked. The note stays on the tab for the rest of the visit, so the panel can be opened again.
+//
+// The never-store list: on top of the built-in hosts (core/lookAgain.ts), the panel's "Never keep this site" puts the page's site
+// on the person's own list in storage.kv (NEVER_KV_KEY) and forgets what was kept from it. The list is read again before each
+// page is kept, so a site added in another Browser view counts too; History lists it, with a way to take a site off.
 import { computed, effect, signal } from "@preact/signals";
-import { MIN_WORDS, createSnapshotStore, looksSignedIn, mayKeep, normalisePageUrl, pendingChanges, type DiffEntry, type SnapshotKv, type SnapshotStore } from "./core/lookAgain";
+import {
+  MAX_NEVER_HOSTS, MIN_WORDS, NEVER_KV_KEY, createSnapshotStore, looksSignedIn, mayKeep, normalisePageUrl, pendingChanges, readNeverList, siteOf,
+  type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
+} from "./core/lookAgain";
 import { READER_FETCH_SCRIPT, extractFromHtml } from "./core/reader";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
@@ -20,8 +27,54 @@ export const lookAgainOn = computed(() => settings.value.labsLookAgain === true)
 let store: SnapshotStore | null = null;
 /** The snapshot store over the Browser's storage.kv. */
 export function snapshots(): SnapshotStore {
-  store ??= withNotes(createSnapshotStore({ kv: mini.kv as SnapshotKv, enabled: () => lookAgainOn.peek() }));
+  store ??= withNotes(createSnapshotStore({ kv: mini.kv as SnapshotKv, enabled: () => lookAgainOn.peek(), never: () => neverHosts.peek() }));
+  storeKv ??= mini.kv as SnapshotKv;
   return store;
+}
+let storeKv: SnapshotKv | null = null;
+const kvNow = (): SnapshotKv => { if (!storeKv) snapshots(); return storeKv!; };
+
+/** The person's own never-store list (hosts, from "Never keep this site"). Read at start-up and before each page is kept. */
+export const neverHosts = signal<string[]>([]);
+
+/** Read the never-store list from storage. A list that cannot be read leaves the one in memory as it was. */
+export async function loadNeverList(): Promise<string[]> {
+  try { neverHosts.value = readNeverList(await kvNow().get<unknown>(NEVER_KV_KEY)); }
+  catch { /* keep what we have */ }
+  return neverHosts.peek();
+}
+
+async function saveNeverList(fn: (hosts: string[]) => string[]): Promise<string[]> {
+  const hosts = fn(readNeverList(await kvNow().get<unknown>(NEVER_KV_KEY))).slice(0, MAX_NEVER_HOSTS);
+  const value: NeverList = { v: 1, hosts };
+  await kvNow().set(NEVER_KV_KEY, value);
+  neverHosts.value = hosts;
+  return hosts;
+}
+
+/** What "Never keep this site" did, shown where the chip was until the tab's page changes. */
+export interface NeverNotice { tabId: string; host: string }
+export const neverNotice = signal<NeverNotice | null>(null);
+
+/**
+ * "Never keep this site": the site of the tab's page goes on the never-store list, everything kept from it is forgotten and its
+ * change chips go. Answers the host, or null for a page with no site.
+ */
+export async function neverKeepSite(tabId: string, url: string): Promise<string | null> {
+  const host = siteOf(url);
+  if (!host) return null;
+  await saveNeverList((hosts) => [host, ...hosts.filter((h) => h !== host)]);
+  for (const id of [...timers.keys()]) { const t = current(id); if (t && siteOf(t.url) === host) forgetTabRead(id); }
+  for (const [id, n] of Object.entries(changeNotes.peek())) if (siteOf(n.url) === host) dropNote(id);
+  neverNotice.value = { tabId, host };
+  await snapshots().forgetSite(host);
+  return host;
+}
+
+/** Take a site off the person's never-store list: its pages are kept again from the next visit. */
+export async function keepSiteAgain(host: string): Promise<void> {
+  await saveNeverList((hosts) => hosts.filter((h) => h !== host));
+  if (neverNotice.peek()?.host === host) neverNotice.value = null;
 }
 
 /** Forgetting a page, or everything, also takes its change chips away. */
@@ -46,7 +99,10 @@ export function resetSnapshotsForTests(kv?: SnapshotKv, now?: () => number) {
   timers.clear();
   changeNotes.value = {};
   changePanel.value = null;
-  store = kv ? withNotes(createSnapshotStore({ kv, enabled: () => lookAgainOn.peek(), now })) : null;
+  neverHosts.value = [];
+  neverNotice.value = null;
+  store = kv ? withNotes(createSnapshotStore({ kv, enabled: () => lookAgainOn.peek(), now, never: () => neverHosts.peek() })) : null;
+  storeKv = kv ?? null;
 }
 
 /** What changed on a tab's page since the person last looked: shown as the chip, opened as the panel. */
@@ -59,6 +115,8 @@ export interface ChangeNote {
   at: number;
   added: number;
   removed: number;
+  /** Paragraphs that changed only in a real figure (a price, a fare), shown inline. */
+  changed: number;
   entries: DiffEntry[];
   /** The panel was opened: the baseline has moved forward. */
   seen: boolean;
@@ -110,8 +168,9 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
   dropNote(tabId);
+  if (neverNotice.peek()?.tabId === tabId) neverNotice.value = null;
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
-  if (!tab || !mayKeep(tab, lookAgainOn.peek())) return;
+  if (!tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek())) return;
   const url = normalisePageUrl(tab.url);
   if (!url) return;
   timers.set(tabId, setTimeout(() => {
@@ -131,11 +190,11 @@ const current = (tabId: string): Tab | undefined => tabs.peek().tabs.find((t) =>
 
 export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate): Promise<boolean> {
   const before = current(tabId);
-  if (!before || !mayKeep(before, lookAgainOn.peek()) || normalisePageUrl(before.url) !== url) return false;
+  if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return false;
   const r = await evaluate(READER_FETCH_SCRIPT);
   const tab = current(tabId);
-  // The page moved on, the tab went or the switch went off while the page was read: keep nothing.
-  if (!r?.html || !tab || !mayKeep(tab, lookAgainOn.peek()) || normalisePageUrl(r.url ?? "") !== url || normalisePageUrl(tab.url) !== url) return false;
+  // The page moved on, the tab went, the switch went off or the site went on the never-store list while the page was read: keep nothing.
+  if (!r?.html || !tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== url || normalisePageUrl(tab.url) !== url) return false;
   if (looksSignedIn(url, r.html)) return false;
   const article = extractFromHtml(r.html);
   if (article.words < MIN_WORDS) return false;
@@ -149,7 +208,7 @@ async function noteChanges(tabId: string, url: string, profile: string | undefin
   const c = pendingChanges(await snapshots().read(url, profile));
   const tab = current(tabId);
   if (!c || !tab || !lookAgainOn.peek() || normalisePageUrl(tab.url) !== url || (tab.profile ?? "") !== (profile ?? "")) return;
-  const note: ChangeNote = { url, ...(profile ? { profile } : {}), since: c.since, at: c.at, added: c.added, removed: c.removed, entries: c.entries, seen: false };
+  const note: ChangeNote = { url, ...(profile ? { profile } : {}), since: c.since, at: c.at, added: c.added, removed: c.removed, changed: c.changed, entries: c.entries, seen: false };
   changeNotes.value = { ...changeNotes.peek(), [tabId]: note };
 }
 
@@ -164,10 +223,11 @@ export function startLookAgain(): () => void {
     const on = lookAgainOn.value;
     const was = last;
     last = on;
-    if (on) return;
+    if (on) { void loadNeverList(); return; }
     for (const id of [...timers.keys()]) forgetTabRead(id);
     changeNotes.value = {};
     changePanel.value = null;
+    neverNotice.value = null;
     if (was === null || was) void snapshots().forgetAll().catch(() => {});
   });
 }

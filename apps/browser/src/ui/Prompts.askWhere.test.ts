@@ -26,7 +26,7 @@ vi.mock("../mini", () => ({
 const { PermissionBar, TaskPermissions } = await import("./Prompts");
 const Live = await import("../live");
 const A = await import("../askWhere");
-const { endTasks, registrableDomain, originParts, taskAllows } = await import("../core/prompts");
+const { ASK_GUARD_MS, embeddedAsker, endTasks, parsePrompt, permissionKey, permissionsPhrase, registrableDomain, originParts, taskAllows } = await import("../core/prompts");
 
 let root: HTMLElement;
 const on = () => { settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: true }; };
@@ -39,6 +39,8 @@ beforeEach(() => {
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
 
 const mount = async (vnode: any) => { await act(() => { render(vnode, root); }); await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+/** Wait out the card's click guard (the Allow buttons ignore presses for ASK_GUARD_MS after it appears). */
+const armed = async () => { await act(async () => { await new Promise((r) => setTimeout(r, ASK_GUARD_MS + 20)); }); };
 const buttons = () => [...root.querySelectorAll("button")].map((b) => b.textContent?.trim());
 const click = async (label: string) => { await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!.click(); await new Promise((r) => setTimeout(r, 0)); }); };
 const tab = (extra: Record<string, unknown> = {}) => ({ id: "t1", url: "https://maps.example.com/route", agent: false, ...extra });
@@ -84,6 +86,7 @@ describe("with the switch on", () => {
 
   it("Allow once allows this request only: nothing is remembered or kept for the task", async () => {
     await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab() }));
+    await armed();
     await click("Allow once");
     expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r1", true);
     expect(Live.prompts.value).toEqual([]);
@@ -94,6 +97,7 @@ describe("with the switch on", () => {
 
   it("Allow for this task allows now and again on this tab while it stays on the site; never stored for the site", async () => {
     await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab() }));
+    await armed();
     await click("Allow for this task");
     expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r1", true);
     expect(Live.sitePerms.value).toEqual({});
@@ -108,6 +112,7 @@ describe("with the switch on", () => {
 
   it("the task ends when the tab moves to another site or closes", async () => {
     await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab() }));
+    await armed();
     await click("Allow for this task");
     A.endFinishedTasks([tab({ url: "https://www.example.com/next" })]); // same site: still going
     expect(A.taskAnswers.value).toHaveLength(1);
@@ -124,6 +129,7 @@ describe("with the switch on", () => {
     const agentTab = tab({ agent: true, run: { id: "run1" } });
     await mount(h(PermissionBar, { prompt: ask({ agent: true, waiting: { run: "run1", label: "Sam's task", since: Date.now() } }), extra: 0, privateTab: false, tab: agentTab }));
     expect(root.textContent).toContain("Sam's task is waiting for your answer");
+    await armed();
     await click("Allow for this task");
     expect(A.taskAnswers.value[0]).toMatchObject({ run: "run1" });
     expect(A.allowedForTask(agentTab, "https://www.maps.example.com", "geolocation")).toBe(true);
@@ -199,6 +205,66 @@ describe("with the switch on", () => {
     expect([...root.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Always block");
   });
 
+  it("a click in the first moments can't approve: the Allow buttons wait out the guard; Don't allow works at once", async () => {
+    await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab() }));
+    const allow = () => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Allow once")!;
+    expect(allow().disabled).toBe(true);
+    // A press meant for the page lands on the card as it appears: nothing is answered.
+    await click("Allow once");
+    await click("Allow for this task");
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+    expect(Live.prompts.value).toHaveLength(1);
+    expect(A.taskAnswers.value).toEqual([]);
+    await act(async () => { await new Promise((r) => setTimeout(r, ASK_GUARD_MS - 200)); });
+    expect(allow().disabled).toBe(true); // still inside the 600 ms
+    await armed();
+    expect(allow().disabled).toBe(false);
+    await click("Allow once");
+    expect(wv.answerPermission).toHaveBeenCalledTimes(1);
+    expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r1", true);
+  });
+
+  it("Don't allow is never guarded", async () => {
+    await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab() }));
+    expect([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Don't allow")!.disabled).toBe(false);
+    await click("Don't allow");
+    expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r1", false);
+  });
+
+  it("names an embedded frame from another site as the asker, and puts no answer first", async () => {
+    const news = tab({ url: "https://www.news.example/story" });
+    await mount(h(PermissionBar, { prompt: ask({ origin: "https://cdn.ads.example", permission: "camera" }), extra: 0, privateTab: false, tab: news }));
+    const card = root.querySelector(".ask-where")!;
+    expect(card.querySelector("b")?.textContent).toBe("ads.example");
+    expect(card.querySelector(".ask-frame")?.textContent).toBe("Asked by an embedded frame from ads.example, not by news.example itself.");
+    expect(card.getAttribute("aria-label")).toBe("cdn.ads.example, embedded in news.example, wants to use your camera");
+    // "For this task" is the page's site, which is what the task is scoped to.
+    expect(card.textContent).toContain("lasts while this tab stays on news.example");
+    expect(root.querySelector(".btn.primary")).toBeNull();
+    // A task yes covers that frame's origin only, never the page's own.
+    await armed();
+    await click("Allow for this task");
+    expect(A.allowedForTask(news, "https://cdn.ads.example", "camera")).toBe(true);
+    expect(A.allowedForTask(news, "https://www.news.example", "camera")).toBe(false);
+  });
+
+  it("says nothing extra when the page's own site (a subdomain included) asked", async () => {
+    await mount(h(PermissionBar, { prompt: ask({ origin: "https://maps.example.com" }), extra: 0, privateTab: false, tab: tab({ url: "https://www.example.com/" }) }));
+    expect(root.querySelector(".ask-frame")).toBeNull();
+    expect(root.querySelector(".btn.primary")?.textContent).toBe("Allow once");
+  });
+
+  it("names every permission one request covers, and keeps a task yes for all of them together", async () => {
+    await mount(h(PermissionBar, { prompt: ask({ permission: "camera", includes: ["camera", "microphone"] }), extra: 0, privateTab: false, tab: tab() }));
+    expect(root.querySelector(".ask-where")!.getAttribute("aria-label")).toBe("maps.example.com wants to use your camera and microphone");
+    await armed();
+    await click("Allow for this task");
+    expect(A.taskAnswers.value[0]).toMatchObject({ permission: "camera+microphone" });
+    // A request for the camera alone is not what was answered: it asks again.
+    expect(A.allowedForTask(tab(), "https://www.maps.example.com", "camera")).toBe(false);
+    expect(A.allowedForTask(tab(), "https://www.maps.example.com", "camera+microphone")).toBe(true);
+  });
+
   it("site information shows nothing with the switch off", async () => {
     A.taskAnswers.value = [{ tabId: "t1", origin: "https://a.example", permission: "camera", site: "a.example", decision: "allow", at: 1 }];
     settings.value = { ...DEFAULT_SETTINGS };
@@ -223,5 +289,26 @@ describe("the rules (core/prompts.ts)", () => {
     expect(endTasks(a, [{ id: "t1", url: "https://a.example/x" }])).toBe(a);
     expect(taskAllows(a, { id: "t1", url: "https://a.example/x" }, "https://a.example", "camera")).toBe(true);
     expect(taskAllows(a, { id: "t1", url: "mini://newtab" }, "https://a.example", "camera")).toBe(false);
+  });
+
+  it("tells an embedded frame of another site from the page", () => {
+    expect(embeddedAsker({ origin: "https://cdn.ads.example" }, "https://news.example/a")).toEqual({ frame: "ads.example", page: "news.example" });
+    expect(embeddedAsker({ origin: "https://maps.example.com" }, "https://example.com/")).toBeNull();
+    // The engine's own top origin wins over the tab's address.
+    expect(embeddedAsker({ origin: "https://a.example", top: "https://b.example" }, "https://a.example/")).toEqual({ frame: "a.example", page: "b.example" });
+    expect(embeddedAsker({ origin: "https://a.example" }, "mini://newtab")).toBeNull();
+    expect(embeddedAsker({ origin: "https://a.example" })).toBeNull();
+  });
+
+  it("reads a frame's top origin and a request that covers several permissions, defensively", () => {
+    const ctx = { wvId: "w", tabId: "t", now: 1 };
+    const p = parsePrompt({ event: "permission", requestId: "r", origin: "https://a.example", permission: "camera", includes: ["camera", "microphone", 3, ""], top: "https://b.example" }, ctx) as any;
+    expect(p).toMatchObject({ top: "https://b.example", includes: ["camera", "microphone"] });
+    expect(permissionKey(p)).toBe("camera+microphone");
+    expect(permissionsPhrase(p)).toBe("use your camera and microphone");
+    expect(permissionsPhrase({ permission: "geolocation", includes: ["geolocation", "camera"] })).toBe("know your location and use your camera");
+    const one = parsePrompt({ event: "permission", requestId: "r", origin: "https://a.example", permission: "camera", includes: ["camera"] }, ctx) as any;
+    expect(one).not.toHaveProperty("includes");
+    expect(permissionKey(one)).toBe("camera");
   });
 });

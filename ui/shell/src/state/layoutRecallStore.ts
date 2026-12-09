@@ -7,8 +7,8 @@ import { effect, signal } from "@preact/signals";
 import { labRecall } from "./labs";
 import type { ShellLayout } from "./layout";
 import {
-  RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, noteRecall, parseRecall, pruneRecall, recallApps, recallToSaved, recallWhen, touchRecall,
-  type RecallEntry, type RecallRecord, type RecallWhere,
+  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallToSaved,
+  recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallWhere,
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
 import { currentRoom } from "./roomsStore";
@@ -76,11 +76,40 @@ export function keptLayouts(now = Date.now()): readonly RecallEntry[] {
   return pruneRecall(read(), now).entries;
 }
 
-/** Forget every recorded layout on this device. Cannot be undone. */
+
+// ------------------------------------------------------------------ "Not it" (the clue form)
+
+/** Layouts marked "Not it" in the clue form, by signature: they rank lower in later searches. Read only with the lab on. */
+export const recallNotIt = signal<NotItMarks>({});
+let notItLoaded = false;
+function ensureNotIt() {
+  if (notItLoaded) return;
+  notItLoaded = true;
+  try { const v = localStorage.getItem(NOT_IT_KEY); recallNotIt.value = v ? parseNotIt(JSON.parse(v), layoutRecall.peek()) : {}; } catch { recallNotIt.value = {}; }
+}
+/** The "Not it" marks search may read: none while the lab is off. */
+export function notItMarks(now = Date.now()): NotItMarks {
+  if (!labRecall.peek()) return {};
+  ensureLoaded(now);
+  ensureNotIt();
+  return recallNotIt.peek();
+}
+/** "Not it" on a result of the clue form: remembered on this device so the layout ranks lower next time. */
+export function noteNotIt(sig: string, now = Date.now()): void {
+  if (!labRecall.peek()) return;
+  const next = markNotIt(notItMarks(now), sig, now);
+  recallNotIt.value = next;
+  if (PREVIEW) return;
+  try { localStorage.setItem(NOT_IT_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
+}
+
+/** Forget every recorded layout on this device (and every "Not it" mark). Cannot be undone. */
 export function forgetLayoutHistory(): void {
   loaded = true;
+  notItLoaded = true;
   layoutRecall.value = emptyRecall;
-  try { localStorage.removeItem(RECALL_KEY); } catch { /* nothing stored */ }
+  recallNotIt.value = {};
+  try { localStorage.removeItem(RECALL_KEY); localStorage.removeItem(NOT_IT_KEY); } catch { /* nothing stored */ }
   standing = null;
 }
 
@@ -160,5 +189,7 @@ export function __resetRecallForTests(): void {
   stop();
   standing = null;
   loaded = false;
+  notItLoaded = false;
   layoutRecall.value = emptyRecall;
+  recallNotIt.value = {};
 }

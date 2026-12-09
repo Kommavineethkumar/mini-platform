@@ -7,7 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, layout, paletteOpen } from "../state/store";
 import { emptyLayout } from "../state/layout";
-import { labBar, labReel } from "../state/labs";
+import { labBar, labReel, labWipe } from "../state/labs";
 import { Palette } from "./Palette";
 import { applyThemePack, setThemePack, themePackPref } from "../state/themePack";
 
@@ -153,6 +153,26 @@ describe("reel: switch on", () => {
       await key("Enter", false);
       expect(themePackPref.value).toBe("night");
     } finally {
+      setThemePack(null); applyThemePack(null);
+    }
+  });
+
+  it("with Theme wipe on too, Return keeps the theme and the window ends in it once the bar has closed", async () => {
+    setThemePack(null); applyThemePack(null);
+    labWipe.value = true;
+    const html = document.documentElement;
+    try {
+      act(() => render(h(Palette, {}), root)); await flush();
+      await key("ArrowUp");
+      await type("night");
+      await wait(150);
+      await key("Enter", false);
+      await flush();
+      act(() => render(null, root)); await flush();
+      expect(themePackPref.value).toBe("night");
+      expect(html.getAttribute("data-theme-pack")).toBe("night");
+    } finally {
+      labWipe.value = false;
       setThemePack(null); applyThemePack(null);
     }
   });

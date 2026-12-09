@@ -1,8 +1,9 @@
 // Reel's Themes stop: which themes are listed, what a card shows, and what is painted while one is tried on.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { GalleryEntry } from "../../pages/themes/themesModel";
 import { BUILTIN_PACKS, type ThemePack } from "../../state/themePack";
-import { themePillText, themeRows, themeSwatch, tryOn } from "./reelThemes";
+import { resetWipeForTest, WIPE_AUTO_SWEEP_MS, type WipeEnv } from "../../state/themeWipe";
+import { keepThemeSteps, themePillText, themeRows, themeSwatch, tryOn } from "./reelThemes";
 
 const entry = (id: string | null, name: string, idea = ""): GalleryEntry => ({ id, tabId: `t-${id}`, name, frame: "classic", idea });
 const LIST = [entry(null, "Mini", "Mini's own look"), entry("night", "Night", "Designed dark first"), entry("pencil", "Pencil", "A notebook page"), entry("mine", "Mine", "A theme added"), entry("shop", "Shop", "Installed one")];
@@ -50,5 +51,66 @@ describe("trying a theme on", () => {
     expect(themePillText({ name: "Night", inUse: true }, false)).toBe("Night is in use");
     expect(themePillText({ name: "Mini", inUse: false }, true)).toBe("↵ to switch to Mini");
     expect(themePillText(null, false)).toBe("No theme matches");
+  });
+});
+
+describe("keeping a theme", () => {
+  afterEach(() => resetWipeForTest());
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  /** A page with view transitions whose sweep we finish by hand. */
+  function sweepPage() {
+    const log: string[] = [];
+    let ready!: () => void;
+    const ends: (() => void)[] = [];
+    const timings: number[] = [];
+    const env: WipeEnv = {
+      startViewTransition: (update) => {
+        log.push("sweep starts");
+        update();
+        return { ready: new Promise<void>((r) => { ready = r; }), finished: new Promise<void>(() => {}) };
+      },
+      animate: (_p, _k, t) => {
+        timings.push(Number(t.duration));
+        const finished = new Promise<void>((r) => { ends.push(r); });
+        return { finished, updatePlaybackRate() {}, cancel() {} };
+      },
+      reduced: () => false,
+      width: () => 1000,
+      mark: () => () => {},
+    };
+    return { env, log, timings, finish: async () => { ready(); await flush(); ends[0]?.(); await flush(); } };
+  }
+  const steps = (log: string[], ok = true) => ({
+    paintOld: () => log.push("old"), paintNew: () => log.push("new"), save: () => { log.push("saved"); return ok; },
+  });
+
+  it("saves at once without the Theme wipe lab", async () => {
+    const log: string[] = [];
+    await expect(keepThemeSteps(steps(log), { wipe: false })).resolves.toBe(true);
+    expect(log).toEqual(["saved"]);
+  });
+
+  it("with the wipe, goes back to the theme in use, sweeps the kept one in whole, and saves it when the line lands", async () => {
+    const page = sweepPage();
+    const kept = keepThemeSteps(steps(page.log), { wipe: true, env: page.env });
+    expect(page.log).toEqual(["old", "sweep starts", "new"]);
+    await page.finish();
+    await expect(kept).resolves.toBe(true);
+    expect(page.log).toEqual(["old", "sweep starts", "new", "saved"]);
+    expect(page.timings[0]).toBe(WIPE_AUTO_SWEEP_MS);
+  });
+
+  it("says so when Mini could not use the theme after the sweep", async () => {
+    const page = sweepPage();
+    const kept = keepThemeSteps(steps(page.log, false), { wipe: true, env: page.env });
+    await page.finish();
+    await expect(kept).resolves.toBe(false);
+  });
+
+  it("with reduced motion, switches straight away even with the wipe on", async () => {
+    const log: string[] = [];
+    const env: WipeEnv = { ...sweepPage().env, reduced: () => true };
+    await expect(keepThemeSteps(steps(log), { wipe: true, env })).resolves.toBe(true);
+    expect(log).toEqual(["old", "new", "saved"]);
   });
 });
