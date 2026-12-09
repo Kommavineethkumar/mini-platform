@@ -167,11 +167,11 @@ describe("what the host's card is told (Labs: Stain, the wash)", () => {
     const of = stainItems(flag).length;
     expect(of).toBeGreaterThan(1);
     expect(washedForHost(flag, undefined)).toBeUndefined();
-    const one = washValue(undefined, { value: "refunds@harbourferries-claims.example", origin: "harbourferries.example" }, known, 1)!;
+    const one = washValue(undefined, { value: "refunds@harbourferries-claims.example", origin: "harbourferries.example" }, known, 1) as WashRecord;
     expect(washedForHost(flag, one)).toEqual({ count: 1, of });
-    const vouched = vouchValue(one, { value: "HF-2291-ZQ81-PLM", origin: "harbourferries.example" }, "s1", "checked", 2)!;
+    const vouched = vouchValue(one, { value: "HF-2291-ZQ81-PLM", origin: "harbourferries.example" }, "s1", "checked", 2) as WashRecord;
     expect(washedForHost(flag, vouched)).toEqual({ count: 1, of });
-    const two = washValue(one, { value: "press@harbourferries.example", origin: "harbourferries.example" }, known, 3)!;
+    const two = washValue(one, { value: "press@harbourferries.example", origin: "harbourferries.example" }, known, 3) as WashRecord;
     expect(washedForHost(flag, two)).toEqual({ count: 2, of });
   });
 });

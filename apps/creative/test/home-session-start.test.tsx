@@ -21,8 +21,8 @@ it.each(["refusal", "scope change"] as const)("starts one Creative session and h
   const onOpen = vi.fn();
   const state = { entries: [], peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
   const show = (target: Room<SessionInfo>) => render(<Home room={target} state={state} error={null} now={Date.now()} onOpen={onOpen} />, root);
-  const title = () => root.querySelector<HTMLInputElement>('input[placeholder="What is it about?"]')!;
-  const submit = () => root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  const title = () => root.querySelector('input[placeholder="What is it about?"]') as HTMLInputElement;
+  const submit = () => (root.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   const fill = (value: string) => { title().value = value; title().dispatchEvent(new Event("input", { bubbles: true })); };
   try {
     await act(() => show(original));

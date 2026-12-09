@@ -204,7 +204,7 @@ describe("Stain in a run", () => {
     const asked: string[] = [];
     p.stainWashes = (runId) => {
       asked.push(runId);
-      return { entries: [{ key: washKey(value)!, value, origin: "harbourferries.example", how: "wash", source: "typed", at: 1 }] };
+      return { entries: [{ key: washKey(value) as string, value, origin: "harbourferries.example", how: "wash", source: "typed", at: 1 }] };
     };
     await runTurn(p, { text: "Change my ferry booking", options: opts({ mode: "full", labsStain: true }) });
     const k = p.invocations.findIndex((i) => i.action === "mail.send.v1");
