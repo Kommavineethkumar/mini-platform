@@ -1148,7 +1148,12 @@ export interface RunOptions {
   rememberTasks?: boolean;
   /** Summarise older messages when the context nears 75% of the window (default true). */
   autoCompact?: boolean;
-  context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string };
+  /**
+   * Where the run is. `room` and `roomName`: the Room the shell's window is in, sent only while the Customs lab is on
+   * (`labs.customs`); notes the run saves are tagged with it and it reads only shared notes and that Room's
+   * (core/memory/rooms.ts). Kept on the run (`Run.context`), so a memory action the run calls reads the same Room.
+   */
+  context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string; room?: string; roomName?: string };
   /** The context a sub-agent's calls run in: the project its parent's chat is scoped to. */
   scope?: RunContext;
   /** Memory settings (the Agent's settings, read once per run). Absent: the defaults. */

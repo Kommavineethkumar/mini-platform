@@ -4,6 +4,9 @@ import type { ContextsTree, SettingDef } from "@mini/types";
 import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
+import { CapabilityMap } from "../common/CapabilityMap";
+import { grantsToRevoke, heldLines, tileName } from "../common/touchMap";
+import { labTouch } from "../../state/labs";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import { apps as appsSignal } from "../../state";
@@ -104,6 +107,14 @@ export function AppSettings(props: {
         </Section>
 
         <Section title="Granted" sub="Revoking takes effect immediately.">
+          {labTouch.value && (
+            <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
+              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} busy={revoke.busy} onRevoke={async (id) => {
+                const ok = await revoke.run(async () => { for (const g of grantsToRevoke(a.grants, id)) await api.revokeGrant(g.id); return true; });
+                if (ok !== undefined) { props.toast(`${m.name} can no longer reach ${tileName(id)}`); void app.reload(); }
+              }} />
+            </div>
+          )}
           <ErrorNote error={revoke.error} />
           <Table
             empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}

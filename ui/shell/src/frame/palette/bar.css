@@ -1,0 +1,36 @@
+/* "The bar knows the pane" (Labs: labs.bar, design hub command.html#bar, screen 07). The palette opened over the focused
+   pane: Palette.tsx sets left (its centre: the palette keeps translateX(-50%)), width and --pal-top from the pane's box,
+   so the max-height rule in styles.css still keeps it clear of the window's bottom. */
+.palette.anchored .pal-head { padding: var(--sp-25) var(--sp-3); }
+.palette.anchored .pal-head .scopes { max-width: 46%; }
+/* Smaller than today's palette, so the detail panel gives the list room. */
+.palette.anchored .pal-detail { width: min(320px, 44%); }
+
+/* Following focus or a resize moves the bar; with reduced motion it jumps (the token is also 1 ms then). */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .palette.anchored { transition: left var(--dur-layout) var(--ease), top var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); }
+}
+
+/* The pointer to the pane: a short accent tab on the bar's top edge, over the pane's centre. */
+.pal-bar-tail {
+  position: absolute;
+  top: 0;
+  width: 28px;
+  height: 3px;
+  transform: translateX(-50%);
+  border-radius: 0 0 var(--r-pill) var(--r-pill);
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.pal-anchor-ico {
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-right: var(--sp-1);
+}
+
+/* The pane the bar belongs to (Panes.tsx sets data-bar-anchor while the bar is open over it). */
+.pane[data-bar-anchor] {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: -1px;
+}

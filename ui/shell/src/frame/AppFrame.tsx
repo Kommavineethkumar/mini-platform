@@ -17,6 +17,7 @@ import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSugg
 import { DASHBOARD_APP } from "../state/widgets";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
+import { roomFor, roomWire } from "./customsRoom";
 import { lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
@@ -218,6 +219,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let handoffDoc: { doc?: string; start?: HandoffInit; settings?: ReturnType<typeof readSettings> } | undefined;
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
+    /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
+    let roomSent = "";
     const collabScope = () => {
       const tree = contexts.value;
       const mode = appCollabMode.value[app.id];
@@ -276,10 +279,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const motionNow = getMotion();
             const sidebarNow = sidebarShown.value;
             const audienceNow = audienceContext.value;
+            const roomNow = roomFor(a.id);
+            roomSent = roomWire(roomNow);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token: renewedToken ?? issued.token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}),
+              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
                 look: lookMessages(a.id, resolvedTheme.value), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow,
                 sidebarVisible: sidebarNow, audience: audienceNow, eventsConnected: connectedNow,
@@ -445,6 +450,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       post(reg.ctx, { type: "collab.scope", scope });
     }
     const stopScope = effect(() => pushScope());
+    // Customs (labs): the Agent hears when its window's Room changes, and `null` once it leaves one or the lab goes off.
+    const stopRoom = effect(() => {
+      const room = roomFor(app.id);
+      if (!reg.ctx.ready || roomWire(room) === roomSent) return;
+      roomSent = roomWire(room);
+      post(reg.ctx, { type: "room", room });
+    });
     const ro = new ResizeObserver(schedule);
     if (ref.current) ro.observe(ref.current);
     const onResize = () => follow(250);
@@ -479,7 +491,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (appHold) { appHold(); appHold = null; }
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
-      stop(); stopScope(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopRoom(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
