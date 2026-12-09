@@ -172,6 +172,20 @@ describe("Trash", () => {
     expect(apiMocks.remove).not.toHaveBeenCalled();
   });
 
+  it.each(["cancel", "switch"] as const)("does not delete a Notes item after %s retires its review", async action => {
+    await mount();
+    await click(buttons(/^Delete note$/)[0]);
+    const old = buttons(/^Delete$/)[0]!;
+    const leave = action === "cancel" ? buttons(/^Cancel$/)[0]! : [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap")!;
+    await act(() => { leave.click(); old.click(); });
+    await tick();
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+    expect([...host.querySelectorAll(".item .title")].map(t => t.textContent)).toEqual(["Plan", "Roadmap"]);
+    await click(buttons(/^Delete note$/)[0]);
+    await click(buttons(/^Delete$/)[0]);
+    expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith(action === "cancel" ? "n_1" : "n_2", "local:ws_1");
+  });
+
   it("delete moves the note to Trash and the toast's Undo restores it", async () => {
     await mount();
     await click(buttons(/^Delete note$/)[0]);

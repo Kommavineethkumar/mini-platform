@@ -15,7 +15,12 @@ export function SnippetPicker(props: {
 }) {
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
-  const [adding, setAdding] = useState<Snippet | null>(props.draft ? { id: "", name: "", text: props.draft, run: false } : null);
+  const [adding, paintAdding] = useState<Snippet | null>(props.draft ? { id: "", name: "", text: props.draft, run: false } : null);
+  const draft = useRef(adding);
+  const setAdding = (next: Snippet | null) => { draft.current = next; paintAdding(next); };
+  const editAdding = (patch: Partial<Snippet>) => {
+    if (draft.current) setAdding({ ...draft.current, ...patch });
+  };
   const [filling, setFilling] = useState<{ s: Snippet; values: Record<string, string> } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const results = useMemo(() => searchSnippets(props.snippets, q), [props.snippets, q]);
@@ -36,10 +41,11 @@ export function SnippetPicker(props: {
     else if (e.key === "Enter") { e.preventDefault(); choose(results[i]); }
   };
   const save = () => {
-    if (!adding || !adding.name.trim() || !adding.text.trim()) return;
-    const s = { ...adding, id: adding.id || `s${Date.now().toString(36)}`, name: adding.name.trim() };
-    props.onSave([...props.snippets.filter((x) => x.id !== s.id), s]);
+    const value = draft.current;
+    if (!value || !value.name.trim() || !value.text.trim()) return;
+    const s = { ...value, id: value.id || `s${Date.now().toString(36)}`, name: value.name.trim() };
     setAdding(null);
+    props.onSave([...props.snippets.filter((x) => x.id !== s.id), s]);
   };
 
   return (
@@ -58,9 +64,9 @@ export function SnippetPicker(props: {
       ) : adding ? (
         <form class="snipform" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div class="histn">{adding.id ? "Edit snippet" : "New snippet"}</div>
-          <label class="snipfield"><span>Name</span><input class="inp" autoFocus value={adding.name} onInput={(e) => setAdding({ ...adding, name: (e.target as HTMLInputElement).value })} placeholder="Run the tests" /></label>
-          <label class="snipfield"><span>Command</span><textarea class="inp" rows={3} spellcheck={false} value={adding.text} onInput={(e) => setAdding({ ...adding, text: (e.target as HTMLTextAreaElement).value })} placeholder="npm test -- {{pattern}}" /></label>
-          <Checkbox checked={adding.run} onChange={(run) => setAdding({ ...adding, run })} label="Press Enter after typing it" />
+          <label class="snipfield"><span>Name</span><input class="inp" autoFocus value={adding.name} onInput={(e) => editAdding({ name: (e.target as HTMLInputElement).value })} placeholder="Run the tests" /></label>
+          <label class="snipfield"><span>Command</span><textarea class="inp" rows={3} spellcheck={false} value={adding.text} onInput={(e) => editAdding({ text: (e.target as HTMLTextAreaElement).value })} placeholder="npm test -- {{pattern}}" /></label>
+          <Checkbox checked={adding.run} onChange={(run) => editAdding({ run })} label="Press Enter after typing it" />
           <div class="histfoot">Use <code>{"{{name}}"}</code> for parts you fill in each time. Don't save passwords here.</div>
           <div class="snipacts"><Button size="sm" onClick={() => setAdding(null)}>Cancel</Button><Button size="sm" kind="primary" type="submit" disabled={!adding.name.trim() || !adding.text.trim()}>Save</Button></div>
         </form>
