@@ -3,7 +3,7 @@
 // or Turn down for what waits for the owner.
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
@@ -49,25 +49,48 @@ function RuleCells({ id, rule, disabled, onChange }: { id: string; rule: WorkRul
  * A change that would let mail from other organizations or portals run the bot with its answers going out asks first, and
  * says why. The portal's own notices are never work. Every run is held to Ask for actions that change things, whatever this says.
  */
-export function WorkRulesEditor({ c, conv }: { c: Controller; conv: Conversation }) {
+type WorkRulesEditorProps = { c: Controller; conv: Conversation };
+type RuleReview = { next: ResolvedRules; risk: string };
+
+export function WorkRulesEditor(props: WorkRulesEditorProps) {
+  return <ScopedWorkRulesEditor key={props.conv.id} {...props} />;
+}
+
+function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
   const [draft, setDraft] = useState<ResolvedRules>(() => resolveRules(conv));
-  const [pending, setPending] = useState<{ next: ResolvedRules; risk: string } | null>(null);
+  const [pending, setPending] = useState<RuleReview | null>(null);
+  const review = useRef<RuleReview | null>(null);
+  const saving = useRef(false);
+  const live = useRef(true);
+  const revision = useRef(0);
+  const updateReview = (next: RuleReview | null) => { review.current = next; setPending(next); };
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [newApp, setNewApp] = useState("");
-  useEffect(() => { setDraft(resolveRules(conv)); setPending(null); }, [conv.id, conv.botWorkRules, conv.botAcceptsFrom]);
+  useLayoutEffect(() => {
+    revision.current++;
+    setDraft(resolveRules(conv));
+    updateReview(null);
+  }, [conv.botWorkRules, conv.botAcceptsFrom]);
   const save = async (next: ResolvedRules, confirm = false) => {
+    if (!live.current || saving.current || (confirm ? review.current?.next !== next : !!review.current)) return;
+    saving.current = true;
+    const openedRevision = revision.current;
     setBusy(true);
     setNote("");
     setDraft(next);
     try {
       await c.setBotWorkRules(conv.id, { rows: next.rows, apps: next.apps }, { confirm });
-      setPending(null);
-      setNote("Saved.");
+      if (live.current) { updateReview(null); setNote("Saved."); }
     } catch (e) {
-      if (errCode(e) === "confirm_required") setPending({ next, risk: e instanceof Error ? e.message : String(e) });
+      if (!live.current || revision.current !== openedRevision) return;
+      if (errCode(e) === "confirm_required") updateReview({ next, risk: e instanceof Error ? e.message : String(e) });
       else { setNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`); setDraft(resolveRules(conv)); }
-    } finally { setBusy(false); }
+    } finally {
+      saving.current = false;
+      if (live.current) setBusy(false);
+    }
   };
   const setRow = (k: WorkSourceId, r: WorkRule) => void save({ ...draft, rows: { ...draft.rows, [k]: r } });
   const setApp = (i: number, r: WorkRule | null) => void save({ ...draft, apps: r ? draft.apps.map((a, j) => (j === i ? { ...a, ...r } : a)) : draft.apps.filter((_, j) => j !== i) });
@@ -106,7 +129,7 @@ export function WorkRulesEditor({ c, conv }: { c: Controller; conv: Conversation
           {pending.risk}
           <div class="bs-row">
             <Button size="sm" kind="primary" disabled={busy} onClick={() => void save(pending.next, true)}>Allow anyway</Button>
-            <Button size="sm" disabled={busy} onClick={() => { setPending(null); setDraft(resolveRules(conv)); }}>Keep it waiting</Button>
+            <Button size="sm" disabled={busy} onClick={() => { if (!saving.current) { updateReview(null); setDraft(resolveRules(conv)); } }}>Keep it waiting</Button>
           </div>
         </div>
       )}
