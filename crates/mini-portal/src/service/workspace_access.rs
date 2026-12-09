@@ -181,9 +181,12 @@ pub fn decide(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: DecisionI
 pub fn read_own_request(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
     let w = super::orgs::find_ws(tx, ws)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(w.org_id.clone()))?;
-    let r = tx
-        .access_request_by_id(id)?
-        .filter(|r| r.workspace_id == w.id && r.user_id == user.id)
+    let retained = match tx.access_request_by_id(id)? {
+        Some(request) => Some(request),
+        None => tx.access_withdrawal_receipt(id)?,
+    };
+    let r = retained
+        .filter(|r| r.org_id == w.org_id && r.workspace_id == w.id && r.user_id == user.id)
         .ok_or_else(|| MiniError::not_found("Access request not found."))?;
     Ok(json!({"request": request_json(&r)}))
 }
@@ -200,7 +203,7 @@ pub fn withdraw(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<
     if r.status != "pending" {
         return Err(conflict(format!("This request was already {}.", r.status)));
     }
-    if !tx.access_request_withdraw(&r.id, &user.id)? {
+    if !tx.access_request_withdraw(&r.id, &user.id, now_ms())? {
         return Err(conflict("This request was already decided."));
     }
     audit(tx, Some(&w.org_id), Some(user), "workspace.access_request.withdraw", "workspace", &w.id,
