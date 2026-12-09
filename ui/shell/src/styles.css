@@ -226,6 +226,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .sc-grid { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2) var(--sp-6); font-size: var(--fs-body); align-items: center; }
 .sc-grid .k { display: flex; gap: var(--sp-1); justify-content: flex-end; align-items: center; min-height: 20px; }
 .sc-grid h4 { grid-column: 1 / -1; margin: var(--sp-25) 0 0; font-size: var(--fs-meta); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+/* In a phone-width window the keys column may not take what it likes (a binding written in words is long): the name
+   keeps close to half the row and the keys wrap, instead of the name breaking into three lines beside free space. */
+@media (max-width: 480px) {
+  .sc-grid { grid-template-columns: minmax(45%, 1fr) minmax(0, auto); column-gap: var(--sp-3); }
+  .sc-grid .k { flex-wrap: wrap; text-align: right; }
+}
 .mono-box { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); background: var(--wash); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-25); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
 
 /* Reduced motion: tokens.css shortens durations and stops loops for the setting and the system preference. */

@@ -42,4 +42,10 @@ describe("long names in the shell's chrome", () => {
     expect(rule(css, "\n.set-row .ti")).toMatch(/overflow-wrap:\s*anywhere/);
     expect(read("../pages/settings/Workspaces.tsx")).toContain('class="set-row set-row-inline"');
   });
+  it("the shortcuts list keeps its names readable in a phone-width window", () => {
+    const css = read("../styles.css");
+    const narrow = css.slice(css.indexOf("@media (max-width: 480px) {\n  .sc-grid"));
+    expect(narrow).toMatch(/\.sc-grid \{ grid-template-columns: minmax\(45%, 1fr\) minmax\(0, auto\)/);
+    expect(narrow).toMatch(/\.sc-grid \.k \{ flex-wrap: wrap/);
+  });
 });
