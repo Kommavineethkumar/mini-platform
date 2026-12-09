@@ -11,7 +11,9 @@
 // Round three: the owner's pane wears a dashed "Lent to" strip while it is lent (`lentOut`), with "Ask for it back" and End lend;
 // the holder sees an ask on their band and answers it with their own press (`askedHere` for a given pane); and a lend can go to
 // another window that is in no Room (each window says on this device whether it is in a room, `PRESENCE_KEY`). A lend follows
-// the owner's pane through the room it was lent from or, when the owner's window shows the pane, through `LIVE_KEY`.
+// the owner's pane through the room it was lent from or, when the owner's window shows the pane, through `LIVE_KEY`. For a lend
+// to a window, the owner's window is the one that passed it (`ownerSide`): the window that holds it, or a third one that
+// restored the same layout, shows a pane of the same view that is not the lent one, and wears no strip and writes no record.
 //
 // Round four: a give or a copy can go to such a window too, through the same record (`passToWindow`). That window opens it
 // beside its panes and marks it opened (`landPass`); only then does a give leave the window it came from, with Undo on its
@@ -29,6 +31,22 @@
 // Every pass is the person's own press in the pass dialog; this file never passes anything by itself. What it does unasked is
 // keep the receiving side true to the record: show a pane that was passed into the room this window is in, take one out when
 // its lend ends, and keep a view-only lend view only.
+//
+// With the lab off nothing of this runs. The record is the person's, kept on the device across sessions (state/passingPaper.ts,
+// "saved on this device only"), so switching the lab off neither ends a lend nor edits the record: stored lends stay stored and
+// inert, and take up again when the lab comes back. The one gate is `reconcilePaper`, which every other part of the store goes
+// through (the effect below, the storage event, the end-time timer, each action's follow-up); it reads `labPaper`, and the
+// effect reads it too so the switch itself, which another window learns through settings sync and not its own toggle, wakes
+// it. On the way off, once, `standDown` tidies this window: a pane shown only because of an active lend is taken off the screen
+// and out of its room as a lend's end would take it (the record is not marked ended; the room it left is noted in
+// `PAUSED_KEY`), every lock and strip goes, what this window remembers about the record is dropped and the timers are
+// cancelled. A pane the person owns is never moved: the owner keeps theirs, and a give or a copy that already landed is an
+// ordinary pane. A give that has not landed in its window stays with the giver and lands once the lab is on. On the way back,
+// a lend still in force is put back in its room and shown with its band; one whose end time passed meanwhile ends then.
+// What a person can still press while off (a notice's Undo, `askBackHere`, `keepHere`, `giveBackHere`, `callOffHere`, and a
+// new pass) says "Passing paper is off." and changes nothing, since finishing any of them takes the lab's own follow-up in
+// the rooms and windows involved; "Go there" only enters a room, and "Delete the copy" asks the app to delete what it made, so
+// both stay. Presence is the lab's too: no line is written, and the line already there is taken back.
 import { batch, effect, signal } from "@preact/signals";
 import { columns, dockOf, findItem, type Mode, type ViewItem } from "./layout";
 import { paneKeyOf, viewAt, type PaneKey } from "./rooms";
@@ -66,6 +84,8 @@ const WIN_HELD_KEY = "mini.passingPaper.winHeld";
 const WIN_GONE_KEY = "mini.passingPaper.winGone";
 /** In this browser tab only: its own name, the same across its reloads, and the window id it last had. */
 export const TAB_KEY = "mini.passingPaper.tab";
+/** On this device: lends whose pane `standDown` took out of its room, pass id -> true, so the lab coming back puts it in again. */
+export const PAUSED_KEY = "mini.passingPaper.paused.v1";
 const MAX_HELD_IDS = 4;
 const MAX_PRESENCE = 24;
 
@@ -80,6 +100,17 @@ const tookOff = new Set<string>();
 /** This browser tab's own name (undefined: not read yet). */
 let tabName: string | null | undefined;
 let expiry: ReturnType<typeof setTimeout> | undefined;
+/** Whether this window has followed the record since the lab last came on, so that going off has something to tidy. */
+let engaged = false;
+
+/** What a person is told when they press something of the lab while it is off. */
+const OFF = "Passing paper is off.";
+/** Whether the lab is off; if so, says so. For the presses that can still arrive (a notice's Undo, an old button). */
+function refusedOff(): boolean {
+  if (labPaper.peek()) return false;
+  toast(OFF, { icon: "info" });
+  return true;
+}
 
 const fail = (message: string) => ({ ok: false as const, message });
 const json = (v: unknown) => { try { return JSON.stringify(v ?? null); } catch { return "null"; } };
@@ -175,7 +206,7 @@ function unkeepDuplicate(pass: PanePass, lead: string): boolean {
  */
 function undoCopyNotice(pass: PanePass, copy: CopyOf, where: string): () => void {
   return () => {
-    if (!undoCopied(pass.id).changed) return;
+    if (refusedOff() || !undoCopied(pass.id).changed) return;
     reconcilePaper();
     const appName = appNameOf(pass.pane.appId);
     const kept = `Took the copy back from ${where}. “${copy.title}” is still in ${appName}.`;
@@ -197,6 +228,7 @@ type Prepared<T> = { ok: true } & T | { ok: false; message: string };
 
 /** The checks of a pass to a room, and where it would go. Changes nothing. */
 function prepareRoom(i: RoomPassInput, now: number): Prepared<{ target: ReturnType<typeof roomsState.peek>["rooms"][number]; l: typeof layout.value; item: ViewItem; placed: Extract<ReturnType<typeof placeInRoom>, { ok: true }>; cur: ReturnType<typeof currentRoom.peek>; key: PaneKey | null }> {
+  if (!labPaper.peek()) return fail(OFF);
   const target = roomsState.peek().rooms.find((r) => r.id === i.roomId);
   if (!target) return fail("That room is no longer here.");
   if (target.id === currentRoomId.peek()) return fail(`The pane is already in ${target.name}.`);
@@ -261,7 +293,7 @@ export function passToRoom(i: RoomPassInput, now = Date.now()): { ok: true; pass
     toast(said, {
       icon: "users", action: "Undo", ttl: UNDO_MS,
       onAction: () => {
-        if (!undoGiven(r.pass.id).changed) return;
+        if (refusedOff() || !undoGiven(r.pass.id).changed) return;
         back?.(); reconcilePaper();
         if (!unkeepDuplicate(r.pass, `Took it back from ${target.name}.`)) toast(`${what} is back.`, { private: true, icon: "check" });
       },
@@ -290,6 +322,7 @@ function takeOff(item: ViewItem, l: typeof layout.value): () => void {
 
 /** The band's "Give it back": the holder ends a lend on this device. */
 export function giveBackHere(passId: string): boolean {
+  if (refusedOff()) return false;
   const g = paper.peek().passes.find((x) => x.id === passId);
   if (g?.mode === "give") return giveBackGiven(g);
   const r = giveBack(passId);
@@ -304,12 +337,16 @@ export function giveBackHere(passId: string): boolean {
 /**
  * Keep this window true to the record: a pass whose lend ended (or whose give was undone) leaves its room and this screen; a
  * pane passed into the room this window is in shows here; a lend follows its owner's pane and stays view only unless it may
- * be edited. Safe to call any time; it changes nothing when everything already matches.
+ * be edited. Safe to call any time; it changes nothing when everything already matches. This is the lab's gate: with it off,
+ * nothing here runs, and the first call after it went off is the one tidy (`standDown`).
  */
 export function reconcilePaper(now = Date.now()): void {
   if (isAuxiliaryWindow) return;
+  if (!labPaper.peek()) { standDown(now); return; }
+  engaged = true;
   settlePaper(now);
   const s = paper.peek();
+  takeUpPaused(s.passes, now);
   const roomId = currentRoomId.peek();
   let next = Infinity;
   for (const p of s.passes) {
@@ -322,6 +359,62 @@ export function reconcilePaper(now = Date.now()): void {
   publish(now);
   clearTimeout(expiry);
   expiry = next < Infinity ? setTimeout(() => reconcilePaper(), Math.min(Math.max(0, next - now) + 20, 86_400_000)) : undefined;
+}
+
+/** The lab came back: a lend still in force whose pane `standDown` took out of its room goes in again, as it first went in. */
+function takeUpPaused(passes: readonly PanePass[], now: number): void {
+  const paused = readMap(PAUSED_KEY);
+  const ids = Object.keys(paused);
+  if (!ids.length) return;
+  for (const id of ids) {
+    const p = passes.find((x) => x.id === id);
+    const place = p?.place;
+    if (!p || !place || place.cleared || !placedLive(p, now)) continue;
+    const target = roomsState.peek().rooms.find((r) => r.id === place.roomId);
+    if (!target || findPlaced(target, place)) continue;
+    const placed = placeInRoom(target, { appId: place.appId, viewId: place.viewId, params: ownerParams(p) }, now);
+    if (placed.ok) updateRoom(target.id, () => placed.room);
+  }
+  writeMap(PAUSED_KEY, {});
+}
+
+/**
+ * The lab went off. The one tidy: what this window shows only because of an active lend leaves the screen, and the room it was
+ * lent into takes it out as a lend's end would (noted in `PAUSED_KEY`, so it goes back in with the lab); the record is not
+ * touched. Locks and strips go, what this window remembers about the record is dropped, and the timers stop. Safe to call
+ * again; it does nothing when the lab was never followed here.
+ */
+function standDown(now: number): void {
+  clearTimeout(queued); queued = undefined;
+  clearTimeout(expiry); expiry = undefined;
+  if (!engaged) return;
+  engaged = false;
+  const paused = readMap(PAUSED_KEY);
+  let took = false;
+  for (const p of paper.peek().passes) {
+    if (!isActiveLend(p, now)) continue;
+    const place = p.place;
+    if (place && !place.cleared) {
+      const id = held.get(p.id);
+      if (id !== undefined && findItem(layout.peek(), id)) closeView(id);
+      if (updateRoom(place.roomId, (r) => removeFromRoom(r, place, now))) { paused[p.id] = true; took = true; }
+    } else if (p.window) closeShown(p.id, holdsHere(p.window));
+  }
+  held.clear(); followed.clear();
+  if (took) writeMap(PAUSED_KEY, paused);
+  batch(() => {
+    borrowed.value = new Map(); askedHere.value = new Map(); lentOut.value = new Map();
+    setLockedPanes(new Set());
+  });
+}
+
+/** Take off this screen the pane that shows a pass to this window, and forget it: not the person's closing, so it may open again. */
+function closeShown(hid: string, mine: boolean): void {
+  const l = layout.peek();
+  const id = held.get(hid) ?? (mine ? shownIds(hid).find((x) => findItem(l, x)) : undefined);
+  held.delete(hid); followed.delete(hid);
+  if (mine) winHeld(hid, null);
+  if (id !== undefined && findItem(l, id)) closeView(id);
 }
 
 /**
@@ -371,14 +464,7 @@ function windowHere(p: PanePass, roomId: string | null, now: number): void {
   const w = p.window!;
   const hid = p.id;
   const mine = holdsHere(w);
-  if (!holderSees(p, now)) {
-    const l = layout.peek();
-    const id = held.get(hid) ?? (mine ? shownIds(hid).find((x) => findItem(l, x)) : undefined);
-    held.delete(hid); followed.delete(hid);
-    if (mine) winHeld(hid, null);
-    if (id !== undefined && findItem(l, id)) closeView(id);
-    return;
-  }
+  if (!holderSees(p, now)) { closeShown(hid, mine); return; }
   if (!mine || roomId !== null) { held.delete(hid); followed.delete(hid); return; }
   // Found again under a new window id (this browser tab reloaded): the record follows.
   if (w.windowId !== selfWindowId()) rebindPass(hid, selfWindowId());
@@ -422,7 +508,7 @@ function leaveGiver(p: PanePass, now: number): void {
   if (now - w.landedAt > UNDO_MS) { toast(`${what} went to ${p.holder.name}.`, { private: true, icon: "users" }); return; }
   toast(`Gave ${what} to ${p.holder.name}.`, { private: true,
     icon: "users", action: "Undo", ttl: UNDO_MS,
-    onAction: () => { if (undoGiven(p.id).changed) { back(); reconcilePaper(); toast(`${what} is back.`, { private: true, icon: "check" }); } },
+    onAction: () => { if (!refusedOff() && undoGiven(p.id).changed) { back(); reconcilePaper(); toast(`${what} is back.`, { private: true, icon: "check" }); } },
   });
 }
 
@@ -447,6 +533,20 @@ function sentFromHere(w: WindowPlace): boolean {
   if (w.from === selfWindowId()) return true;
   const tab = selfTab();
   return !!tab && w.fromTab === tab && (!w.from || !alive(w.from));
+}
+
+/**
+ * Whether this window is the owner's side of a lend: the one whose pane wears the "Lent to" strip and tells the holder what it
+ * shows. A lend to a room: any window that shows the pane (the room is what is shared). A lend to a window: only the window
+ * that passed it, found by id or by its tab's name; never the window that holds it, which may show a pane of the same view
+ * from its own restored layout, nor a third window that did the same. A pass made before the record named who passed it has
+ * no such window to find, so any window but the holder's is its owner's side, as it was.
+ */
+function ownerSide(p: PanePass): boolean {
+  const w = p.window;
+  if (!w) return true;
+  if (holdsHere(w)) return false;
+  return w.from === undefined && w.fromTab === undefined ? true : sentFromHere(w);
 }
 
 /**
@@ -564,6 +664,7 @@ function publish(now: number): void {
   let liveChanged = false;
   for (const p of passes) {
     if (!isActiveLend(p, now)) { if (p.id in live) { delete live[p.id]; liveChanged = true; } continue; }
+    if (!ownerSide(p)) continue;
     const same = (v: { appId: string; viewId: string } | undefined) => !!v && v.appId === p.pane.appId && v.viewId === p.pane.viewId;
     let v = findItem(l, p.pane.key);
     if (!same(v) && roomId && p.from?.roomId === roomId && p.from.key) v = viewAt(l, p.from.key as PaneKey, maxPanes.peek() as Mode);
@@ -591,6 +692,8 @@ function publish(now: number): void {
 let queued: ReturnType<typeof setTimeout> | undefined;
 const queue = () => { clearTimeout(queued); queued = setTimeout(() => { queued = undefined; reconcilePaper(); }, 0); };
 effect(() => {
+  // Off, this reads the switch alone: the work waits for it, and the first run after it went off is the tidy.
+  if (!labPaper.value) { if (engaged) queue(); return; }
   void paper.value; void currentRoomId.value; void roomsState.value; void layout.value;
   queue();
 });
@@ -607,7 +710,7 @@ effect(() => {
 // says it again if the page comes back from the back-forward cache.
 if (typeof window !== "undefined" && !isAuxiliaryWindow) {
   window.addEventListener("pagehide", () => { if (selfWindowId() === browserSelf) dropPresence(); });
-  window.addEventListener("pageshow", (e) => { if ((e as PageTransitionEvent).persisted) sayPresence(currentRoomId.peek()); });
+  window.addEventListener("pageshow", (e) => { if ((e as PageTransitionEvent).persisted && labPaper.peek()) sayPresence(currentRoomId.peek()); });
 }
 
 /** Take this window's line out of `PRESENCE_KEY`. */
@@ -652,6 +755,7 @@ export type WindowLendInput = Omit<WindowPassInput, "mode" | "keepCopy" | "copy"
 
 /** The checks of a pass to a window. Changes nothing. */
 function prepareWindow(i: { itemId: string; windowId: string; mode?: PassMode }, now: number): Prepared<{ peer: RuntimePeer; l: typeof layout.value; item: ViewItem; cur: ReturnType<typeof currentRoom.peek>; key: PaneKey | null }> {
+  if (!labPaper.peek()) return fail(OFF);
   const mode = i.mode ?? "lend";
   const peer = peerWindows.peek().find((p) => p.windowId === i.windowId);
   if (!peer) return fail("That window is closed.");
@@ -702,7 +806,7 @@ export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; 
     toast(kept ? `Gave ${what} to ${name}. You kept “${kept.title}”.` : `Gave ${what} to ${name}. You kept a copy. ${SAME_ITEM}`, { private: true,
       icon: "users", action: "Undo", ttl: UNDO_MS,
       onAction: () => {
-        if (!undoGiven(r.pass.id).changed) return;
+        if (refusedOff() || !undoGiven(r.pass.id).changed) return;
         reconcilePaper();
         if (!unkeepDuplicate(r.pass, `Took it back from ${name}.`)) toast(`${what} is back with you only.`, { private: true, icon: "check" });
       },
@@ -719,6 +823,7 @@ export function lendToWindow(i: WindowLendInput, now = Date.now()): { ok: true; 
 
 /** "Call it off" in What crossed: a give or a copy to a window that has not opened there yet. Nothing had left this window. */
 export function callOffHere(passId: string): boolean {
+  if (refusedOff()) return false;
   const p = paper.peek().passes.find((x) => x.id === passId);
   const r = undoGiven(passId);
   if (r.changed) reconcilePaper();
@@ -729,6 +834,7 @@ export function callOffHere(passId: string): boolean {
 
 /** The owner's "Ask for it back" (the strip, or What crossed). Nothing moves until the holder answers. */
 export function askBackHere(passId: string): boolean {
+  if (refusedOff()) return false;
   const r = askForBack(passId);
   const p = paper.peek().passes.find((x) => x.id === passId);
   toast(r.changed && p ? `Asked ${p.holder.name} for ${p.pane.title} back. It stays there until they answer.` : r.changed ? "Asked for it back." : r.message, { private: true, icon: r.changed ? "users" : "info" });
@@ -737,6 +843,7 @@ export function askBackHere(passId: string): boolean {
 
 /** The holder's "Keep it for now". */
 export function keepHere(passId: string): boolean {
+  if (refusedOff()) return false;
   const r = keepForNow(passId);
   const p = paper.peek().passes.find((x) => x.id === passId);
   if (r.changed && p) toast(p.mode === "lend" ? `Kept ${p.pane.title} for now. ${p.from?.roomId ? p.from.name : "Its owner"} can still end the lend.` : `Kept ${p.pane.title}. It is yours.`, { private: true, icon: "check" });
@@ -763,6 +870,7 @@ function giveBackGiven(p: PanePass): boolean {
 /** Tests only: forget what this window shows. `reload`: as a reload would, keeping this window's session storage. */
 export function __resetPaperRoomsForTests(reload = false): void {
   held.clear(); gone.clear(); followed.clear(); tookOff.clear(); keptSwaps.clear();
+  engaged = false;
   tabName = undefined;
   if (!reload) try { sessionStorage.removeItem(WIN_HELD_KEY); sessionStorage.removeItem(WIN_GONE_KEY); } catch { /* none */ }
   clearTimeout(expiry); expiry = undefined;
