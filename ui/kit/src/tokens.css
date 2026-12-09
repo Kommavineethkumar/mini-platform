@@ -51,8 +51,8 @@
   --sel-strong:rgba(0,0,0,.08); --sel-strong-line:rgba(0,0,0,.11); --focus-line:rgba(0,0,0,.14); --upd-tip:#1d1e24; --on-upd-tip:#ffffff; --on-badge:#ffffff; --badge-red:#d92d20;
   --agent:#db660f; --agent-ink:#9a4508; --agent-wash:rgba(219,102,15,.10); --agent-line:rgba(219,102,15,.38);
   --progress:#2f6fe4; --progress-ink:#1d55c4; --progress-wash:rgba(47,111,228,.10);
-  --ok:#178542; --ok-ink:#146c37; --ok-wash:rgba(23,133,66,.10);
-  --warn-ink:#7f5300; --warn-wash:rgba(196,140,0,.14); --danger:#cc292e; --danger-ink:#b4232a; --danger-wash:rgba(204,41,46,.09);
+  --ok:#178542; --ok-ink:#126333; --ok-wash:rgba(23,133,66,.10);
+  --warn-ink:#7f5300; --warn-wash:rgba(196,140,0,.14); --danger:#cc292e; --danger-ink:#a62027; --danger-wash:rgba(204,41,46,.09);
   /* Added for the flow components (flow.css): a warn fill for glyphs and dots (text keeps --warn-ink), info as its own
      name over the progress blue, and the connection states as aliases so component CSS never names a hue. */
   --warn:#a87000; --info:var(--progress); --info-ink:var(--progress-ink); --info-wash:var(--progress-wash);
