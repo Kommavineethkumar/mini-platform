@@ -10,7 +10,7 @@ import { createProgressGate } from "./progressGate";
 import { findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
-import { dueAt, parsePrompt, permissionPhrase, type Prompt } from "./core/prompts";
+import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
 import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { createLasso, cropBox, type LassoState } from "./lasso";
@@ -2124,7 +2124,7 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
     if (known) { quiet(wv.answerPermission(p.wvId, p.requestId, known === "allow")); return true; }
   }
   // Labs, Ask from where it asked: the person allowed this for the task that is still going on this tab (askWhere.ts).
-  if (p.kind === "permission" && allowedForTask(tab, p.origin, p.permission)) {
+  if (p.kind === "permission" && allowedForTask(tab, p.origin, permissionKey(p))) {
     quiet(wv.answerPermission(p.wvId, p.requestId, true));
     if (tab.agent) noteForAgent(tab.id, `The page asked to ${permissionPhrase(p.permission)} and was allowed, as the person said earlier in this task.`);
     return true;

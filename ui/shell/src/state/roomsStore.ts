@@ -347,11 +347,11 @@ export function stepRoom(dir: 1 | -1): boolean {
 
 /** The row (`keyOf`) whose kin is shown, or null. Looking changes nothing. */
 export const kinShown = signal<string | null>(null);
-/** Show the kin of a row, or put everything back when it is already shown. Does nothing with the Kin lab off. */
+/** Show the thread a row sits on (its kin), or put everything back when it is already shown. Does nothing with the Kin lab off. */
 export function toggleKin(key: string): boolean {
   if (!labKin.peek()) return false;
   if (kinShown.peek() === key) { hideKin(); return false; }
-  const list = kinGraph(roomEntries.peek(), roomsState.peek().rooms).of(key);
+  const list = kinGraph(roomEntries.peek(), roomsState.peek().rooms).thread(key);
   if (!list.length) { announce("No related tabs"); return false; }
   kinShown.value = key;
   announce(kinAnnouncement(list));

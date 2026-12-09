@@ -3,7 +3,7 @@
 import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
-import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
+import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
 import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
@@ -77,9 +77,10 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     async listTools() {
       return asActions(await ctx.cap("actions.invoke", "list", {}));
     },
-    async invoke(action, input, task, mode?: Mode): Promise<InvokeResponse> {
+    async invoke(action, input, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
-      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}) }));
+      // Labs (Stain): a stained call carries its stain, so the host asks (TRUST-HOST.md Part 2).
+      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}), ...(extra?.stain ? { stain: extra.stain } : {}) }));
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => bounded(ctx.cap("actions.invoke", "ask", args)), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);

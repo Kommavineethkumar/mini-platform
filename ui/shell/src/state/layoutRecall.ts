@@ -304,3 +304,161 @@ export function recallWhen(t: number, now: number, locale?: string): string {
   if (day > addDays(today, -7)) return `${new Date(t).toLocaleDateString(locale, { weekday: "long" })}, ${clock}`;
   return `${new Date(t).toLocaleDateString(locale, { day: "numeric", month: "short" })}, ${clock}`;
 }
+
+// ------------------------------------------------------------------ the clue form ("Layouts I had…")
+//
+// The second step of Half-remembered: instead of words, a few chips — which apps were open, roughly when, which room —
+// that narrow the list live. Ranking is fuzzy (a layout with one of two apps, or seen a day outside the window, still
+// shows, lower down) and explainable (each result says which clues fit and which did not). "Not it" hides a result for
+// this search and is remembered on this device so the same layout ranks lower next time.
+
+/** Roughly when: today, yesterday, the last 7 days, or before that. */
+export type RecallWhenChip = "today" | "yesterday" | "week" | "earlier";
+export const RECALL_WHEN_CHIPS: readonly { id: RecallWhenChip; label: string }[] = [
+  { id: "today", label: "Today" }, { id: "yesterday", label: "Yesterday" }, { id: "week", label: "This week" }, { id: "earlier", label: "Earlier" },
+];
+export interface RecallClues { apps: readonly string[]; when?: RecallWhenChip; room?: string }
+export const noClues: RecallClues = { apps: [] };
+
+/** "Not it" marks, by layout signature: how many times and when last. Kept on this device, capped. */
+export interface NotItMark { n: number; at: number }
+export type NotItMarks = Readonly<Record<string, NotItMark>>;
+export const NOT_IT_KEY = "mini.layoutRecall.notIt.v1";
+export const NOT_IT_MAX = 200;
+/** Each "Not it" multiplies a layout's fit by this (so twice is 0.36): lower, never gone for good. */
+export const NOT_IT_FACTOR = 0.6;
+/** A result needs at least this fit to stay in the list while clues are set. */
+export const CLUE_MIN_FIT = 0.5;
+
+/** The window a "when" chip names, [from, to) in ms (local days; "This week" is the last 7 days including today). */
+export function whenWindow(c: RecallWhenChip, now: number): [number, number] {
+  const today = startOfDay(now), tomorrow = addDays(today, 1);
+  switch (c) {
+    case "today": return [today, tomorrow];
+    case "yesterday": return [addDays(today, -1), today];
+    case "week": return [addDays(today, -6), tomorrow];
+    case "earlier": return [Number.NEGATIVE_INFINITY, addDays(today, -6)];
+  }
+}
+/** 1 when the entry stood in the window, 0.5 when it stood within a day of it (the fuzzy edge), else 0. */
+export function whenFit(e: RecallEntry, c: RecallWhenChip, now: number): number {
+  const [from, to] = whenWindow(c, now);
+  if (e.at < to && e.until >= from) return 1;
+  const gap = e.until < from ? from - e.until : e.at - to;
+  return gap <= DAY ? 0.5 : 0;
+}
+
+/** The apps (id and current name) and rooms seen in the record, most recently seen first: the chips the form offers. */
+export function recallChoices(r: RecallRecord, appName: (appId: string, recorded: string) => string = (_a, x) => x): { apps: { id: string; name: string }[]; rooms: string[] } {
+  const apps = new Map<string, string>();
+  const rooms = new Set<string>();
+  for (let k = r.entries.length - 1; k >= 0; k--) {
+    const e = r.entries[k]!;
+    for (const v of [...e.panes, ...(e.dock ? [e.dock] : [])]) if (!apps.has(v.appId)) apps.set(v.appId, appName(v.appId, v.app) || v.appId);
+    if (e.room) rooms.add(e.room);
+  }
+  return { apps: [...apps].map(([id, name]) => ({ id, name })), rooms: [...rooms] };
+}
+
+/** Start the form from what was typed: time words set "when", app and room names set those chips. */
+export function cluesFromQuery(query: string, r: RecallRecord, now: number, appName?: (appId: string, recorded: string) => string): RecallClues {
+  const { clues, rest } = parseTimeWords(query, now);
+  const ch = recallChoices(r, appName);
+  const words = rest.filter((w) => !LAYOUT_WORDS.has(w)).flatMap(wordsOf);
+  const apps = ch.apps.filter((a) => words.some((w) => wordsOf(a.name).some((n) => n.startsWith(w)))).map((a) => a.id);
+  const room = ch.rooms.find((rm) => words.some((w) => wordsOf(rm).some((n) => n.startsWith(w))));
+  let when: RecallWhenChip | undefined;
+  for (const c of clues) {
+    if (c.word === "today") when = "today";
+    else if (c.word === "yesterday") when = "yesterday";
+    else if (c.word === "this week") when = "week";
+    else if (c.word === "last week") when = "earlier";
+    else if (c.from !== undefined && when === undefined) when = c.from >= addDays(startOfDay(now), -6) ? (c.from === addDays(startOfDay(now), -1) ? "yesterday" : "week") : "earlier";
+  }
+  return { apps, ...(when ? { when } : {}), ...(room ? { room } : {}) };
+}
+
+export interface RankedRecall {
+  entry: RecallEntry;
+  /** 0..1 after any "Not it" down-ranking. */
+  fit: number;
+  /** Clue phrases that fit ("Browser and Notes", "yesterday", "room Write") and that did not. */
+  fits: string[];
+  misses: string[];
+  notIt: number;
+}
+
+const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const WHEN_WORD: Record<RecallWhenChip, string> = { today: "today", yesterday: "yesterday", week: "this week", earlier: "earlier" };
+
+/**
+ * The layouts the clues point to, best first, one per distinct layout (its newest time that fits best). With no clue set,
+ * the newest distinct layouts. Each clue counts the same; an app clue counts by the share of the chosen apps the layout
+ * had. Below `CLUE_MIN_FIT` a layout leaves the list. `hidden` (signatures marked "Not it" in this search) never shows;
+ * `notIt` (marks from earlier searches) lowers the fit by `NOT_IT_FACTOR` per mark. Ties go to the more recent.
+ */
+export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: { limit?: number; appName?: (appId: string, recorded: string) => string; hidden?: ReadonlySet<string>; notIt?: NotItMarks } = {}): RankedRecall[] {
+  const name = (id: string) => {
+    for (let k = r.entries.length - 1; k >= 0; k--) {
+      const v = [...r.entries[k]!.panes, ...(r.entries[k]!.dock ? [r.entries[k]!.dock!] : [])].find((x) => x.appId === id);
+      if (v) return (o.appName ? o.appName(v.appId, v.app) : v.app) || id;
+    }
+    return id;
+  };
+  const best = new Map<string, RankedRecall>();
+  for (let k = r.entries.length - 1; k >= 0; k--) {
+    const e = r.entries[k]!;
+    if (o.hidden?.has(e.sig)) continue;
+    let sum = 0, weight = 0;
+    const fits: string[] = [], misses: string[] = [];
+    if (clues.apps.length) {
+      const have = new Set([...e.panes, ...(e.dock ? [e.dock] : [])].map((v) => v.appId));
+      const hit = clues.apps.filter((a) => have.has(a)), miss = clues.apps.filter((a) => !have.has(a));
+      sum += hit.length / clues.apps.length; weight += 1;
+      if (hit.length) fits.push(and(hit.map(name)));
+      if (miss.length) misses.push(`no ${and(miss.map(name))}`);
+    }
+    if (clues.when) {
+      const f = whenFit(e, clues.when, now);
+      sum += f; weight += 1;
+      (f === 1 ? fits : misses).push(f === 1 ? WHEN_WORD[clues.when] : f > 0 ? `a day off ${WHEN_WORD[clues.when]}` : `not ${WHEN_WORD[clues.when]}`);
+    }
+    if (clues.room) {
+      const f = e.room === clues.room ? 1 : 0;
+      sum += f; weight += 1;
+      (f ? fits : misses).push(f ? `room ${clues.room}` : e.room ? `room ${e.room}, not ${clues.room}` : `no room`);
+    }
+    const raw = weight ? sum / weight : 1;
+    if (weight && raw < CLUE_MIN_FIT) continue;
+    const marks = o.notIt?.[e.sig]?.n ?? 0;
+    const fit = raw * NOT_IT_FACTOR ** marks;
+    const prev = best.get(e.sig);
+    if (prev && prev.fit >= fit) continue;
+    best.set(e.sig, { entry: e, fit, fits, misses, notIt: marks });
+  }
+  return [...best.values()]
+    .sort((a, b) => b.fit - a.fit || b.entry.at - a.entry.at)
+    .slice(0, o.limit ?? 8);
+}
+
+/** Add one "Not it" mark for layout `sig`. Keeps the newest `NOT_IT_MAX` marks. */
+export function markNotIt(m: NotItMarks, sig: string, now: number): NotItMarks {
+  const next: Record<string, NotItMark> = { ...m, [sig]: { n: (m[sig]?.n ?? 0) + 1, at: now } };
+  const keys = Object.keys(next);
+  if (keys.length <= NOT_IT_MAX) return next;
+  const keep = keys.sort((a, b) => next[b]!.at - next[a]!.at).slice(0, NOT_IT_MAX);
+  return Object.fromEntries(keep.map((k) => [k, next[k]!]));
+}
+/** Read stored marks defensively; marks for layouts no longer in the record are dropped. */
+export function parseNotIt(raw: unknown, r?: RecallRecord): NotItMarks {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const sigs = r ? new Set(r.entries.map((e) => e.sig)) : null;
+  const out: Record<string, NotItMark> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const o = v as { n?: unknown; at?: unknown } | null;
+    if (k.length > 2048 || !o || typeof o.n !== "number" || typeof o.at !== "number" || !(o.n >= 1)) continue;
+    if (sigs && !sigs.has(k)) continue;
+    out[k] = { n: Math.min(10, Math.floor(o.n)), at: o.at };
+  }
+  return out;
+}

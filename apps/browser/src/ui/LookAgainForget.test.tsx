@@ -67,6 +67,22 @@ describe("with the switch on", () => {
     expect(root.textContent).toContain("0 pages");
   });
 
+  it("lists the sites never kept, takes one off on request, and Forget leaves the list alone", async () => {
+    await kv.set("browser.lookAgainNever", { v: 1, hosts: ["fern.example", "bank-news.example"] });
+    await show();
+    const group = root.querySelector("[role=group]");
+    expect(group?.getAttribute("aria-label")).toBe("Sites Mini never keeps");
+    expect(group?.textContent).toContain("fern.example");
+    await press("Forget what Mini saw");
+    await press("Forget");
+    expect(kv.m.get("browser.lookAgainNever")).toEqual({ v: 1, hosts: ["fern.example", "bank-news.example"] });
+    const remove = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from fern.example again']")!;
+    await act(async () => { remove.click(); });
+    await settle();
+    expect(kv.m.get("browser.lookAgainNever")).toEqual({ v: 1, hosts: ["bank-news.example"] });
+    expect(root.querySelector("[role=group]")?.textContent).not.toContain("fern.example");
+  });
+
   it("Cancel keeps everything", async () => {
     await show();
     await press("Forget what Mini saw");

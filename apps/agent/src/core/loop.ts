@@ -18,6 +18,7 @@ import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./r
 import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
+import { stainForHost } from "./stain";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, type CustomsStop, type MemoryContext } from "./memory";
 import { simulateDryRunTool } from "./permissions";
@@ -2436,6 +2437,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     }
     // Labs (Stain): a call that would send text read from a web page out of Mini carries a "stained" flag (never with the switch off).
     const stain = simulated ? undefined : guard.stainFor(action.id, input, risk);
+    // The host is told (TRUST-HOST.md Part 2): a stained call always asks there, and its card offers only Allow once and Don't
+    // allow. When no origin is a site the host would take, the call still asks: it goes in Ask mode (never looser than the run's).
+    const hostStain = stain ? stainForHost(stain) : undefined;
+    const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
+    const invokeExtra = hostStain ? { stain: hostStain } : undefined;
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
@@ -2469,7 +2475,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       await execution?.dispatched(tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk)
         : reattach ? { status: "pending", request: reattach.request, expiresAt: reattach.expiresAt ?? 0, invocation: "" }
-        : await p.invoke(action.id, scoped, runId, callMode, runContext);
+        : await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
         step.request = res.request;
@@ -2493,7 +2499,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           // The host only recorded the approval: it permits this one invoke (the first execution), never a replay.
           else if (approval === "not_run") {
             await execution?.dispatched(tu.id);
-            res = await p.invoke(action.id, scoped, runId, callMode, runContext);
+            res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
           }
           // The host may already have run it: invoking again could repeat its side effect, so it is left for a person.
           else throw Object.assign(new Error(`It was approved, but the host neither returned its result nor said it had not run, so it may have run. Mini did not run it again; check it on the host before calling ${action.id} again`), { code: "approval_outcome_unknown" });

@@ -1,8 +1,8 @@
 // Gravity (lab, design hub row 12): the pure tab weights in sidebarModel.ts. Recorder and UI: gravity.ui.test.ts.
 import { describe, expect, it } from "vitest";
 import {
-  GRAVITY, GRAVITY_IDLE, addWeight, decayed, forgetWeights, gravityEligible, gravityStep, keyOf, parseWeights, pruneWeights,
-  serializeWeights, weighLens, weightLevel, type GravityTrack, type SbEntry, type Weights,
+  GRAVITY, GRAVITY_IDLE, addWeight, daysSince, decayed, forgetWeights, gravityEligible, gravityStep, keyOf, lastVisitOf, noteVisit,
+  parseWeights, pruneWeights, serializeWeights, sinks, weighLens, weightLevel, type GravityTrack, type Returns, type SbEntry, type Weights,
 } from "./sidebarModel";
 
 const DAY = 24 * 3_600_000;
@@ -122,5 +122,82 @@ describe("Tabs lens by weight", () => {
     // The label follows what is left in the fold.
     expect(out.earlier).toEqual({ label: "Earlier today", rows: [m.earlier.rows[1]] });
     expect(weighLens({ rows: [], earlier: { label: "Earlier", rows: [row("old", yesterday)] } }, weightOf, now).earlier).toBeNull();
+  });
+});
+
+describe("sinking into Later", () => {
+  const now = new Date(2026, 11, 9, 15, 0).getTime();
+  const row = (id: string, at: number, extra: Partial<SbEntry> = {}) => ({ entry: tab(id, { lastActiveAt: at, ...extra }), color: null, stack: null });
+  const weights: Record<string, number> = { heavy: 3, faint: 0.2, faint2: 0.3 };
+  const weightOf = (e: SbEntry) => weights[e.id] ?? 0;
+  const lastVisit = (e: SbEntry) => lastVisitOf(e, undefined, now);
+
+  it("sinks a light tab left alone for three days, and nothing that is heavy, recent, pinned, focused or on screen", () => {
+    expect(GRAVITY.sinkAfterMs).toBe(3 * DAY);
+    const old = now - 3 * DAY;
+    expect(sinks(tab("x"), 0.2, old, now)).toBe(true);
+    expect(sinks(tab("x"), 0.2, old + MIN, now)).toBe(false);
+    expect(sinks(tab("x"), GRAVITY.sink, old, now)).toBe(false);
+    expect(sinks(tab("x", { pinned: true }), 0, old, now)).toBe(false);
+    expect(sinks(tab("x", { selected: true }), 0, old, now)).toBe(false);
+    expect(sinks(tab("x", { state: { active: true } }), 0, old, now)).toBe(false);
+    expect(sinks(tab("x", { redacted: true }), 0, old, now)).toBe(false);
+    expect(sinks({ ...tab("x"), kind: "chat" }, 0, old, now)).toBe(false);
+  });
+
+  it("reads the last visit from the weight or the row's own time; a row with neither is new", () => {
+    expect(lastVisitOf(tab("x", { lastActiveAt: now - DAY }), { w: 1, at: now - 2 * DAY }, now)).toBe(now - DAY);
+    expect(lastVisitOf(tab("x", { lastActiveAt: now - 5 * DAY }), { w: 1, at: now - 2 * DAY }, now)).toBe(now - 2 * DAY);
+    expect(lastVisitOf(tab("x"), undefined, now)).toBe(now);
+    expect(daysSince(now - 4.5 * DAY, now)).toBe(4);
+    expect(daysSince(now - MIN, now)).toBe(1);
+  });
+
+  it("moves sunk rows out of the list and the fold into `sunk`, heaviest then most recent first; nothing is dropped", () => {
+    const m = {
+      rows: [row("new", now - MIN), row("heavy", now - 5 * DAY)],
+      earlier: { label: "Earlier", rows: [row("faint", now - 4 * DAY), row("faint2", now - 6 * DAY), row("plain", now - 3 * DAY - MIN), row("yday", now - DAY)] },
+    };
+    const out = weighLens(m, weightOf, now, { lastVisit });
+    expect(out.rows.map((r) => r.entry.id)).toEqual(["heavy", "new"]);
+    expect(out.earlier?.rows.map((r) => r.entry.id)).toEqual(["yday"]);
+    expect(out.sunk.map((r) => r.entry.id)).toEqual(["faint2", "faint", "plain"]);
+    const all = [...out.rows, ...(out.earlier?.rows ?? []), ...out.sunk].map((r) => r.entry.id).sort();
+    expect(all).toEqual(["faint", "faint2", "heavy", "new", "plain", "yday"]);
+    // Held rows (on screen in a pane) never sink; without `lastVisit` nothing does (the first step's behaviour).
+    expect(weighLens(m, weightOf, now, { lastVisit, keep: (e) => e.id === "plain" }).sunk.map((r) => r.entry.id)).toEqual(["faint2", "faint"]);
+    expect(weighLens(m, weightOf, now).sunk).toEqual([]);
+  });
+
+  it("keeps pinned rows in their slot while the others sort around them", () => {
+    const m = { rows: [row("a", now - MIN), row("pin", now - 2 * MIN, { kind: "chat", pinned: true }), row("heavy", now - 3 * MIN), row("faint", now - 4 * MIN)], earlier: null };
+    expect(weighLens(m, weightOf, now).rows.map((r) => r.entry.id)).toEqual(["heavy", "pin", "faint", "a"]);
+  });
+});
+
+describe("floating back", () => {
+  it("reports the visit a step counts, once per visit", () => {
+    let r = gravityStep({}, GRAVITY_IDLE, k("a"), T0);
+    expect(r.visited).toBeNull();
+    r = gravityStep(r.weights, r.track, k("a"), T0 + 3_000);
+    expect(r.visited).toBe(k("a"));
+    r = gravityStep(r.weights, r.track, k("a"), T0 + 60_000);
+    expect(r.visited).toBeNull();
+    // Leaving before the visit counted reports nothing.
+    let s = gravityStep({}, GRAVITY_IDLE, k("b"), T0);
+    s = gravityStep(s.weights, s.track, k("c"), T0 + 1_000);
+    expect(s.visited).toBeNull();
+  });
+
+  it("floats a tab on its third visit within ten minutes, once per burst; slower returns do not", () => {
+    let ret: Returns = {};
+    const note = (id: string, at: number) => { const r = noteVisit(ret, k(id), at); ret = r.returns; return r.floated; };
+    expect([note("a", T0), note("a", T0 + 3 * MIN), note("a", T0 + 6 * MIN)]).toEqual([false, false, true]);
+    // The count starts again after a float.
+    expect(note("a", T0 + 7 * MIN)).toBe(false);
+    // Spread out past the window: never.
+    expect([note("b", T0), note("b", T0 + 11 * MIN), note("b", T0 + 22 * MIN)]).toEqual([false, false, false]);
+    // Old visits of other tabs are forgotten.
+    expect(Object.keys(noteVisit(ret, k("c"), T0 + 60 * MIN).returns)).toEqual([k("c")]);
   });
 });

@@ -615,18 +615,38 @@ export interface KinRelative {
   private: boolean;
   /** The room it belongs to, or null in the hallway (or closed with no room). */
   room: Room | null;
+  /** Steps from the entry whose kin is shown: 1 for a direct relative, more further along the thread (`thread` only). */
+  depth?: number;
+  /** For a relative more than one step away: what the relative next to it on the way to the entry is called. */
+  viaName?: string;
 }
 
-/** The one-word label under a relative's title: how it is related to the entry whose kin is shown. */
-export function kinLabel(rel: KinRel, dir: KinDir): string {
-  const from: Record<KinRel, string> = { opened: "opened it", found: "found it", cites: "cited by it", made: "made it", forked: "forked into it" };
-  const to: Record<KinRel, string> = { opened: "opened from it", found: "found by it", cites: "cites it", made: "made by it", forked: "forked from it" };
+/**
+ * The short label under a relative's title: how it is related to the entry whose kin is shown ("opened it"), or, for a
+ * relative further along the thread, to the one next to it (`via`: "opened Durable queues").
+ */
+export function kinLabel(rel: KinRel, dir: KinDir, via?: string): string {
+  const it = via ?? "it";
+  const from: Record<KinRel, string> = { opened: `opened ${it}`, found: `found ${it}`, cites: `cited by ${it}`, made: `made ${it}`, forked: `forked into ${it}` };
+  const to: Record<KinRel, string> = { opened: `opened from ${it}`, found: `found by ${it}`, cites: `cites ${it}`, made: `made by ${it}`, forked: `forked from ${it}` };
   return (dir === "from" ? from : to)[rel];
 }
+/** A relative's label, wherever it sits in the thread. */
+export const kinRelLabel = (r: Pick<KinRelative, "rel" | "dir" | "depth" | "viaName">): string => kinLabel(r.rel, r.dir, (r.depth ?? 1) > 1 ? r.viaName : undefined);
+
+/** How far a pulled thread reaches: steps back towards where it started, and relatives in all. */
+export const KIN_THREAD_DEPTH = 8;
+export const KIN_THREAD_MAX = 24;
 
 export interface KinGraph {
   /** The relatives of one entry: where it came from first (newest link first), then what came from it (newest first). */
   of(key: string): KinRelative[];
+  /**
+   * The thread one entry sits on: the chain it came from, walked back to where it started (the start first), then what came
+   * from it and from those, nearest first. Siblings are not on it. At most `KIN_THREAD_DEPTH` steps each way and
+   * `KIN_THREAD_MAX` relatives; a private row ends the walk and is never walked through.
+   */
+  thread(key: string): KinRelative[];
 }
 
 /**
@@ -665,12 +685,54 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): K
     const priv = !!e && isPrivate(e);
     return { key: k, rel: edge.rel, dir, entry: e ?? null, title: priv ? null : e?.title || refs.get(k)?.title || null, private: priv, room: roomOfKey(k, e) };
   };
+  const childrenOf = (key: string) => (down.get(key) ?? []).filter((x) => !privateKey(x.child)).sort((a, b) => b.at - a.at).slice(0, 12);
   return {
     of(key) {
       if (privateKey(key)) return [];
       const ups = (up.get(key) ?? []).map((x) => rel(x.parent, x, "from"));
-      const downs = (down.get(key) ?? []).filter((x) => !privateKey(x.child)).sort((a, b) => b.at - a.at).slice(0, 12).map((x) => rel(x.child, x, "to"));
+      const downs = childrenOf(key).map((x) => rel(x.child, x, "to"));
       return [...ups, ...downs];
+    },
+    thread(key) {
+      if (privateKey(key)) return [];
+      const seen = new Set([key]);
+      const named = new Map<string, string>();
+      const step = (r: KinRelative, depth: number, via: string): KinRelative => {
+        named.set(r.key, r.private ? "a private tab" : r.title ?? "a closed tab");
+        return depth > 1 ? { ...r, depth, viaName: named.get(via) } : { ...r, depth };
+      };
+      // Back: what it came from, and what that came from, layer by layer; drawn from where the thread started.
+      const back: KinRelative[][] = [];
+      let frontier = [key];
+      for (let depth = 1; frontier.length && depth <= KIN_THREAD_DEPTH; depth++) {
+        const layer: KinRelative[] = [];
+        for (const k of frontier) {
+          if (k !== key && privateKey(k)) continue;
+          for (const x of up.get(k) ?? []) {
+            if (seen.has(x.parent)) continue;
+            seen.add(x.parent);
+            layer.push(step(rel(x.parent, x, "from"), depth, k));
+          }
+        }
+        if (layer.length) back.unshift(layer);
+        frontier = layer.filter((r) => !r.private).map((r) => r.key);
+      }
+      // On: what came from it, and from those, nearest first (newest first within a step).
+      const on: KinRelative[] = [];
+      frontier = [key];
+      for (let depth = 1; frontier.length && depth <= KIN_THREAD_DEPTH; depth++) {
+        const next: string[] = [];
+        for (const k of frontier) {
+          for (const x of childrenOf(k)) {
+            if (seen.has(x.child)) continue;
+            seen.add(x.child);
+            on.push(step(rel(x.child, x, "to"), depth, k));
+            next.push(x.child);
+          }
+        }
+        frontier = next;
+      }
+      return [...back.flat(), ...on].slice(0, KIN_THREAD_MAX);
     },
   };
 }
@@ -678,17 +740,21 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): K
 /** The relatives of one entry (spec 3.8 `kinOf`). */
 export const kinOf = (entries: readonly SbEntry[], rooms: readonly Room[], key: string): KinRelative[] => kinGraph(entries, rooms).of(key);
 
-/** What is announced when kin is shown: "Showing 3 related: 1 opened it, 2 opened from it". */
+/**
+ * What is announced when kin is shown: "Showing 3 related: 1 opened it, 2 opened from it". Relatives further along a thread
+ * are counted as "further back" (towards where it started) and "further on".
+ */
 export function kinAnnouncement(list: readonly KinRelative[]): string {
   if (!list.length) return "No related tabs";
   const counts = new Map<string, number>();
-  for (const r of list) counts.set(kinLabel(r.rel, r.dir), (counts.get(kinLabel(r.rel, r.dir)) ?? 0) + 1);
+  const label = (r: KinRelative) => ((r.depth ?? 1) > 1 ? (r.dir === "from" ? "further back" : "further on") : kinLabel(r.rel, r.dir));
+  for (const r of list) counts.set(label(r), (counts.get(label(r)) ?? 0) + 1);
   return `Showing ${list.length} related: ${[...counts].map(([l, n]) => `${n} ${l}`).join(", ")}`;
 }
 
 /** The kin mark's words: "Opened from Ring buffers" when the opener is known, else "3 related". */
 export function kinMarkLabel(list: readonly KinRelative[]): string {
-  const opener = list.find((r) => r.dir === "from" && r.rel === "opened");
+  const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
   if (opener) return `Opened from ${opener.private ? "a private tab" : opener.title ?? "a closed tab"}${list.length > 1 ? `, ${list.length} related` : ""}`;
   return `${list.length} related`;
 }

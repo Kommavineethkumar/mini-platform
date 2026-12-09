@@ -4,8 +4,9 @@
 import { describe, expect, it } from "vitest";
 import type { ShellLayout, ViewItem } from "./layout";
 import {
-  RECALL_DAYS, RECALL_MAX, RECALL_MERGE_GAP_MS, captureRecall, emptyRecall, entryInTime, isPrivateView, noteRecall, parseRecall, parseTimeWords, pruneRecall,
-  recallParams, recallToSaved, recallWhen, searchRecall, touchRecall, type RecallEntry, type RecallRecord,
+  NOT_IT_MAX, RECALL_DAYS, RECALL_MAX, RECALL_MERGE_GAP_MS, captureRecall, cluesFromQuery, emptyRecall, entryInTime, isPrivateView, markNotIt, noteRecall,
+  parseNotIt, parseRecall, parseTimeWords, pruneRecall, rankRecall, recallChoices, recallParams, recallToSaved, recallWhen, searchRecall, touchRecall, whenFit,
+  type RecallEntry, type RecallRecord,
 } from "./layoutRecall";
 
 const NAMES: Record<string, string> = { browser: "Browser", notes: "Notes", term: "Terminal", atlas: "Atlas Notes" };
@@ -180,5 +181,84 @@ describe("searching", () => {
     expect(recallWhen(at(8, 9, 40), NOW, "en-US")).toMatch(/^Yesterday, 9:40/);
     expect(recallWhen(at(7, 9), NOW, "en-US")).toMatch(/^Monday, /);
     expect(recallWhen(at(1, 9), NOW, "en-US")).toMatch(/^Dec 1, |^1 Dec, /);
+  });
+});
+
+describe("the clue form: chips and fuzzy ranking", () => {
+  const rec = () => {
+    let r: RecallRecord = emptyRecall;
+    const add = (l: ShellLayout, t: number, where = {}) => { r = noteRecall(r, cap(l, t, where), t); };
+    add(split("browser", "atlas"), at(1, 10), { workspaceName: "Launch" }); // Tuesday 1 Dec: earlier
+    add(split("term", "notes"), at(8, 9), { room: "Write" }); // yesterday morning
+    add(split("browser", "notes"), at(8, 16)); // yesterday afternoon
+    add({ mode: 1, items: [v("x", "browser")] }, at(9, 11)); // today, the Browser alone
+    return r;
+  };
+  const apps = (h: { entry: RecallEntry }) => [...h.entry.panes.map((p) => p.appId), ...(h.entry.dock ? [h.entry.dock.appId] : [])].join("+");
+
+  it("offers the apps and rooms seen, most recent first", () => {
+    const c = recallChoices(rec(), (id, r) => (id === "browser" ? "Web" : r));
+    expect(c.apps.map((a) => a.id)).toEqual(["browser", "notes", "term", "atlas"]);
+    expect(c.apps[0]!.name).toBe("Web");
+    expect(c.rooms).toEqual(["Write"]);
+  });
+
+  it("starts from the typed words", () => {
+    expect(cluesFromQuery("browser yesterday", rec(), NOW)).toEqual({ apps: ["browser"], when: "yesterday" });
+    expect(cluesFromQuery("notes in write this week", rec(), NOW)).toEqual({ apps: ["notes", "atlas"], when: "week", room: "Write" });
+    expect(cluesFromQuery("last week", rec(), NOW)).toEqual({ apps: [], when: "earlier" });
+    expect(cluesFromQuery("layouts I had", rec(), NOW)).toEqual({ apps: [] });
+  });
+
+  it("reads a time chip with a fuzzy edge of one day", () => {
+    const e = rec().entries[1]!; // yesterday morning
+    expect(whenFit(e, "yesterday", NOW)).toBe(1);
+    expect(whenFit(e, "today", NOW)).toBe(0.5);
+    expect(whenFit(e, "week", NOW)).toBe(1);
+    expect(whenFit(e, "earlier", NOW)).toBe(0);
+    expect(whenFit(rec().entries[0]!, "earlier", NOW)).toBe(1);
+  });
+
+  it("with no clue lists the newest distinct layouts", () => {
+    expect(rankRecall(rec(), { apps: [] }, NOW).map(apps)).toEqual(["browser", "browser+notes", "term+notes", "browser+atlas"]);
+  });
+
+  it("ranks by how many clues fit, keeps near misses lower, and says why", () => {
+    const r = rankRecall(rec(), { apps: ["browser", "notes"], when: "yesterday" }, NOW);
+    expect(r.map(apps)).toEqual(["browser+notes", "term+notes", "browser"]);
+    expect(r[0]).toMatchObject({ fit: 1, fits: ["Browser and Notes", "yesterday"], misses: [] });
+    // term+notes: half the apps, the right day: 0.75. The Browser alone today: half the apps, a day off: 0.5.
+    expect(r[1]!.fit).toBeCloseTo(0.75);
+    expect(r[1]!.misses).toEqual(["no Browser"]);
+    expect(r[2]!.fit).toBeCloseTo(0.5);
+    expect(r[2]!.misses).toEqual(["no Notes", "a day off yesterday"]);
+    // A room clue: only the layout in that room fits fully; one with no other clue matching drops out.
+    expect(rankRecall(rec(), { apps: [], room: "Write" }, NOW).map(apps)).toEqual(["term+notes"]);
+  });
+
+  it("hides what was marked Not it in this search, and ranks earlier marks lower", () => {
+    const r0 = rec();
+    const clues = { apps: ["notes"] };
+    const top = rankRecall(r0, clues, NOW)[0]!;
+    expect(apps(top)).toBe("browser+notes");
+    expect(rankRecall(r0, clues, NOW, { hidden: new Set([top.entry.sig]) }).map(apps)).not.toContain("browser+notes");
+    const marks = markNotIt({}, top.entry.sig, NOW);
+    const next = rankRecall(r0, clues, NOW, { notIt: marks });
+    expect(next.map(apps)).toEqual(["term+notes", "browser+notes"]); // lower, not gone
+    expect(next[1]).toMatchObject({ notIt: 1 });
+    expect(next[1]!.fit).toBeCloseTo(0.6);
+  });
+
+  it("keeps Not it marks capped and reads them defensively", () => {
+    let m = {};
+    for (let k = 0; k < NOT_IT_MAX + 5; k++) m = markNotIt(m, `s${k}`, k);
+    expect(Object.keys(m)).toHaveLength(NOT_IT_MAX);
+    expect(m).not.toHaveProperty("s0");
+    expect(markNotIt(markNotIt({}, "a", 1), "a", 2)).toEqual({ a: { n: 2, at: 2 } });
+    const r = rec();
+    const sig = r.entries[0]!.sig;
+    expect(parseNotIt({ [sig]: { n: 2, at: 5 }, gone: { n: 1, at: 1 }, bad: { n: "x" } }, r)).toEqual({ [sig]: { n: 2, at: 5 } });
+    expect(parseNotIt([1, 2])).toEqual({});
+    expect(parseNotIt(null)).toEqual({});
   });
 });
