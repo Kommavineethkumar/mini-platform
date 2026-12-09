@@ -1,3 +1,4 @@
+import type { AnswerShareReceipt } from "../core/answer-share";
 import { Button, Dialog, IconButton } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { Context } from "@mini/types";
@@ -69,6 +70,15 @@ export function ChatAnswerShare({ c, run }: { c: Controller; run: Run }) {
       return result;
     },
   };
+  const open = (receipt: AnswerShareReceipt) => {
+    const project = c.mini.context?.project;
+    if (!current() || !project || receipt.state !== "shared" || receipt.projectId !== scope.project ||
+      !/^snap_[0-9a-f]{64}$/.test(receipt.snapshotId)) return false;
+    c.mini.ui.openView({ app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true,
+      params: { section: "shared", account: scope.account, org: scope.org, workspace: scope.workspace,
+        project, answerSnapshot: receipt.snapshotId } });
+    return true;
+  };
   return <AnswerShare key={JSON.stringify([contextKey, runId, endedAt])} answer={{ runId, title: "Agent answer", content }}
-    scope={{ ...scope, workspace: bare(scope.workspace)! }} portal={c.mini.portal} kv={kv} current={current} verify={verify} />;
+    scope={{ ...scope, workspace: bare(scope.workspace)! }} portal={c.mini.portal} kv={kv} current={current} verify={verify} onOpen={open} />;
 }

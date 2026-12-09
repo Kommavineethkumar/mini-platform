@@ -1,6 +1,6 @@
 import { Button, Dialog, IconButton } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { answerShareSupport, type AnswerSharePortal, type AnswerShareScope } from "../core/answer-share";
+import { answerShareSupport, type AnswerSharePortal, type AnswerShareReceipt, type AnswerShareScope } from "../core/answer-share";
 import { answerShareJournal, type AnswerShareOutcome } from "../core/answer-share-journal";
 import type { KvStore } from "../core/types";
 
@@ -14,9 +14,10 @@ const messages = {
   unconfirmed: "Could not check this Portal. Nothing was sent.",
 } as const;
 
-export function AnswerShare({ answer, scope, portal, kv, current, verify }: {
+export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen }: {
   answer: ReviewedAnswer; scope: AnswerShareScope; portal: AnswerSharePortal; kv: KvStore;
   current: () => boolean; verify: () => Promise<boolean>;
+  onOpen?: (receipt: AnswerShareReceipt) => boolean;
 }) {
   const [review, setReview] = useState<Review>();
   const [open, setOpen] = useState(false);
@@ -69,13 +70,24 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify }: {
       if (view.current === id) setBusy(false);
     }
   };
-  const state = review?.result?.state;
+  const result = review?.result;
+  const state = result?.state;
+  const openInPortal = () => {
+    if (state !== "shared" || !result || !("receipt" in result) || !shown() || acting.current || !onOpen) return;
+    try {
+      if (onOpen(result.receipt)) close();
+      else setError("The project changed. Return to the original chat to open the shared answer.");
+    } catch {
+      setError("Could not open Portal. The answer is still shared.");
+    }
+  };
   const reviewable = !!review && state !== "shared" && state !== "unavailable";
   return <>
     <IconButton icon="send" label="Share answer" size={14} onClick={() => void begin()} />
     {open && shown() && <Dialog title="Share answer with the project" width={540} onClose={close}
       footer={<>
         <Button disabled={busy} onClick={close}>{state === "shared" || state === "unavailable" ? "Close" : "Cancel"}</Button>
+        {state === "shared" && onOpen && <Button kind="primary" onClick={openInPortal}>Open in Portal</Button>}
         {reviewable && (review.pending
           ? <Button disabled={busy} onClick={() => void act(true)}>Check Portal</Button>
           : <Button kind="primary" disabled={busy || !!error} onClick={() => void act(false)}>Share this answer</Button>)}
