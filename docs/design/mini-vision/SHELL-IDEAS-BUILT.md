@@ -453,7 +453,9 @@ Dry-run the past; this builds its readable half (the sentences that Dry-run the 
 - Not built: the hub's dot-grid of who a change reaches and the 30-day replay (that is Dry-run the past), sentences that compile
   back to rules (the form stays the editor), the same reading in the shell's own Settings (Settings › Accounts and the locked rows
   could show these sentences, but the table lives in the Portal app; sharing it would mean moving it to ui/kit), and wording for
-  per-app org settings (App settings). Not yet looked at in a running Mini.
+  per-app org settings (App settings). Seen in a running Mini against a throwaway portal (tools/e2e/labs-app-misc.e2e.mjs):
+  off shows no sentences; on, Home says what the organisation sets and the admin's editor rewrites as fields change
+  without sending anything; off again removes them. The member-only view was not seen live.
 - Code: apps/portal/src/policyRead.ts, sections/PolicyRead.tsx, wired in sections/Home.tsx and sections/Policies.tsx; manifest
   setting in apps/portal/manifest.json; Labs entry in ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in
   pages/settings/search.ts. Tests: apps/portal/src/policyRead.test.ts, policyread-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
@@ -583,8 +585,9 @@ as before (tested against the old text and markup, with Pre-mended on and off).
 - Not built: the hub's agent-proposed multi-line plans (accept line by line with Tab, "Run accepted"); suggestions in the
   Editor's terminal pane and in agent tasks; feeding a selection via Ask Agent into the next suggestion; per-shell PowerShell
   rules beyond a few; a setting to remap accept; word-by-word accept. Terminal has no private-session idea, so there is no
-  private case to hide history from (history stays on this device either way). Not yet looked at in a running Mini (happy-dom
-  tests run the real xterm and pane; the browser suites in test/*.browser.cjs were not run).
+  private case to hide history from (history stays on this device either way). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): no
+  suggestion while off; on, a grey suggestion with its reason, Right arrow takes it and nothing runs until Enter; off
+  again removes it. The destructive-command warning is covered by tests only; test/*.browser.cjs were not run.
 - Code: apps/terminal/src/copilot.ts (catalogue, tokenizer, `riskOf`, `explain`, `suggest`, `copilotView`), copilotOverlay.ts
   (drawing; text only, never markup), live.ts (`refreshCopilot`, → in `input`), linetrack.ts (`current`), settings.ts and
   manifest.json (`labsCopilot`), App.tsx (`copilotHistory` hook), the `.copilot` rules in styles.css. Tests:
@@ -615,7 +618,8 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   Capital's numbers are marked private. Capital has no in-app "hide numbers" mode to honour.
 - Not built: a Sentences/Numbers switch or hiding the table in a narrow pane (the sentences simply sit above the table); a
   sentence in the widgets (they are private); comparing more than the week before; other languages (the templates are
-  English). Not yet looked at in a running Mini.
+  English). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): off shows figures only; on, a sentence above the
+  figures whose number opens what it rests on; off again removes it.
 - Code: apps/capital/src/sentences.ts (pure rules and templates), src/PlainSentences.tsx, PatternsView.tsx (`data-ref` rows and
   the lit row), App.tsx (setting followed live), the `.cw-*` rules in src/styles.css, manifest `settings`. Tests:
   test/sentences.test.ts, test/ui.sentences.test.tsx.
@@ -647,7 +651,10 @@ this build puts the value in words and in one safe write.
 - Not built: check-ins as buoys and the horizontal layout of the hub sketch; the "next two islands" compact form for a
   narrow pane (the pane layout stacks the list above the river instead); a week of rivers; Focus and Capital times in the
   river (they stay in Day/Week); choosing a block length other than an hour; touch long-press drag (pick + Plan here works
-  on touch). Not looked at in a running Mini (happy-dom tests only).
+  on touch). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs, a personal workspace): off, on, stones, free time
+  in words, Plan here, Undo, off again. Not seen live: the Only me room of a shared schedule, the narrowing, and the drag
+  (the script uses pick + Plan here). On a local schedule the hint says "a block on this schedule, which stays on this
+  device", since there is no Only me room there. A stretch shorter than 15 minutes offers no Plan here.
 - Code: apps/schedule/src/river.ts (window, open water, narrows, words, `planSpan`, `taskBlock`, `planTarget`,
   `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
   `.river-*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
@@ -886,8 +893,9 @@ sentence and keeps every number one press away.
   reduced motion setting. Forced colours draw creatures in system colours.
 - Not built: the drain (drag to suspend or quit) and press-and-hold to throttle from the hub sketch, on purpose: the app
   has no such actions and this build adds none; a learned per-part "usual" from a week of history (it uses shipped
-  defaults and says so); the one-second test; the three-creature compact sidebar form. No network, no model. Not looked
-  at in a running Mini (happy-dom tests only).
+  defaults and says so); the one-second test; the three-creature compact sidebar form. No network, no model. Seen in a
+  running Mini (tools/e2e/labs-app-misc.e2e.mjs): off, the pond with its List and Numbers, off again. Reduced motion
+  was not looked at live.
 - Code: apps/sysmon/src/core/pond.ts (`pondLab`, `pondOf`, thresholds and words), ui/Pond.tsx (`PondSection`, picture,
   list, `CreatureDetail`), ui/Diagnostics.tsx (the view switch and the focused row), ui/App.tsx, main.tsx, manifest.json
   (`labsPond`), the `.pond*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
@@ -1025,7 +1033,8 @@ sentence and keeps every number one press away.
 ## The org at a glance (`portal.html#floor`; CRITIQUE row 3/2/2: Gather.town, Teams Org Insights, Datadog service map)
 
 Labs id `floor`, the Portal app's own setting `labsFloor`, off by default (it reads only existing Portal routes, but has not been
-looked at against a real portal with a few hundred people yet).
+looked at against a real portal with a few hundred people yet). Seen in a running Mini against a throwaway portal with one
+admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on, the plan, List and Numbers; off again.
 
 - Where: for admins and approvers, Portal › Overview opens on the plan, with Floor plan / List / Numbers in the header; Numbers is
   the Overview as it was. Everyone else (members, developers, guests), who cannot open Overview, gets "<Org> at a glance" on
