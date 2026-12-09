@@ -591,6 +591,7 @@ Six more steps, built in parallel, no new switches. Pointing and Gravity ride th
 - Living seams: the ledger is a panel with the latest crossings, Go to where it came from (an app may hand back a place of ids only, `mini.seam.place`, Notes first), a session total and Clear seams; a seam dims after five quiet minutes.
 - Copy as call: Show calls in the palette footer, ⇧⌘. on a Mac and Ctrl+Shift+. elsewhere, for that palette session; the palette no longer listens for a lone Alt on Windows and Linux. Top-bar and widget buttons still need a held Alt.
 - Build map: Earned leash's row now says the Trust lane wired it into the Trust ledger.
+- Checked: the full merge bar (typecheck, lint:style, check:case, lint:biome, every package's tests one at a time); not looked at in a running Mini.
 
 ## Checked, and not checked
 
