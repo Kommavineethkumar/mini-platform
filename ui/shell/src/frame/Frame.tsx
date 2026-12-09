@@ -37,6 +37,7 @@ import { trafficLights, trafficRoom } from "./frames/actions";
 import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { frontPane, installFocusKeeper } from "./focusKeeper";
 import { FrameInbox } from "./Inbox";
 import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
@@ -233,6 +234,7 @@ function useGlobalKeys() {
 export { Overlays };
 export function Frame() {
   useGlobalKeys();
+  useEffect(() => installFocusKeeper(), []);
   useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
@@ -293,7 +295,7 @@ export function Frame() {
   return (
     <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
       style={def ? undefined : { "--sbw": mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
-      <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
+      <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; ((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane())?.focus(); }}>Skip to content</a>
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
           {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
