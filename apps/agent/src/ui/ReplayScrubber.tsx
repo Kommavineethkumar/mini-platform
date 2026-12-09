@@ -4,8 +4,9 @@
 // it was then and what the later turns did that no rewind takes back. Below it, "the world at this step" (ReplayWorld)
 // shows each file as it was then, the change since and the tool steps so far. Nothing changes until "Rewind to here", which
 // takes the existing path (`Controller.rewindToMessage`, to just before the next turn's message, so this turn is kept).
-// Escape closes it; it is closed while a run goes.
-import { Button, Icon, RewindScrubber, reducedMotion, type RewindItem } from "@mini/kit";
+// Each file that would go back has a ticked box in the side list: untick it to keep that file as it is now while the turns
+// go back. Escape closes it; it is closed while a run goes.
+import { Button, Checkbox, Icon, RewindScrubber, reducedMotion, type RewindItem } from "@mini/kit";
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { replayAt, replayTurns } from "../core/replay";
@@ -65,6 +66,9 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   const [turn, setTurn] = useState(focus?.turn ?? total);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Files the person unticked: kept as they are now by "Rewind to here", at whichever turn. */
+  const [keep, setKeep] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (label: string, back: boolean) => setKeep((k) => { const n = new Set(k); if (back) n.delete(label); else n.add(label); return n; });
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; el: HTMLElement } | null>(null);
   const k = Math.max(1, Math.min(total, turn));
@@ -139,7 +143,8 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     if (locked) { setError("Wait for the run to finish first."); return; }
     setBusy(true);
     setError("");
-    const r = await c.rewindToMessage(id).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    const kept = (point?.files ?? []).filter((f) => f.changedIn !== undefined && keep.has(f.label)).map((f) => f.label);
+    const r = await c.rewindToMessage(id, { keep: kept }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
     setBusy(false);
     if (r.ok) onClose();
     else setError(r.error);
@@ -161,9 +166,10 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     );
   }
 
-  const changing = point.files.filter((f) => f.changedIn !== undefined);
+  const changing = point.files.filter((f) => f.changedIn !== undefined && !keep.has(f.label));
+  const keeping = point.files.filter((f) => f.changedIn !== undefined && keep.has(f.label));
   const status = point.rewindItemId
-    ? `Rewind to here keeps turn ${k} and sets aside ${plural(point.laterTurns, "later turn")}${changing.length ? `; ${plural(changing.length, "file")} ${changing.length === 1 ? "goes" : "go"} back` : ""}.`
+    ? `Rewind to here keeps turn ${k} and sets aside ${plural(point.laterTurns, "later turn")}${changing.length ? `; ${plural(changing.length, "file")} ${changing.length === 1 ? "goes" : "go"} back` : ""}${keeping.length ? `; ${plural(keeping.length, "file")} ${keeping.length === 1 ? "stays" : "stay"} as ${keeping.length === 1 ? "it is" : "they are"} now` : ""}.`
     : "This is the chat as it is now. Move back to preview an earlier turn.";
   return (
     <div ref={root} class="ag-replay-scrub" role="region" aria-label="Replay this chat" onKeyDown={onKeyDown}
@@ -182,9 +188,16 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         <b>Files at turn {k}</b>
         {point.files.length ? (
           <ul aria-label="Files as they were" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-            {point.files.slice(0, FILES_SHOWN).map((f) => (
-              <li key={f.label} class={f.changedIn === undefined ? "muted" : undefined}><span class="p">{f.label}</span> — {f.summary}</li>
-            ))}
+            {point.files.slice(0, FILES_SHOWN).map((f) => {
+              const text = <span style={{ fontSize: "var(--fs-sm)" }}><span class="p">{f.label}</span> — {f.summary}</span>;
+              if (f.changedIn === undefined) return <li key={f.label} class="muted">{text}</li>;
+              const back = !keep.has(f.label);
+              return (
+                <li key={f.label} title={back ? "Goes back with Rewind to here. Untick to keep it as it is now." : "Kept as it is now. Tick to put it back with the turns."}>
+                  <Checkbox checked={back} disabled={busy} onChange={(on) => toggle(f.label, on)} label={text} />
+                </li>
+              );
+            })}
             {point.files.length > FILES_SHOWN && <li class="muted">and {plural(point.files.length - FILES_SHOWN, "more file")}</li>}
           </ul>
         ) : <span class="muted">No kept file changes in this chat.</span>}

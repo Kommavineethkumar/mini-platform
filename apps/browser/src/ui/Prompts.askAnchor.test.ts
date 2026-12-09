@@ -36,7 +36,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   wv.answerPermission.mockClear(); store.clear();
   settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: true };
-  Live.prompts.value = []; Live.sitePerms.value = {}; A.taskAnswers.value = [];
+  Live.prompts.value = []; Live.sitePerms.value = {}; A.taskAnswers.value = []; A.onceAnswers.value = [];
 });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
 

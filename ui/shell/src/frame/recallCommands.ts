@@ -12,16 +12,24 @@
 // Round thirteen: how-sure words typed in the search ("definitely", "for sure", "I think", "maybe") mark the clue beside
 // them; a sure one leaves out layouts that miss it, and the row says "Sure: Browser. Maybe, fits: yesterday." The words
 // themselves are never clues.
+// "Things I had" (state/recallBeside.ts): a query that says what stood beside the thing ("the PDF left of Notes on
+// Tuesday") also gets up to 3 rows for single views from the same record, "Open again: Reader, report.pdf"; picking one
+// runs `recallThing:<id>/<n>`, which opens that view beside the pane you are in, with Undo.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { clueLine, recallApps } from "../state/layoutRecall";
+import { besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { shapeLabel } from "../state/savedLayouts";
-import { notItMarks, recallAppName, recallRecord, restoreRecalled } from "../state/layoutRecallStore";
+import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
 import { paletteOpen } from "../state/store";
 
 export const RECALL_PREFIX = "recall:";
+/** "Things I had": `recallThing:<entry id>/<view number>` opens that one view again. */
+export const RECALL_THING_PREFIX = "recallThing:";
+/** At most this many "Things I had" rows. */
+export const RECALL_THING_ROWS = 3;
 /** The "Layouts I had…" row's command: the palette opens the clue form for it (frame/RecallClue.tsx). */
 export const RECALL_CLUE = "recallClue";
 /** Is this palette row one of Half-remembered's (a result or the "Layouts I had…" row)? */
@@ -82,5 +90,33 @@ export function runRecallCommand(name: string): boolean {
   const picks = pickText !== undefined ? pickText.split(",").filter((x) => /^\d$/.test(x)).map(Number) : undefined;
   paletteOpen.value = false;
   openOnStage(() => { restoreRecalled(id!, Date.now(), picks); });
+  return true;
+}
+
+/** The palette's "Things I had" rows for a query that names what stood beside the thing (none otherwise, or with the lab off). */
+export function recallThingItems(query: string, now = Date.now()): PaletteItem[] {
+  if (!labRecall.value || !query.trim()) return [];
+  const record = recallRecord(now);
+  if (!record.entries.length) return [];
+  const typed = clueWords(query);
+  return besideRecall(record, query, now, { limit: RECALL_THING_ROWS, appName: recallAppName }).map((hit) => ({
+    id: `command:${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}`,
+    kind: "view" as const,
+    title: `Open again: ${hit.label}`,
+    sub: ["Things I had", hit.misses.length ? `${hit.reason}, ${hit.misses.join(", ")}` : hit.reason, hit.entry.room ? `Room ${hit.entry.room}` : "", hit.entry.workspaceName ?? ""].filter(Boolean).join(" · "),
+    keywords: ["things i had", "beside", "open again", ...typed],
+    icon: "history",
+    data: { command: `${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}` },
+  }));
+}
+
+/** Run `recallThing:<id>/<n>`. False for a name that is not one (or with the lab off). */
+export function runRecallThingCommand(name: string): boolean {
+  if (!name.startsWith(RECALL_THING_PREFIX) || !labRecall.peek()) return false;
+  const m = /^(.+)\/(\d)$/.exec(name.slice(RECALL_THING_PREFIX.length));
+  const id = m?.[1];
+  if (!m || !id) return false;
+  paletteOpen.value = false;
+  openOnStage(() => { openRecalledThing(id, Number(m[2])); });
   return true;
 }

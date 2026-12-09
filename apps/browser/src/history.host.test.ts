@@ -157,6 +157,33 @@ describe("the History page", () => {
     expect(text()).not.toContain("Fares");
   });
 
+  it("removes only the selected visit when pages share a URL and timestamp", async () => {
+    const url = "https://same.example/page", visitedAt = Date.now() - 1000;
+    const local = [
+      { url, visitedAt, title: "Local personal", by: "you" as const },
+      { url, visitedAt, title: "Local project", by: "you" as const, profile: "project-fixture" },
+    ];
+    hostRows = [
+      { id: "personal", url, visitedAt, title: "Fixture personal", actor: { kind: "person" } },
+      { id: "project", url, visitedAt, title: "Fixture project", actor: { kind: "person", profile: "project-fixture" } },
+      { id: "project-repeat", url, visitedAt, title: "Fixture repeat", actor: { kind: "person", profile: "project-fixture" } },
+    ];
+    store.set("browser.history", local);
+    S.history.value = local;
+    await act(() => render(h(HistoryPage, { onOpen: () => {} }), root));
+    await settle();
+    const choice = root.querySelector<HTMLButtonElement>('[aria-label="Remove Fixture project from history"]')!;
+    expect(choice).toBeTruthy();
+    await act(() => choice.click());
+    await settle();
+    expect(calls.filter(call => call.method === "DELETE").map(call => call.path)).toEqual(["/api/v1/history?id=project"]);
+    expect(hostRows.map(row => row.id)).toEqual(["personal", "project-repeat"]);
+    expect(store.get("browser.history")).toEqual([local[0]]);
+    expect(text()).toContain("Fixture personal");
+    expect(text()).toContain("Fixture repeat");
+    expect(text()).not.toContain("Fixture project");
+  });
+
   it("Clear history deletes the host's list and the Browser's, in one step", async () => {
     await seed();
     S.history.value = [{ url: "https://old.example/", title: "Old", visitedAt: 1, by: "you" }];

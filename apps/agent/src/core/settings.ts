@@ -33,6 +33,8 @@ export interface AgentSettings {
   fallbackModel: string;
   /** Labs: Stain (off by default). Text read from web pages keeps a mark, and a call that would send it says so. */
   labsStain: boolean;
+  /** Labs: Wake me later (off by default). A bot can set its own next run, with a note to itself (core/bot-wakes.ts). */
+  labsWakeLater: boolean;
   /** Labs: Replay (off by default). "Rewind to here" on a message takes the chat and the files back to it, with Undo. */
   labsReplay: boolean;
   /** Labs: Stream (off by default). The Agent's Stream view shows your notes as one timeline. */
@@ -79,6 +81,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     interactionMode: INTERACTION_MODES.includes(s.defaultInteractionMode as InteractionMode) ? (s.defaultInteractionMode as InteractionMode) : "act",
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
     labsStain: s.labsStain === true,
+    labsWakeLater: s.labsWakeLater === true,
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),
     labsShades: s.labsShades === true,

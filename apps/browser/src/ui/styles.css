@@ -176,6 +176,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .ask-acts { position: relative; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .ask-task { border-top: 1px solid var(--hair); padding: var(--sp-2) var(--sp-2) var(--sp-15); }
 .ask-task .ask-sub { padding: var(--sp-1) 0 0; }
+/* Labs, Ask from where it asked: where on the page an answer asked from, under its name in site information. */
+.ask-from-line { display: block; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Second step: the page said what asked. The card points down at it (--ask-tip is the pointer's offset in the card), not up. */
 .ask-where.at-page::before { top: auto; bottom: calc(var(--sp-15) * -1); left: calc(var(--ask-tip) - var(--sp-25) / 2); }
 .ask-from { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }

@@ -5,7 +5,7 @@ import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Sel
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { heldLines, lastUsedByAgent } from "../common/touchMap";
+import { agentUse, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labPremended } from "../../state/labSignals";
 import { appSettingError, planFix } from "../common/fixPlanners";
@@ -48,7 +48,9 @@ export function AppSettings(props: {
   const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
   // "Last used" on lit tiles: the host logs capability calls made by an agent only (kind capability.call), so that is
   // what the line says. A host or app without such rows shows no line.
-  const lastUse = useLoad(() => (labTouch.value ? api.activity({ app: props.appId, q: "capability.call", limit: 1000 }).then(lastUsedByAgent).catch(() => undefined) : Promise.resolve(undefined)),
+  // The same rows also give "Used versus allowed": how often agents used each capability in the last 30 days.
+  const lastUse = useLoad(() => (labTouch.value ? api.activity({ app: props.appId, q: "capability.call", limit: 1000 })
+    .then((rows) => ({ last: lastUsedByAgent(rows), use: agentUse(rows, Date.now(), 1000) })).catch(() => undefined) : Promise.resolve(undefined)),
     [props.appId, labTouch.value, a?.grants.length]);
   const active = props.tree?.active;
   const removalReview = a?.uninstallReview;
@@ -171,7 +173,7 @@ export function AppSettings(props: {
           {labTouch.value && (
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
-                recent={mapRevoke.recent} lastUsed={lastUse.data} />
+                recent={mapRevoke.recent} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
             </div>
           )}
           {labTouch.value && <ErrorNote error={mapRevoke.error} />}

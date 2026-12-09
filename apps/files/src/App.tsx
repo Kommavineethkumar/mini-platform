@@ -338,12 +338,22 @@ export function App() {
         if (path === folder) await loadFolder(folder, true);
         mini.ui.toast(`Saved a copy as ${name}`);
       } else {
+        const workspace = nameDialog.workspace;
+        const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
+        const sameWorkspace = () => workspace === mini.context?.workspace;
+        const samePreview = () => sameWorkspace() && originalPreview === previewRequest.current;
+        if (!sameWorkspace()) throw new Error("The workspace changed. Reopen Rename in the workspace you want.");
         const renamed = await api.rename(nameDialog.target, name);
         setNameDialog(null);
+        const confirmedElsewhere = () => { if (sameWorkspace()) mini.ui.toast(`Renamed to ${renamed.path}`); };
+        if (folderRequest.current !== originalFolder || !samePreview()) { confirmedElsewhere(); return; }
         const inside = (p: string) => p === renamed.from || p.startsWith(`${renamed.from}/`);
         const moved = (p: string) => renamed.path + p.slice(renamed.from.length);
         const folder = inside(path) ? moved(path) : path;
-        await loadFolder(folder, true);
+        const refresh = loadFolder(folder, true);
+        const refreshRequest = folderRequest.current;
+        await refresh;
+        if (folderRequest.current !== refreshRequest || !samePreview()) { confirmedElsewhere(); return; }
         if (selection && inside(selection)) {
           // Open unsaved text survives a rename: only the path changes, the editor and draft stay as they are.
           if (dirtyRef.current) { closeDiskReview(); setSelection(moved(selection)); setRecent((paths) => paths.map((p) => inside(p) ? moved(p) : p)); if (checkpointOpen) void loadCheckpointList(moved(selection)); }

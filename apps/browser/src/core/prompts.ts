@@ -9,6 +9,8 @@
 // prompt carries its own deadline and is dropped from the list when it passes. Everything here is validation and bookkeeping,
 // so it can be tested without a window. A password typed into the sign-in dialog is never kept here.
 
+import type { AskFrom } from "./askAnchor";
+
 export const PERMISSION_TTL_MS = 60_000;
 export const DIALOG_TTL_MS = 60_000;
 export const AUTH_TTL_MS = 120_000;
@@ -202,7 +204,7 @@ export type TaskDecision = "allow" | "deny";
  * the agent run driving the tab then (the task ends when that run stops driving it). Only "allow" is ever applied; a "deny" is kept
  * so site information can offer to make it lasting.
  */
-export interface TaskAnswer { tabId: string; origin: string; permission: string; site: string; run?: string; decision: TaskDecision; at: number }
+export interface TaskAnswer { tabId: string; origin: string; permission: string; site: string; run?: string; decision: TaskDecision; at: number; from?: AskFrom }
 export type TaskAnswers = readonly TaskAnswer[];
 /** The tab facts a task answer is checked against. */
 export interface TaskTab { id: string; url: string; agent?: boolean; run?: { id: string } }
@@ -218,11 +220,11 @@ export function taskScope(tab: TaskTab): { site: string; run?: string } | null {
   return tab.agent && tab.run?.id ? { site, run: tab.run.id } : { site };
 }
 
-/** Keep an answer for the task (replacing an earlier one for the same tab, origin and permission). */
-export function answerForTask(a: TaskAnswers, tab: TaskTab, origin: string, permission: string, decision: TaskDecision, now: number): TaskAnswers {
+/** Keep an answer for the task (replacing an earlier one for the same tab, origin and permission). `from` is where it asked from. */
+export function answerForTask(a: TaskAnswers, tab: TaskTab, origin: string, permission: string, decision: TaskDecision, now: number, from?: AskFrom): TaskAnswers {
   const scope = taskScope(tab);
   if (!scope) return a;
-  const next: TaskAnswer = { tabId: tab.id, origin, permission, site: scope.site, ...(scope.run ? { run: scope.run } : {}), decision, at: now };
+  const next: TaskAnswer = { tabId: tab.id, origin, permission, site: scope.site, ...(scope.run ? { run: scope.run } : {}), decision, at: now, ...(from ? { from } : {}) };
   return [...a.filter((x) => !sameKey(x, next)), next].slice(-MAX_TASK_ANSWERS);
 }
 
@@ -246,3 +248,26 @@ export function endTasks(a: TaskAnswers, tabs: readonly TaskTab[]): TaskAnswers 
 /** Take one answer back (site information's Stop). */
 export const dropTaskAnswer = (a: TaskAnswers, tabId: string, origin: string, permission: string): TaskAnswers =>
   a.some((x) => sameKey(x, { tabId, origin, permission })) ? a.filter((x) => !sameKey(x, { tabId, origin, permission })) : a;
+
+/**
+ * Round eighteen: an Allow once, listed in site information with where it asked from. It applies to nothing (the engine already
+ * answered that one request, and has no revoke): it is only shown, from the yes until the tab navigates (same-document moves
+ * included), the same life the mark it leaves on the button has. `url` is the tab's address when the yes was given.
+ */
+export interface OnceAnswer { tabId: string; url: string; origin: string; permission: string; at: number; from?: AskFrom }
+export type OnceAnswers = readonly OnceAnswer[];
+
+/** Note an Allow once (replacing an earlier one for the same tab, origin and permission). Nothing for a tab on no web site. */
+export function answerOnce(a: OnceAnswers, tab: TaskTab, origin: string, permission: string, now: number, from?: AskFrom): OnceAnswers {
+  if (!siteOfAddress(tab.url)) return a;
+  const next: OnceAnswer = { tabId: tab.id, url: tab.url, origin, permission, at: now, ...(from ? { from } : {}) };
+  return [...a.filter((x) => !sameKey(x, next)), next].slice(-MAX_TASK_ANSWERS);
+}
+
+/** Allow once answers whose page is gone: the tab closed or its address changed. Same array when none is. */
+export function endOnce(a: OnceAnswers, tabs: readonly Pick<TaskTab, "id" | "url">[]): OnceAnswers {
+  if (a.length === 0) return a;
+  const byId = new Map(tabs.map((t) => [t.id, t.url]));
+  const keep = a.filter((x) => byId.get(x.tabId) === x.url);
+  return keep.length === a.length ? a : keep;
+}

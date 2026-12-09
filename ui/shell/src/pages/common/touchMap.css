@@ -112,3 +112,13 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
   .cmap-tile[data-state="dim"] { border-style: dotted; }
 }
 @media (prefers-reduced-motion: reduce) { .cmap-tile, .cmap-says li { transition: none; } }
+
+/* Used versus allowed (installed): a lit tile no agent used in the window keeps its fill but takes a dashed line, so
+   what was used reads apart from what is only allowed. The summary sits under the map. */
+.cmap-tile[data-state="lit"][data-use="quiet"]:not(:focus-visible) { box-shadow: none; outline: 1px dashed var(--cmap-lit-line); outline-offset: -1px; }
+.cmap-tile[data-state="lit"][data-amber][data-use="quiet"]:not(:focus-visible) { outline-color: var(--cmap-amber-line); }
+.cmap-key[data-k="quiet"] { background: none; outline: 1px dashed var(--cmap-lit-line); outline-offset: -1px; }
+.cmap-use { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); line-height: var(--lh); }
+.cmap-use p { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
+.cmap-use p:last-child { margin-bottom: 0; color: var(--muted); font-size: var(--fs-meta); }
+@media (forced-colors: active) { .cmap-tile[data-state="lit"][data-use="quiet"] { border-style: dashed; } }

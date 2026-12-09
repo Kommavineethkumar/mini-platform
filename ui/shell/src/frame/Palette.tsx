@@ -32,7 +32,7 @@ import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, th
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { PINNED_GROUP_KEY, isPinnable, palettePins, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
-import { SELECTION_GROUP_KEY, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
+import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
 import { lassoSelection } from "../state/lasso";
 import { attachStage, shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
@@ -50,7 +50,7 @@ import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, readSnippets, saveSnippets, type Snippet } from "./palette/content";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
-import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, recallClueItems, recallPaletteItems } from "./recallCommands";
+import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, recallClueItems, recallPaletteItems, recallThingItems } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
@@ -532,7 +532,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       pool = pool.filter((i) => !ids.has(i.id));
     }
     // The selection's rows lead with nothing typed; while typing they sit with the other quick rows and the ask.
-    const selRows = seedSel && scope === "all" && !locked ? selectionItems(seedSel, query, actions, !!agent) : [];
+    // With nothing typed, the rows of what the selection can become follow (the pane's own actions that take it, its
+    // address, a search for it in Mini and on the web).
+    const selRows = seedSel && scope === "all" && !locked
+      ? [...selectionItems(seedSel, query, actions, !!agent), ...(query ? [] : becomeItems(seedSel, actions, barApp || null))]
+      : [];
     // With nothing typed, the focused app's own commands (most used first) come out of the pool and lead the list, so the
     // per-kind cap below still leaves room for everyone else's.
     let own: PaletteItem[] | undefined;
@@ -578,7 +582,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     // "Layouts I had" (labs.recall): recorded layouts this query finds; none with the lab off or nothing typed.
     // The floating palette lists them too; picking one restores it in the main window (a `command` dispatch).
-    if (scope === "all" && !locked) extra.push(...recallPaletteItems(query), ...recallClueItems(query));
+    if (scope === "all" && !locked) extra.push(...recallThingItems(query), ...recallPaletteItems(query), ...recallClueItems(query));
     // Intent tiling (labs.intenttile): "Arrange for …" when the words read as an arrangement; none with the lab off.
     if (scope === "all" && !locked && !standalone) extra.push(...intentTilePaletteItems(query));
     if (scope === "all" || scope === "snippets") {
@@ -603,7 +607,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && nothingMatches(r);
     if (noMatch) r.push(webItem(query));
     return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn]);
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, barApp]);
 
   const groups = useMemo(() => {
     let gs: PaletteGroup[] = groupByKind(ranked.items);
@@ -868,6 +872,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!item) return;
     // Reel's Themes stop: Return keeps the theme being tried on.
     if (item.id.startsWith("theme:") && (item.data as { reelTheme?: ThemeRow } | undefined)?.reelTheme) { keepTheme((item.data as { reelTheme: ThemeRow }).reelTheme); return; }
+    // "Find the selected text in Mini": the selection becomes what is typed, so the bar searches for it as for any query.
+    // Nothing runs; the chip comes off, since the text is now in the field.
+    if (item.id === SEL_FIND_ID) {
+      const text = (item.data as { query: string }).query;
+      setSeedSel(null); setConfirm(null); setQ(text); setSel(0);
+      setSaid(`Searching Mini for the selected text.`);
+      input.current?.focus();
+      return;
+    }
     switch (item.kind) {
       case "action": {
         const a = item.data as ActionInfo;
@@ -1147,7 +1160,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </>
       )}
       {cur.kind === "agent" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
-      {cur.kind === "web" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens a web search for what you typed in the Browser. Nothing is searched until you press Return.</div>}
+      {cur.kind === "web" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === SEL_OPEN_ID ? "Opens this address in the Browser. Nothing opens until you press Return." : cur.id.startsWith("sel:") ? "Opens a web search for the selected text in the Browser. Nothing is searched until you press Return." : "Opens a web search for what you typed in the Browser. Nothing is searched until you press Return."}</div>}
+      {cur.id === SEL_FIND_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>Puts the selected text in the field and searches your tabs, notes, files and more for it, as if you had typed it. Nothing runs.</div>}
       {cur.kind === "calc" && <div class="pal-calc"><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: textPx(12.5) }}>Press Return to copy {(cur.data as CalcResult).copy}.</div></div>}
       {cur.kind === "quicklink" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{(cur.data as QuicklinkMatch).needsQuery && !(cur.data as QuicklinkMatch).query ? "Type a search after the name, then press Return." : "Opens this link in the Browser. Edit quicklinks in Settings › General."}</div>}
       {(cur.kind === "tab" || cur.kind === "bookmark" || cur.kind === "history") && <div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{(cur.data as CrossHit).url}</div>}

@@ -332,3 +332,40 @@ export function markLabel(perms: readonly string[]): string {
 
 /** Every permission a request or a task answer's key covers (`camera+microphone` → camera, microphone). */
 export const permissionsOfKey = (key: string): string[] => key.split("+").filter(Boolean);
+
+// ---------------------------------------------------------------- where it asked from, kept with the answer (round eighteen)
+//
+// Site information lists what a site was allowed, and now also where on the page it asked from: the control the person (or the
+// agent) had just used, or the embedded frame that asked. It is only a label for the answer, taken from what the card already said
+// when the person pressed: the frame's site comes from the engine's asking origin, the control's name from the anchor (the engine's
+// page layer, or the page-script guess, which a page could mislead, exactly as on the card). It never decides or widens an answer.
+
+/** Where a request asked from: a control on the page (by its accessible name, "" when it had none) or an embedded frame's site. */
+export type AskFrom = { kind: "control"; name: string; agent?: boolean } | { kind: "frame"; site: string };
+
+/**
+ * What the card knew about where the request came from, as kept with the answer: the embedded frame of another site when the engine
+ * said one asked (`frameSite`), else what the anchor found. Undefined when nothing was found (the card stayed under the address).
+ */
+export function askFromOf(anchor: Pick<AskAnchor, "kind" | "name"> | null | undefined, frameSite: string | null | undefined, agent = false): AskFrom | undefined {
+  if (frameSite) return { kind: "frame", site: frameSite };
+  if (!anchor) return undefined;
+  if (anchor.kind === "frame") return undefined;
+  return { kind: "control", name: tidyName(anchor.name), ...(agent ? { agent: true } : {}) };
+}
+
+/** Site information's line: "Asked when you used “Join with camera”", "Asked by an embedded frame from ads.example". */
+export function askedFromLine(f: AskFrom): string {
+  if (f.kind === "frame") return `Asked by an embedded frame from ${f.site}`;
+  const who = f.agent ? "the agent" : "you";
+  return f.name ? `Asked when ${who} used “${f.name}”` : `Asked when ${who} used a control on the page`;
+}
+
+/** A kept AskFrom read back from storage, checked: null for anything malformed. */
+export function readAskFrom(v: unknown): AskFrom | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const r = v as Record<string, unknown>;
+  if (r.kind === "frame") return typeof r.site === "string" && r.site && r.site.length <= 253 && !/[\s/]/.test(r.site) ? { kind: "frame", site: r.site } : null;
+  if (r.kind === "control" && typeof r.name === "string") return { kind: "control", name: tidyName(r.name), ...(r.agent === true ? { agent: true } : {}) };
+  return null;
+}
