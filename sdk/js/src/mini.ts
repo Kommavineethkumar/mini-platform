@@ -1,4 +1,4 @@
-import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, CapCaller } from "./caps";
@@ -77,7 +77,11 @@ export interface UiHandlerCtx {
   readonly policy: Readonly<Record<string, Record<string, unknown>>>;
 }
 
-export interface InvokeOptions { task?: string; waitMs?: number; context?: Context }
+export interface InvokeOptions {
+  task?: string; waitMs?: number; context?: Context;
+  /** The input carries text from these sites (TRUST-HOST.md Part 2): the host always asks, and offers only Allow once and Don't allow. */
+  stain?: TrustStain;
+}
 export interface InvokeOrWaitOptions extends InvokeOptions { /** Give up waiting for a person's decision after this long (default 10 minutes). */ timeoutMs?: number; signal?: AbortSignal }
 
 export interface ReadyOptions {
@@ -630,6 +634,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (opts.task) body.task = opts.task;
     if (opts.waitMs !== undefined) body.waitMs = opts.waitMs;
     if (opts.context) body.context = opts.context;
+    if (opts.stain) body.stain = opts.stain;
     // 200 ok / 202 pending / 403 denied all carry an InvokeResponse body: only other failures throw.
     const r = await http().raw("POST", "/api/v1/actions/invoke", body);
     const text = await r.text();
@@ -642,7 +647,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   async function invokeOrWait(action: string, input?: unknown, opts: InvokeOrWaitOptions = {}): Promise<InvokeResponse> {
     const deadline = Date.now() + (opts.timeoutMs ?? 10 * 60_000);
     let context = opts.context;
-    let res = await invoke(action, input, { task: opts.task, context, waitMs: opts.waitMs ?? 0 });
+    let res = await invoke(action, input, { task: opts.task, context, waitMs: opts.waitMs ?? 0, ...(opts.stain ? { stain: opts.stain } : {}) });
     while (res.status === "pending") {
       if (opts.signal?.aborted) throw new MiniApiError("timeout", "Cancelled while waiting for a decision.");
       const left = deadline - Date.now();
@@ -653,7 +658,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (req.status === "expired") return { status: "denied", error: { code: "request_expired", message: "The request expired before anyone decided." }, invocation: res.invocation };
       // The host records the resolved context on action approvals, including calls that omitted it.
       context = req.detail?.context ?? context;
-      res = await invoke(action, input, { task: opts.task, context, waitMs: 0 });
+      res = await invoke(action, input, { task: opts.task, context, waitMs: 0, ...(opts.stain ? { stain: opts.stain } : {}) });
     }
     return res;
   }

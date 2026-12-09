@@ -2,6 +2,7 @@
 // the area of Mini or the computer they reach. Pure data over capabilityInfo; CapabilityMap.tsx draws it.
 import type { CapabilityRequest, Grant } from "@mini/types";
 import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
+import { clock, dayHeading } from "./format";
 
 /** One fixed tile: a capability id, its short name on the map and its icon. */
 export interface TouchTileDef { id: string; name: string; icon: string }
@@ -124,3 +125,91 @@ export const grantsToRevoke = <G extends Pick<Grant, "id" | "capability" | "deci
 
 /** The tile name for a capability id (for toasts and labels). */
 export const tileName = (id: string): string => TOUCH_AREAS.flatMap((a) => a.tiles).find((t) => t.id === id)?.name ?? capabilityInfo(id).title;
+
+// ---------------------------------------------------------------- revoke from the map, and its undo (round three)
+
+/** How long a revoke from the map can be undone from the map: its toast and the tile's inline "Revoked · Undo". */
+export const TOUCH_UNDO_MS = 10_000;
+
+/** What the map needs of the api client to revoke and restore (the client itself in the app, a fake in tests). */
+export interface RevokeApi {
+  revokeGrant: (id: string) => Promise<unknown>;
+  revokeTrust: (lineId: string) => Promise<unknown>;
+  restoreTrust: (lineId: string) => Promise<unknown>;
+}
+
+/**
+ * One press on a lit tile, done. `struck`: the Trust lines (`grant:<id>`) the host keeps as tombstones, so the very same
+ * grants can be put back; `deleted`: grants removed for good (no tombstone). Undo exists only when nothing was deleted.
+ */
+export interface MapRevoke { capability: string; struck: string[]; deleted: string[]; undoable: boolean }
+
+/**
+ * Only an "always allow" the person gave on a request (`grantedBy: "request"`) is a Trust line the host can strike and
+ * restore with the same id, constraints, decision and end (crates/mini-host/src/trust.rs). A grant from the install or
+ * update review (`user`) or a linked dev folder (`dev`) has no restore: the host has no endpoint that grants it again
+ * outside a review, so deleting it cannot be undone from here.
+ */
+export const restorable = (g: Pick<Grant, "grantedBy">): boolean => g.grantedBy === "request";
+
+/**
+ * Revoke what a lit tile holds. Restorable grants go through the Trust ledger (a 30-day tombstone on the host); the rest,
+ * and every grant on a host without the ledger (it answers 404), through `DELETE /grants/{id}` as before.
+ */
+export async function revokeFromMap<G extends Pick<Grant, "id" | "capability" | "decision" | "grantedBy">>(api: RevokeApi, grants: readonly G[], id: string): Promise<MapRevoke> {
+  const struck: string[] = [];
+  const deleted: string[] = [];
+  for (const g of grantsToRevoke(grants, id)) {
+    if (restorable(g)) {
+      try { await api.revokeTrust(`grant:${g.id}`); struck.push(`grant:${g.id}`); continue; }
+      catch (e) { if ((e as { status?: number } | null)?.status !== 404) throw e; }
+    }
+    await api.revokeGrant(g.id);
+    deleted.push(g.id);
+  }
+  return { capability: id, struck, deleted, undoable: struck.length > 0 && deleted.length === 0 };
+}
+
+/**
+ * Undo a revoke from the map: put back exactly the lines that press struck, and nothing else. Restore never makes a new
+ * grant: the host re-inserts the stored one (same id and limits), and refuses one that ended while it was struck.
+ */
+export async function undoMapRevoke(api: Pick<RevokeApi, "restoreTrust">, r: MapRevoke): Promise<void> {
+  if (!r.undoable) throw new Error("This revoke cannot be undone here.");
+  for (const line of r.struck) await api.restoreTrust(line);
+}
+
+/** The plain sentence for a refused restore (the host's `detail.reason`), or the error's own message. */
+export function undoRefusal(e: unknown): string {
+  const reason = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason;
+  if (reason === "expired_while_struck") return "That permission ended while it was revoked, so it can't come back. The app will ask again when it needs it.";
+  if ((e as { status?: number } | null)?.status === 404) return "That permission can no longer be put back. The app will ask again when it needs it.";
+  return (e as { message?: string } | null)?.message || "Mini couldn't put that permission back.";
+}
+
+// ---------------------------------------------------------------- last used
+
+/** The activity rows the "Last used" line reads: the host logs a capability call (`capability.call`, action `cap:<id>.<op>`). */
+export interface UseRow { kind: string; action?: string; at: number; result: string }
+
+/**
+ * When each capability was last used, from the activity log. The host writes `capability.call` only for calls an agent
+ * makes (crates/mini-host/src/caps.rs), so this is "last used by an agent", never the app's own use.
+ */
+export function lastUsedByAgent(rows: readonly UseRow[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.kind !== "capability.call" || r.result !== "ok" || !r.action?.startsWith("cap:")) continue;
+    const rest = r.action.slice(4);
+    const dot = rest.lastIndexOf(".");
+    const cap = dot > 0 ? rest.slice(0, dot) : rest;
+    const seen = out[cap];
+    if (seen === undefined || seen < r.at) out[cap] = r.at;
+  }
+  return out;
+}
+
+/** "Last used by an agent: Today, 10:42" / "Yesterday, 09:05" / "Mon 3 Nov, 14:00". */
+export function lastUsedText(at: number, now = Date.now()): string {
+  return `Last used by an agent: ${dayHeading(at, now)}, ${clock(at)}`;
+}

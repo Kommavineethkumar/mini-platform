@@ -34,7 +34,8 @@ import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, readSnippets, saveSnippets, type Snippet } from "./palette/content";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
-import { recallPaletteItems } from "./recallCommands";
+import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, recallClueItems, recallPaletteItems } from "./recallCommands";
+import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import {
   clearClipboardHistory, clipboardHistory, closeFloatingPalette, dispatchPalettePayload,
   launchSystemApp, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
@@ -231,6 +232,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [snippetTitle, setSnippetTitle] = useState("");
   const [snippetText, setSnippetText] = useState("");
   const [sel, setSel] = useState(0);
+  // Half-remembered's clue form (labs.recall), open in place of the list.
+  const [clue, setClue] = useState(false);
   // The host's full list (descriptions and input schemas, which the palette's search and forms need; slim app rows carry
   // neither) replaces the slim rows once it arrives, so app actions show on the first render with no request in the way.
   const [fetched, setFetched] = useState<ActionInfo[] | null>(null);
@@ -405,7 +408,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       extra.push(...systemItems);
     }
     // "Layouts I had" (labs.recall): recorded layouts this query finds; none with the lab off or nothing typed.
-    if (scope === "all" && !locked && !standalone) extra.push(...recallPaletteItems(query));
+    if (scope === "all" && !locked && !standalone) extra.push(...recallPaletteItems(query), ...recallClueItems(query));
     if (scope === "all" || scope === "snippets") {
       for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
         extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippet.text, keywords: ["snippet"], data: { snippet } });
@@ -491,7 +494,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
-  useEffect(() => { setSel(0); }, [q, scope]);
+  useEffect(() => { setSel(0); setClue(false); }, [q, scope]);
   useEffect(() => { if (cur) document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" }); }, [cur?.id]);
 
   const installed = (id: string) => appById.value.get(id)?.enabled === true;
@@ -596,6 +599,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         if (d.command === "openApps") { setScope("apps"); setQ(""); input.current?.focus(); return; }
         // "Search this workspace…": the palette is that search already; clear the field and stay, in the "All" scope.
         if (d.command === "workspaceSearch" && !standalone) { setScope("all"); setQ(""); input.current?.focus(); return; }
+        // "Layouts I had…": stay in the palette and open the clue form.
+        if (d.command === RECALL_CLUE && !standalone) { setClue(true); return; }
         close();
         if (standalone) {
           if (d.command) dispatchPalettePayload({ kind: "command", command: d.command });
@@ -705,6 +710,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); firstField.current?.focus(); }
+    else if (e.key === "Tab" && !e.shiftKey && !standalone && isRecallRow(cur)) { e.preventDefault(); setClue(true); }
   };
 
   const footVerb =
@@ -831,6 +837,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         );
       })()}
       {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Runs as you, with the text you typed.</div>}
+      {!standalone && isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} />}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
       {showCalls && cur.kind === "action" && <div class="pal-call-detail"><div class="lbl">Run it from a terminal</div><div class="mono-box">{callOf(cur)}</div></div>}
     </div>
@@ -885,6 +892,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <Button type="submit" size="sm">Save snippet</Button>
         </form>}
         <div class="pal-body">
+          {clue ? <RecallClue seed={q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => { close(); runCommand(`${RECALL_PREFIX}${id}`); }} /> : <>
           <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
             {groups.map((g) => (
               <div key={g.key ?? g.kind} role="group" aria-label={g.title} data-group={g.key}>
@@ -921,6 +929,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             {!flat.length && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
           </div>
           {detail}
+          </>}
         </div>
         <div class="pal-foot" id="pal-hints">
           <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span><span><Kbd>⇥</Kbd> edit fields</span>

@@ -138,6 +138,9 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .ask-t { flex: 1; min-width: 0; }
 .ask-origin { overflow-wrap: anywhere; }
 .ask-sub { position: relative; font-size: var(--fs-sm); padding: var(--sp-1) 0 var(--sp-2); }
+/* An embedded frame from another site asked: said in the warning tone, on its own line, before the task line. */
+.ask-frame { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); }
+.ask-frame b { overflow-wrap: anywhere; }
 .ask-acts { position: relative; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .ask-task { border-top: 1px solid var(--hair); padding: var(--sp-2) var(--sp-2) var(--sp-15); }
 .ask-task .ask-sub { padding: var(--sp-1) 0 0; }
@@ -374,7 +377,19 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-mark { flex: none; width: var(--sp-2); font-weight: var(--fw-semibold); color: var(--muted); }
 .la-added .la-mark { color: var(--ok-ink); }
 .la-removed .la-mark { color: var(--danger-ink); }
+.la-changed { border-left-color: var(--accent); background: var(--sel); }
+.la-changed .la-mark { color: var(--link); }
+.la-changed-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; color: var(--ink); }
+.la-swap { white-space: nowrap; font-weight: var(--fw-medium); }
+.la-swap del { color: var(--muted); text-decoration: line-through; font-weight: normal; }
+.la-swap ins { text-decoration: none; color: var(--ink); }
+.la-arrow { color: var(--muted); }
 .la-more, .la-foot { margin: 0; color: var(--muted); }
-.la-foot { font-size: var(--fs-meta); }
-@media (max-width: 520px) { .la-chip { max-width: 120px; } }
-@media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del { color: var(--ink); } }
+.la-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); }
+.la-foot-t { flex: 1; min-width: 200px; margin: 0; }
+.la-never { flex: none; }
+.la-done { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; font-size: var(--fs-sm); color: var(--muted); }
+.la-done-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.la-never-list { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+@media (max-width: 520px) { .la-chip { max-width: 120px; } .la-done-t { max-width: 120px; } }
+@media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del, .la-swap del { color: var(--ink); } }

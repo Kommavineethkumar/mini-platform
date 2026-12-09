@@ -2,22 +2,37 @@
 // app name, a cheap time word (yesterday, last week, tuesday, morning) or the room or workspace they stood in. Each row is
 // "Bring back this layout"; picking it runs command `recall:<id>` (commands.ts hands that prefix to `runRecallCommand`).
 // With the lab off there are no rows.
+//
+// The clue form (frame/RecallClue.tsx): a "Layouts I had…" row (command `RECALL_CLUE`, which the palette opens in place
+// instead of running) and Tab on any "Bring back this layout" row open chips for apps, rough time and room. Layouts marked
+// "Not it" there rank lower in these rows too (a stable sort, so recency still decides among the rest).
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { recallApps, recallWhen, searchRecall } from "../state/layoutRecall";
 import { shapeLabel } from "../state/savedLayouts";
-import { recallAppName, recallRecord, restoreRecalled } from "../state/layoutRecallStore";
+import { notItMarks, recallAppName, recallRecord, restoreRecalled } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
 import { paletteOpen } from "../state/store";
 
 export const RECALL_PREFIX = "recall:";
+/** The "Layouts I had…" row's command: the palette opens the clue form for it (frame/RecallClue.tsx). */
+export const RECALL_CLUE = "recallClue";
+/** Is this palette row one of Half-remembered's (a result or the "Layouts I had…" row)? */
+export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id === `command:${RECALL_CLUE}`);
 /** At most this many rows, one per distinct layout. */
 export const RECALL_ROWS = 5;
 
 /** The palette's "Layouts I had" rows for `query` (none for an empty query or with the lab off). */
 export function recallPaletteItems(query: string, now = Date.now()): PaletteItem[] {
   if (!labRecall.value || !query.trim()) return [];
-  return searchRecall(recallRecord(now), query, now, { limit: RECALL_ROWS, appName: recallAppName }).map(({ entry: e, matched }) => ({
+  const record = recallRecord(now);
+  if (!record.entries.length) return [];
+  const marks = notItMarks(now);
+  const hits = searchRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName })
+    .map((h, i) => ({ h, i, n: marks[h.entry.sig]?.n ?? 0 }))
+    .sort((a, b) => a.n - b.n || a.i - b.i)
+    .map((x) => x.h);
+  return hits.map(({ entry: e, matched }) => ({
     id: `command:${RECALL_PREFIX}${e.id}`,
     kind: "view" as const,
     title: `Bring back this layout: ${recallApps(e, recallAppName)}`,
@@ -27,6 +42,26 @@ export function recallPaletteItems(query: string, now = Date.now()): PaletteItem
     icon: "refresh",
     data: { command: `${RECALL_PREFIX}${e.id}` },
   }));
+}
+
+/**
+ * The "Layouts I had…" row that opens the clue form, for a typed query while the lab is on and something is recorded.
+ * It carries the words the query's results matched, so it stays beside them ("browser yesterday" shows both).
+ */
+export function recallClueItems(query: string, now = Date.now()): PaletteItem[] {
+  if (!labRecall.value || !query.trim()) return [];
+  const record = recallRecord(now);
+  if (!record.entries.length) return [];
+  const matched = searchRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName }).flatMap((h) => h.matched);
+  return [{
+    id: `command:${RECALL_CLUE}`,
+    kind: "view",
+    title: "Layouts I had…",
+    sub: "Narrow down by the apps that were open, roughly when, and the room",
+    keywords: ["layouts i had", "layout", "half remembered", "remember", "find a layout", ...matched],
+    icon: "search",
+    data: { command: RECALL_CLUE },
+  }];
 }
 
 /** Run `recall:<id>`. False for a name that is not one (or with the lab off). */

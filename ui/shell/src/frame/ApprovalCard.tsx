@@ -19,8 +19,11 @@ const FLAG_TEXT: Record<string, string> = {
   public: "Anyone can read it.",
   legacy_expired: "Your earlier yes for this has ended.",
 };
-/** Flags whose note is shown in the danger tone: each of them leaves only a one-time yes, or runs as administrator. */
-const DANGER_FLAGS = new Set<string>(["injection", "stained", "sudo"]);
+/**
+ * Flags whose note is shown in the danger tone: a page that steered the agent, or a call that runs as administrator. A stain
+ * is calmer (the warn tone, with the hatch the design gives a stained value): nothing is wrong yet, it is where text came from.
+ */
+const DANGER_FLAGS = new Set<string>(["injection", "sudo"]);
 
 /**
  * A flag's note. `stained` shows the host's note (`card.note`), or the same words built from the request's stain when the host
@@ -83,7 +86,9 @@ export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard;
         <Cell term="Undo" c={card.undo} undo={card.undo} />
       </dl>
       {card.blocked && <div class="ac-note danger" role="note">{card.blocked}</div>}
-      {card.flags.map((f) => [f, flagNote(card, f)] as const).filter(([, note]) => note).map(([f, note]) => <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}
+      {card.flags.map((f) => [f, flagNote(card, f)] as const).filter(([, note]) => note).map(([f, note]) => f === "stained"
+        ? <div key={f} class="ac-note warn ac-stain" role="note"><span class="ac-stain-mark" aria-hidden="true" /><span>{note}</span></div>
+        : <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}
       {refusal && <div class="ac-note warn ac-refused" role="alert">{refusal}</div>}
       {card.preview && (
         <pre class={`ac-preview ${card.preview.kind}`} tabIndex={0} aria-label="Exactly what will happen">

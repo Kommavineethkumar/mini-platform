@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 // Gravity (lab `labs.gravity`, design hub row 12): the recorder (state/gravity.ts) and the Tabs lens's sort and weight cue
-// (Thread.tsx). With the lab off nothing is recorded and the lens is as it always was. Pure weights: state/gravityModel.test.ts.
+// (Thread.tsx), sinking into Later and floating back. With the lab off nothing is recorded and the lens is as it always was.
+// Pure weights: state/gravityModel.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, focusedId, layout } from "../../state/store";
 import { entries, folded, lensByApp, now, sidebarEntries } from "../../state/sidebar";
-import { gravityTick, gravityWeights, resetGravityForTest, setTabsSort, tabsSortPref, weightOf } from "../../state/gravity";
+import { CUE_MS, floated, gravityTick, gravityWeights, resetGravityForTest, setTabsSort, tabsSortPref, weightOf } from "../../state/gravity";
 import { labGravity, resetLabsForTest } from "../../state/labs";
 import { keyOf, serializeWeights, type SbEntry } from "../../state/sidebarModel";
 import { ThreadHeader, ThreadList } from "./Thread";
@@ -130,5 +131,103 @@ describe("with the lab on", () => {
     act(() => { sortGroup()?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
     expect(tabsSortPref.value).toBe("recent");
     expect(titles()).toEqual(["Spec", "Docs", "Mail", "Bank"]);
+  });
+});
+
+describe("sinking into Later and floating back (lab on)", () => {
+  const DAY = 24 * 3_600_000;
+  beforeEach(() => {
+    labGravity.value = true;
+    // Spec is open now; Docs was yesterday; Old and Older were left alone for days; the pinned tab is older still.
+    sidebarEntries.value = [
+      tab("Spec", { lastActiveAt: at(14, 40), state: { active: true } }),
+      tab("Docs", { lastActiveAt: at(14, 50) - DAY }),
+      tab("Old", { lastActiveAt: at(10) - 4 * DAY }),
+      tab("Older", { lastActiveAt: at(10) - 6 * DAY }),
+      tab("Pinned", { lastActiveAt: at(10) - 9 * DAY, pinned: true }),
+    ];
+  });
+  const later = () => root.querySelector<HTMLButtonElement>(".th-later .th-pill");
+  const rowOf = (title: string) => [...root.querySelectorAll<HTMLElement>(".sb-item[data-entry]")].find((el) => el.querySelector(".t")?.textContent === title);
+
+  it("leaves Recent as it was, and in By weight gathers light, long-untouched tabs under a collapsed Later with its count", () => {
+    act(() => render(h(Both, {}), root));
+    // Recent: nothing sinks and there is no Later (nothing is snoozed).
+    expect(later()).toBeNull();
+    act(() => { root.querySelector<HTMLButtonElement>(".th-list .sb-r[aria-expanded]")?.click(); });
+    expect(titles()).toEqual(["Spec", "Docs", "Old", "Older"]);
+    act(() => { root.querySelector<HTMLButtonElement>(".th-list .sb-r[aria-expanded]")?.click(); });
+
+    act(() => sortRadio("By weight")?.click());
+    expect(titles()).toEqual(["Spec"]);
+    const pill = later();
+    // A disclosure button: its name says what it holds and how many; it starts folded.
+    expect(pill?.tagName).toBe("BUTTON");
+    expect(pill?.getAttribute("aria-expanded")).toBe("false");
+    expect(pill?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(pill?.querySelector(".sb-meta")?.textContent).toBe("2");
+    act(() => pill?.click());
+    expect(pill?.getAttribute("aria-expanded")).toBe("true");
+    const sunk = [...root.querySelectorAll<HTMLElement>(".th-later .sb-item[data-entry]")];
+    expect(sunk.map((el) => el.querySelector(".t")?.textContent)).toEqual(["Old", "Older"]);
+    expect(sunk[0]?.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("sunk, last visited 4 days ago");
+    // Nothing was closed, and the pinned tab never sinks (it keeps its place in the favourites).
+    expect(entries.value.map((e) => e.id)).toContain("Old");
+    expect(sunk.some((el) => el.textContent?.includes("Pinned"))).toBe(false);
+    // Filtering still finds a sunk tab.
+    act(() => {
+      const f = root.querySelector<HTMLInputElement>('input[aria-label="Filter tabs"]');
+      if (f) { f.value = "old"; f.dispatchEvent(new Event("input", { bubbles: true })); }
+    });
+    expect(root.querySelector('.sb-sechead[role="status"]')?.textContent).toBe("2 of 3 tabs match");
+  });
+
+  it("floats a sunk tab back up when it is opened: focused at once, then its visit counts", () => {
+    setTabsSort("weight");
+    act(() => render(h(Both, {}), root));
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    act(() => focus("Old"));
+    expect(titles()[0]).toBe("Old");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 sunk tab");
+    gravityTick(at(15, 0), entries.value);
+    gravityTick(at(15, 0) + 5_000, entries.value);
+    act(() => focus("Spec"));
+    gravityTick(at(15, 1), entries.value);
+    act(() => { now.value = at(15, 2); });
+    expect(weightOf(entryOf("Old"), at(15, 2))).toBeGreaterThanOrEqual(1);
+    expect(titles()).toEqual(["Old", "Spec"]);
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 sunk tab");
+  });
+
+  it("lifts a tab you keep returning to, with a brief cue in By weight only", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => render(h(Both, {}), root));
+      const bounce = (from: number) => {
+        act(() => focus("Docs")); gravityTick(from, entries.value); gravityTick(from + 5_000, entries.value);
+        act(() => focus("Spec")); gravityTick(from + 30_000, entries.value);
+      };
+      bounce(at(15, 0)); bounce(at(15, 2));
+      expect(floated.value.size).toBe(0);
+      const before = weightOf(entryOf("Docs"), at(15, 4));
+      bounce(at(15, 4));
+      expect(floated.value.has(k("Docs"))).toBe(true);
+      // The third return within ten minutes adds the boost on top of the visit.
+      expect(weightOf(entryOf("Docs"), at(15, 5)) - before).toBeGreaterThan(2.9);
+      // Recent stays calm: no cue.
+      act(() => { now.value = at(15, 5); });
+      expect(root.querySelector(".th-float")).toBeNull();
+      act(() => sortRadio("By weight")?.click());
+      expect(titles()[0]).toBe("Docs");
+      expect(rowOf("Docs")?.querySelector(".th-float")?.getAttribute("aria-hidden")).toBe("true");
+      expect(rowOf("Docs")?.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("floated back up");
+      expect(root.querySelector('.sr-only[role="status"]')?.textContent).toBe("Docs floated back up");
+      act(() => { vi.advanceTimersByTime(CUE_MS); });
+      expect(floated.value.size).toBe(0);
+      expect(root.querySelector(".th-float")).toBeNull();
+      expect(titles()[0]).toBe("Docs");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
