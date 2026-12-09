@@ -20,10 +20,8 @@ const WIDTHS = [1280, 390];
 const HEIGHT = 800;
 const MAX_STOPS = 160;
 
-const ALLOW = [
-  // Matte's tray is the handle that moves the bar: only its left end shows from under the bar, by design, and the ring follows that end.
-  { pack: 'matte', problem: 'covered', name: /^Move the bar to the /, why: 'a handle that shows one end' },
-];
+/** @type {{ pack: string, width?: number, problem: string, name: RegExp, why: string }[]} */
+const ALLOW = [];
 
 /** Installs `window.__stop()`: what holds focus now and what is wrong with it. */
 const install = () => {
