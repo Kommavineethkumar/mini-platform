@@ -55,7 +55,17 @@
  *                                on the page, from 350 ms after the press until the release, another key, or the page
  *                                losing focus; it lasts for the document, `clear` leaves it armed, `xrayHold: false`
  *                                disarms. Arming draws nothing and adds nothing to the page until a hold.
- *   watch(leaseMs, event)     -> {ok, armed}  while a wait is pending: a MutationObserver (only while armed) that
+ *   anchor(args)              Ask from where it asked (Labs): what on the page raised a permission request.
+                             {arm: boolean}  arm (or disarm) for the document: remember the element the person last
+                               pressed (a trusted pointer press, or Enter or Space) and when. Arming draws nothing.
+                             {origin, pressedWithin?=0, draw?=false, key?}  -> {ok, kind:"element"|"frame"|"none",
+                               box?:{x,y,w,h}, name?, vw, vh, armed}. Another origin: the one visible frame that loads
+                               from it (none if two do). The page's own origin: the control the person pressed at most
+                               `pressedWithin` ms ago (max 5000; 0 never names one), only while armed. `draw` outlines
+                               it (its own closed layer, ignores the pointer, follows it, gone after 65 s, with the
+                               document, or by clear); `key` names the outline.
+                             {clear: true, key?}  removes that outline (or any, with no key).
+  watch(leaseMs, event)     -> {ok, armed}  while a wait is pending: a MutationObserver (only while armed) that
  *                                dispatches the DOM event `event` (a host secret) at most every 50 ms, coalesced;
  *                                disarms after `leaseMs` (max 120000), by watch(0), or with the document.
  *   metrics()                 -> {ok, innerW,innerH, scrollW,scrollH, scrollX,scrollY, dpr, url, title, documentId}
@@ -1471,6 +1481,112 @@
     globalThis[add]('blur', onHoldBlur, true);
     if (!on) holdEnd();
   }
+  // Ask from where it asked (Labs). Only trusted presses count, read in this world, so the page can neither see the
+  // listening nor fake a press; only the pressed element and the time are kept, never what was typed.
+  var ASK_PRESSED_MAX = 5000;
+  var ASK_RING_MS = 65000;
+  var ASK_CONTROL = 'button,a[href],input,select,textarea,summary,label,[role=button],[role=link],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=option]';
+  var askState = { armed: false, el: null, at: 0, ring: null };
+  function askControl(e) {
+    var path = safe(() => e.composedPath(), null) || [e.target];
+    for (var i = 0; i < path.length; i++) {
+      var n = path[i];
+      if (!isEl(n)) continue;
+      if (n === overlayHost() || (askState.ring && n === askState.ring.host)) return null;
+      if (safe(() => n.matches(ASK_CONTROL), false)) return n;
+    }
+    return isEl(path[0]) ? path[0] : null;
+  }
+  function onAskPress(e) {
+    if (!e.isTrusted || !askState.armed) return;
+    if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+    var el = askControl(e);
+    if (!el) return;
+    askState.el = weak(el);
+    askState.at = Date.now();
+  }
+  function armAsk(on) {
+    if (on === askState.armed) return;
+    askState.armed = on;
+    var add = on ? 'addEventListener' : 'removeEventListener';
+    globalThis[add](globalThis.PointerEvent ? 'pointerdown' : 'mousedown', onAskPress, true);
+    globalThis[add]('keydown', onAskPress, true);
+    if (!on) { askState.el = null; askState.at = 0; }
+  }
+  function askPressed() {
+    var r = askState.el;
+    var el = r && typeof r.deref === 'function' ? r.deref() : r;
+    return el?.isConnected ? el : null;
+  }
+  function askClear(key) {
+    var g = askState.ring;
+    if (!g || (key && g.key !== key)) return 0;
+    try { g.host.remove(); } catch (_e) { /* ignore */ }
+    askState.ring = null;
+    return 1;
+  }
+  function askDraw(el, key) {
+    askClear();
+    var root = document.documentElement;
+    if (!root) return;
+    var host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483647;';
+    var shadow = host.attachShadow({ mode: 'closed' });
+    var ring = document.createElement('div');
+    ring.style.cssText = 'position:fixed;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28);pointer-events:none';
+    shadow.appendChild(ring);
+    root.appendChild(host);
+    var g = { host: host, key: key || '', end: Date.now() + ASK_RING_MS };
+    askState.ring = g;
+    var raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 100));
+    var place = () => {
+      if (askState.ring !== g) return;
+      if (Date.now() > g.end || !el.isConnected || !host.isConnected) { askClear(); return; }
+      var b = el.getBoundingClientRect();
+      ring.style.transform = `translate(${b.left - 4}px,${b.top - 4}px)`;
+      ring.style.width = `${b.width + 8}px`;
+      ring.style.height = `${b.height + 8}px`;
+      raf(place);
+    };
+    place();
+  }
+  function askVisible(r, vw, vh) { return r.width > 0 && r.height > 0 && r.left < vw && r.top < vh && r.right > 0 && r.bottom > 0; }
+  function anchor(args) {
+    try {
+      args = args && typeof args === 'object' ? args : {};
+      if (args.arm === true || args.arm === false) { armAsk(args.arm); return { ok: true, armed: askState.armed }; }
+      var key = typeof args.key === 'string' ? args.key.slice(0, 80) : '';
+      if (args.clear === true) return { ok: true, cleared: askClear(key) };
+      if (typeof args.origin !== 'string') return fail('bad_args', 'anchor needs arm, clear or origin.');
+      var vw = globalThis.innerWidth || 0;
+      var vh = globalThis.innerHeight || 0;
+      var none = { ok: true, kind: 'none', vw: vw, vh: vh, armed: askState.armed };
+      var want = originOf(args.origin);
+      if (want === 'null' || !/^https?:/.test(want)) return none;
+      var el = null;
+      var kind = 'none';
+      if (want !== location.origin) {
+        var fs = document.querySelectorAll('iframe,frame');
+        var hit = [];
+        for (var i = 0; i < fs.length; i++) {
+          if (originOf(fs[i].src || '') === want && askVisible(fs[i].getBoundingClientRect(), vw, vh)) hit.push(fs[i]);
+        }
+        if (hit.length === 1) { el = hit[0]; kind = 'frame'; }
+      } else {
+        var within = Math.min(Math.max(Number(args.pressedWithin) || 0, 0), ASK_PRESSED_MAX);
+        var pressed = askPressed();
+        if (pressed && within > 0 && Date.now() - askState.at <= within && askVisible(pressed.getBoundingClientRect(), vw, vh)) { el = pressed; kind = 'element'; }
+      }
+      if (!el) return none;
+      var name = kind === 'element' ? clip(norm(safe(() => nameFrom(el), '')), MAX_NAME) : '';
+      if (args.draw === true) askDraw(el, key);
+      var b = el.getBoundingClientRect();
+      return { ok: true, kind: kind, box: { x: round1(b.left), y: round1(b.top), w: round1(b.width), h: round1(b.height) }, name: name, vw: vw, vh: vh, armed: askState.armed };
+    } catch (e) {
+      return fail('internal', String(e?.message || e));
+    }
+  }
   function clearOverlay() {
     var s = overlayState;
     if (!s) return;
@@ -1620,6 +1736,7 @@
     setChecked: setCheckedFn,
     scriptInput: scriptInput,
     overlay: overlay,
+    anchor: anchor,
     watch: watch,
     metrics: metrics
   };

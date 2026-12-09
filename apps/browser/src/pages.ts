@@ -29,7 +29,7 @@ import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
 import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
-import { wv, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
+import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
 import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
@@ -1888,6 +1888,12 @@ export async function evalIn<T = any>(tabId: string, script: string): Promise<T>
   if (w) return (w as any).eval(script) as T;
   if (mode.value === "iframe") throw new MiniApiError("unsupported_role", "This page can't be read in the browser preview because it belongs to another site. Use the Mini desktop app.");
   throw new MiniApiError("not_found", "The page is not open yet.");
+}
+
+/** Ask from where it asked: the engine's own answer for a tab its page layer draws (`anchor`), or null where there is none. */
+export async function anchorIn(tabId: string, a: AnchorArgs): Promise<unknown> {
+  const info = pages.value[tabId];
+  return info?.wvId ? wv.anchor<unknown>(info.wvId, a) : null;
 }
 
 export async function findIn(tabId: string, text: string, backwards = false): Promise<{ found: boolean; count: number; index?: number }> {

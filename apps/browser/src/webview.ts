@@ -64,6 +64,10 @@ export interface ConsoleEntry { seq: number; level: string; text: string; source
 /** X-ray (`origins`): one other origin the page's current document sent requests to. Origins and counts only. */
 export interface OriginCount { origin: string; count: number; failed: number; kinds: string[] }
 export interface OriginsResult { top: string | null; origins: OriginCount[]; other: number; since: number; complete: boolean }
+/** Ask from where it asked (`anchor`): what on the page raised a permission request, as the engine's page layer found it.
+ *  `armed` says whether the page was remembering presses; a control is named only then. */
+export interface AnchorResult { kind: "element" | "frame" | "none"; box?: { x: number; y: number; w: number; h: number }; name?: string; vw: number; vh: number; armed: boolean }
+export type AnchorArgs = { arm: boolean } | { clear: true; key?: string } | { origin: string; pressedWithin?: number; draw?: boolean; key?: string };
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
 /** `trail`, `grab` and `hint` are Visible hands (Labs), sent only for pages the engine draws in place (overlay.ts). `xray`
  *  (Labs) outlines what the page loads from other sites until turned off or cleared (ui/XraySection.tsx); `xrayHold` arms
@@ -152,6 +156,8 @@ export const wv = {
   network: (id: string, a: { since?: number; limit?: number } = {}) => call<{ entries: NetworkEntry[]; next: number; complete: boolean }>("network", { id, ...a }),
   /** X-ray: the other origins the page's current document sent requests to, as counts (read by the host, not the page). */
   origins: (id: string) => call<OriginsResult>("origins", { id }),
+  /** Ask from where it asked: arm the page to remember the person's last press, find what raised a request, or clear its outline. */
+  anchor: <T = AnchorResult>(id: string, a: AnchorArgs) => call<T>("anchor", { id, ...a }),
   /** The agent cursor, a highlight with a label and the frame around the viewport (drawn in the page's isolated world). */
   overlay: (id: string, a: OverlayArgs) => call("overlay", { id, ...a }),
   /** While a wait is pending: the page sends `domChanged` events (at most every 40 ms) for `ms` (at most 120000); `0` stops. */
