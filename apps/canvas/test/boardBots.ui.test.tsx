@@ -9,6 +9,11 @@ import { newReply, newThread, type Note, type Reply, type ReplyId, type Thread, 
 import type { BoardBot, TagStatus } from "../src/boardBots";
 import type { BoardBotsView } from "../src/useBoardBots";
 
+const need = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
+
 const T = "t:aaaaaaaaaaaa" as ThreadId;
 const FRAME = "f1:1" as const;
 const ME = { id: "usr_me", name: "Me" };
@@ -88,7 +93,7 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(rows[0]?.textContent).toContain("Review brief");
     expect(rows[1]?.textContent).toContain("Review full");
     const key = (key: string) => area.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-    await act(() => { key("ArrowDown"); key("Enter"); rows[0]!.click(); });
+    await act(() => { key("ArrowDown"); key("Enter"); need(rows[0], "first bot row").click(); });
     expect(area.value).toBe("Thoughts @Review full ");
     expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
     expect(el.textContent).not.toContain("Thoughts @Review full");
