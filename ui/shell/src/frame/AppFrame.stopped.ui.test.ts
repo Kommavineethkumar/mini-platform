@@ -86,6 +86,20 @@ it("the quiet notice over a working page says what is safe", async () => {
   expect(root.querySelector('[data-testid="frame-stopped"]')).toBeNull();
 });
 
+it("dismissing the quiet notice does not hide a later stop that leaves the page blank", async () => {
+  labPremended.value = true;
+  const frame = await open();
+  await send(frame, false);
+  const dismiss = root.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]');
+  if (!dismiss) throw new Error("no Dismiss");
+  await act(async () => { dismiss.click(); });
+  await send(frame, false);
+  expect(root.querySelector('button[aria-label="Dismiss"]')).toBeNull(); // small notes stay quiet
+  await send(frame, true);
+  expect(root.querySelector('[data-testid="frame-stopped"]')).not.toBeNull();
+  expect(buttons()).toContain("Reload");
+});
+
 it("with the lab off the old words stay", async () => {
   labPremended.value = false;
   const frame = await open();

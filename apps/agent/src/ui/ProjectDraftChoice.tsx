@@ -4,12 +4,15 @@ import type { Controller } from "./controller";
 
 export interface ProjectDraftReview { account: string; organisation: string; project: string; author: string }
 
+type ReadyReview = { destination: ProjectDraftReview };
+type ReviewView = { ready?: ReadyReview };
+
 export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentProjectDraft" | "prepareCurrentProjectDraft"> }) {
   const [open, setOpen] = useState(false);
-  const [review, setReview] = useState<ProjectDraftReview>();
+  const [review, setReview] = useState<ReadyReview>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const viewer = useRef<object>();
+  const viewer = useRef<ReviewView>();
   const confirming = useRef(false);
   useLayoutEffect(() => () => { viewer.current = undefined; }, []);
   const close = () => {
@@ -19,24 +22,25 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
   };
   const preview = async () => {
     if (viewer.current) return;
-    const view = {};
+    const view: ReviewView = {};
     viewer.current = view;
     setOpen(true);
     try {
       const next = await c.reviewCurrentProjectDraft();
       if (viewer.current !== view) return;
-      if (next) setReview(next);
+      if (next) { view.ready = { destination: next }; setReview(view.ready); }
       else setError("This project is not available for the current draft. Nothing was sent.");
     } catch {
       if (viewer.current === view) setError("Could not check the current project. Nothing was sent.");
     }
   };
   const confirm = async () => {
-    if (!review || confirming.current) return;
     const view = viewer.current;
+    if (!review || !view || view.ready !== review || confirming.current) return;
+    view.ready = undefined;
     confirming.current = true; setBusy(true);
     try {
-      const ok = await c.prepareCurrentProjectDraft(review);
+      const ok = await c.prepareCurrentProjectDraft(review.destination);
       if (viewer.current !== view) return;
       if (ok) { setBusy(false); setOpen(false); setReview(undefined); viewer.current = undefined; }
       else { setReview(undefined); setError("The destination or draft could not be confirmed. Your message was not sent."); }
@@ -54,8 +58,8 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
         {review && <Button kind="primary" disabled={busy} onClick={() => void confirm()}>Use this project</Button>}</>}>
       {!review && !error && <p role="status">Checking the current project…</p>}
       {review && <>
-        <p>Project: <strong>{review.organisation} / {review.project}</strong></p>
-        <p>Portal account: <strong>{review.account}</strong></p>
+        <p>Project: <strong>{review.destination.organisation} / {review.destination.project}</strong></p>
+        <p>Portal account: <strong>{review.destination.account}</strong></p>
         <p>Your draft and attachments stay in the composer. Choosing a project does not send a message or share anything.</p>
       </>}
       {error && <p role="alert">{error}</p>}

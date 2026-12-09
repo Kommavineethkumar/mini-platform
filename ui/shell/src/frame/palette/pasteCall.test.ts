@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { schemaToFields } from "../../state/schema";
 import { callLine, controlCallLine, isSecretKey, looksSecret, scrubSecrets } from "./call";
-import { isPastedRow, parseCallLine, pastedValues, shellWords } from "./pasteCall";
+import { isPastedRow, MAX_CALL_LINE, parseCallLine, pastedValues, shellWords } from "./pasteCall";
 
 const SCHEMA = { type: "object", properties: { title: { type: "string" }, pinned: { type: "boolean" }, size: { type: "integer" }, tone: { enum: ["warm", "cool"] } }, required: ["title", "size"] };
 const fields = schemaToFields(SCHEMA);
@@ -52,6 +52,14 @@ describe("parseCallLine", () => {
     expect(parseCallLine(`mini call a.b.v1 '{"x":'`)?.error).toMatch(/not valid JSON/);
     expect(parseCallLine(`mini call a.b.v1 '[1,2]'`)?.error).toMatch(/not a JSON object/);
     expect(parseCallLine(`mini call a.b.v1 '{}' '{}'`)?.error).toMatch(/more than one input/);
+  });
+
+  it("reads a long line of angle brackets quickly, and refuses one too long to be a call", () => {
+    const started = performance.now();
+    expect(parseCallLine(`mini call a.b '{"t": ${"<".repeat(12_000)}}'`)?.error).toBe("This line's input is not valid JSON.");
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(parseCallLine(`mini call a.b '{"t":"${"x".repeat(MAX_CALL_LINE)}"}'`)?.error).toBe("This line is too long for Mini to read as a mini call.");
+    expect(parseCallLine(`mini call a.b '{"n": <count>, "k": <a|b>}'`)?.input).toEqual({ n: null, k: null });
   });
 
   it("splits words as a shell would", () => {

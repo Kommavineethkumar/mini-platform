@@ -21,9 +21,11 @@ vi.mock("../api/client", async (importOriginal) => {
 });
 
 import { labTide, labTideSnooze } from "../state/labSignals";
-import { dismissedRequests, islandEntries, pendingRequests, toasts } from "../state/store";
+import { dismissedRequests, islandEntries, islandOpen, pendingRequests, toasts } from "../state/store";
 import { REQUEST_SNOOZE_MS, clearSnoozes, snoozeState, waitText } from "../state/requestSnooze";
 import { Toasts } from "./Overlays";
+import { IslandCard } from "./Island";
+import { presenter } from "../state/islandWire";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 const MIN = 60_000;
@@ -104,6 +106,61 @@ describe("approval requests under Tide", () => {
     expect(snoozeState("req_1")).toBe("due");
     expect(req()?.sub).toMatch(/· waiting 19 min$/);
     expect(req()?.dismissible).toBe(false);
+  });
+
+  it("a request nobody answered or snoozed keeps its toast past the freshness window, and an earlier Not now does not hide it", () => {
+    labTide.value = true; labTideSnooze.value = true;
+    pendingRequests.value = [ask(Date.now() - 25 * MIN)];
+    dismissedRequests.value = new Set(["req_1"]);
+    draw();
+    expect(req()?.sub).toMatch(/· waiting 25 min$/);
+    expect(req()?.dismissible).toBe(false);
+    // The same request without the lab: too old to toast, and put away.
+    labTideSnooze.value = false;
+    draw();
+    expect(req()).toBeUndefined();
+  });
+
+  it("the island's Not now becomes Snooze: the row stays, the toast leaves, nothing is dismissed or answered", () => {
+    labTide.value = true; labTideSnooze.value = true;
+    pendingRequests.value = [ask(Date.now())];
+    presenter.value = "builtin";
+    islandOpen.value = true;
+    const card = document.createElement("div");
+    document.body.appendChild(card);
+    act(() => { render(h(IslandCard, {}), card); });
+    const labels = () => [...card.querySelectorAll("button")].map((b) => b.textContent);
+    expect(labels()).toContain("Snooze");
+    expect(labels()).not.toContain("Not now");
+    act(() => { must([...card.querySelectorAll("button")].find((b) => b.textContent === "Snooze"), "Snooze button").click(); });
+    expect(snoozeState("req_1")).toBe("snoozed");
+    expect(dismissedRequests.value.size).toBe(0);
+    expect(decide).not.toHaveBeenCalled();
+    draw();
+    expect(req()).toBeUndefined();
+    // Lab off: the island offers Not now again.
+    labTideSnooze.value = false;
+    islandOpen.value = true;
+    act(() => { render(h(IslandCard, {}), card); });
+    expect(labels()).toContain("Not now");
+    expect(labels()).not.toContain("Snooze");
+    act(() => { render(null, card); });
+    card.remove();
+    islandOpen.value = false;
+  });
+
+  it("turning the lab off forgets every snooze and leaves no timer behind", () => {
+    labTide.value = true; labTideSnooze.value = true;
+    pendingRequests.value = [ask(Date.now())];
+    draw();
+    act(() => { must(must(req(), "request toast").actions?.find((a) => a.label === "Snooze"), "Snooze action").run(); });
+    draw();
+    expect(req()).toBeUndefined();
+    labTideSnooze.value = false;
+    draw();
+    expect(snoozeState("req_1")).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(must(req(), "request toast").actions?.map((a) => a.label)).toEqual(["Answer"]);
   });
 
   it("lab off: the toast is dismissible as before, has no Snooze and no wait, and snoozes are not read", () => {

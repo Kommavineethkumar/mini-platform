@@ -17,7 +17,7 @@ import { quickStyleOpen } from "../state/quickStyle";
 import { labCopyCall, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { TideLine } from "./TideLine";
-import { snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
+import { clearSnoozes, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
@@ -72,7 +72,7 @@ const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
 
 /** `tide`: the Tide lab is on (command.html#tide). A request's toast then can't be put away (no close button, swipe or
  *  Esc): it is answered, or snoozed (Snooze, state/requestSnooze.ts), and its line says how long it has waited. A snoozed
- *  request is raised again when its snooze ends, however old it is. */
+ *  request is raised again when its snooze ends, and no request's toast lapses with age. */
 export function requestToasts(tide = false, now = Date.now()): StackToast[] {
   const open = reviewRequestId.value;
   const gone = dismissedRequests.value;
@@ -85,9 +85,11 @@ export function requestToasts(tide = false, now = Date.now()): StackToast[] {
   const pending = pendingRequests.value;
   return pending
     .filter((r) => {
-      if (r.id === open || gone.has(r.id) || held.has(r.id)) return false;
-      const s = snoozes ? snoozeState(r.id, now, snoozes) : null;
-      return s === "due" || (s !== "snoozed" && now - asMs(r.createdAt) < FRESH_MS);
+      if (r.id === open || held.has(r.id) || (!snoozes && gone.has(r.id))) return false;
+      // Requests wait for an answer: age never takes the toast away, only an answer or a snooze does (so a request
+      // that was never snoozed is still raised after the freshness window, and after a reload that forgot its snooze).
+      if (snoozes) return snoozeState(r.id, now, snoozes) !== "snoozed";
+      return now - asMs(r.createdAt) < FRESH_MS;
     })
     .slice(-3)
     .map((r) => {
@@ -144,6 +146,8 @@ export function Toasts() {
     const h = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(h);
   }, [waiting]);
+  // Lab off: no snooze is kept and no wake timer is left running (turning it back on raises the requests again).
+  useEffect(() => { if (!asks) clearSnoozes(); }, [asks]);
   void now; void snoozedRequests.value; // the clock moving, or a snooze ending, draws the requests again
   // Requests stay in front of plain notices (the last item is the front of the stack).
   const items = [...plain, ...requestToasts(asks)];
