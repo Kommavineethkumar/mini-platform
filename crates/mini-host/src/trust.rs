@@ -555,7 +555,7 @@ pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<O
     if r.decision != Some(Decision::AllowOnce) || r.decided_by.as_deref() != Some("user") || !matches!(r.actor, Actor::Agent { .. }) {
         return Ok(None);
     }
-    let Some(stain) = r.detail.get("stain").filter(|v| !v.is_null()).and_then(|v| mini_contract::Stain::parse(v).ok()) else { return Ok(None) };
+    let Some(stain) = r.detail.get("stain").filter(|v| !v.is_null()).and_then(|v| mini_contract::Stain::parse_stored(v).ok()) else { return Ok(None) };
     let Some(v) = stain.vouched else { return Ok(None) };
     if state.store.kv_get(VOUCH_NS, &r.id)?.is_some() {
         return Ok(None);
@@ -645,7 +645,7 @@ pub fn vouch_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRe
             Some(v) => next[key] = v.clone(),
         }
     }
-    let parse = |v: &Value| mini_contract::Stain::parse(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })));
+    let parse = |v: &Value| mini_contract::Stain::parse_stored(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })));
     // The parse holds the two counts to the same values, each counted once.
     let (old_stain, stain) = (parse(&old)?, parse(&next)?);
     let mut note = None;
