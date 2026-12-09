@@ -351,6 +351,31 @@ describe("new conversations", () => {
     expect(root.querySelector(".msg-thread h2")?.textContent).toBe("Cal");
   });
 
+  it("does not open a DM for a superseded recipient before repaint", async () => {
+    await mount();
+    await newOne();
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-dm")!;
+    await act(() => { to.dispatchEvent(new FocusEvent("focus")); });
+    await type(to, "ca");
+    const old = dialog().querySelector<HTMLElement>('[role="option"]')!;
+    expect(old.textContent).toContain("Cal");
+    await act(() => {
+      to.value = "bea";
+      to.dispatchEvent(new Event("input", { bubbles: true }));
+      to.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      old.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      button(/^Message$/).click();
+    });
+    expect(world.calls.filter(([op]) => op === "create")).toEqual([]);
+    expect(dialog().querySelector(".msg-chip")).toBeNull();
+    expect(to.value).toBe("bea");
+    await key(to, "Enter");
+    expect(dialog().querySelector(".msg-chip")?.textContent).toContain("Bea Lund");
+    await act(async () => button(/^Message$/).click());
+    await settle();
+    expect(world.calls.filter(([op]) => op === "create")).toEqual([["create", { kind: "dm", members: ["user:bea"] }]]);
+  });
+
   it("starts a channel in a workspace or project", async () => {
     await mount();
     await newOne();
