@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
 const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
-const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
+const tabs = signal<any>({ activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
 const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(), openTab = vi.fn();
 const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
@@ -26,7 +26,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
   hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear(); openTab.mockClear();
   pages.value = { a: { adapter: "offscreen", wvId: "wv1", loadCompletion: 1 } };
-  tabs.value = { tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
+  tabs.value = { activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
   scope.workspace = "fixture/engineering";
 });
 afterEach(() => { render(null, root); root.remove(); });
@@ -150,4 +150,22 @@ it("accepts one toolbar page action before closing, and one after an explicit re
   expect(close).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ intent: "create.note" }));
+});
+
+it.each(["same-address reload", "workspace change", "tab change"])("refuses a stale toolbar menu after %s", async (changed) => {
+  const close = vi.fn();
+  const show = (key: string) => act(async () => render(h(PageActions, { key, tabId: "a", selection: "Reviewed selection", onDone: close }), root));
+  const ask = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask Agent about Selection")!;
+  await show("old");
+  if (changed === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  if (changed === "workspace change") scope.workspace = "fixture/design";
+  if (changed === "tab change") tabs.value = { ...tabs.value, activeId: "other" };
+  await act(async () => ask().click());
+  expect(close).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
+  tabs.value = { ...tabs.value, activeId: "a" };
+  await show("fresh");
+  await act(async () => ask().click());
+  expect(send).toHaveBeenCalledTimes(1);
 });

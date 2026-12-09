@@ -6,6 +6,8 @@
 //! that is scoped to that agent. The server's authorization server trusts Mini's issuer once, by its public keys.
 //!
 //! * Mini's issuer key is an Ed25519 key kept in `<profile>/wag/issuer.key` (0600). Grants are signed `EdDSA`.
+//! * The key can be rotated: a new key signs from then on, and the retired key's public half stays in the published
+//!   keys for [`PREVIOUS_GRACE_MS`] (kept in `<profile>/wag/previous.json`); its private half is gone at once.
 //! * The issuer URL is where the person publishes Mini's discovery document and keys (they can't be served from
 //!   this Mac's loopback address). Settings › MCP servers shows both documents to copy.
 //! * Each grant names one agent in `sub` (`wimse://<issuer host>/agent/<agent>`), lives 45 seconds, carries a unique
@@ -46,6 +48,54 @@ fn key_path(profile: &Path) -> PathBuf {
     profile.join("wag").join("issuer.key")
 }
 
+fn previous_path(profile: &Path) -> PathBuf {
+    profile.join("wag").join("previous.json")
+}
+
+/// How long a retired key's public half stays in the published keys after a rotation.
+///
+/// The retired key's own grants are dead within a minute (they live [`GRANT_TTL_SECS`]), so the window is not for
+/// them; it is for the people and caches around the keys document. The person republishes it by hand wherever they
+/// host it, some time after rotating, and sign-in services keep a fetched JWK Set for hours (a day is a common upper
+/// bound for a cache or a refresh interval). Twenty-four hours covers one such cache lifetime and a day for the person
+/// to republish, while still letting the old key drop out on its own soon after. Rotating because the key leaked
+/// still leaves it published for this window; dropping it at once is not built.
+pub const PREVIOUS_GRACE_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// One rotation at a time in this process, so two presses can't each retire a key the other just made.
+static ROTATING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn folder(profile: &Path) -> MiniResult<PathBuf> {
+    let dir = profile.join("wag");
+    std::fs::create_dir_all(&dir).map_err(|e| MiniError::internal(format!("could not create the Agent IDs folder: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(dir)
+}
+
+/// Write a private key file that only this user can read (0600).
+fn write_seed(path: &Path, seed: &[u8; 32], create_new: bool) -> std::io::Result<()> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true);
+    if create_new {
+        opts.create_new(true);
+    } else {
+        opts.create(true).truncate(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    use std::io::Write as _;
+    let mut f = opts.open(path)?;
+    f.write_all(seed)?;
+    f.sync_all()
+}
+
 /// This profile's issuer key, made on first use.
 pub fn signing_key(profile: &Path) -> MiniResult<SigningKey> {
     let path = key_path(profile);
@@ -53,31 +103,70 @@ pub fn signing_key(profile: &Path) -> MiniResult<SigningKey> {
         let seed: [u8; 32] = bytes.as_slice().try_into().map_err(|_| MiniError::internal("The Agent IDs key file is damaged."))?;
         return Ok(SigningKey::from_bytes(&seed));
     }
-    let dir = path.parent().unwrap_or(profile);
-    std::fs::create_dir_all(dir).map_err(|e| MiniError::internal(format!("could not create the Agent IDs folder: {e}")))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    }
+    folder(profile)?;
     let seed: [u8; 32] = rand::random();
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    use std::io::Write as _;
-    match opts.open(&path) {
-        Ok(mut f) => {
-            f.write_all(&seed).map_err(|e| MiniError::internal(format!("could not save the Agent IDs key: {e}")))?;
-            Ok(SigningKey::from_bytes(&seed))
-        }
+    match write_seed(&path, &seed, true) {
+        Ok(()) => Ok(SigningKey::from_bytes(&seed)),
         // Another caller made it first: use theirs.
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => signing_key(profile),
         Err(e) => Err(MiniError::internal(format!("could not save the Agent IDs key: {e}"))),
     }
+}
+
+/// A retired issuer key: its public half and until when it stays published.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Previous {
+    pub key: VerifyingKey,
+    /// When it was retired (ms).
+    pub retired_at: i64,
+    /// When it drops out of the published keys (ms).
+    pub until: i64,
+}
+
+/// The retired key still in its grace period at `now` (ms), if any. A damaged or lapsed record counts as none.
+pub fn previous_key(profile: &Path, now: i64) -> Option<Previous> {
+    let v: Value = serde_json::from_slice(&std::fs::read(previous_path(profile)).ok()?).ok()?;
+    let x: [u8; 32] = B64.decode(v["x"].as_str()?).ok()?.try_into().ok()?;
+    let key = VerifyingKey::from_bytes(&x).ok()?;
+    let (retired_at, until) = (v["retiredAt"].as_i64()?, v["until"].as_i64()?);
+    if until <= now {
+        // Its time is up: forget it (best effort; a later read ignores it anyway).
+        let _ = std::fs::remove_file(previous_path(profile));
+        return None;
+    }
+    Some(Previous { key, retired_at, until })
+}
+
+/// Rotate the issuer key at `now` (ms): a new key signs from now on, the current key's public half is kept as the
+/// previous key until `now + PREVIOUS_GRACE_MS`, and its private half is deleted. Any earlier previous key drops out.
+/// Returns the new signing key and the retired key.
+pub fn rotate(profile: &Path, now: i64) -> MiniResult<(SigningKey, Previous)> {
+    let _one = ROTATING.lock().unwrap_or_else(|e| e.into_inner());
+    let old = signing_key(profile)?.verifying_key();
+    let dir = folder(profile)?;
+    let fail = |what: &str, e: std::io::Error| MiniError::internal(format!("could not rotate the Agent IDs key ({what}): {e}"));
+    // 1. The new private key, beside the current one.
+    let next = dir.join("issuer.key.next");
+    let _ = std::fs::remove_file(&next);
+    let seed: [u8; 32] = rand::random();
+    write_seed(&next, &seed, true).map_err(|e| fail("new key", e))?;
+    // 2. The retired key's public half and its deadline (written whole, then moved into place).
+    let previous = Previous { key: old, retired_at: now, until: now + PREVIOUS_GRACE_MS };
+    let record = json!({ "x": B64.encode(old.as_bytes()), "kid": kid(&old), "alg": "EdDSA", "retiredAt": previous.retired_at, "until": previous.until });
+    let tmp = dir.join("previous.json.tmp");
+    std::fs::write(&tmp, record.to_string()).map_err(|e| { let _ = std::fs::remove_file(&next); fail("previous key", e) })?;
+    std::fs::rename(&tmp, previous_path(profile)).map_err(|e| { let _ = std::fs::remove_file(&next); let _ = std::fs::remove_file(&tmp); fail("previous key", e) })?;
+    // 3. The new key replaces the old file in one step, which removes the old private key. If Mini stops between 2
+    //    and 3, the current key is also recorded as the previous one, and the published keys list it once.
+    std::fs::rename(&next, key_path(profile)).map_err(|e| { let _ = std::fs::remove_file(&next); fail("swap", e) })?;
+    Ok((SigningKey::from_bytes(&seed), previous))
+}
+
+/// The keys to publish at `now` (ms): the signing key first, then the previous key while it is in its grace period.
+pub fn published_keys(profile: &Path, now: i64) -> MiniResult<(VerifyingKey, Option<Previous>)> {
+    let current = signing_key(profile)?.verifying_key();
+    let previous = previous_key(profile, now).filter(|p| p.key != current);
+    Ok((current, previous))
 }
 
 /// The key id: the first 16 characters of the base64url SHA-256 of the public key.
@@ -88,7 +177,13 @@ pub fn kid(key: &VerifyingKey) -> String {
 
 /// The JWK Set an authorization server reads (RFC 8037 OKP key).
 pub fn jwks(key: &VerifyingKey) -> Value {
-    json!({ "keys": [{ "kty": "OKP", "crv": "Ed25519", "x": B64.encode(key.as_bytes()), "kid": kid(key), "alg": "EdDSA", "use": "sig" }] })
+    jwks_of(std::slice::from_ref(key))
+}
+
+/// A JWK Set with every key given, in order (the signing key first).
+pub fn jwks_of(keys: &[VerifyingKey]) -> Value {
+    let keys: Vec<Value> = keys.iter().map(|k| json!({ "kty": "OKP", "crv": "Ed25519", "x": B64.encode(k.as_bytes()), "kid": kid(k), "alg": "EdDSA", "use": "sig" })).collect();
+    json!({ "keys": keys })
 }
 
 /// The discovery document published at `{issuer}/.well-known/openid-configuration`.
@@ -242,9 +337,15 @@ pub fn status_json(state: &HostState) -> MiniResult<Value> {
     let on = enabled(state);
     let mut v = json!({ "enabled": on, "issuer": issuer(state), "recent": recent(state), "ttlSeconds": GRANT_TTL_SECS });
     if on {
-        let key = signing_key(&state.profile)?.verifying_key();
+        let (key, previous) = published_keys(&state.profile, now_ms())?;
         v["kid"] = json!(kid(&key));
-        v["jwks"] = jwks(&key);
+        v["graceSeconds"] = json!(PREVIOUS_GRACE_MS / 1000);
+        let mut keys = vec![key];
+        if let Some(p) = previous {
+            v["previous"] = json!({ "kid": kid(&p.key), "retiredAt": p.retired_at, "until": p.until });
+            keys.push(p.key);
+        }
+        v["jwks"] = jwks_of(&keys);
         if let Some(i) = issuer(state) {
             v["discovery"] = discovery(&i);
             v["discoveryUrl"] = json!(format!("{i}/.well-known/openid-configuration"));
@@ -252,6 +353,19 @@ pub fn status_json(state: &HostState) -> MiniResult<Value> {
         }
     }
     Ok(v)
+}
+
+/// Rotate the issuer key for the person (Settings' "Rotate key"), record it, and return the new status.
+pub fn rotate_for(state: &HostState, actor: &Actor) -> MiniResult<Value> {
+    if !enabled(state) {
+        return Err(MiniError::invalid("Turn on Agent IDs in Settings › Labs first."));
+    }
+    let (key, previous) = rotate(&state.profile, now_ms())?;
+    let (new_kid, old_kid) = (kid(&key.verifying_key()), kid(&previous.key));
+    let detail = json!({ "kid": new_kid, "previousKid": old_kid, "previousUntil": previous.until });
+    state.emit(mini_contract::Event::new("wag.rotated", detail.clone()));
+    state.log(actor, Some(crate::mcp_client::APP_ID), "wag.rotated", None, format!("Rotated the Agent IDs key: {new_kid} signs now, {old_kid} stays published for {} hours", PREVIOUS_GRACE_MS / 3_600_000), "ok", detail, None, None);
+    status_json(state)
 }
 
 // ---------------------------------------------------------------- the exchange
@@ -393,5 +507,121 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(key_path(dir.path())).unwrap().permissions().mode() & 0o777, 0o600);
         }
+    }
+
+    fn header_kid(jwt: &str) -> String {
+        let header: Value = serde_json::from_slice(&B64.decode(jwt.split('.').next().unwrap()).unwrap()).unwrap();
+        header["kid"].as_str().unwrap().to_string()
+    }
+
+    fn kids(set: &Value) -> Vec<String> {
+        set["keys"].as_array().unwrap().iter().map(|k| k["kid"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn rotation_signs_with_the_new_key_and_keeps_the_old_one_published_for_the_grace_period() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let old = signing_key(p).unwrap();
+        let old_kid = kid(&old.verifying_key());
+        let (cur, none) = published_keys(p, 1_000).unwrap();
+        assert_eq!(kid(&cur), old_kid);
+        assert!(none.is_none());
+
+        let t = 10_000;
+        let (new, prev) = rotate(p, t).unwrap();
+        let new_kid = kid(&new.verifying_key());
+        assert_ne!(new_kid, old_kid);
+        assert_eq!(kid(&prev.key), old_kid);
+        assert_eq!((prev.retired_at, prev.until), (t, t + PREVIOUS_GRACE_MS));
+
+        // Signing uses the new key, and its kid is in the header.
+        let key = signing_key(p).unwrap();
+        assert_eq!(key.verifying_key(), new.verifying_key());
+        let jwt = sign(&key, &json!({ "sub": "x" }));
+        assert_eq!(header_kid(&jwt), new_kid);
+
+        // During the grace period both keys are published, the signing key first.
+        let (cur, prev) = published_keys(p, t + PREVIOUS_GRACE_MS - 1).unwrap();
+        let mut keys = vec![cur];
+        keys.extend(prev.map(|p| p.key));
+        assert_eq!(kids(&jwks_of(&keys)), vec![new_kid.clone(), old_kid.clone()]);
+
+        // After it the old key drops out, and its record is gone.
+        let (cur, prev) = published_keys(p, t + PREVIOUS_GRACE_MS).unwrap();
+        assert_eq!(kid(&cur), new_kid);
+        assert!(prev.is_none());
+        assert!(!previous_path(p).exists());
+    }
+
+    #[test]
+    fn rotation_leaves_no_old_private_key_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let old_seed = signing_key(p).unwrap().to_bytes();
+        let (new, _) = rotate(p, 5).unwrap();
+        // Only the new key's file and the public record remain; no file holds the old seed.
+        let mut names: Vec<String> = std::fs::read_dir(p.join("wag")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, vec!["issuer.key".to_string(), "previous.json".to_string()]);
+        for name in &names {
+            let bytes = std::fs::read(p.join("wag").join(name)).unwrap();
+            assert!(!bytes.windows(32).any(|w| w == old_seed), "{name} holds the old private key");
+        }
+        assert_eq!(std::fs::read(key_path(p)).unwrap(), new.to_bytes());
+        let record: Value = serde_json::from_slice(&std::fs::read(previous_path(p)).unwrap()).unwrap();
+        assert!(record.get("d").is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(key_path(p)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn a_second_rotation_replaces_the_previous_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let first = kid(&signing_key(p).unwrap().verifying_key());
+        let (second, _) = rotate(p, 1).unwrap();
+        let (third, prev) = rotate(p, 2).unwrap();
+        assert_eq!(kid(&prev.key), kid(&second.verifying_key()));
+        let (cur, prev) = published_keys(p, 3).unwrap();
+        assert_eq!(cur, third.verifying_key());
+        let prev_kid = kid(&prev.unwrap().key);
+        assert_eq!(prev_kid, kid(&second.verifying_key()));
+        assert_ne!(prev_kid, first);
+    }
+
+    #[test]
+    fn a_damaged_or_duplicate_previous_record_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let cur = signing_key(p).unwrap().verifying_key();
+        std::fs::write(previous_path(p), "not json").unwrap();
+        assert!(published_keys(p, 0).unwrap().1.is_none());
+        // A stop between recording the previous key and swapping in the new one: the current key is listed once.
+        std::fs::write(previous_path(p), json!({ "x": B64.encode(cur.as_bytes()), "retiredAt": 0, "until": 100 }).to_string()).unwrap();
+        assert!(published_keys(p, 1).unwrap().1.is_none());
+    }
+
+    #[test]
+    fn status_shows_both_keys_after_a_rotation_and_rotation_needs_the_lab() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        assert!(rotate_for(&state, &Actor::User).is_err(), "off by default");
+        state.store.setting_set(LAB_SETTING, &json!(true)).unwrap();
+        let before = status_json(&state).unwrap();
+        let old_kid = before["kid"].as_str().unwrap().to_string();
+        assert!(before.get("previous").is_none());
+        assert_eq!(kids(&before["jwks"]), vec![old_kid.clone()]);
+        let after = rotate_for(&state, &Actor::User).unwrap();
+        let new_kid = after["kid"].as_str().unwrap().to_string();
+        assert_ne!(new_kid, old_kid);
+        assert_eq!(after["previous"]["kid"], old_kid);
+        let until = after["previous"]["until"].as_i64().unwrap();
+        assert_eq!(until - after["previous"]["retiredAt"].as_i64().unwrap(), PREVIOUS_GRACE_MS);
+        assert_eq!(after["graceSeconds"], PREVIOUS_GRACE_MS / 1000);
+        assert_eq!(kids(&after["jwks"]), vec![new_kid, old_kid]);
     }
 }

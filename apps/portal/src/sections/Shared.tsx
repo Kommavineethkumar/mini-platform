@@ -131,7 +131,7 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string; 
     const current = () => !review.signal.aborted && api.getAccount() === s.account;
     try {
       if (!(await confirmDialog({ signal: review.signal, title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" })) || !current()) return false;
-      await api.deleteSnapshot(m.id);
+      await api.deleteSnapshot(org, m.id, s.account);
       if (!current()) return true;
       setOlder(x => x.filter(i => i.id !== m.id));
       setOpenId(id => id === m.id ? null : id);
