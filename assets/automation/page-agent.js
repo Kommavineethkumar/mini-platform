@@ -78,6 +78,11 @@
                              {focus: key}  -> {ok, found}  scrolls that mark's first passage into view and makes it
                                glow for a moment.
                              {clear: true}  -> {ok}  removes every mark.
+                             set may carry pressEvent (a host secret): a trusted single click on a marked passage
+                               (left button, no modifier, nothing selected, not on a link or control, not prevented
+                               by the page) remembers that mark, makes it glow and dispatches the DOM event
+                               `pressEvent`. The key never leaves this world but by take.
+                             {take: true}  -> {ok, key}  the mark pressed in the last 3 s, once (null otherwise).
   watch(leaseMs, event)     -> {ok, armed}  while a wait is pending: a MutationObserver (only while armed) that
  *                                dispatches the DOM event `event` (a host secret) at most every 50 ms, coalesced;
  *                                disarms after `leaseMs` (max 120000), by watch(0), or with the document.
@@ -1916,6 +1921,7 @@
     s.raf = 0;
     if (!s.host.isConnected && document.documentElement) document.documentElement.appendChild(s.host);
     while (s.layer.firstChild) s.layer.removeChild(s.layer.firstChild);
+    s.boxes = [];
     var vw = globalThis.innerWidth || 0, vh = globalThis.innerHeight || 0;
     var n = 0;
     var glowing = s.glow && Date.now() < s.glow.until ? s.glow.key : null;
@@ -1931,6 +1937,7 @@
         var l = pl.ox + r.left, t = pl.oy + r.top, rr = l + r.width, bb = t + r.height;
         if (pl.clip) { l = Math.max(l, pl.clip.l); t = Math.max(t, pl.clip.t); rr = Math.min(rr, pl.clip.r); bb = Math.min(bb, pl.clip.b); }
         if (rr - l < 1 || bb - t < 1 || bb <= 0 || rr <= 0 || t >= vh || l >= vw) continue;
+        s.boxes.push({ l: l, t: t, r: rr, b: bb, key: m.key });
         var box = document.createElement('div');
         box.className = glowing === m.key ? 'mk glow' : 'mk';
         box.style.cssText = `left:${l}px;top:${t}px;width:${rr - l}px;height:${bb - t}px;background:${MARK_COLORS[m.color]}`;
@@ -1953,6 +1960,11 @@
     globalThis.removeEventListener('scroll', scheduleMarks, true);
     globalThis.removeEventListener('resize', scheduleMarks, true);
     for (var i = 0; i < s.wins.length; i++) safe(() => s.wins[i].removeEventListener('scroll', scheduleMarks, true));
+    if (s.onClick) {
+      globalThis.removeEventListener('click', s.onClick, false);
+      for (var j = 0; j < s.wins.length; j++) safe(() => s.wins[j].removeEventListener('click', s.onClick, false));
+    }
+    clearTimeout(s.pressTimer);
     safe(() => s.host.remove());
   }
   function marksLayer() {
@@ -1970,10 +1982,71 @@
     shadow.appendChild(layer);
     return { host: host, layer: layer };
   }
+  var MARK_PRESS_KEEP_MS = 3000;
+  var MARK_PRESS_WAIT_MS = 260;
+  var MARK_PRESS_GAP_MS = 300;
+  var MARK_INTERACTIVE = 'a[href],button,input,select,textarea,label,summary,option,video,audio,[contenteditable=""],[contenteditable="true"],[role="button"],[role="link"],[role="menuitem"],[role="tab"],[role="checkbox"],[role="switch"],[role="option"]';
+  /** A point in window `w` as a point in the top viewport, or null when a frame between them cannot be read. */
+  function markTopPoint(w, x, y) {
+    for (var d = 0; w && w !== globalThis && d < 8; d++) {
+      var fe = safe(() => w.frameElement, null);
+      if (!fe) return null;
+      var r = fe.getBoundingClientRect();
+      x += r.left + (fe.clientLeft || 0);
+      y += r.top + (fe.clientTop || 0);
+      w = safe(() => fe.ownerDocument.defaultView, null);
+    }
+    return w === globalThis ? { x: x, y: y } : null;
+  }
+  /** Whether the person's click is a press on a mark: what it pressed, or null. */
+  function markHit(s, e) {
+    if (!e.isTrusted || e.button !== 0 || e.detail > 1 || e.defaultPrevented) return null;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+    var w = safe(() => e.view, null) || globalThis;
+    var sel = safe(() => w.getSelection(), null);
+    if (sel && !sel.isCollapsed) return null;
+    var t = e.target;
+    var el = t && t.nodeType === 1 ? t : t?.parentElement;
+    if (el && safe(() => el.closest(MARK_INTERACTIVE), null)) return null;
+    var p = markTopPoint(w, e.clientX, e.clientY);
+    if (!p) return null;
+    for (var i = s.boxes.length - 1; i >= 0; i--) {
+      var b = s.boxes[i];
+      if (p.x >= b.l && p.x <= b.r && p.y >= b.t && p.y <= b.b) return b.key;
+    }
+    return null;
+  }
+  function markClick(e) {
+    var s = marksState;
+    if (!s || !s.pressEvent) return;
+    // A second click of a double click cancels the first: the person was selecting a word.
+    if (e.isTrusted && e.detail > 1) { clearTimeout(s.pressTimer); s.pressTimer = 0; return; }
+    var key = markHit(s, e);
+    if (!key) return;
+    clearTimeout(s.pressTimer);
+    s.pressTimer = setTimeout(() => {
+      if (marksState !== s) return;
+      s.pressTimer = 0;
+      var now = Date.now();
+      if (now - s.lastPress < MARK_PRESS_GAP_MS) return;
+      s.lastPress = now;
+      s.pressed = { key: key, at: now };
+      s.glow = { key: key, until: now + MARK_GLOW_MS };
+      setTimeout(scheduleMarks, MARK_GLOW_MS + 20);
+      drawMarks();
+      try { globalThis.dispatchEvent(new Event(s.pressEvent)); } catch (_e) { /* ignore */ }
+    }, MARK_PRESS_WAIT_MS);
+  }
   function marks(args) {
     try {
       args = args && typeof args === 'object' ? args : {};
       if (args.clear === true) { marksClear(); return { ok: true }; }
+      if (args.take === true) {
+        var ts = marksState;
+        var pr = ts && ts.pressed && Date.now() - ts.pressed.at <= MARK_PRESS_KEEP_MS ? ts.pressed.key : null;
+        if (ts) ts.pressed = null;
+        return { ok: true, key: pr };
+      }
       if (typeof args.focus === 'string') {
         var s = marksState;
         var m = s ? s.marks.find((x) => x.key === args.focus.slice(0, MARK_KEY_MAX) && x.hit) : null;
@@ -1987,7 +2060,10 @@
         drawMarks();
         return { ok: true, found: true };
       }
-      if (!Array.isArray(args.set)) return fail('bad_args', 'marks needs set, focus or clear.');
+      if (!Array.isArray(args.set)) return fail('bad_args', 'marks needs set, focus, take or clear.');
+      if (args.pressEvent !== undefined && (typeof args.pressEvent !== 'string' || !args.pressEvent || args.pressEvent.length > 200)) {
+        return fail('bad_args', 'pressEvent must be a short event name.');
+      }
       var list = [];
       for (var i = 0; i < args.set.length && list.length < MARKS_MAX; i++) {
         var e = args.set[i];
@@ -2007,7 +2083,8 @@
       }
       if (found.some(Boolean)) {
         var lay = marksLayer();
-        var st = { host: lay.host, layer: lay.layer, marks: list, raf: 0, tick: 0, wins: [], glow: prev ? prev.glow : null };
+        var st = { host: lay.host, layer: lay.layer, marks: list, raf: 0, tick: 0, wins: [], glow: prev ? prev.glow : null, boxes: [],
+          pressEvent: args.pressEvent || '', onClick: null, pressTimer: 0, pressed: prev ? prev.pressed : null, lastPress: prev ? prev.lastPress : 0 };
         marksState = st;
         document.documentElement.appendChild(st.host);
         globalThis.addEventListener('scroll', scheduleMarks, true);
@@ -2015,6 +2092,11 @@
         for (var w = 0; w < roots.length; w++) {
           var dv = roots[w].frames.length ? safe(() => roots[w].doc.defaultView, null) : null;
           if (dv && st.wins.indexOf(dv) < 0) { st.wins.push(dv); safe(() => dv.addEventListener('scroll', scheduleMarks, true)); }
+        }
+        if (st.pressEvent) {
+          st.onClick = markClick;
+          globalThis.addEventListener('click', st.onClick, false);
+          for (var cw = 0; cw < st.wins.length; cw++) safe(() => st.wins[cw].addEventListener('click', st.onClick, false));
         }
         // Layout can move text without a scroll (images loading, a menu opening): look again about once a second.
         st.tick = setInterval(scheduleMarks, 1000);

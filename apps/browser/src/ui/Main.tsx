@@ -11,6 +11,7 @@ import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } fr
 import { openAction } from "../agent";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
+import { READER_JUMP_MS, readerJump } from "../highlights";
 import { acceptEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
@@ -95,13 +96,6 @@ const readerFor = (id: string): ReaderState | undefined => {
   if (t && sameDoc(r.source.url, t.url) && !p?.loading && p?.wvId === r.source.wvId
     && p?.loadStart === r.source.loadStart && p?.loadCompletion === r.source.loadCompletion) return r;
 };
-/**
- * Gathered highlights (Labs): a passage kept on another page is being opened from the Reader rail. The tab shows that page;
- * once it has loaded, Reader opens on it, and Reader itself scrolls to the passage (highlights.ts `pendingJump`). Dropped when
- * the person moves to another tab, Reader could not open, or after two minutes.
- */
-const readerJump = signal<{ tabId: string; url: string; started: boolean; at: number } | null>(null);
-const READER_JUMP_MS = 120_000;
 
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.

@@ -1154,6 +1154,12 @@ pub fn hooks_grab_event() -> String {
     format!("{}:grab", hooks_attach_event())
 }
 
+/// The DOM event the marks layer dispatches when the person presses one of their marks (Gathered highlights), and the
+/// page hooks forward as a `{k:"m"}` notice: the attach event's name with `:mark` (as secret as it).
+pub fn hooks_mark_event() -> String {
+    format!("{}:mark", hooks_attach_event())
+}
+
 /// The page-world hook script for one page: the nonce is the secret its messages carry; the attach event is the one
 /// every automation call dispatches ([`hooks_attach_event`]).
 pub fn hooks_script(nonce: &str, console: bool, network: bool) -> String {
@@ -1813,6 +1819,7 @@ mod tests {
         assert_eq!(code(parse("overlay", json!({"id": "w", "grab": 1}))), "bad_args");
         assert_eq!(code(parse("overlay", json!({"id": "w", "hint": []}))), "bad_args");
         assert_eq!(hooks_grab_event(), format!("{}:grab", hooks_attach_event()));
+        assert_eq!(hooks_mark_event(), format!("{}:mark", hooks_attach_event()));
         assert!(PAGE_HOOKS_JS.contains("ATTACH + ':grab'"), "the hooks listen for the same name");
         assert_eq!(parse("setStorePolicy", json!({"store": "agent", "thirdPartyCookies": "allow"})).unwrap(), AutoOp::SetStorePolicy { store: Store::Agent, policy: CookiePolicy::Allow });
         assert_eq!(code(parse("setStorePolicy", json!({"store": "private", "thirdPartyCookies": "allow"}))), "bad_args");

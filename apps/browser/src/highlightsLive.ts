@@ -1,13 +1,14 @@
 // Labs: Gathered highlights on the live page. While the switch is on, each web page whose address has highlights shows them in
 // place, drawn by the engine's page layer (`marks`, CONTRACT § 3.1.1) for pages the engine draws in place: never in a private
 // or Agent tab, and nothing is sent to a page with no highlights. A new document is marked again once it has loaded, and a
-// change in Reader (or in another view, through the store) redraws them. Off, every page's marks are cleared.
+// change in Reader (or in another view, through the store) redraws them. Off, every page's marks are cleared. A click on a
+// mark (the engine's `marksPressed`) opens Reader on that page at the passage.
 import { effect } from "@preact/signals";
-import { liveMarks, type LiveMark } from "./core/highlightsLive";
+import { highlightOfMark, liveMarks, type LiveMark } from "./core/highlightsLive";
 import { pageKey } from "./core/highlights";
-import { gatheredOn, highlightStore, loadHighlights } from "./highlights";
+import { gatheredOn, highlightStore, loadHighlights, readerJump, requestJump } from "./highlights";
 import { pages } from "./pages";
-import { tabs } from "./state";
+import { activeTab, tabs } from "./state";
 import { wv } from "./webview";
 
 let started = false;
@@ -15,7 +16,7 @@ let started = false;
 const sent = new Map<string, string>();
 
 function send(wvId: string, marks: LiveMark[]): void {
-  void wv.marks(wvId, marks.length ? { set: marks } : { clear: true }).catch(() => {});
+  void wv.marks(wvId, marks.length ? { set: marks, presses: true } : { clear: true }).catch(() => {});
 }
 
 /** Start drawing highlights on live pages as the switch, the store, the tabs and their loads change. */
@@ -44,6 +45,21 @@ export function startHighlightsLive(): void {
     }
     for (const id of [...sent.keys()]) if (!seen.has(id)) sent.delete(id);
   });
+}
+
+/**
+ * The engine says the person clicked one of their marks on this page (`marksPressed`): ask which (`take`) and open Reader
+ * there at that passage. Only for the tab in front, a web page that is neither private nor the Agent's, with the switch on.
+ */
+export async function onMarkPressed(wvId: string, tabId: string): Promise<void> {
+  if (!gatheredOn.value) return;
+  const r = await wv.marks(wvId, { take: true }).catch(() => null);
+  const id = highlightOfMark(r?.key);
+  const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  if (!id || !tab || tab.private || tab.agent || activeTab.value?.id !== tabId || pages.value[tabId]?.wvId !== wvId) return;
+  if (!pageKey(tab.url) || !highlightStore.value[pageKey(tab.url) as string]?.items.some((h) => h.id === id)) return;
+  if (!requestJump(tab.url, id)) return;
+  readerJump.value = { tabId, url: tab.url, started: false, at: Date.now() };
 }
 
 /** Tests: start over. */

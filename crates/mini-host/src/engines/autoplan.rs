@@ -402,15 +402,25 @@ pub fn grab_event(watch_event: &str) -> String {
     format!("{watch_event}:grab")
 }
 
+/// The binding payload of a press on one of the person's marks (Gathered highlights): one fixed letter. Which mark it
+/// was stays in the page agent's world until `marks {take: true}` asks.
+pub const MARK_NOTICE: &str = "m";
+
+/// The DOM event the marks layer dispatches for a press on a mark: the `watch` event's name with `:mark`.
+pub fn mark_event(watch_event: &str) -> String {
+    format!("{watch_event}:mark")
+}
+
 /// Run in the page agent's isolated world (idempotent): forward the agent's `watch` event `event` to the binding
 /// `bind` as a [`WATCH_NOTICE`]. The binding exists only in that world, and the listener reads it at call time, so a
 /// world made before the binding was added still forwards once it is. Both names are JSON-quoted into the script.
 pub fn watch_forwarder_js(bind: &str, event: &str) -> String {
     let (b, e, n, gn, ge) = (json!(bind), json!(event), json!(WATCH_NOTICE), json!(GRAB_NOTICE), json!(grab_event(event)));
+    let (mn, me) = (json!(MARK_NOTICE), json!(mark_event(event)));
     format!(
         "(function(){{var g=globalThis,e={e},b={b},k=e+\"_f\";if(g[k])return;try{{Object.defineProperty(g,k,{{value:true}});}}catch(x){{return;}}\
 function s(p){{var f=g[b];if(typeof f===\"function\")try{{f(p);}}catch(x){{}}}}\
-g.addEventListener(e,function(){{s({n});}});g.addEventListener({ge},function(){{s({gn});}});}})()"
+g.addEventListener(e,function(){{s({n});}});g.addEventListener({ge},function(){{s({gn});}});g.addEventListener({me},function(){{s({mn});}});}})()"
     )
 }
 
@@ -570,11 +580,20 @@ pub fn parse_marks(a: &Value) -> MiniResult<Value> {
     let clean = |k: &str| k.chars().filter(|c| !c.is_control()).take(ANCHOR_KEY_MAX).collect::<String>();
     let clear = opt_bool(a, "clear")?;
     let focus = opt_str(a, "focus")?;
+    let take = opt_bool(a, "take")?;
+    let presses = opt_bool(a, "presses")?;
+    if a.get("pressEvent").is_some() {
+        return Err(bad("The press event is the host's, never the caller's."));
+    }
     let set = a.get("set");
-    match (set, focus, clear) {
-        (None, None, Some(true)) => Ok(json!({ "clear": true })),
-        (None, Some(k), None) => Ok(json!({ "focus": clean(k) })),
-        (Some(list), None, None) => {
+    if presses.is_some() && set.is_none() {
+        return Err(bad("presses goes with set."));
+    }
+    match (set, focus, clear, take) {
+        (None, None, Some(true), None) => Ok(json!({ "clear": true })),
+        (None, None, None, Some(true)) => Ok(json!({ "take": true })),
+        (None, Some(k), None, None) => Ok(json!({ "focus": clean(k) })),
+        (Some(list), None, None, None) => {
             let list = list.as_array().ok_or_else(|| bad("set is a list of marks."))?;
             if list.len() > MARKS_MAX {
                 return Err(bad("At most 60 marks at once."));
@@ -594,9 +613,9 @@ pub fn parse_marks(a: &Value) -> MiniResult<Value> {
                 };
                 out.push(json!({ "key": key, "text": text.chars().take(MARK_TEXT_MAX).collect::<String>(), "color": color }));
             }
-            Ok(json!({ "set": out }))
+            Ok(if presses == Some(true) { json!({ "set": out, "presses": true }) } else { json!({ "set": out }) })
         }
-        _ => Err(bad("marks needs exactly one of set, focus or clear: true.")),
+        _ => Err(bad("marks needs exactly one of set, focus, take: true or clear: true.")),
     }
 }
 
@@ -614,7 +633,7 @@ mod marks_tests {
     use super::*;
 
     #[test]
-    fn marks_args_are_one_of_set_focus_or_clear() {
+    fn marks_args_are_one_of_set_focus_take_or_clear() {
         assert_eq!(parse_marks(&json!({"id": "w", "clear": true})).unwrap(), json!({"clear": true}));
         assert_eq!(parse_marks(&json!({"focus": "h\u{7}1"})).unwrap(), json!({"focus": "h1"}));
         assert_eq!(
@@ -622,6 +641,9 @@ mod marks_tests {
             json!({"set": [{"key": "a", "text": "Ring buffers", "color": "pink"}, {"key": "", "text": "x".repeat(MARK_TEXT_MAX), "color": "yellow"}]})
         );
         assert_eq!(parse_marks(&json!({"set": []})).unwrap(), json!({"set": []}));
+        assert_eq!(parse_marks(&json!({"set": [], "presses": true})).unwrap(), json!({"set": [], "presses": true}));
+        assert_eq!(parse_marks(&json!({"set": [], "presses": false})).unwrap(), json!({"set": []}));
+        assert_eq!(parse_marks(&json!({"take": true})).unwrap(), json!({"take": true}));
         let many: Vec<Value> = (0..=MARKS_MAX).map(|_| json!({"text": "t"})).collect();
         for bad in [
             json!({}),
@@ -632,6 +654,11 @@ mod marks_tests {
             json!({"set": [{"text": "a", "color": "red"}]}),
             json!({"set": [{"text": "a", "key": 3}]}),
             json!({"set": many}),
+            json!({"take": false}),
+            json!({"take": true, "clear": true}),
+            json!({"presses": true}),
+            json!({"focus": "a", "presses": true}),
+            json!({"set": [], "pressEvent": "x"}),
         ] {
             assert!(parse_marks(&bad).is_err(), "{bad}");
         }

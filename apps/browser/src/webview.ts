@@ -11,7 +11,7 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab";
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
@@ -70,8 +70,9 @@ export interface OriginsResult { top: string | null; origins: OriginCount[]; oth
 export interface AnchorResult { kind: "element" | "frame" | "none"; box?: { x: number; y: number; w: number; h: number }; name?: string; vw: number; vh: number; armed: boolean }
 export type AnchorArgs = { arm: boolean } | { clear: true; key?: string } | { origin: string; pressedWithin?: number; draw?: boolean; key?: string };
 /** Gathered highlights on the live page (`marks`): the person's marks, found as text and drawn by the engine's page layer. */
-export type MarksArgs = { set: LiveMark[] } | { focus: string } | { clear: true };
-export interface MarksResult { found?: boolean[] | boolean }
+export type MarksArgs = { set: LiveMark[]; presses?: boolean } | { focus: string } | { take: true } | { clear: true };
+/** `key` answers `take`: the mark the person pressed in the last 3 s (once), or null. */
+export interface MarksResult { found?: boolean[] | boolean; key?: string | null }
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
 /** `trail`, `grab` and `hint` are Visible hands (Labs), sent only for pages the engine draws in place (overlay.ts). `xray`
  *  (Labs) outlines what the page loads from other sites until turned off or cleared (ui/XraySection.tsx); `xrayHold` arms
