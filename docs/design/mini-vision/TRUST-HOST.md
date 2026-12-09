@@ -393,3 +393,111 @@ constraints?: { amountMax?: …, agent?: string };
   - strike the agent's pane scopes;
   - log `agent.revoked` and emit `trust.changed`.
 - A struck connection line cannot be restored: the call is refused with `conflict`, `reason: "agent_cannot_restore"`. The agent asks to connect again.
+
+# Part 6: leftovers
+
+This part covers the strike that ends a widening, forgive, renewing in place, bulk keep, ended lines and export. The code is in `crates/mini-host/src/trust.rs` and `crates/mini-host/src/leash.rs`. The tests are in `crates/mini-host/tests/trust.rs` and `tests/leash.rs`, with unit tests in `trust::tests`. None of these endpoints can widen what an agent may do without asking.
+
+## A strike never loosens an ask line
+
+In Full mode, a deleted `ask` rule lets its action run unasked, so a strike on an ask line never deletes the rule. `POST /api/v1/trust/rule:<id>/revoke` on a local rule works like this:
+
+| The line | What the strike does | The response's `line.status` | Restore |
+|---|---|---|---|
+| level 2 (a widened `ask` rule) or level 3 that the leash widened (an `allow` rule with a standing `widened` row) | The rule goes back to `ask` with no end, under the same id. One `struck` row is written in the same transaction: `because: "You struck this on <day>. It asks every time again."`, `detail { level: 1, wasLevel, wasEndsAt, wasDecision }`. A tombstone `{ line, rule, revokedAt, until, kept: true }` is kept for 30 days. | `revoked` | It widens the line again, to its old level and its old end. It writes a `widened` row with `detail { level, endsAt, restored: true }` and "You restored this on <day>. It ends <day>." It is refused with `conflict`, `reason: "expired_while_struck"`, once that end has passed. It is refused with `conflict`, `reason: "changed_since_struck"`, if the rule was changed since (it is no longer the same narrowed `ask` rule at level 1), and that tombstone is dropped. |
+| level 1 (a plain `ask` rule) | The rule stays exactly as it was. Only a `struck` row is written. | the line as it is (`active`) | Nothing to restore (`not_found`). |
+| a plain `allow` rule | It is removed with a tombstone, as before. | `revoked` | As before. |
+| a `deny` rule | Unchanged: it is removed with a tombstone. | `revoked` | As before. |
+
+- While a kept tombstone stands, `/trust` lists the struck line (the narrowed rule's line is replaced by it), so the ledger row shows Restore.
+- A `struck` row with a because sentence counts as an end for the level's `since`, like `shortened` and `expired`. A strike resets the streak, as before.
+- **Expiry keeps ask rules too.** A local `ask` rule whose `expiresAt` passes, whether widened or not, keeps the rule with no end. It logs `trust.expired` with `kept: "ask"`. Only `allow` rules are deleted at their end.
+
+## Forgive (spec 6.12)
+
+`POST /api/v1/trust/{lineId}/leash/forgive` with body `{ at?: number, via?: "main" | "settings" | "ledger" | "requests" }` returns `{ line: TrustLine }`.
+
+- It answers only from those four surfaces, and it is refused for a relay session or a surface token, as accept and decline are (`surface_not_allowed`).
+- `at` names one rewind: the `at` of a `rewound` row, as listed in `leash.ticks`. When `at` is left out, the newest unforgiven rewind is used. A rewind that is already forgiven, or that does not exist, is refused with `conflict`, `reason: "no_rewind"`.
+- It appends a `forgiven` row with `detail { of: <the rewind's at>, via }` and no because. It logs `leash.forgiven` with `{ line, of, via }` and emits `trust.changed`.
+- A forgiven rewind counts as clean: it neither resets the streak nor cools. Forgiving changes no rule and no end. If the line has now earned a proposal (only while `labs.leash` is on), the proposal still waits for the person to accept it.
+
+`LeashMeta` gains `ticks?: LeashTick[]`, the last 5 rewinds, oldest first, left out when there are none:
+
+```ts
+interface LeashTick { at: number; forgiven: boolean; run?: string }
+```
+
+## Renew in place
+
+`POST /api/v1/trust/{lineId}/renew` with body `{ expiresInMs?: number, confirm?: string }` returns `{ line }`.
+`POST /api/v1/trust/{lineId}/renew/preview` with body `{ expiresInMs? }` returns `{ sentence, needsConfirm, expiresAt, risk, kind }` and changes nothing.
+
+- Both are shell only. Both are refused for a relay session or a surface token (`forbidden`, `reason: "surface_not_allowed"`).
+- **What it renews:** a local `allow` rule for `agent` or `external`:
+  - a live line, whose `expiresAt` is set in place;
+  - a line that ended in the last 30 days (`ENDED_NS` tombstone), which comes back under the same id;
+  - a line that ended while it was struck, which comes back under the same id.
+- It keeps the line's id, its `constraints`, its scope and its use count (kv `core:trust-use`).
+- **The end** has the same limits as a lasting yes:
+  - The default and the longest end come from `expiry_for(risk)`: low 90 days, medium 30.
+  - Where the line needs the ledger, they come from `ledger_expiry(risk)`: high 7 days by default and 30 at most. The line needs the ledger if it is send, pay, delete, share or install, if it is high risk, or if it carries an `amountMax`.
+  - `expiresInMs` is clamped to the longest end.
+  - A run line made in Settings with no risk counts as high.
+- **Confirm:** where the line needs the ledger, `needsConfirm` is true, and `confirm` must be the preview's `sentence`. Otherwise the call is refused with `invalid_input`, `reason: "confirm_mismatch"`, with the host's sentence in `detail.sentence`.
+- It logs `trust.renewed` with `{ line, expiresAt, was, via: "settings", kind, risk }` and emits `trust.changed` and `rules.changed`.
+
+Refusals (`error.detail.reason`):
+
+| Reason | Error | When |
+|---|---|---|
+| `not_renewable` | `invalid_input` | not a `rule:` line, not an `allow` rule, or not for `agent` or `external` |
+| `renew_by_proposal` | `conflict` | a line the earned leash widened, or a struck widening: it renews only by a new proposal the person accepts |
+| `use_restore` | `conflict` | a struck line whose end has not passed |
+| `confirm_mismatch` | `invalid_input` | the sentence was not typed back where it is needed |
+| `bad_expiry` | `invalid_input` | `expiresInMs` is zero or negative |
+| none | `forbidden` | an org line |
+| none | `not_found` | no such line, or its tombstone is gone |
+
+## Keep (bulk)
+
+`POST /api/v1/trust/keep` with body `{ ids: string[], days?: number }` returns `{ kept: TrustLine[], skipped: { id, reason }[] }`.
+
+- Shell only, and refused for a relay session or a surface token, as renew is.
+- It takes 1 to 500 ids (`bad_ids`). `days` is 1 to 30 and defaults to 30 (`bad_days`).
+- For each local `allow` rule with no end, it sets `expiresAt = now + min(days, the longest ledger end for its risk)` in place. Its id, constraints, scope and uses are kept.
+- An id is skipped, never changed, with one of these reasons: `not_found`, `org_line`, `not_a_yes`, or `has_end` (it already has an end).
+- It logs `trust.kept` with `{ line, expiresAt, legacy, via: "settings" }` for each line.
+
+Keep only ever adds an end to a line that had none.
+
+## Ended lines
+
+`GET /api/v1/trust?include=ended` (comma-separated with `blocks`: `?include=blocks,ended`) also lists lines that ended in the last 30 days.
+
+- The source is the `ENDED_NS` tombstones: allow rules that reached their end, and harness lines that ended with their agent's process, which now leave a tombstone `{ line, endedAt, until, struck }` too.
+- An ended line has `status: "ended"`, `endedAt`, and `expiresAt` set to the end it reached (`endedAt` for a harness line). It has no `leash`.
+- An id that is live again (renewed) is not listed twice.
+- Ended lines come after the other lines, newest end first. The `blocks` filter applies to them too.
+
+## Export
+
+`GET /api/v1/trust/export` (shell only) returns:
+
+```ts
+{ format: "mini-trust.v1"; exportedAt: number; device: { name: string; os: string }; lines: TrustLine[] }
+```
+
+- It contains every line, blocks and ended lines included.
+- `createdFrom.requestId` and `leash.proposal` are left out.
+- Lines never carry inputs or previews.
+- The ledger cuts the file to the lines on screen and adds each line's sentence. An older host (404) gets the shell's own file.
+
+## Activity kinds
+
+| Kind | Detail |
+|---|---|
+| `trust.renewed` | `{ line, expiresAt, was, via, kind, risk }` |
+| `trust.kept` | `{ line, expiresAt, legacy, via }` |
+| `leash.forgiven` | `{ line, of, via }` |
+| `trust.expired` | as before, plus `kept: "ask"` when an ask rule stayed at its end |

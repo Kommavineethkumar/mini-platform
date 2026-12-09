@@ -128,6 +128,11 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/trust/{id}/restore", post(restore_trust))
         .route("/trust/{id}/leash/accept", post(accept_leash))
         .route("/trust/{id}/leash/decline", post(decline_leash))
+        .route("/trust/{id}/leash/forgive", post(forgive_leash))
+        .route("/trust/{id}/renew", post(renew_trust))
+        .route("/trust/{id}/renew/preview", post(preview_renew_trust))
+        .route("/trust/keep", post(keep_trust))
+        .route("/trust/export", get(export_trust))
         .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
@@ -1858,8 +1863,46 @@ async fn delete_rule(State(s): State<S>, c: Caller, Path(id): Path<String>) -> A
 
 async fn list_trust(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let blocks = q.get("include").is_some_and(|v| v.split(',').any(|x| x.trim() == "blocks"));
-    ok(off_worker(move || Ok(json!({ "lines": to_value(&crate::trust::lines(&s, blocks)?) }))).await?)
+    let include = crate::trust::Include::parse(q.get("include").map(String::as_str));
+    ok(off_worker(move || Ok(json!({ "lines": to_value(&crate::trust::lines_with(&s, include)?) }))).await?)
+}
+
+/// `GET /api/v1/trust/export` (spec 6.10): every line as `mini-trust.v1` JSON, request ids left out.
+async fn export_trust(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::export(&s)?)).await?)
+}
+
+/// Renew and keep (TRUST-HOST.md Part 6): only the person, in the shell. A remote (phone) session and a surface token are
+/// refused, as for the leash answers.
+fn need_ledger(c: &Caller) -> Result<(), ApiError> {
+    c.need_shell()?;
+    if c.relay_session.is_some() || c.surface.is_some() {
+        return Err(ApiError(MiniError::new(ErrorCode::Forbidden, "Do this in Mini's main window or in Settings.").with_detail(json!({ "reason": "surface_not_allowed" }))));
+    }
+    Ok(())
+}
+
+fn renew_body(b: Value) -> Result<crate::trust::RenewBody, MiniError> {
+    serde_json::from_value(b).map_err(|e| MiniError::invalid(format!("A renewal takes expiresInMs and confirm: {e}")).with_detail(json!({ "reason": "bad_renew" })))
+}
+
+/// `POST /api/v1/trust/{lineId}/renew` `{ expiresInMs?, confirm? }`: the same line with a new end. Returns `{ line }`.
+async fn renew_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    need_ledger(&c)?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::renew(&s, &id, &renew_body(b)?)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/renew/preview` `{ expiresInMs? }`: `{ sentence, needsConfirm, expiresAt, risk, kind }`.
+async fn preview_renew_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    need_ledger(&c)?;
+    ok(off_worker(move || Ok(crate::trust::preview_renew(&s, &id, &renew_body(b)?)?)).await?)
+}
+
+/// `POST /api/v1/trust/keep` `{ ids, days? }`: give yeses with no end an end in place. Returns `{ kept, skipped }`.
+async fn keep_trust(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<crate::trust::KeepBody>) -> ApiResult<Json<Value>> {
+    need_ledger(&c)?;
+    ok(off_worker(move || Ok(crate::trust::keep(&s, &b)?)).await?)
 }
 
 fn new_line(b: Value) -> Result<crate::trust::NewLine, MiniError> {
@@ -1911,6 +1954,12 @@ async fn accept_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
 async fn decline_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::AnswerBody>) -> ApiResult<Json<Value>> {
     need_leash_surface(&c, b.via.as_deref())?;
     ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::decline(&s, &id, &b)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/forgive` `{ at?, via? }`: forgive a rewind (it counts as clean; nothing widens).
+async fn forgive_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::ForgiveBody>) -> ApiResult<Json<Value>> {
+    need_leash_surface(&c, b.via.as_deref())?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::forgive(&s, &id, &b)?) }))).await?)
 }
 
 /// `POST /api/v1/trust/leash/rewound` `{ task, actions? }`: the shell reports a Replay rewind of a run's steps. Returns

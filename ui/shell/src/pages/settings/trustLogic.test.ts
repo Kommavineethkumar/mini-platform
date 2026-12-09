@@ -5,8 +5,8 @@ import { HostError } from "../../api/client";
 import {
   HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupCount, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
   lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
-  EXPORT_FORMAT, LEGACY_KEEP_DAYS, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportJson, exportName, hasLiveTwin, isLegacyLine, keepBody, canKeepLegacy, ledgerRowId,
-  keptMessage, renewDays, renewForm, renewRuleBody, renewWay, sameLine, isConnectionLine, sessionWords,
+  EXPORT_FORMAT, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, hasLiveTwin, isLegacyLine, ledgerRowId,
+  keptMessage, canRenew, canStrike, renewDaysTo, renewRefusal, renewedMessage, isConnectionLine, sessionWords, RENEW_MISSING,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -73,6 +73,12 @@ describe("words", () => {
     expect(groupCount([a!, struck])).toBe("1 · 1 struck");
     expect(groupCount([struck])).toBe("1 struck");
     expect(summary([struck], NOW)).toBe("No lasting yeses.");
+    // A line that ended (listed for 30 days, TRUST-HOST.md Part 6) is neither a yes nor struck.
+    const ended = { ...a!, id: "rule:e", status: "expired" as const, expiresAt: NOW - DAY };
+    expect(groupCount([a!, ended])).toBe("1 · 1 ended");
+    expect(groupCount([struck, ended])).toBe("1 struck · 1 ended");
+    expect(summary([ended], NOW)).toBe("No lasting yeses.");
+    expect(viewLines([ended, a!], "yes", "", "expiry", NOW).map((l) => l.id)).toEqual([a!.id, "rule:e"]);
   });
 
   it("says when a line ends, and that a struck one asks again", () => {
@@ -240,50 +246,61 @@ const host = (o: Partial<HostTrustLine> = {}): HostTrustLine => ({
 });
 const one = (o: Partial<HostTrustLine> = {}) => hostLedgerLines([host(o)], NOW)[0];
 
-describe("Renew", () => {
-  it("is offered for a yes that ends within 3 days, and for one that ended while struck", () => {
-    expect(renewWay(one(), NOW)).toBe("ledger");
+describe("Renew (renewed in place, TRUST-HOST.md Part 6)", () => {
+  it("is offered for a yes that ends within 3 days, one that ended while struck, and one that ended", () => {
+    expect(canRenew(one(), NOW)).toBe(true);
     const gone = one({ status: "revoked", revokedAt: NOW - 5 * DAY, expiresAt: NOW - DAY });
     expect(expiredWhileStruck(gone, NOW)).toBe(true);
-    expect(renewWay(gone, NOW)).toBe("ledger");
+    expect(canRenew(gone, NOW)).toBe(true);
     expect(endText(gone, NOW)).toBe("Expired while struck");
+    const ended = one({ status: "ended", endedAt: NOW - DAY, expiresAt: NOW - DAY });
+    expect(ended.status).toBe("expired");
+    expect(canRenew(ended, NOW)).toBe(true);
+    expect(endText(ended, NOW)).toMatch(/^Ended .+\. It asks again\.$/);
+    // A workspace's line and a send line renew in place too: the host keeps their scope and limits.
+    expect(canRenew(one({ scope: { kind: "workspace", id: "w1", label: "Finance" } }), NOW)).toBe(true);
+    expect(canRenew(one({ kind: "send", action: "mail.send.v1", risk: "high" }), NOW)).toBe(true);
   });
-  it("is not offered for a yes that runs a while yet, a struck one that can still be restored, or lines it can't make again", () => {
-    expect(renewWay(one({ expiresAt: NOW + 20 * DAY, status: "active" }), NOW)).toBeUndefined();
-    expect(renewWay(one({ status: "revoked", revokedAt: NOW - DAY }), NOW)).toBeUndefined();
-    expect(renewWay(one({ source: "org", locked: { orgId: "o1" }, revocable: "admin-only" }), NOW)).toBeUndefined();
-    expect(renewWay(one({ id: "req:q1", ref: { store: "request", id: "q1" }, source: "task", endsWith: "task" }), NOW)).toBeUndefined();
-    expect(renewWay(one({ id: "grant:g1", ref: { store: "grant", id: "g1" }, source: "app" }), NOW)).toBeUndefined();
-    expect(renewWay(one({ decision: "deny" }), NOW)).toBeUndefined();
-    expect(renewWay(one({ kind: "connect" }), NOW)).toBeUndefined();
+  it("is not offered for a yes that runs a while yet, a struck one that can still be restored, or lines that are not a yes of yours", () => {
+    expect(canRenew(one({ expiresAt: NOW + 20 * DAY, status: "active" }), NOW)).toBe(false);
+    expect(canRenew(one({ status: "revoked", revokedAt: NOW - DAY }), NOW)).toBe(false);
+    expect(canRenew(one({ source: "org", locked: { orgId: "o1" }, revocable: "admin-only" }), NOW)).toBe(false);
+    expect(canRenew(one({ id: "req:q1", ref: { store: "request", id: "q1" }, source: "task", endsWith: "task" }), NOW)).toBe(false);
+    expect(canRenew(one({ id: "grant:g1", ref: { store: "grant", id: "g1" }, source: "app" }), NOW)).toBe(false);
+    expect(canRenew(one({ decision: "deny" }), NOW)).toBe(false);
+    expect(canRenew(one({ decision: "ask", status: "ended", expiresAt: NOW - DAY }), NOW)).toBe(false);
   });
-  it("keeps a workspace's line to its workspace, through the rules API, only where no ledger is needed", () => {
-    const ws = { kind: "workspace" as const, id: "w1", label: "Finance" };
-    expect(renewWay(one({ scope: ws }), NOW)).toBe("rule");
-    expect(renewWay(one({ scope: ws, kind: "send", action: "mail.send.v1" }), NOW)).toBeUndefined();
-    expect(renewWay(one({ scope: ws, risk: "high" }), NOW)).toBeUndefined();
-    const l = one({ scope: ws });
-    expect(renewRuleBody(l, undefined, renewDays(l), NOW)).toEqual({
-      actorKind: "agent", actionPattern: "editor.write.v1", where: "~/Projects/mini-docs", decision: "allow", scope: { kind: "workspace", id: "w1" }, expiresAt: NOW + 30 * DAY,
-    });
-    const r = rule({ id: "r1", actionPattern: "editor.write.v1", where: "~/Projects/mini-docs", scope: { kind: "project", id: "p9" } });
-    expect(renewRuleBody(l, r, 30, NOW).scope).toEqual({ kind: "project", id: "p9" });
-  });
-  it("fills the sheet with the same line and the risk's default end", () => {
-    expect(renewForm(one())).toEqual({ who: "agent", action: "editor.write.v1", where: "~/Projects/mini-docs", kind: "edit", risk: "medium", amount: "", currency: "" });
-    const pay = one({ kind: "pay", action: "shop.pay.v1", where: "shop.example", risk: "high", who: { kind: "external", name: "external agents" }, constraints: { amountMax: { value: 50, currency: "GBP" } } });
-    expect(renewForm(pay)).toMatchObject({ who: "external", amount: "50", currency: "GBP", kind: "pay" });
-    expect(lineDraft(renewForm(pay))).toMatchObject({ expiresInMs: 7 * DAY, amountMax: { value: 50, currency: "GBP" } });
-    expect(renewForm(one({ where: "*", whereLabel: "Anywhere" })).where).toBe("");
-    expect([renewDays(one({ risk: "low", kind: "other", action: "notes.list.v1" })), renewDays(one()), renewDays(one({ risk: "high" }))]).toEqual([90, 30, 7]);
-  });
-  it("knows a struck line that was already renewed, and whether the sheet still makes the same line", () => {
+  it("knows a line that ended and was made again, and counts the days to the host's end", () => {
     const gone = one({ status: "revoked", revokedAt: NOW - 5 * DAY, expiresAt: NOW - DAY });
     const fresh = one({ id: "rule:r2", ref: { store: "rule", id: "r2" }, expiresAt: NOW + 30 * DAY, status: "active" });
+    const ended = one({ id: "rule:r3", ref: { store: "rule", id: "r3" }, status: "ended", expiresAt: NOW - DAY });
     expect(hasLiveTwin(gone, [gone])).toBe(false);
     expect(hasLiveTwin(gone, [gone, fresh])).toBe(true);
-    expect(sameLine(fresh, { who: "agent", action: "editor.write.v1", where: "~/Projects/mini-docs" })).toBe(true);
-    expect(sameLine(fresh, { who: "agent", action: "editor.write.v1", where: "~/Projects" })).toBe(false);
+    expect(hasLiveTwin(gone, [gone, ended])).toBe(false);
+    expect(renewDaysTo(NOW + 30 * DAY, NOW)).toBe(30);
+    expect(renewDaysTo(NOW + 7 * DAY - 1000, NOW)).toBe(7);
+    expect(renewedMessage(one(), NOW + 30 * DAY)).toMatch(/^Renewed: .+\. It ends on /);
+  });
+  it("says plainly why the host refused a renewal", () => {
+    const refused = (reason: string, status = 409) => new HostError(status, { code: "conflict" as never, message: "x", detail: { reason } });
+    expect(renewRefusal(refused("renew_by_proposal"))).toContain("new proposal");
+    expect(renewRefusal(refused("use_restore"))).toContain("Restore");
+    expect(renewRefusal(refused("confirm_mismatch", 400))).toContain("Type it again");
+    expect(renewRefusal(new HostError(404, { code: "not_found" as never, message: "x" }))).toBe(RENEW_MISSING);
+    expect(renewRefusal(new Error("x"))).toBeUndefined();
+  });
+});
+
+describe("Strike", () => {
+  it("is offered on a yes, and on an ask line the earned leash widened, never on a plain ask line or one that is gone", () => {
+    expect(canStrike(one())).toBe(true);
+    const widened = one({ decision: "ask", expiresAt: NOW + 20 * DAY, status: "active", leash: { level: 2, max: 3, since: NOW - DAY, endsAt: NOW + 20 * DAY } as HostTrustLine["leash"] });
+    expect(canStrike(widened)).toBe(true);
+    expect(struckMessage(widened)).toBe(`Struck: ${widened.sentence}. The widening ended, so it asks every time again.`);
+    expect(canStrike(one({ decision: "ask", expiresAt: null, status: "active", leash: { level: 1, max: 3, since: NOW - DAY, endsAt: null } as HostTrustLine["leash"] }))).toBe(false);
+    expect(canStrike(one({ decision: "deny", expiresAt: null, status: "active" }))).toBe(false);
+    expect(canStrike(one({ status: "ended", expiresAt: NOW - DAY }))).toBe(false);
+    expect(canStrike(one({ source: "org", locked: { orgId: "o" } }))).toBe(false);
   });
 });
 
@@ -322,6 +339,15 @@ describe("Export", () => {
     expect(rows[2]).toContain(`"'=cmd|calc"`);
     expect(csv).not.toContain("hunter2");
   });
+  it("cuts the host's file to the lines on screen, with their sentences", () => {
+    const file = { format: EXPORT_FORMAT, exportedAt: NOW, device: { name: "mac", os: "macos" }, lines: [host(), host({ id: "rule:r2", ref: { store: "rule", id: "r2" } })] } as const;
+    const v = JSON.parse(exportHostJson({ ...file, lines: [...file.lines] }, [one()]));
+    expect(v.format).toBe(EXPORT_FORMAT);
+    expect(v.device).toEqual({ name: "mac", os: "macos" });
+    expect(v.exportedAt).toBe(new Date(NOW).toISOString());
+    expect(v.lines.map((l: { id: string }) => l.id)).toEqual(["rule:r1"]);
+    expect(v.lines[0].sentence).toBe(one().sentence);
+  });
   it("names the file by the day", () => {
     expect(exportName(Date.UTC(2026, 11, 9, 12), "json")).toBe("mini-trust-2026-12-09.json");
     expect(exportName(Date.UTC(2026, 11, 9, 12), "csv")).toBe("mini-trust-2026-12-09.csv");
@@ -337,17 +363,8 @@ describe("legacy yeses", () => {
     expect(isLegacyLine(legacy({ source: "org", locked: { orgId: "o" } }))).toBe(false);
     expect(isLegacyLine(legacy({ decision: "ask" }))).toBe(false);
   });
-  it("are kept as the same rule, scope and all, ending in 30 days", () => {
-    const r = rule({ id: "r1", actorKind: "external", actionPattern: "notes.*", where: "*", scope: { kind: "workspace", id: "w1" } });
-    expect(keepBody(legacy(), r, NOW)).toEqual({ actorKind: "external", actionPattern: "notes.*", where: "*", decision: "allow", scope: { kind: "workspace", id: "w1" }, expiresAt: NOW + LEGACY_KEEP_DAYS * DAY });
-    expect(keepBody(legacy(), undefined, NOW)).toEqual({ actorKind: "agent", actionPattern: "editor.write.v1", where: "~/Projects/mini-docs", decision: "allow", expiresAt: NOW + 30 * DAY });
-  });
-  it("are kept only when the rules API can make the same rule: never one with limits", () => {
-    expect(canKeepLegacy(legacy(), rule({ id: "r1" }))).toBe(true);
-    expect(canKeepLegacy(legacy(), rule({ id: "r1", constraints: { agent: "ag_1" } }))).toBe(false);
-    expect(canKeepLegacy(legacy({ constraints: { amountMax: { value: 10, currency: "EUR" } } }), undefined)).toBe(false);
-    expect(canKeepLegacy(legacy(), rule({ id: "r1", constraints: {} }))).toBe(true);
-    expect(canKeepLegacy(legacy({ legacy: undefined }), undefined)).toBe(false);
+  it("include one with limits: the host gives it an end in place and keeps its limits", () => {
+    expect(isLegacyLine(legacy({ constraints: { agent: "ag_1" } }))).toBe(true);
   });
   it("name a row a link can open", () => {
     expect(ledgerRowId("rule:r_1")).toBe("tl-line-rule_r_1");

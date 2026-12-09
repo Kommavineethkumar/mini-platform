@@ -4,17 +4,20 @@
 // "Add a line" (spec 6.8) is offered here and nowhere else, and only by a host that makes lines (TRUST-HOST.md Part 2).
 // A harness line (an agent's "Allow for this conversation", TRUST-HOST.md Part 3) is struck by ending the agent, after this turn
 // or now, and never comes back. Pi asks nothing, and a static row says so.
-// Each row has a menu (spec 6.11): Renew for a line that ends soon or ended while struck (the same line made again, its sentence
-// typed back), Disconnect for a line that names an external agent, and Details. Export saves the lines on screen as JSON or CSV
-// (spec 6.10). Yeses made before yeses had an end get a banner and "Give them 30 days" (spec step 13).
+// Each row has a menu (spec 6.11): Renew for a line that ends soon, ended, or ended while struck (renewed in place, so it keeps
+// its id, limits and uses; a line only the ledger may make has its sentence typed back), Disconnect for a line that names an
+// external agent, and Details. Lines that ended in the last 30 days stay, greyed: "Ended, it asks again". Export saves the lines
+// on screen as JSON (the host's own file where it has one) or CSV (spec 6.10). Yeses made before yeses had an end get a banner
+// and "Give them 30 days", which gives them an end in place (spec step 13; TRUST-HOST.md Part 6).
 // A step the Agent ran under a line links here ("the mark left after a permission", spec 5.9): `focusLine` names the line, whose
 // row is shown, opened and focused once.
 // Earned leash (spec 6.12, step 9c): proposals sit above the list as a "1 proposal" strip; a row the leash touched shows its
 // beads, its level, its end and its because sentence; a rewind that shortens a line changes its row and is announced. A line
-// the leash widened renews only through a new proposal, so its Renew moves to that card.
+// the leash widened renews only through a new proposal, so its Renew moves to that card. Its Strike ends the widening and keeps
+// it asking every time. Each rewind shows as a tick the person can forgive (it counts as clean again; nothing widens by it).
 import "./trustLedger.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { ActionKind, Risk, Rule, TrustLineDraft, TrustRevokeBody } from "@mini/types";
+import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { rulesTick } from "../../state";
@@ -23,10 +26,11 @@ import { humanError } from "../common/errors";
 import { ConfirmDialog, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import {
-  EXACT_KINDS, GONE_LINE, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, detailRows, disconnectTarget, emptyLineForm, endLabel, endText, endTone,
-  expiredWhileStruck, exportCsv, exportJson, exportName, groupCount, groupLines, hasLiveTwin, hostLedgerLines, isConnectionLine, isHarnessLine, isLegacyLine, canKeepLegacy, keepBody, keptMessage, ledgerLines, ledgerRowId,
-  leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk, mismatchSentence, parseStruck, proposalFor, renewDays, renewForm, renewRuleBody, renewWay, restoreBody,
-  restoreRefusal, sameLine, showsNoEnd, struckMessage, summary, typedBack, viewLines, wasShortened,
+  EXACT_KINDS, GONE_LINE, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailRows, disconnectTarget, emptyLineForm,
+  endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
+  isConnectionLine, isHarnessLine, isLegacyLine, keptMessage, ledgerLines, ledgerRowId, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
+  mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
+  viewLines, wasShortened,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
 } from "./trustLogic";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
@@ -53,16 +57,15 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
   const [noLines, setNoLines] = useState(false);
   // The harness line whose two ways to end are showing (TRUST-HOST.md Part 3).
   const [ending, setEnding] = useState<string | undefined>();
-  // The line being renewed in the ledger's sheet, the scoped line whose renewal waits for one confirm, the agent Disconnect asks
-  // about, and the rows whose details are open.
-  const [renewing, setRenewing] = useState<TrustLine | undefined>();
-  const [confirmRenew, setConfirmRenew] = useState<string | undefined>();
+  // The line being renewed with the host's preview (its end, and the sentence to type back when it needs one), the agent
+  // Disconnect asks about, and the rows whose details are open.
+  const [renewing, setRenewing] = useState<{ id: string; preview: TrustRenewPreview } | undefined>();
   const [disconnecting, setDisconnecting] = useState<{ id: string; name: string } | undefined>();
   const [details, setDetails] = useState<ReadonlySet<string>>(() => new Set());
   const addRef = useRef<HTMLButtonElement | null>(null);
   const act = useAction();
   // The host's read model; `null` from an older host (404), which keeps the rules-derived ledger below.
-  const trust = useLoad(() => api.trust({ includeBlocks: true }), []);
+  const trust = useLoad(() => api.trust({ includeBlocks: true, includeEnded: true }), []);
   useWatch(() => rulesTick.value, () => { void trust.reload(); });
   const fromHost = !!trust.data;
   // Only a host with the read model can make lines; one without the lines endpoint (404) never shows the button.
@@ -144,51 +147,56 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
   };
 
   const refreshed = () => { void trust.reload(); reload(); };
-  // How a line can be renewed here: a renewal in the sheet needs a host that makes lines; a renewed struck line needs none.
-  const wayOf = (l: TrustLine) => {
-    const way = renewWay(l, now);
-    if (!way || (way === "ledger" && !canAdd) || (l.status === "revoked" && hasLiveTwin(l, all))) return undefined;
-    return way;
-  };
-  const startRenew = (l: TrustLine) => {
-    const way = wayOf(l);
-    if (way === "ledger") { setAdding(false); setRenewing(l); }
-    else if (way === "rule") setConfirmRenew(l.id);
-  };
-  // A line made again in the sheet: the old one, if it still runs and the person kept it the same, gives way to it.
-  const renewed = async (l: TrustLine, sentence: string, draft: TrustLineDraft) => {
-    setRenewing(undefined);
-    if (l.status !== "revoked" && sameLine(l, draft)) await act.run(() => api.deleteRule(l.ref.id));
-    setSaid(`Renewed: ${sentence}.`);
-    toast("Renewed");
-    refreshed();
-  };
-  // A line kept to one workspace or project, made again through the rules API with the same scope.
-  const renewScoped = async (l: TrustLine) => {
-    const days = renewDays(l);
-    const ok = await act.run(async () => {
-      await api.createRule(renewRuleBody(l, rules.find((r) => r.id === l.ref.id), days, Date.now()));
-      if (l.status !== "revoked") await api.deleteRule(l.ref.id);
+  // Whether a line can be renewed here: the host renews it in place; a line that ended and was made again needs no second Renew.
+  const renewable = (l: TrustLine) => canRenew(l, now) && !((l.status === "revoked" || l.status === "expired") && hasLiveTwin(l, all));
+  // Renew asks the host first: the end it would get, and the sentence to type back when the line is one only the ledger makes.
+  const startRenew = async (l: TrustLine) => {
+    const preview = await act.run(async () => {
+      try { return await api.previewRenewTrust(l.id); } catch (e) { const plain = renewRefusal(e); throw plain ? new Error(plain) : e; }
     });
-    if (ok === undefined) return;
-    setConfirmRenew(undefined);
-    setSaid(`Renewed: ${l.sentence}, for ${days} days.`);
+    if (preview === undefined) return;
+    setAdding(false);
+    setRenewing({ id: l.id, preview });
+  };
+  const renew = async (l: TrustLine, confirm?: string): Promise<string | undefined> => {
+    const got: { sentence?: string } = {};
+    const res = await act.run(async () => {
+      try { return await api.renewTrust(l.id, confirm ? { confirm } : {}); }
+      catch (e) { got.sentence = mismatchSentence(e); const plain = renewRefusal(e); throw plain ? new Error(plain) : e; }
+    });
+    if (res === undefined) {
+      if (got.sentence) setRenewing((r) => (r && r.id === l.id ? { ...r, preview: { ...r.preview, sentence: got.sentence! } } : r));
+      return got.sentence;
+    }
+    setRenewing(undefined);
+    setSaid(renewedMessage(l, res.line?.expiresAt));
     toast("Renewed");
     refreshed();
+    return undefined;
   };
-  // Legacy yeses given 30 days, one by one (the host has no bulk call and can't add an end in place): a new rule, then the old one goes.
+  // Legacy yeses given 30 days in place (`POST /api/v1/trust/keep`): each keeps its id, its limits and its uses.
   const keepLegacy = async (targets: TrustLine[]) => {
     const at = Date.now();
-    let done = 0;
-    await act.run(async () => {
-      for (const l of targets) {
-        await api.createRule(keepBody(l, rules.find((r) => r.id === l.ref.id), at));
-        await api.deleteRule(l.ref.id);
-        done++;
-      }
+    const res = await act.run(async () => {
+      try { return await api.keepTrust({ ids: targets.map((l) => l.id), days: LEGACY_KEEP_DAYS }); }
+      catch (e) { throw (e as { status?: number })?.status === 404 ? new Error("This version of Mini can't give these yeses an end here yet.") : e; }
     });
-    if (done) { setSaid(keptMessage(done, targets.length, at)); toast(`Kept for ${LEGACY_KEEP_DAYS} days`); }
+    if (res === undefined) return;
+    const done = res.kept.length;
+    setSaid(done ? keptMessage(done, targets.length, at) : "None of these yeses could be kept. Strike any you don't need.");
+    if (done) toast(`Kept for ${LEGACY_KEEP_DAYS} days`);
     refreshed();
+  };
+  // A rewind forgiven (spec 6.12): it counts as clean again. Nothing widens by it; a proposal still waits for the person.
+  const forgive = async (l: TrustLine, t: LeashTick) => {
+    const stale = { reload: false };
+    const ok = await act.run(async () => {
+      try { return await api.forgiveLeash(l.id, { at: t.at, via: "ledger" }); }
+      catch (e) { const r = forgiveRefusal(e); if (r) { stale.reload = r.reload; throw new Error(r.text); } throw e; }
+    });
+    if (ok === undefined) { if (stale.reload) void trust.reload(); return; }
+    setSaid(forgivenMessage(l, t));
+    void trust.reload();
   };
   const disconnect = async (target: { id: string; name: string }) => {
     const ok = await act.run(() => api.revokeAgent(target.id));
@@ -198,10 +206,17 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
     toast(`${target.name} was disconnected`);
     refreshed();
   };
-  const exportShown = (ext: "json" | "csv") => {
+  // JSON comes from the host's own file where it has one (cut to the lines on screen); an older host's comes from the lines here.
+  const exportShown = async (ext: "json" | "csv") => {
     const at = Date.now();
-    downloadText(exportName(at, ext), ext === "json" ? exportJson(shown, at) : exportCsv(shown), ext === "json" ? "application/json" : "text/csv");
-    setSaid(`Exported ${shown.length} ${shown.length === 1 ? "line" : "lines"}. Inputs and previews are never in the file.`);
+    const lines = shown;
+    let text = ext === "csv" ? exportCsv(lines) : exportJson(lines, at);
+    if (ext === "json" && fromHost) {
+      const file = await api.trustExport().catch(() => null);
+      if (file) text = exportHostJson(file, lines);
+    }
+    downloadText(exportName(at, ext), text, ext === "json" ? "application/json" : "text/csv");
+    setSaid(`Exported ${lines.length} ${lines.length === 1 ? "line" : "lines"}. Inputs and previews are never in the file.`);
   };
   const toggleDetails = (id: string) => setDetails((d) => { const n = new Set(d); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Renew on a line the leash took back to asking is the proposal card (spec 6.12): focus moves to it in the strip.
@@ -213,8 +228,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
   const menuFor = (l: TrustLine) => {
     const items: { text: string; icon?: string; danger?: boolean; run: () => void }[] = [];
     if (wasShortened(l, now) && proposalFor(l, now)) items.push({ text: "Renew", icon: "refresh", run: () => focusCard(l.id) });
-    // A struck line that ended shows Renew as its button, so the menu doesn't offer it twice.
-    if (wayOf(l) && !expiredWhileStruck(l, now)) items.push({ text: "Renew", icon: "refresh", run: () => startRenew(l) });
+    // A line that ended, or ended while struck, shows Renew as its button, so the menu doesn't offer it twice.
+    if (renewable(l) && l.status === "expiring") items.push({ text: "Renew", icon: "refresh", run: () => void startRenew(l) });
     const target = disconnectTarget(l);
     // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice.
     if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => setDisconnecting(target) });
@@ -223,11 +238,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
   };
 
   const yeses = all.filter((l) => l.decision === "allow");
-  // Legacy yeses the shell can give 30 days without changing what they cover (one with limits keeps only its Strike).
-  const ruleOf = (l: TrustLine) => rules.find((r) => r.id === l.ref.id);
-  const legacy = fromHost ? all.filter((l) => canKeepLegacy(l, ruleOf(l))) : [];
+  // Legacy yeses: the host gives them an end in place, limits and all (TRUST-HOST.md Part 6).
+  const legacy = fromHost ? all.filter(isLegacyLine) : [];
   // Spec 6.11 "Expiring": a banner when a yes that can be renewed here ends within 3 days.
-  const expiringSoon = yeses.filter((l) => l.status === "expiring" && !!wayOf(l)).length;
+  const expiringSoon = yeses.filter((l) => l.status === "expiring" && renewable(l)).length;
   return (
     <SettingGroup id="trust" title="Trust" sub="Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time.">
       <div class="tl-bar">
@@ -239,15 +253,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
             <Button size="sm" icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
           </span>
         )}
-        <ExportMenu disabled={shown.length === 0} onPick={exportShown} />
+        <ExportMenu disabled={shown.length === 0} onPick={(ext) => void exportShown(ext)} />
       </div>
-      {renewing && canAdd && (
-        <AddLine key={renewing.id} initial={renewForm(renewing)} title="Renew this line"
-          sub="The same line, made again for its usual length. Check it, then type the sentence back."
-          onCancel={() => setRenewing(undefined)}
-          onMissing={() => { setNoLines(true); setRenewing(undefined); setSaid("This version of Mini can't make lines here yet."); }}
-          onMade={(sentence, draft) => void renewed(renewing, sentence, draft)} />
-      )}
       {adding && canAdd && (
         <AddLine onCancel={closeAdd}
           onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
@@ -294,6 +301,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
                         </div>
                       )}
                       {lr?.because && <div class="tl-because">{lr.because}</div>}
+                      {rewindTicks(l).length > 0 && (
+                        <div class="tl-ticks" role="group" aria-label="Rewinds">
+                          <span class="muted">Rewinds</span>
+                          {rewindTicks(l).map((t) => t.forgiven
+                            ? <span key={t.at} class="tl-tick forgiven" role="img" aria-label={tickLabel(t)} title={tickLabel(t)} />
+                            : <button key={t.at} type="button" class="tl-tick" aria-label={tickLabel(t)} title={tickLabel(t)} disabled={act.busy} onClick={() => void forgive(l, t)} />)}
+                        </div>
+                      )}
                       <div class="tl-chips">
                         <span class="tl-chip">{SOURCE_WORD[l.source]}</span>
                         {isHarnessLine(l) && <span class="tl-chip">{l.scope?.label || "This conversation"}</span>}
@@ -307,6 +322,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
                         <dl class="tl-details" aria-label={`Details: ${l.sentence}`}>
                           {detailRows(l, now).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
                         </dl>
+                      )}
+                      {renewing?.id === l.id && (
+                        <RenewLine key={`${l.id}:${renewing.preview.sentence}`} preview={renewing.preview} now={now} busy={act.busy}
+                          onRenew={(confirm) => renew(l, confirm)} onCancel={() => setRenewing(undefined)} />
                       )}
                     </div>
                     <div class="tl-act">
@@ -322,17 +341,12 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
                             : disconnectTarget(l) ? <Button size="sm" disabled={act.busy} onClick={() => setDisconnecting(disconnectTarget(l))}>Disconnect</Button>
                             : null)
                         : l.revocable !== "now" ? null
-                        : confirmRenew === l.id ? (
-                          <span class="tl-renew">
-                            <Button size="sm" kind="primary" disabled={act.busy} onClick={() => void renewScoped(l)}>Renew for {renewDays(l)} days</Button>
-                            <Button size="sm" kind="ghost" disabled={act.busy} onClick={() => setConfirmRenew(undefined)}>Cancel</Button>
-                          </span>
-                        )
-                        : l.status === "revoked" && expiredWhileStruck(l, now)
-                          ? (wayOf(l) ? <Button size="sm" disabled={act.busy} onClick={() => startRenew(l)}>Renew</Button> : <span class="muted tl-gone">It will ask again.</span>)
+                        : renewing?.id === l.id ? null
+                        : (l.status === "revoked" && expiredWhileStruck(l, now)) || l.status === "expired"
+                          ? (renewable(l) ? <Button size="sm" disabled={act.busy} onClick={() => void startRenew(l)}>Renew</Button> : <span class="muted tl-gone">It will ask again.</span>)
                         : l.status === "revoked" ? <Button size="sm" disabled={act.busy} onClick={() => void restore(l)}>Restore</Button>
-                        : l.decision === "allow" && l.status !== "expired" ? <>
-                          {canKeepLegacy(l, ruleOf(l)) && <Button size="sm" disabled={act.busy} onClick={() => void keepLegacy([l])}>Keep {LEGACY_KEEP_DAYS} days</Button>}
+                        : canStrike(l) ? <>
+                          {isLegacyLine(l) && <Button size="sm" disabled={act.busy} onClick={() => void keepLegacy([l])}>Keep {LEGACY_KEEP_DAYS} days</Button>}
                           <Button size="sm" disabled={act.busy} onClick={() => void strike(l)}>Strike</Button>
                         </>
                         : null}
@@ -383,6 +397,37 @@ function ExportMenu({ disabled, onPick }: { disabled: boolean; onPick: (ext: "js
 }
 
 /**
+ * Renewing a line in place (TRUST-HOST.md Part 6): the host's end, and for a line only the ledger may make (a send, pay, delete,
+ * share or install, a high-risk line, a capped payment) its sentence typed back, exactly as in "Add a line". Any other line is
+ * one confirm. Esc or Cancel keeps the line as it was.
+ */
+function RenewLine({ preview, now, busy, onRenew, onCancel }: {
+  preview: TrustRenewPreview; now: number; busy: boolean; onRenew: (confirm?: string) => Promise<string | undefined>; onCancel: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>("input, button")?.focus(); }, []);
+  const days = renewDaysTo(preview.expiresAt, now);
+  const matches = typedBack(typed, preview.sentence);
+  const go = () => { if (!preview.needsConfirm || matches) void onRenew(preview.needsConfirm ? typed.trim() : undefined); };
+  return (
+    <div class="tl-renew-line" ref={ref} role="group" aria-label="Renew this line" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+      {preview.needsConfirm ? <>
+        <div class="tl-add-sentence">{preview.sentence}</div>
+        <Field label="Type the sentence above to confirm" value={typed} onInput={setTyped} invalid={!!typed && !matches}
+          hint={typed && !matches ? "It must read exactly like the sentence." : undefined} onEnter={go} />
+      </> : <div class="muted">The same line, its limits and its uses kept, for {days} {days === 1 ? "day" : "days"} more.</div>}
+      <div class="tl-renew">
+        <Button size="sm" kind="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+        <Button size="sm" kind="primary" disabled={busy || (preview.needsConfirm && !matches)} onClick={go}>
+          {preview.needsConfirm ? preview.sentence : `Renew for ${days} ${days === 1 ? "day" : "days"}`}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Striking a harness line (TRUST-HOST.md Part 3): Mini ends the agent, after this turn (the default, focused) or now. Esc or
  * Cancel keeps the line.
  */
@@ -406,13 +451,9 @@ type FieldName = "action" | "where" | "amount" | "currency";
  * "Add a line" (spec 6.8): every field typed out, the host's sentence shown (`POST /api/v1/trust/lines/preview`, debounced),
  * and the line made only once the person has typed the sentence back exactly. The confirm button reads the sentence back.
  */
-function AddLine({ onCancel, onMade, onMissing, initial, title = "Add a line", sub }: {
-  onCancel: () => void; onMade: (sentence: string, draft: TrustLineDraft) => void; onMissing: () => void;
-  /** A renewal fills the sheet in with the line it renews. */
-  initial?: LineForm; title?: string; sub?: string;
-}) {
-  const [f, setF] = useState<LineForm>(() => initial ?? emptyLineForm());
-  const [kindSet, setKindSet] = useState(!!initial);
+function AddLine({ onCancel, onMade, onMissing }: { onCancel: () => void; onMade: (sentence: string) => void; onMissing: () => void }) {
+  const [f, setF] = useState<LineForm>(() => emptyLineForm());
+  const [kindSet, setKindSet] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({});
   const [preview, setPreview] = useState<{ key: string; sentence: string; expiresAt: number | null } | undefined>();
   const [previewErr, setPreviewErr] = useState("");
@@ -459,7 +500,7 @@ function AddLine({ onCancel, onMade, onMissing, initial, title = "Add a line", s
         const plain = lineRefusal(e); throw plain ? new Error(plain) : e;
       }
     });
-    if (made !== undefined) { onMade(current.sentence, draft); return; }
+    if (made !== undefined) { onMade(current.sentence); return; }
     if (got.sentence) { setPreview({ key, sentence: got.sentence, expiresAt: current.expiresAt }); setTyped(""); }
   };
   const err = (k: FieldName) => (touched[k] ? problems[k] : undefined);
@@ -467,8 +508,8 @@ function AddLine({ onCancel, onMade, onMissing, initial, title = "Add a line", s
 
   return (
     <fieldset class="tl-add" ref={ref} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
-      <legend class="tl-add-head">{title}</legend>
-      <div class="muted tl-add-sub">{sub ?? "The only way to make a high-risk yes, a capped payment or a low-risk yes with no end. Type it all out."}</div>
+      <legend class="tl-add-head">Add a line</legend>
+      <div class="muted tl-add-sub">The only way to make a high-risk yes, a capped payment or a low-risk yes with no end. Type it all out.</div>
       <div class="tl-add-grid">
         <div>
           <div class="lbl">Who</div>

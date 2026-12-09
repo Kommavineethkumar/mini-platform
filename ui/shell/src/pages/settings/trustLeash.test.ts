@@ -8,7 +8,7 @@ import { leashBecause, leashProposal, leashVia, mayShowLeashProposal, type Leash
 import { lineFromHost } from "../../state/trustModel";
 import {
   LEASH_ACCEPT_LABEL, endText, endTone, isEarnedLine, isYesLine, leashDrops, leashRefusal, leashRow, notNowMessage, proposalCount, proposalFor,
-  proposalsFor, renewWay, showsLeash, viewLines, wasShortened, widenedMessage,
+  proposalsFor, canRenew, forgiveRefusal, forgivenMessage, rewindTicks, showsLeash, tickLabel, viewLines, wasShortened, widenedMessage,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -144,9 +144,29 @@ describe("the ledger row", () => {
   it("never renews a widened line with the sheet: only a new proposal can", () => {
     const earned = line({ decision: "allow", status: "expiring", expiresAt: NOW + 2 * DAY, leash: meta({ level: 3, endsAt: NOW + 2 * DAY, because: "You widened this to runs without asking on 10 November. It ends 11 December." }) });
     expect(isEarnedLine(earned)).toBe(true);
-    expect(renewWay(earned, NOW)).toBeUndefined();
+    expect(canRenew(earned, NOW)).toBe(false);
     const plain = line({ decision: "allow", status: "expiring", expiresAt: NOW + 2 * DAY });
-    expect(renewWay(plain, NOW)).toBe("ledger");
+    expect(canRenew(plain, NOW)).toBe(true);
+  });
+});
+
+describe("rewind ticks and forgive (TRUST-HOST.md Part 6)", () => {
+  it("shows each rewind the host lists, oldest first, and none on a struck or org line", () => {
+    const ticks = [{ at: NOW - DAY, forgiven: false, run: "run_2" }, { at: NOW - 3 * DAY, forgiven: true }];
+    const l = line({ decision: "allow", leash: meta({ level: 3, ticks }) });
+    expect(rewindTicks(l).map((t) => t.at)).toEqual([NOW - 3 * DAY, NOW - DAY]);
+    expect(tickLabel(rewindTicks(l)[0], fmt)).toBe(`Rewind on ${fmt(NOW - 3 * DAY)}, forgiven`);
+    expect(tickLabel(rewindTicks(l)[1], fmt)).toBe(`Forgive the rewind on ${fmt(NOW - DAY)}`);
+    expect(rewindTicks(line({ decision: "allow", status: "revoked", revokedAt: NOW - DAY, leash: meta({ level: 3, ticks }) }))).toEqual([]);
+    expect(rewindTicks(line({ decision: "allow", leash: meta({ level: 3 }) }))).toEqual([]);
+  });
+  it("says a forgiven rewind counts as clean and widens nothing by itself", () => {
+    const l = line({ decision: "allow", leash: meta({ level: 3 }) });
+    expect(forgivenMessage(l, { at: NOW - DAY, forgiven: false }, fmt)).toBe(`Forgiven: the rewind on ${fmt(NOW - DAY)} for ${l.sentence}. It counts as a clean use. Nothing widens unless you accept a proposal.`);
+    const refused = (reason: string) => Object.assign(new Error("x"), { detail: { reason } });
+    expect(forgiveRefusal(refused("no_rewind"))).toEqual({ text: "That rewind is already forgiven, or it is no longer counted.", reload: true });
+    expect(forgiveRefusal(refused("surface_not_allowed"))?.reload).toBe(false);
+    expect(forgiveRefusal(new Error("x"))).toBeUndefined();
   });
 });
 

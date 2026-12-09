@@ -2,7 +2,7 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
@@ -603,10 +603,26 @@ export const api = {
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
   deleteRule: (id: string) => req("DELETE", `/api/v1/rules/${id}`),
   /** The Trust ledger's lines (TRUST-HOST.md "The read model"). An older host without it (404): `null`, and the ledger builds lines from the rules. */
-  trust: async (opts: { includeBlocks?: boolean } = {}): Promise<{ lines: TrustLine[] } | null> => {
-    try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${opts.includeBlocks ? "?include=blocks" : ""}`); }
+  trust: async (opts: { includeBlocks?: boolean; includeEnded?: boolean } = {}): Promise<{ lines: TrustLine[] } | null> => {
+    const include = [opts.includeBlocks ? "blocks" : "", opts.includeEnded ? "ended" : ""].filter(Boolean).join(",");
+    try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${include ? `?include=${include}` : ""}`); }
     catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
+  /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
+  trustExport: async (): Promise<TrustExport | null> => {
+    try { return await req<TrustExport>("GET", "/api/v1/trust/export"); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+  },
+  /**
+   * Renew a line in place (TRUST-HOST.md Part 6): its id, limits and use count stay; a line that ended or ended while struck
+   * comes back. A line only the ledger may make needs the preview's sentence typed back (`confirm`), else `confirm_mismatch`.
+   */
+  renewTrust: (lineId: string, body: TrustRenewBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/renew`, body),
+  /** The renewed line's end, and the sentence to type back when `needsConfirm`. It changes nothing. */
+  previewRenewTrust: (lineId: string, body: Omit<TrustRenewBody, "confirm"> = {}) =>
+    req<TrustRenewPreview>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/renew/preview`, body),
+  /** Give yeses with no end an end in place (spec 6.11 "Keep 30 days"), keeping their limits. Lines that can't be kept are `skipped`. */
+  keepTrust: (body: TrustKeepBody) => req<TrustKeepResult>("POST", "/api/v1/trust/keep", body),
   /**
    * Strike a line: a rule or grant is removed with a 30-day tombstone, a task yes ends now. Org lines are refused. A harness line
    * (TRUST-HOST.md Part 3) ends its agent: `body.when` is `after_turn` (the host's default) or `now`; it can't be restored.
@@ -636,6 +652,8 @@ export const api = {
   acceptLeash: (lineId: string, body: LeashAnswerBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/accept`, body),
   /** "Not now" on a proposal: the level stays, a widened line ends within 7 days, and Mini waits for 3 clean uses. */
   declineLeash: (lineId: string, body: Pick<LeashAnswerBody, "via">) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/decline`, body),
+  /** Forgive a rewind of a step the line approved: the red tick becomes a ring and counts as clean. It never widens anything. */
+  forgiveLeash: (lineId: string, body: LeashForgiveBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/forgive`, body),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
   decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island") =>

@@ -52,6 +52,15 @@
 .tl-leash-ends { color: var(--muted); }
 .tl-because { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
 .tl-row.shortened .tl-sentence { color: var(--muted); }
+/* Rewinds as ticks (TRUST-HOST.md Part 6): a red tick can be pressed to forgive it; a forgiven one is a ring. */
+.tl-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
+.tl-tick { width: 12px; height: 12px; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--danger-ink); cursor: pointer; }
+.tl-tick:disabled { cursor: default; }
+.tl-tick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tl-tick.forgiven { background: none; box-shadow: inset 0 0 0 var(--bw-md) var(--muted); cursor: default; }
+/* Renew in place: the sentence typed back for a line only the ledger makes, else one confirm. */
+.tl-renew-line { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-1); }
+.tl-renew-line .btn.primary { max-width: 100%; white-space: normal; text-align: left; }
 /* The line a step's "Allowed by your yes" mark opened (spec 5.9). */
 .tl-row.lit { box-shadow: inset 0 0 0 calc(var(--bw) * 2) var(--accent); }
 .tl-row.lit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
