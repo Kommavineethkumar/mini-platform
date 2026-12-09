@@ -161,8 +161,10 @@ export function App() {
     const version = generation.current;
     if (presetStatus !== "loaded" || savePresetFlight.current === version ||
         draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
-    const name = (presetNameInput.current?.value ?? presetTitle).trim();
-    const minutes = Number(presetMinutesInput.current?.value ?? presetMinutes);
+    const submittedName = presetNameInput.current?.value ?? presetTitle;
+    const submittedMinutes = presetMinutesInput.current?.value ?? presetMinutes;
+    const name = submittedName.trim();
+    const minutes = Number(submittedMinutes);
     if (!name || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) {
       setError("Enter a name and 15–180 minutes.");
       return;
@@ -176,7 +178,12 @@ export function App() {
       await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: workspace.current });
       if (!alive.current || version !== generation.current || draftWorkspace !== mini.context?.workspace) return;
       setPresets(next);
-      updateDraft({ ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added } : {}), presetTitle: "" });
+      const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
+      const unchanged = current.presetTitle === submittedName && current.presetMinutes === submittedMinutes;
+      updateDraft({
+        ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added } : {}),
+        ...(unchanged ? { presetTitle: "" } : {}),
+      });
       setError("");
     } catch (e) {
       if (alive.current && version === generation.current && draftWorkspace === mini.context?.workspace) {
