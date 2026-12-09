@@ -6,9 +6,11 @@
 import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
+import { broughtWords } from "../core/memory/customs";
 import { scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { plural, type Controller, type UiState } from "./controller";
+import { StainSent } from "./StainSent";
 
 type Tab = "items" | "suggested" | "tasks" | "faded" | "files" | "history";
 
@@ -80,6 +82,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
           <Pill>{it.digest ? (it.digest.period === "week" ? "Weekly digest" : "Daily digest") : typeWords(it.type)}</Pill>
           <Pill icon={it.scope === "person" ? "user" : it.scope === "project" ? "folder" : "note"}>{scopeWords(it.scope)}</Pill>
           {it.room && <Pill kind="neutral" icon="grid">{roomWords(it)}</Pill>}
+          {it.brought && <Pill kind="neutral" icon="lock">{broughtWords(it)}</Pill>}
           {it.pinned && <Pill icon="pin">Pinned</Pill>}
           {it.author === "dream" && <Pill kind="neutral">Tidied</Pill>}
           {it.status === "dormant" && <Pill kind="neutral" icon="clock">Faded</Pill>}
@@ -313,6 +316,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
             <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
           </div>
           {list(live, "Remembered", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
+          <StainSent c={c} />
         </>
       ) : tab === "suggested" ? (
         list(proposed, "Suggested", { title: "Nothing waiting", sub: "When the agent is not sure it should keep something, it asks here first." })

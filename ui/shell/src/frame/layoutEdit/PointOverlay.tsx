@@ -1,19 +1,21 @@
 // "Change it by pointing" (docs/design/mini-vision/settings.html#point, screen 13): a layer over the window while pointing. Hover (or Tab
-// and the arrow keys) outlines a part with its name, the way the layout editor marks a region; a click (or Enter) opens a small popover
-// by the part with the Settings rows that style it, each opening Settings on its row. Esc closes the popover, then leaves. Native pages
-// draw above the shell's DOM, so the layer holds the occlusion like other overlays (pages become pictures while it is up). Loaded on
-// demand by LayoutEditHost.tsx; point.ts holds the state and partRegistry.ts the parts.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { MenuItem, MenuSep, Popover, Portal, useOverlayHold, useOverlayReady } from "@mini/kit";
+// and the arrow keys) outlines a part with its name, the way the layout editor marks a region; a click (or Enter) opens a small panel by
+// the part with the Settings rows that style it, "only that part's settings, in place": a row that is a plain choice is a live control
+// (the change applies at once, through the row's own setter, with Undo and ⌘Z), the others open Settings on their row. Esc closes the
+// panel, then leaves. Native pages draw above the shell's DOM, so the layer holds the occlusion like other overlays (pages become
+// pictures while it is up). Loaded on demand by LayoutEditHost.tsx; point.ts holds the state, partRegistry.ts the parts and
+// pointControls.ts the live controls.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Icon, Portal, Segmented, Select, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { announce } from "../../state/announce";
-import { SECTION_LABELS, type Part } from "./partRegistry";
+import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
+import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
-import { closePart, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, stepTarget, stopPointing, targetAt } from "./point";
+import { changePartSetting, closePart, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stepTarget, stopPointing, targetAt, undoPointChange } from "./point";
 import "./point.css";
 
 export const POINT_START = "Change it by pointing. Point at a part of Mini, or use Tab and the arrow keys to move between parts. Enter shows its settings. Escape leaves.";
 const HINT = "Point at a part · Tab moves · Enter shows its settings · Esc leaves";
-const SECTION_ICON: Record<string, string> = { appearance: "eye", general: "gear", notifications: "bell" };
 
 const count = (n: number) => `${n} ${n === 1 ? "setting" : "settings"}`;
 const say = (el: HTMLElement) => { const p = partOf(el); announce(`${partName(el)}. ${count(p?.settings.length ?? 0)}.`, { key: "point" }); };
@@ -56,8 +58,11 @@ function PointLayer() {
       const phase = pointPhase.peek();
       if (phase === "off") return;
       if (phase === "open") {
-        // The popover moves focus and arrows itself; only Escape is ours, and it goes back to pointing.
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePart(); }
+        // The panel moves focus and arrows itself; Escape goes back to pointing, and ⌘Z (Ctrl+Z) undoes the panel's last change.
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePart(); return; }
+        if ((e.key === "z" || e.key === "Z") && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && pointUndo.peek().length) {
+          e.preventDefault(); e.stopPropagation(); undoPointChange();
+        }
         return;
       }
       const cur = pointTarget.peek();
@@ -71,7 +76,13 @@ function PointLayer() {
       }
       if ((e.key === "Enter" || e.key === " ") && cur) { e.preventDefault(); e.stopPropagation(); openPart(cur); }
     };
-    const onBlur = () => stopPointing(); // switched away: do not leave the layer (or its popover) up
+    // Switched away: do not leave the layer (or its panel) up. A list opening from one of the panel's selects is drawn by the system
+    // and can blur the window on some platforms; that is not leaving.
+    const onBlur = () => {
+      const a = document.activeElement;
+      if (a instanceof HTMLSelectElement && a.closest(".pt-panel")) return;
+      stopPointing();
+    };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("blur", onBlur);
     return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("blur", onBlur); };
@@ -89,6 +100,8 @@ function PointLayer() {
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    // A press outside the open panel closes it (what was changed stays) and pointing goes on.
+    if (pointPhase.peek() === "open") { closePart(); return; }
     const t = targetAt(e.clientX, e.clientY, targets);
     if (t) openPart(t);
   };
@@ -96,6 +109,12 @@ function PointLayer() {
   const r = live ? boxOf(live) : null;
   const part = live ? partOf(live) : undefined;
   const name = live ? partName(live) : "";
+  // A change from the panel can move or remove the part (collapsing the sidebar): the panel stays where it was.
+  const lastOpen = useRef<{ el: HTMLElement; name: string; part: Part; box: { x: number; y: number; w: number; h: number } } | null>(null);
+  if (ph !== "open") lastOpen.current = null;
+  else if (live && r && part && r.w > 0 && r.h > 0) lastOpen.current = { el: live, name, part, box: r };
+  else if (lastOpen.current && lastOpen.current.el !== target) lastOpen.current = null;
+  const shown = ph === "open" ? lastOpen.current : null;
   const tagTop = r ? (r.y - 24 < 2 ? r.y + 4 : r.y - 24) : 0;
   return (
     <>
@@ -105,35 +124,106 @@ function PointLayer() {
         {r && <div class="pt-tag" style={{ left: Math.max(4, r.x), top: tagTop }}>{name}{part && <span class="pt-n">{count(part.settings.length)}</span>}</div>}
         {ph === "pointing" && <div class="pt-hint" aria-hidden="true">{HINT}</div>}
       </div>
-      {ph === "open" && live && r && part && <PartPopover name={name} part={part} anchor={r} />}
+      {shown && <PartPanel key={keyOf(shown.el)} name={shown.name} part={shown.part} anchor={shown.box} ready={ready} />}
     </>
   );
 }
 
-/** Where the popover goes: under a short part, beside a tall one (the sidebar), inside the window either way (the kit nudges it back). */
-function anchorOf(r: { x: number; y: number; w: number; h: number }): { x: number; y: number } {
-  const W = 300;
-  if (r.h <= 240) return { x: r.x, y: r.y + r.h + 6 };
-  if (r.x + r.w + 8 + W <= window.innerWidth) return { x: r.x + r.w + 8, y: r.y + 12 };
-  return { x: Math.max(8, r.x - W - 8), y: r.y + 12 };
+/** A key per part element, so a panel for another part (or another pane's header) starts fresh. */
+const elKeys = new WeakMap<HTMLElement, number>();
+let elSeq = 0;
+function keyOf(el: HTMLElement): number {
+  let k = elKeys.get(el);
+  if (k === undefined) { k = ++elSeq; elKeys.set(el, k); }
+  return k;
 }
 
-function PartPopover({ name, part, anchor }: { name: string; part: Part; anchor: { x: number; y: number; w: number; h: number } }) {
+/** Where the panel goes: under a short part, beside a tall one (the sidebar); measured and kept inside the window after layout. */
+const PANEL_W = 300;
+function anchorOf(r: { x: number; y: number; w: number; h: number }): { x: number; y: number } {
+  if (r.h <= 240) return { x: r.x, y: r.y + r.h + 6 };
+  if (r.x + r.w + 8 + PANEL_W <= window.innerWidth) return { x: r.x + r.w + 8, y: r.y + 12 };
+  return { x: Math.max(8, r.x - PANEL_W - 8), y: r.y + 12 };
+}
+
+/**
+ * The part's settings, in place: a non-modal dialog by the part. Tab moves through its controls (and stays inside), a segmented
+ * control's arrows choose, Escape and a press outside go back to pointing (the layer handles both), ⌘Z undoes.
+ */
+function PartPanel({ name, part, anchor, ready }: { name: string; part: Part; anchor: { x: number; y: number; w: number; h: number }; ready: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const ids = useFieldId("pt");
   const at = anchorOf(anchor);
+  const [pos, setPos] = useState(at);
   const first = part.settings[0];
-  useEffect(() => { announce(`${name}. ${count(part.settings.length)} style this part.`, { key: "point" }); }, [name]);
+  const live = part.settings.filter((s) => controlFor(s)).length;
+  const undo = pointUndo.value.at(-1);
+  // Undo from its button: when the button goes (nothing left to undo), focus moves to the control that was put back.
+  const undoAndRefocus = (key: string) => {
+    undoPointChange();
+    requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el || el.contains(document.activeElement)) return;
+      const row = key.slice(key.indexOf("/") + 1);
+      el.querySelector<HTMLElement>(`[data-point-setting="${row}"] [role="tab"][aria-selected="true"], [data-point-setting="${row}"] select, .pt-ctl select, .pt-link, button`)?.focus({ preventScroll: true });
+    });
+  };
+  useFocusScope(ref, { trap: true, restore: false, first: '.pt-ctl [role="tab"][aria-selected="true"], .pt-ctl select, .pt-link' });
+  useEffect(() => {
+    announce(`${name}. ${count(part.settings.length)} style this part.${live ? ` ${live === 1 ? "One changes" : `${live} change`} here at once.` : ""}`, { key: "point" });
+  }, [name]);
+  // Keep it inside the window: measure after layout and nudge it back (as the kit's menus do).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const w = el.offsetWidth || PANEL_W, h = el.offsetHeight || 0;
+    const left = Math.max(8, Math.min(at.x, window.innerWidth - w - 8));
+    const top = Math.max(8, Math.min(at.y, window.innerHeight - h - 8));
+    setPos((p) => (p.x === left && p.y === top ? p : { x: left, y: top }));
+  }, [at.x, at.y, part.settings.length, !!undo]);
   return (
-    <Popover x={at.x} y={at.y} width={300} label={`${name} settings`} onClose={closePart}>
-      <div class="pt-pop">
-        <div class="pt-head" aria-hidden="true"><b>{name}</b><span>{count(part.settings.length)} style this part</span></div>
-        {part.settings.map((s) => (
-          <MenuItem key={`${s.section}/${s.row}`} icon={SECTION_ICON[s.section] ?? "gear"} sub={s.sub} onClick={() => openSetting(s)}>
-            {s.title}<span class="sr-only">. Opens in Settings</span>
-          </MenuItem>
-        ))}
-        {first && <MenuSep />}
-        {first && <MenuItem icon="gear" sub={SECTION_LABELS[first.section]} onClick={() => openSetting(first)}>Open in Settings</MenuItem>}
+    <div ref={ref} class="pt-panel" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={`${ids}-d`} data-mle-ui="" data-ready={ready ? "1" : "0"}
+      style={{ left: pos.x, top: pos.y, width: PANEL_W }}>
+      <div class="pt-head"><b id={`${ids}-t`}>{name} settings</b><span id={`${ids}-d`}>{count(part.settings.length)} style this part{live ? ". Changes apply at once" : ""}</span></div>
+      <div class="pt-rows">
+        {part.settings.map((s) => {
+          const c = controlFor(s);
+          return c ? <ControlRow key={`${s.section}/${s.row}`} s={s} c={c} /> : <LinkRow key={`${s.section}/${s.row}`} s={s} />;
+        })}
       </div>
-    </Popover>
+      <div class="pt-foot">
+        {undo && <Button size="sm" label={`Undo ${undo.title}`} title={`Undo ${undo.title} (${formatShortcut("Mod+Z")})`} onClick={() => undoAndRefocus(undo.key)}>Undo</Button>}
+        <span class="pt-grow" />
+        {first && <Button size="sm" onClick={() => openSetting(first)}>Open in Settings</Button>}
+      </div>
+    </div>
+  );
+}
+
+/** A row that changes in place: its title and line, and the control Settings uses for it. */
+function ControlRow({ s, c }: { s: PartSetting; c: PartControl }) {
+  const value = c.get();
+  const options = c.options();
+  const pick = (v: string) => changePartSetting(s, v);
+  return (
+    <div class="pt-row" data-point-setting={s.row}>
+      <div class="pt-row-t" aria-hidden="true"><span class="pt-title">{s.title}</span><span class="pt-sub">{s.sub}</span></div>
+      <div class="pt-ctl">
+        {c.kind === "segmented"
+          ? <Segmented<string> label={s.title} value={value} onChange={pick} items={options.map((o) => ({ value: o.value, label: o.label }))} />
+          : <Select<string> ariaLabel={s.title} value={value} onChange={pick} options={options.map((o) => ({ value: o.value, label: o.label }))} />}
+      </div>
+    </div>
+  );
+}
+
+/** A row that is more than a choice: it opens Settings on its row. */
+function LinkRow({ s }: { s: PartSetting }) {
+  return (
+    <button type="button" class="pt-link" data-point-setting={s.row} onClick={() => openSetting(s)}>
+      <span class="pt-row-t"><span class="pt-title">{s.title}</span><span class="pt-sub">{s.sub}</span></span>
+      <span class="sr-only">. Opens in {SECTION_LABELS[s.section] ?? "Settings"} settings</span>
+      <span class="pt-go" aria-hidden="true"><Icon name="right" size={13} /></span>
+    </button>
   );
 }

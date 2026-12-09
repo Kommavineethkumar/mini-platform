@@ -8,3 +8,7 @@
 .pp-meta { color: var(--muted); font-size: var(--fs-meta); }
 .pp-entry.live .pp-what { color: var(--private); }
 .pp-row .grow, .pp-entry .grow { flex: 1; min-width: 0; }
+/* On this device: the line over the Rooms list, and the band on a pane lent into this room (frame/PassingPaper.tsx `LentBand`). */
+.pp-device { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--raised); color: var(--muted); line-height: 1.4; }
+.pp-band { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-bottom: 1px dashed var(--hair2, var(--hair)); background: var(--private-wash); color: var(--private); font-size: var(--fs-sm); }
+.pp-band .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

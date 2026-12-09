@@ -1,9 +1,45 @@
 // The live sections of the menu bar popover, drawn from the glance model (state/glanceModel.ts). Each section draws
 // nothing when it has nothing. A press is sent to the main shell and the row waits for its answer.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Chip, Icon, ListRow } from "@mini/kit";
-import type { GlanceAct, GlanceModel } from "../../state/glanceModel";
+import type { GlanceAct, GlanceLine, GlanceModel, GlanceRequest } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
+import { CLICK_GUARD_MS, UNDO_GLYPH } from "../../state/trustModel";
+
+/**
+ * The click-through guard (TRUST-SPEC 5.10, safety rule 11): a button that grants stays disabled for 500 ms after its row
+ * appears or what it shows changes (a request replaced under the pointer). Not an animation, so reduced motion keeps it.
+ */
+export function useGrantGuard(key: string): boolean {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    setArmed(false);
+    const t = setTimeout(() => setArmed(true), CLICK_GUARD_MS);
+    return () => clearTimeout(t);
+  }, [key]);
+  return armed;
+}
+
+/** What identifies a request row's content for the guard. */
+export const requestKey = (r: GlanceRequest): string =>
+  [r.id, r.summary, r.risk, r.inPlace ? 1 : 0, r.line ? [r.line.what, r.line.where, r.line.cost, r.line.undo, r.line.undoState].join("|") : ""].join("\u0000");
+
+/**
+ * The Line form's two lines (TRUST-SPEC 5.11): "What → Where", then "Cost · Undo glyph and word". The glyph is never alone:
+ * its words follow it.
+ */
+export function LineText({ line, cls }: { line: GlanceLine; cls: string }) {
+  return (
+    <>
+      <span class={`${cls}-l1`} title={`${line.what} → ${line.where}`}>
+        <span class="sr-only">What: </span>{line.what} <span aria-hidden="true">→</span><span class="sr-only">. Where: </span> {line.where}
+      </span>
+      <span class={`${cls}-l2`}>
+        <span class="sr-only">Cost: </span>{line.cost} <span aria-hidden="true">·</span><span class="sr-only">. Undo: </span> <span class={`${cls}-glyph`} data-undo={line.undoState} aria-hidden="true">{UNDO_GLYPH[line.undoState]}</span> {line.undo}
+      </span>
+    </>
+  );
+}
 
 const FAILED = "That did not work";
 
@@ -35,6 +71,34 @@ function Progress({ value }: { value: number | null | undefined }) {
   );
 }
 
+/**
+ * One waiting request (TRUST-SPEC 5.11, Line form): the app, the card's line, and Allow once with Don't allow only when the
+ * line shows What, Where and Undo; otherwise Review, which opens the full card in Mini. Allow once waits out the guard.
+ */
+function RequestRow({ r, busy, failed, run }: { r: GlanceRequest; busy: boolean; failed?: string; run: (key: string, act: GlanceAct) => void }) {
+  const armed = useGrantGuard(requestKey(r));
+  const label = r.hidden ? "a request" : `${r.appName}, ${r.summary}`;
+  return (
+    <div class="mb-req" data-risk={r.risk} data-line={r.line ? "" : undefined}>
+      <div class="mb-req-text">
+        {!r.hidden && <span class="app">{r.appName}</span>}
+        {r.line && !r.hidden ? <LineText line={r.line} cls="mb-req" /> : <span class="sum">{r.summary}</span>}
+      </div>
+      <div class="mb-req-acts">
+        {r.inPlace ? (
+          <>
+            <button type="button" class="btn sm" data-needs disabled={busy} aria-label={`Don't allow: ${label}`} onClick={() => run(r.id, { kind: "decide", id: r.id, decision: "deny" })}>Don't allow</button>
+            <button type="button" class="btn primary sm" disabled={busy || !armed} aria-label={`Allow once: ${label}`} onClick={() => run(r.id, { kind: "decide", id: r.id, decision: "allow" })}>Allow once</button>
+          </>
+        ) : (
+          <button type="button" class="btn sm" data-needs aria-label={`Review in Mini: ${label}`} onClick={() => open({ request: r.id })}>Review</button>
+        )}
+      </div>
+      {failed && <div class="mb-err" role="alert">{failed}</div>}
+    </div>
+  );
+}
+
 export function NeedsYou({ model }: { model: GlanceModel }) {
   const { busy, failed, run } = useActs();
   const total = model.counts.requests;
@@ -43,21 +107,7 @@ export function NeedsYou({ model }: { model: GlanceModel }) {
     <section class="mb-sec" aria-label="Needs you">
       <h2 class="mb-h">Needs you</h2>
       {model.requests.length === 0 && <div class="mb-note">{plural(total, "request")} waiting. Open Mini to review.</div>}
-      {model.requests.map((r) => (
-        <div class="mb-req" key={r.id} data-risk={r.risk}>
-          <div class="mb-req-text">
-            <span class="app">{r.appName}</span>
-            <span class="sum">{r.summary}</span>
-          </div>
-          <div class="mb-req-acts">
-            <button type="button" class="btn sm" data-needs disabled={busy.has(r.id)} aria-label={`Deny: ${r.appName}, ${r.summary}`} onClick={() => run(r.id, { kind: "decide", id: r.id, decision: "deny" })}>Deny</button>
-            {r.inPlace
-              ? <button type="button" class="btn primary sm" disabled={busy.has(r.id)} aria-label={`Allow: ${r.appName}, ${r.summary}`} onClick={() => run(r.id, { kind: "decide", id: r.id, decision: "allow" })}>Allow</button>
-              : <button type="button" class="btn sm" onClick={() => open("requests")}>Review in Mini</button>}
-          </div>
-          {failed[r.id] && <div class="mb-err" role="alert">{failed[r.id]}</div>}
-        </div>
-      ))}
+      {model.requests.map((r) => <RequestRow key={r.id} r={r} busy={busy.has(r.id)} failed={failed[r.id]} run={(k, a) => { void run(k, a); }} />)}
       {model.requestsMore > 0 && model.requests.length > 0 && (
         <ListRow title={`${model.requestsMore} more…`} onClick={() => open("requests")} />
       )}

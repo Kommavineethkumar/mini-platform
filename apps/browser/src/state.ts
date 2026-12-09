@@ -40,6 +40,12 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
   if (typeof raw.askBeforeEngineSwitch === "boolean") s.askBeforeEngineSwitch = raw.askBeforeEngineSwitch;
   if (typeof raw.labsHands === "boolean") s.labsHands = raw.labsHands;
+  if (typeof raw.labsLookAgain === "boolean") s.labsLookAgain = raw.labsLookAgain;
+  if (typeof raw.labsAskWhere === "boolean") s.labsAskWhere = raw.labsAskWhere;
+  if (typeof raw.labsGathered === "boolean") s.labsGathered = raw.labsGathered;
+  if (typeof raw.labsZoom === "boolean") s.labsZoom = raw.labsZoom;
+  if (typeof raw.labsDownloads === "boolean") s.labsDownloads = raw.labsDownloads;
+  if (typeof raw.labsTypeset === "boolean") s.labsTypeset = raw.labsTypeset;
   return s;
 }
 

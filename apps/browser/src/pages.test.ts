@@ -447,6 +447,33 @@ describe("controls, find, eval, reader", () => {
     expect(a.blocks.length).toBe(2);
     expect(a.url).toBe("https://a.example/post");
   });
+
+  it("fetchArticle with typeset reads notes and figures, and draws only the figures it kept", async () => {
+    await open("a", "https://a.example/post");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const p = "Calm software asks for attention only when it matters, and gives it back quickly, which is rare. ";
+    wv.eval.mockResolvedValueOnce({ url: "https://a.example/post", html: `<html lang="en"><head><title>Calm</title></head><body><article><p>${p.repeat(2)}<sup><a href="#fn1">1</a></sup></p>
+      <figure><img src="/f.jpg" alt="Figure" data-mini-img="0" data-mini-w="1200" data-mini-h="600"><figcaption>A caption.</figcaption></figure>
+      <p>Second paragraph, with its own words and commas, so it stays. ${p}</p><ol class="footnotes"><li id="fn1">The note.</li></ol></article></body></html>` });
+    wv.eval.mockResolvedValueOnce([{ i: 0, data: "data:image/jpeg;base64,QUJD" }]);
+    const a = await P.fetchArticle("a", { typeset: true });
+    expect(wv.eval.mock.calls.at(-2)?.[1]).toContain("data-mini-img");
+    expect(wv.eval.mock.calls.at(-1)?.[1]).toContain('[{"i":0,"src":"/f.jpg"}]');
+    expect(a.notes).toEqual([{ id: "n1", label: "1", text: "The note.", kind: "footnote" }]);
+    expect(a.blocks.find((b) => b.t === "figure")).toMatchObject({ src: "data:image/jpeg;base64,QUJD", text: "A caption." });
+  });
+
+  it("fetchArticle with typeset keeps the figures described when drawing fails", async () => {
+    await open("a", "https://a.example/post");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const p = "Calm software asks for attention only when it matters, and gives it back quickly, which is rare. ";
+    wv.eval.mockResolvedValueOnce({ url: "https://a.example/post", html: `<html><head><title>Calm</title></head><body><article><p>${p.repeat(2)}</p>
+      <figure><img src="/f.jpg" alt="Figure" data-mini-img="0"></figure><p>Second paragraph, with its own words and commas. ${p}</p></article></body></html>` });
+    wv.eval.mockRejectedValueOnce(new Error("eval failed"));
+    const a = await P.fetchArticle("a", { typeset: true });
+    expect(a.blocks.find((b) => b.t === "figure")).toMatchObject({ alt: "Figure" });
+    expect(a.blocks.find((b) => b.t === "figure")).not.toHaveProperty("src");
+  });
 });
 
 describe("iframe fallback", () => {

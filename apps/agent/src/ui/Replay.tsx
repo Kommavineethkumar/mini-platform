@@ -1,0 +1,117 @@
+// Replay (labs, app setting `labsReplay`): "Rewind to here" on one of the person's messages, and the "Undo rewind"
+// toast. The button opens a check of what the rewind takes back (the files later runs changed, the turns set aside,
+// what stays done outside Mini) before anything changes; nothing here renders while the lab is off.
+import { Button, Icon, IconButton, Pill, Popover, ToastStack } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import type { Controller } from "./controller";
+import { undoable, type ReplayPreview } from "./replayModel";
+import type { UiState } from "./uiState";
+
+const OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Restore", "agent"], delete: ["Remove", "warn"], skip: ["Skip", "neutral"] };
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** At most this many outside actions are named; the rest are counted. */
+const OUTSIDE_SHOWN = 6;
+
+/** What rewinding to just before message `itemId` takes back, and the confirm. */
+export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; itemId: string; locked: boolean; onDone: () => void }) {
+  const [p, setP] = useState<ReplayPreview | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    void c.previewRewind(itemId).then((r) => { if (live) setP(r); }, (e: unknown) => { if (live) setP({ error: e instanceof Error ? e.message : String(e) }); });
+    return () => { live = false; };
+  }, [itemId]);
+  const scope = p?.scope;
+  const steps = p?.plan?.plan ?? [];
+  const doable = steps.filter((s) => s.op !== "skip");
+  const skipped = steps.filter((s) => s.op === "skip");
+  const outside = scope?.outside ?? [];
+  const go = async () => {
+    setBusy(true);
+    setError("");
+    const r = await c.rewindToMessage(itemId).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    setBusy(false);
+    if (r.ok) onDone();
+    else setError(r.error);
+  };
+  return (
+    <div class="ag-rewind ag-replay" role="group" aria-label="Rewind to here">
+      <div><b>Rewind to here</b> <span class="muted">to just before this message</span></div>
+      {!p ? <div class="muted" role="status">Checking what this takes back…</div> : !scope ? <div role="alert" style={{ color: "var(--danger-ink)" }}>{p.error}</div> : (
+        <>
+          <div>
+            {scope.laterMessages > 0
+              ? `This message and ${plural(scope.laterMessages, "later message")} are set aside. They stay in the chat's branches, and Undo brings them back.`
+              : "This message and its reply are set aside. They stay in the chat's branches, and Undo brings them back."}
+          </div>
+          {steps.length > 0 ? (
+            <ul aria-label="Files this takes back">
+              {steps.map((st) => {
+                const [label, kind] = OP[st.op] ?? [st.op, "neutral"];
+                return <li key={st.path} title={st.reason}><Pill kind={kind}>{label}</Pill><span class="p">{st.path}</span>{st.reason && <span class="muted">{st.reason}</span>}</li>;
+              })}
+            </ul>
+          ) : <div class="muted">No file changes to take back.</div>}
+          {skipped.length > 0 && (
+            <div class="ag-rewind-conflict" role="alert">
+              <Icon name="warn" size={13} />
+              <span>{plural(skipped.length, "file")} {skipped.length === 1 ? "is" : "are"} left as {skipped.length === 1 ? "it is" : "they are"}, so no later work is lost.</span>
+            </div>
+          )}
+          {scope.untracked > 0 && <div class="muted">{plural(scope.untracked, "earlier turn")} changed files that are no longer kept; those stay as they are.</div>}
+          {outside.length > 0 && (
+            <div class="ag-replay-outside" role="note" style={{ padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--warn-wash)", color: "var(--warn-ink)" }}>
+              <b>Can't be taken back:</b> {outside.slice(0, OUTSIDE_SHOWN).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
+            </div>
+          )}
+          {p.error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{p.error}</div>}
+        </>
+      )}
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      <div style={{ display: "flex", gap: "var(--sp-15)", justifyContent: "flex-end" }}>
+        <Button size="sm" kind="ghost" disabled={busy} onClick={onDone}>Cancel</Button>
+        <Button size="sm" kind="primary" disabled={!scope || busy || locked} onClick={() => void go()}>
+          {busy ? "Rewinding…" : doable.length ? `Rewind and restore ${plural(doable.length, "file")}` : "Rewind"}
+        </Button>
+      </div>
+      {locked && <div class="muted">Wait for the run to finish first.</div>}
+    </div>
+  );
+}
+
+/** The "Rewind to here" action on one of the person's messages; disabled while a run is in progress. */
+export function ReplayButton({ c, itemId, locked }: { c: Controller; itemId: string; locked: boolean }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => { if (locked) setAt(null); }, [locked]);
+  return (
+    <>
+      <IconButton icon="history" size={13} haspopup="dialog" expanded={!!at} disabled={locked}
+        label={locked ? "Rewind to here (wait for the run to finish first)" : "Rewind to here: take the chat and its files back to before this message"}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 380), y: r.bottom + 4 }); }} />
+      {at && <Popover x={at.x} y={at.y} width={380} label="Rewind to here" onClose={() => setAt(null)}><ReplayPanel c={c} itemId={itemId} locked={locked} onDone={() => setAt(null)} /></Popover>}
+    </>
+  );
+}
+
+/** "Undo rewind": a kit toast with the action, while the last rewind can still be taken back (until a message is sent). */
+export function ReplayUndoToast({ c, s }: { c: Controller; s: UiState }) {
+  const [note, setNote] = useState<{ id: number; text: string } | undefined>(undefined);
+  const u = undoable(s);
+  const items = [
+    ...(u ? [{
+      id: `replay-${u.branchId}`, icon: "history", kind: "agent" as const,
+      text: u.text ? `Rewound to before “${u.text}”` : "Rewound",
+      sub: u.changed.length ? `Put back ${plural(u.changed.length, "file")}.` : undefined,
+      actions: [{ label: "Undo rewind", kind: "primary" as const, run: async () => {
+        const r = await c.undoRewind();
+        const text = !r.ok ? r.error
+          : r.files.errors.length || r.files.skipped.length ? `Rewind undone. ${[...r.files.skipped.map((x) => `${x.path}: ${x.reason}`), ...r.files.errors].join(" ")}`
+          : r.files.changed.length ? `Rewind undone; ${plural(r.files.changed.length, "file")} written again.` : "Rewind undone.";
+        setNote({ id: Date.now(), text });
+      } }],
+    }] : []),
+    ...(note ? [{ id: `replay-note-${note.id}`, text: note.text, kind: "neutral" as const }] : []),
+  ];
+  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else c.set({ replayUndo: undefined }); }} />;
+}

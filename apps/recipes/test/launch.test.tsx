@@ -188,3 +188,50 @@ it("claims one routine save before a same-turn Run now click", async () => {
     root.remove();
   }
 });
+
+it.each(["Delete routine", "Save"])("keeps routine actions exclusive when %s is pressed first", async (first) => {
+  let refuse!: (cause: Error) => void;
+  const pending = new Promise<never>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  const removing = first === "Delete routine";
+  const remove = vi.spyOn(api, "removeRoutine").mockImplementation(async () => {
+    if (removing) return pending;
+    throw new Error("Fixture only");
+  });
+  const save = vi.spyOn(api, "saveRoutine").mockImplementation(async () => {
+    if (!removing) return pending;
+    throw new Error("Fixture only");
+  });
+  const onClose = vi.fn(), onSaved = vi.fn();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const recipe = BUILTIN.find((r) => r.id === "summarise-page")!;
+  const routine = {
+    id: "fixture-routine", recipeId: recipe.id, label: "Fixture review", createdAt: 1, updatedAt: 1,
+    enabled: true, catchUp: false, schedule: { kind: "daily" as const, at: "09:30" }, tzOffsetMinutes: 0,
+    inputs: { url: "https://example.org/fixture" }, notify: "none" as const, history: [], allow: [],
+  };
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) =>
+    b.textContent?.trim() === label || b.getAttribute("aria-label") === label)!;
+  try {
+    await act(() => render(<RoutineSheet recipe={recipe} routine={routine} actions={[]} installed={new Set()}
+      onClose={onClose} onSaved={onSaved} />, root));
+    await act(() => { button(first).click(); button("Delete routine").click(); button("Save").click(); });
+    expect(remove).toHaveBeenCalledTimes(removing ? 1 : 0);
+    expect(save).toHaveBeenCalledTimes(removing ? 0 : 1);
+    expect(button(removing ? "Deleting routine…" : "Delete routine").disabled).toBe(true);
+    expect(button(removing ? "Save" : "Saving…").disabled).toBe(true);
+    await act(async () => { refuse(new Error("Fixture refused the action")); await pending.catch(() => {}); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe("Fixture refused the action"));
+    expect(root.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe("Fixture review");
+    expect(button("Delete routine").disabled).toBe(false);
+    expect(button("Save").disabled).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { refuse(new Error("Fixture cleanup")); render(null, root); });
+    root.remove();
+  }
+});

@@ -1,0 +1,9314 @@
+{
+ "description": "offersFor(kind, risk, opts) from ui/shell/src/state/trustModel.ts (TRUST-SPEC 5.4). The Rust host's offers_for must give the same list for every case.",
+ "cases": [
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this task",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this task",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this task",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this conversation",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this conversation",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 2592000000,
+     "maxExpiryMs": 2592000000
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 2592000000,
+     "maxExpiryMs": 2592000000
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 2592000000,
+     "maxExpiryMs": 2592000000
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 2592000000,
+     "maxExpiryMs": 2592000000
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this task",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this task",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this task",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this conversation",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this conversation",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this task",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this task",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this task",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 7776000000,
+     "maxExpiryMs": 7776000000
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this conversation",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task",
+     "label": "Allow for this conversation",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 2592000000,
+     "maxExpiryMs": 2592000000
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 2592000000,
+     "maxExpiryMs": 2592000000
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 2592000000,
+     "maxExpiryMs": 2592000000
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    },
+    {
+     "id": "always",
+     "decision": "allow_always",
+     "label": "Always for this…",
+     "defaultExpiryMs": 2592000000,
+     "maxExpiryMs": 2592000000
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once"
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_site",
+     "label": "Allow northwind.example for this task",
+     "bound": "northwind.example"
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this task, ~/Projects/x only",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    },
+    {
+     "id": "task",
+     "decision": "allow_task_where",
+     "label": "Allow for this conversation",
+     "bound": "~/Projects/x"
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Connect",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't connect"
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {},
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "task": false
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "harness": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "harness": true,
+    "bound": "~/Projects/x"
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "injection"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ]
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "flags": [
+     "stained"
+    ],
+    "bound": "northwind.example",
+    "boundIsSite": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    },
+    {
+     "id": "once",
+     "decision": "allow_once",
+     "label": "Allow once",
+     "primary": true
+    }
+   ]
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "opts": {
+    "blocked": true
+   },
+   "offers": [
+    {
+     "id": "deny",
+     "decision": "deny",
+     "label": "Don't allow"
+    }
+   ]
+  }
+ ]
+}

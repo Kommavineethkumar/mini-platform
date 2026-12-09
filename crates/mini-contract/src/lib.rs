@@ -33,6 +33,8 @@ pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
 pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and publisher ids)
+pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
+pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, UndoCell, UndoState};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -235,6 +237,39 @@ pub struct Manifest {
     /// Fixed top-bar actions shown while the app is focused (AK17, `topbar.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topbar: Option<TopbarBlock>,
+    /// A short note the shell shows once to each person the first time they open this version (Labs: First look). Plain text
+    /// only, shown as text and never as markup or links; it grants nothing and runs nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intro: Option<IntroBlock>,
+}
+
+/// Most notes an `intro` may have (shown as steps: 1 of 3).
+pub const INTRO_MAX_NOTES: usize = 3;
+/// Longest note title, in characters.
+pub const INTRO_TITLE_MAX: usize = 60;
+/// Longest note body, in characters.
+pub const INTRO_BODY_MAX: usize = 200;
+/// Longest badge (`New`), in characters.
+pub const INTRO_BADGE_MAX: usize = 12;
+
+/// The `intro` block: an optional badge and one to three notes, shown in order the first time a person opens this version.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntroBlock {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(default)]
+    pub notes: Vec<IntroNote>,
+}
+
+/// One step of an `intro`. `view`: one of the app's views; the note shows only while that view is open (absent: any view).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntroNote {
+    pub title: String,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
 }
 
 /// Data classes an app can declare for its `storage.kv` keys (the same classes as the person's retention settings).
@@ -477,6 +512,9 @@ pub struct ActionDef {
     /// memory). CLI, MCP and cross-app callers then need an approval (data protection, D7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<String>,
+    /// Trust (TRUST-SPEC.md 5.8): optional hints for the approval card (kind, undo, cost, extra Where keys).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<ActionCardHint>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -527,6 +565,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.webview",
     "vault",
     "model",
+    "condense",
     "actions.invoke",
     "notify",
     "portal.api",
@@ -636,6 +675,7 @@ impl Manifest {
         self.validate_retention()?;
         self.validate_surfaces()?;
         self.validate_topbar()?;
+        self.validate_intro()?;
         self.validate_background()?;
         self.validate_widget_privacy()?;
         self.validate_sidebar_privacy()?;
@@ -661,6 +701,34 @@ impl Manifest {
             }
             if !seen.insert(r.prefix.clone()) {
                 return Err(MiniError::invalid(format!("duplicate retention prefix `{}`", r.prefix)));
+            }
+        }
+        Ok(())
+    }
+
+    /// Labs: First look. Short plain text without control characters (the shell draws it as text), one to three notes, known views.
+    fn validate_intro(&self) -> MiniResult<()> {
+        let Some(intro) = &self.intro else { return Ok(()) };
+        let text_ok = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(|c| c.is_control());
+        if intro.notes.is_empty() || intro.notes.len() > INTRO_MAX_NOTES {
+            return Err(MiniError::invalid(format!("intro.notes must have 1 to {INTRO_MAX_NOTES} notes")));
+        }
+        if let Some(b) = &intro.badge {
+            if !text_ok(b, INTRO_BADGE_MAX) {
+                return Err(MiniError::invalid(format!("intro.badge must be 1 to {INTRO_BADGE_MAX} characters, without control characters")));
+            }
+        }
+        for (i, n) in intro.notes.iter().enumerate() {
+            if !text_ok(&n.title, INTRO_TITLE_MAX) {
+                return Err(MiniError::invalid(format!("intro.notes[{i}].title must be 1 to {INTRO_TITLE_MAX} characters, without control characters")));
+            }
+            if !text_ok(&n.body, INTRO_BODY_MAX) {
+                return Err(MiniError::invalid(format!("intro.notes[{i}].body must be 1 to {INTRO_BODY_MAX} characters, without control characters")));
+            }
+            if let Some(v) = &n.view {
+                if !self.views.iter().any(|x| &x.id == v) {
+                    return Err(MiniError::invalid(format!("intro.notes[{i}].view names the unknown view {v}")));
+                }
             }
         }
         Ok(())
@@ -961,6 +1029,14 @@ pub struct InvokeRequest {
     /// Wait for a pending request up to this long before returning `pending` (ms). 0 = return at once.
     #[serde(default)]
     pub wait_ms: u64,
+    /// Trust (TRUST-HOST.md Part 2): the input carries text from other sites, `{ from: string[], to?: string }`. Checked by
+    /// the host (`Stain::parse`); a stained call is never covered by a rule or a task yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stain: Option<Value>,
+    /// Trust (TRUST-HOST.md Part 5): what an external agent says the call is for (MCP `_meta.reason`). The card quotes it
+    /// in its because line as the agent's words (`Claude Code says: "…"`), never in a cell and never in Mini's voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1039,6 +1115,12 @@ pub struct Rule {
     /// The kind the host worked out when the rule was made from a request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ActionKind>,
+    /// The risk the line was made at (a line made in the ledger: the person's reading, never below the kind's floor).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<Risk>,
+    /// What a line made in the ledger is limited to (a pay line's `amountMax`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<RuleConstraints>,
 }
 
 /// Where a rule was made (Trust, TRUST-HOST.md).
@@ -1782,5 +1864,39 @@ mod tests {
         let m: Manifest = serde_json::from_value(raw).unwrap();
         m.validate().unwrap();
         assert_eq!(m.retention[0].days, Some(7));
+    }
+
+    #[test]
+    fn intro_is_optional_validated_and_round_trips() {
+        let mut m = sample();
+        assert!(m.intro.is_none());
+        assert!(serde_json::to_value(&m).unwrap().get("intro").is_none(), "absent stays absent");
+        let note = |t: &str, b: &str, v: Option<&str>| IntroNote { title: t.into(), body: b.into(), view: v.map(Into::into) };
+        m.intro = Some(IntroBlock { badge: Some("New".into()), notes: vec![note("Notes are here", "Write things down.", None), note("Pin a note", "Pinned notes stay on top.", Some("main"))] });
+        m.validate().unwrap();
+        let v = serde_json::to_value(&m).unwrap();
+        assert_eq!(v["intro"]["badge"], "New");
+        assert!(v["intro"]["notes"][0].get("view").is_none());
+        assert_eq!(v["intro"]["notes"][1]["view"], "main");
+        let back: Manifest = serde_json::from_value(v).unwrap();
+        assert_eq!(back.intro, m.intro);
+        let bad = |mutate: &dyn Fn(&mut IntroBlock)| {
+            let mut c = m.clone();
+            mutate(c.intro.as_mut().unwrap());
+            c.validate().unwrap_err().message
+        };
+        assert!(bad(&|i| i.notes.clear()).contains("1 to 3 notes"));
+        assert!(bad(&|i| i.notes = vec![i.notes[0].clone(); 4]).contains("1 to 3 notes"));
+        assert!(bad(&|i| i.notes[0].title = " ".into()).contains("title"));
+        assert!(bad(&|i| i.notes[0].title = "x".repeat(INTRO_TITLE_MAX + 1)).contains("title"));
+        assert!(bad(&|i| i.notes[0].body = "x".repeat(INTRO_BODY_MAX + 1)).contains("body"));
+        assert!(bad(&|i| i.notes[0].body = "two\nlines".into()).contains("control"));
+        assert!(bad(&|i| i.badge = Some("".into())).contains("badge"));
+        assert!(bad(&|i| i.badge = Some("x".repeat(INTRO_BADGE_MAX + 1))).contains("badge"));
+        assert!(bad(&|i| i.notes[1].view = Some("gone".into())).contains("unknown view"));
+        // the limits count characters, not bytes
+        let mut ok = m.clone();
+        ok.intro.as_mut().unwrap().notes[0].title = "é".repeat(INTRO_TITLE_MAX);
+        ok.validate().unwrap();
     }
 }

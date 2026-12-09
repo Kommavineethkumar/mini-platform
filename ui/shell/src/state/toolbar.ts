@@ -4,13 +4,13 @@
 // (`toolbar.items.<appId>`, `toolbar.multipane`). The screen is frame/BrowserBand.tsx.
 import { computed, effect, signal } from "@preact/signals";
 import { TOOLBAR_ITEMS_PREFIX, TOOLBAR_MULTIPANE_KEY, bandOwner, chromeTier, hasToolbarChoices, moveItem, placeItems, setPlacement, toolbarSettingKey, type BandCandidate, type ChromeTier, type Placement, type ToolbarItem, type ToolbarState } from "@mini/types/toolbar";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { callFrame, frameById, tapFrameMessages } from "../frame/bridge";
 import { columns } from "./layout";
 import { lockedNow } from "./audience";
 import { FRAME_FIELD } from "./frameOptions";
 import { packFrame } from "./themePack";
-import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sidebarMode, toast, winW } from "./store";
+import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sidebarMode, failToast, toast, winW } from "./store";
 
 /** What each view's app published, by view (item) id. */
 export const toolbarStates = signal<Readonly<Record<string, ToolbarState>>>({});
@@ -206,7 +206,7 @@ async function save(key: string, value: unknown): Promise<void> {
   const next = { ...before };
   if (value) next[key] = value; else delete next[key];
   storedItems.value = next;
-  try { await api.saveCoreSettings({ [key]: value ?? null }); } catch (e) { storedItems.value = before; toast(explain(e), { icon: "warn" }); }
+  try { await api.saveCoreSettings({ [key]: value ?? null }); } catch (e) { storedItems.value = before; failToast(e); }
 }
 
 const storedOf = (appId: string) => storedItems.value[toolbarSettingKey(appId)];
@@ -220,7 +220,7 @@ export const hasToolbarItemChoices = (appId: string) => hasToolbarChoices(stored
 export async function setMultipane(on: boolean): Promise<void> {
   const before = multipane.value;
   multipane.value = on;
-  try { await api.saveCoreSettings({ [TOOLBAR_MULTIPANE_KEY]: on }); } catch (e) { multipane.value = before; toast(explain(e), { icon: "warn" }); }
+  try { await api.saveCoreSettings({ [TOOLBAR_MULTIPANE_KEY]: on }); } catch (e) { multipane.value = before; failToast(e); }
 }
 
 /** The app's name for the Customize dialog. */

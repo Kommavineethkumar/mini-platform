@@ -106,7 +106,24 @@ describe("searchWorkspace", () => {
     expect(remote).not.toHaveBeenCalled();
   });
 
-  it("returns null when it was cancelled", async () => {
-    expect(await searchWorkspace("foo", {}, deps(), () => true)).toBeNull();
+  it("does not query Files when the search was already cancelled", async () => {
+    const remote = vi.fn(async () => null);
+    expect(await searchWorkspace("foo", {}, deps({ remote }), () => true)).toBeNull();
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it("does not scan after a late Files failure on a cancelled query", async () => {
+    let cancelled = false;
+    let fail!: (error: Error) => void;
+    const remote = vi.fn(() => new Promise<null>((_, reject) => { fail = reject; }));
+    const walk = vi.fn(async () => ({ files: [], truncated: false }));
+    const read = vi.fn(async () => "foo");
+    const pending = searchWorkspace("foo", {}, deps({ remote, walk, read }), () => cancelled);
+    expect(remote).toHaveBeenCalledExactlyOnceWith("foo");
+    cancelled = true;
+    fail(new Error("fixture Files unavailable"));
+    expect(await pending).toBeNull();
+    expect(walk).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
   });
 });

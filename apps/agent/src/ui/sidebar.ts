@@ -34,6 +34,8 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
         id: `run:${c.lastRunId}`,
         kind: "run",
         title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : "Working…",
+        // A flat list (Tabs, sorted by recency or weight) does not nest the row under its chat: name the chat it belongs to.
+        subtitle: c.title || "New chat",
         parentId: c.id,
         lastActiveAt: c.updatedAt,
         state: { agent: going, loading: going && c.lastStatus !== "waiting", ...(interrupted ? { unread: true } : {}) },

@@ -1,0 +1,45 @@
+/* Half-remembered's clue form (frame/RecallClue.tsx): drawn in place of the palette's list and detail. Tokens only. */
+.rcl { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.rcl-head { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-4) var(--sp-15); }
+.rcl-title { display: flex; flex-direction: column; min-width: 0; }
+.rcl-title b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.rcl-title .muted { font-size: var(--fs-sm); }
+.rcl-clues { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-4) var(--sp-25); border-bottom: 1px solid var(--hair); }
+.rcl-row { display: grid; grid-template-columns: minmax(0, 9em) 1fr; gap: var(--sp-3); align-items: center; }
+.rcl-label { font-size: var(--fs-sm); color: var(--muted); }
+.rcl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.rcl-chip { border: 0; border-radius: var(--r-pill); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: var(--sp-05) var(--sp-25); min-height: var(--hit-sm); cursor: pointer; }
+.rcl-chip:hover { background: var(--hover); }
+.rcl-chip[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); font-weight: var(--fw-medium); }
+.rcl-chip:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rcl-count { font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-4) var(--sp-1); }
+.rcl-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-15) var(--sp-15); outline: none; }
+.rcl-list:focus-visible { box-shadow: inset 0 0 0 1px var(--focus-line); }
+.rcl-opt { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); cursor: pointer; }
+.rcl-opt[aria-selected="true"] { background: var(--sel); }
+.rcl-opt:hover:not([aria-selected="true"]) { background: var(--hover); }
+.rcl-opt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rcl-opt-main .a { font-size: var(--fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcl-opt-main .b { font-size: var(--fs-meta); color: var(--muted); }
+.rcl-opt-main .why { font-size: var(--fs-meta); color: var(--ink2); }
+.rcl-fit { flex: none; width: 48px; height: 4px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.rcl-fit i { display: block; height: 100%; background: var(--progress); }
+.rcl-acts { display: flex; align-items: center; gap: var(--sp-15); flex: none; }
+.rcl-empty { padding: var(--sp-3) var(--sp-25); font-size: var(--fs-sm); }
+.rcl-foot { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
+.rcl-hint { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+/* The form brings its own key hints: the palette's footer steps aside while it is open. */
+.palette:has(.rcl) .pal-foot { display: none; }
+/* "Pick panes" (round six): a small map of the remembered layout, one toggle per pane at its remembered width. */
+.rcl-pick { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4); border-top: 1px solid var(--hair); }
+.rcl-pick-head { display: flex; flex-direction: column; min-width: 0; }
+.rcl-pick-head b { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.rcl-pick-head .muted { font-size: var(--fs-meta); }
+.rcl-pick-map { display: flex; flex-direction: column; gap: var(--sp-1); }
+.rcl-pick-cols { display: flex; gap: var(--sp-1); }
+.rcl-pick-dock { display: flex; }
+.rcl-pane { flex: 1 1 0; min-width: 0; border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-25); min-height: var(--hit-sm); cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair); }
+.rcl-pane:hover { background: var(--hover); }
+.rcl-pane[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); font-weight: var(--fw-medium); }
+.rcl-pane:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rcl-pick-acts { display: flex; gap: var(--sp-15); align-items: center; }

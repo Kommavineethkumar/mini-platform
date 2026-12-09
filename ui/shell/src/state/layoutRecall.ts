@@ -1,0 +1,464 @@
+// Half-remembered (labs.recall; docs/design/mini-vision/command.html#recall): a dated, on-device record of the pane
+// layouts that stood on screen, so search can find "the Browser and Notes split, yesterday morning" and bring it back.
+// Pure: the store (state/layoutRecallStore.ts) keeps the record in a signal and localStorage and passes it through these.
+//
+// The undo history (state/layoutHistory.ts) is a separate, unchanged 20-step list. This record sits beside it and is
+// only written while the lab is on.
+//
+// What an entry keeps: which app and view stood in each column and the dock, how the columns were split, the workspace
+// and room it was in, and when. Never page text or titles, and a private view keeps nothing but its app and view ids.
+import { CORE, type Mode, type ShellLayout, type ViewItem } from "./layout";
+import { captureLayout, normalizeWeights, type SavedLayout } from "./savedLayouts";
+
+/** A layout has to stand this long before it is recorded, so passing arrangements (a drag, a quick swap) leave nothing. */
+export const RECALL_DWELL_MS = 10_000;
+/** Entries older than this are dropped. */
+export const RECALL_DAYS = 90;
+const DAY = 86_400_000;
+/** The most entries kept; the oldest go first. */
+export const RECALL_MAX = 400;
+/** The same layout seen again within this gap extends its entry instead of adding one. */
+export const RECALL_MERGE_GAP_MS = 30 * 60_000;
+export const RECALL_KEY = "mini.layoutRecall.v1";
+
+export type RecallParams = Record<string, string | number | boolean>;
+export interface RecallView { appId: string; viewId: string; /** The app's name when it was recorded (never a page title). */ app: string; params?: RecallParams }
+export interface RecallPane extends RecallView { col: number }
+export interface RecallDock extends RecallView { size: number; span: "first" | "all" }
+export interface RecallEntry {
+  id: string;
+  /** When it started standing, and when it was last seen on screen (ms since epoch). */
+  at: number;
+  until: number;
+  workspace: string;
+  workspaceName?: string;
+  room?: string;
+  mode: Mode;
+  weights: number[];
+  panes: RecallPane[];
+  dock?: RecallDock;
+  /** What makes two layouts "the same" for de-duplication: shape, apps and views, workspace and room (not sizes to the pixel, not params). */
+  sig: string;
+}
+export interface RecallRecord { readonly entries: readonly RecallEntry[] }
+export const emptyRecall: RecallRecord = { entries: [] };
+
+// ------------------------------------------------------------------ capturing
+
+/** Where a layout stood: the workspace (id and name) and the room, if any. */
+export interface RecallWhere { workspace: string; workspaceName?: string; room?: string }
+
+/** Keys that can hold page content, a title or a search: never kept, whatever the view. */
+const CONTENT_KEY = /text|content|body|html|selection|draft|prompt|title|query|search|^q$|snippet|message/i;
+const MAX_STRING = 2048;
+
+/** A view the person opened privately (a private window, an incognito tab). Such a view keeps no params at all. */
+export function isPrivateView(i: { viewId: string; params?: unknown }): boolean {
+  if (/private|incognito/i.test(i.viewId)) return true;
+  const p = i.params;
+  if (!p || typeof p !== "object") return false;
+  const o = p as Record<string, unknown>;
+  return o.private === true || o.incognito === true || o.privateWindow === true || o.ephemeral === true;
+}
+
+/** The params worth keeping to reopen a view: flat, short values only, no content keys, nothing for a private view. */
+export function recallParams(i: { viewId: string; params?: unknown }): RecallParams | undefined {
+  if (isPrivateView(i) || !i.params || typeof i.params !== "object" || Array.isArray(i.params)) return undefined;
+  const out: RecallParams = {};
+  for (const [k, v] of Object.entries(i.params as Record<string, unknown>)) {
+    if (CONTENT_KEY.test(k)) continue;
+    if (typeof v === "string" ? v.length <= MAX_STRING : typeof v === "number" ? Number.isFinite(v) : typeof v === "boolean") out[k] = v as string | number | boolean;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Two layouts are near-identical when this matches: sizes are compared to a tenth of a column, params not at all. */
+export function recallSig(e: Pick<RecallEntry, "mode" | "weights" | "panes" | "dock" | "workspace" | "room">): string {
+  const panes = e.panes.map((p) => `${p.col}:${p.appId}/${p.viewId}`).join(",");
+  const dock = e.dock ? `${e.dock.appId}/${e.dock.viewId}@${e.dock.span}` : "";
+  return [e.workspace, e.room ?? "", e.mode, e.weights.map(round1).join("/"), panes, dock].join("|");
+}
+
+/**
+ * The entry a layout makes, or null when it has nothing worth recalling (no column and no docked view). `name` gives
+ * an app's name for a view (the shell passes the manifest name; never a live page title).
+ */
+export function captureRecall(l: ShellLayout, o: { maxCols: Mode; now: number; where: RecallWhere; name: (i: ViewItem) => string; id: string }): RecallEntry | null {
+  const s = captureLayout(l, o.maxCols, { id: o.id, name: "recall", kind: "bundle", pinned: false, now: o.now });
+  const byView = (appId: string, viewId: string, slot: ViewItem["slot"]) => l.items.find((i) => i.slot === slot && i.appId === appId && i.viewId === viewId);
+  const view = (appId: string, viewId: string, slot: ViewItem["slot"]): RecallView => {
+    const item = byView(appId, viewId, slot) ?? { id: "", appId, viewId, slot };
+    const params = recallParams(item);
+    return { appId, viewId, app: o.name(item), ...(params ? { params } : {}) };
+  };
+  const panes = (s.panes ?? []).map((p) => ({ col: p.col, ...view(p.appId, p.viewId, "pane") }));
+  const dock = s.dock?.appId && s.dock.viewId ? { ...view(s.dock.appId, s.dock.viewId, "dock"), size: s.dock.size, span: s.dock.span } : undefined;
+  if (!panes.length && !dock) return null;
+  const base = {
+    id: o.id, at: o.now, until: o.now, workspace: o.where.workspace,
+    ...(o.where.workspaceName ? { workspaceName: o.where.workspaceName } : {}),
+    ...(o.where.room ? { room: o.where.room } : {}),
+    mode: s.mode, weights: s.weights.map((w) => Math.round(w * 1000) / 1000), panes, ...(dock ? { dock } : {}),
+  };
+  return { ...base, sig: recallSig(base) };
+}
+
+// ------------------------------------------------------------------ keeping
+
+/** Drop entries past the 90 days (counted from when they were last seen) and anything over the cap. Oldest first. */
+export function pruneRecall(r: RecallRecord, now: number): RecallRecord {
+  const cutoff = now - RECALL_DAYS * DAY;
+  const kept = r.entries.filter((e) => e.until >= cutoff);
+  const capped = kept.length > RECALL_MAX ? kept.slice(-RECALL_MAX) : kept;
+  return capped.length === r.entries.length ? r : { entries: capped };
+}
+
+/**
+ * Note that `e` is on screen now. The same layout as the newest entry, seen again within `RECALL_MERGE_GAP_MS`, extends
+ * that entry (its time and its latest params) instead of adding one; anything else is a new entry. Then prunes.
+ */
+export function noteRecall(r: RecallRecord, e: RecallEntry, now: number): RecallRecord {
+  const last = r.entries[r.entries.length - 1];
+  if (last && last.sig === e.sig && now - last.until <= RECALL_MERGE_GAP_MS) {
+    const merged: RecallEntry = { ...e, id: last.id, at: last.at, until: Math.max(last.until, now) };
+    return pruneRecall({ entries: [...r.entries.slice(0, -1), merged] }, now);
+  }
+  return pruneRecall({ entries: [...r.entries, { ...e, until: Math.max(e.until, now) }] }, now);
+}
+
+/** Extend the newest entry to `now` when it is still the layout with signature `sig` (it has just left the screen). */
+export function touchRecall(r: RecallRecord, sig: string, now: number): RecallRecord {
+  const last = r.entries[r.entries.length - 1];
+  if (!last || last.sig !== sig || now <= last.until) return r;
+  return { entries: [...r.entries.slice(0, -1), { ...last, until: now }] };
+}
+
+const SAFE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const str = (v: unknown, max = 200) => (typeof v === "string" && v.length <= max ? v : undefined);
+/** One stored view, re-checked (ids, the app's name, params through the same privacy rules). Desk Tape reads its record with it too. */
+export function parseRecallView(v: unknown): RecallView | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const appId = str(o.appId, 128), viewId = str(o.viewId, 128), app = str(o.app) ?? "";
+  if (!appId || !viewId || !SAFE.test(appId) || !SAFE.test(viewId)) return null;
+  const params = recallParams({ viewId, params: o.params });
+  return { appId, viewId, app, ...(params ? { params } : {}) };
+}
+/** Read a stored record defensively: anything malformed is dropped, the rest re-checked (privacy rules included). */
+export function parseRecall(raw: unknown): RecallRecord {
+  const list = raw && typeof raw === "object" && Array.isArray((raw as { entries?: unknown }).entries) ? (raw as { entries: unknown[] }).entries : [];
+  const out: RecallEntry[] = [];
+  for (const x of list) {
+    if (!x || typeof x !== "object") continue;
+    const o = x as Record<string, unknown>;
+    const id = str(o.id, 64), at = o.at, until = o.until, mode = o.mode;
+    if (!id || typeof at !== "number" || typeof until !== "number" || !(mode === 1 || mode === 2 || mode === 3)) continue;
+    const weights = Array.isArray(o.weights) && o.weights.every((w) => typeof w === "number" && w > 0) ? (o.weights as number[]) : [];
+    const panes = (Array.isArray(o.panes) ? o.panes : []).flatMap((p) => {
+      const v = parseRecallView(p); const col = (p as { col?: unknown })?.col;
+      return v && typeof col === "number" && col >= 0 && col < 3 ? [{ col, ...v }] : [];
+    });
+    const dv = o.dock ? parseRecallView(o.dock) : null;
+    const d = o.dock as { size?: unknown; span?: unknown } | undefined;
+    const dock = dv ? { ...dv, size: typeof d?.size === "number" ? d.size : 220, span: d?.span === "all" ? "all" as const : "first" as const } : undefined;
+    if (!panes.length && !dock) continue;
+    const base = {
+      id, at, until: Math.max(at, until), workspace: str(o.workspace, 128) ?? "",
+      ...(str(o.workspaceName) ? { workspaceName: str(o.workspaceName)! } : {}),
+      ...(str(o.room) ? { room: str(o.room)! } : {}),
+      mode, weights: weights.length === mode ? weights : normalizeWeights(Array.from({ length: mode }, () => 1)), panes, ...(dock ? { dock } : {}),
+    } as Omit<RecallEntry, "sig">;
+    out.push({ ...base, sig: recallSig(base) });
+  }
+  out.sort((a, b) => a.at - b.at);
+  return { entries: out };
+}
+
+// ------------------------------------------------------------------ searching
+
+/** A stretch of time a query names: an absolute window and/or a part of the day (local hours, [from, to)). */
+export interface TimeClue { word: string; from?: number; to?: number; hours?: [number, number] }
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const PARTS: Record<string, [number, number]> = { morning: [5, 12], afternoon: [12, 17], evening: [17, 22], night: [22, 5], tonight: [17, 29] };
+const startOfDay = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const addDays = (t: number, n: number) => { const d = new Date(t); d.setDate(d.getDate() + n); return d.getTime(); };
+/** Monday 00:00 of the week holding `t` (local time). */
+const startOfWeek = (t: number) => { const s = startOfDay(t); const wd = (new Date(s).getDay() + 6) % 7; return addDays(s, -wd); };
+
+/**
+ * The time words in `query` that are cheap to read: today, yesterday, this week, last week, a weekday ("tuesday", "tue",
+ * "last tuesday": the most recent one before today), and a part of the day (morning, afternoon, evening, night).
+ * Returns the clues and the words left over.
+ */
+export function parseTimeWords(query: string, now: number): { clues: TimeClue[]; rest: string[] } {
+  const words = query.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  const clues: TimeClue[] = [];
+  const rest: string[] = [];
+  const today = startOfDay(now);
+  for (let k = 0; k < words.length; k++) {
+    const w = words[k]!;
+    const next = words[k + 1];
+    if (w === "last" && next === "week") { const s = startOfWeek(now); clues.push({ word: "last week", from: addDays(s, -7), to: s }); k++; continue; }
+    if (w === "this" && next === "week") { clues.push({ word: "this week", from: startOfWeek(now), to: addDays(today, 1) }); k++; continue; }
+    if (w === "last" && next && weekdayOf(next) >= 0) continue; // "last tuesday": the weekday below reads it
+    if (w === "today") { clues.push({ word: w, from: today, to: addDays(today, 1) }); continue; }
+    if (w === "yesterday") { clues.push({ word: w, from: addDays(today, -1), to: today }); continue; }
+    const wd = weekdayOf(w);
+    if (wd >= 0) {
+      const back = ((new Date(today).getDay() - wd + 7) % 7) || 7;
+      const s = addDays(today, -back);
+      clues.push({ word: WEEKDAYS[wd]!, from: s, to: addDays(s, 1) });
+      continue;
+    }
+    const part = PARTS[w];
+    if (part) { clues.push({ word: w, hours: part }); continue; }
+    rest.push(w);
+  }
+  return { clues, rest };
+}
+function weekdayOf(w: string): number {
+  if (w.length < 3) return -1;
+  const plural = w.endsWith("s") && w.length > 4 ? w.slice(0, -1) : w; // "tuesdays"
+  return WEEKDAYS.findIndex((d) => d === plural || (plural.length >= 3 && plural.length <= 4 && d.startsWith(plural)));
+}
+
+const inHours = (t: number, [a, b]: [number, number]) => {
+  const h = new Date(t).getHours();
+  return a < b ? h >= a && h < b : h >= a || h < b % 24;
+};
+/** Did the entry stand on screen during the clue's time? */
+export function entryInTime(e: RecallEntry, c: TimeClue): boolean {
+  if (c.from !== undefined && c.to !== undefined && !(e.at < c.to && e.until >= c.from)) return false;
+  if (c.hours) {
+    if (inHours(e.at, c.hours) || inHours(e.until, c.hours)) return true;
+    // A layout that stood across the whole part of the day (e.g. 8:00 to 18:00 covers the afternoon).
+    for (let t = e.at; t <= e.until; t += 3_600_000) if (inHours(t, c.hours)) return true;
+    return false;
+  }
+  return true;
+}
+
+/** Words that say "a layout" and match every entry, so "layouts I had yesterday" reads like the time clue alone. */
+const LAYOUT_WORDS = new Set(["layout", "layouts", "i", "had", "my", "setup", "split", "panes", "pane", "the", "with", "and", "in", "on", "from", "+", "beside", "next", "to", "bring", "back", "last", "arrangement", "room", "workspace"]);
+
+const wordsOf = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** The words an entry can be found by: its apps, its room, its workspace. */
+export function entryWords(e: RecallEntry, appName: (appId: string, recorded: string) => string = (_a, r) => r): string[] {
+  const names = [...e.panes, ...(e.dock ? [e.dock] : [])].flatMap((v) => [...wordsOf(appName(v.appId, v.app)), ...wordsOf(v.app)]);
+  return [...new Set([...names, ...wordsOf(e.room ?? ""), ...wordsOf(e.workspaceName ?? "")])];
+}
+const wordHit = (q: string, words: readonly string[]) => words.some((w) => w.startsWith(q));
+
+export interface RecallHit { entry: RecallEntry; /** What matched, for the result's line: "Browser, yesterday". */ matched: string[] }
+
+/**
+ * The recorded layouts a query finds, newest first, one per distinct layout (the newest time it stood that fits the
+ * clues), at most `limit`. Every word must be read: a time word, an app, the room or workspace name, or a word like
+ * "layout". A query with no time word and no app/room/workspace hit finds nothing, so "layouts" alone lists nothing.
+ */
+export function searchRecall(r: RecallRecord, query: string, now: number, o: { limit?: number; appName?: (appId: string, recorded: string) => string } = {}): RecallHit[] {
+  const { clues, rest } = parseTimeWords(query, now);
+  const named = rest.filter((w) => !LAYOUT_WORDS.has(w));
+  if (!clues.length && !named.length) return [];
+  const out: RecallHit[] = [];
+  const seen = new Set<string>();
+  for (let k = r.entries.length - 1; k >= 0 && out.length < (o.limit ?? 5); k--) {
+    const e = r.entries[k]!;
+    if (seen.has(e.sig)) continue;
+    if (!clues.every((c) => entryInTime(e, c))) continue;
+    const words = entryWords(e, o.appName);
+    const toks = named.flatMap(wordsOf);
+    if (!toks.every((t) => wordHit(t, words))) continue;
+    seen.add(e.sig);
+    out.push({ entry: e, matched: [...named, ...clues.map((c) => c.word)] });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ restoring and describing
+
+/** The entry as a bundle the saved-layout code can apply (`savedLayoutFor` / `bundleLayout`), so restore reuses that path. */
+export function recallToSaved(e: RecallEntry): SavedLayout {
+  return {
+    id: e.id, name: "Layout I had", kind: "bundle", pinned: false, mode: e.mode, weights: [...e.weights],
+    panes: e.panes.map((p) => ({ col: p.col, appId: p.appId, viewId: p.viewId, size: e.weights[p.col], ...(p.params ? { params: { ...p.params } } : {}) })),
+    ...(e.dock ? { dock: { size: e.dock.size, span: e.dock.span, appId: e.dock.appId, viewId: e.dock.viewId, ...(e.dock.params ? { params: { ...e.dock.params } } : {}) } } : {}),
+    createdAt: e.at, updatedAt: e.until,
+  };
+}
+
+/** "Browser, Notes" (columns left to right, then the dock). */
+export function recallApps(e: RecallEntry, appName: (appId: string, recorded: string) => string = (_a, r) => r): string {
+  return [...e.panes, ...(e.dock ? [e.dock] : [])].map((v) => appName(v.appId, v.app) || (v.appId === CORE ? "Mini" : v.appId)).join(", ");
+}
+
+/** "Yesterday, 9:40 AM", "Tuesday, 14:05", "3 Nov, 9:40 AM": when the layout started standing, in local time. */
+export function recallWhen(t: number, now: number, locale?: string): string {
+  const clock = new Date(t).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  const day = startOfDay(t), today = startOfDay(now);
+  if (day === today) return `Today, ${clock}`;
+  if (day === addDays(today, -1)) return `Yesterday, ${clock}`;
+  if (day > addDays(today, -7)) return `${new Date(t).toLocaleDateString(locale, { weekday: "long" })}, ${clock}`;
+  return `${new Date(t).toLocaleDateString(locale, { day: "numeric", month: "short" })}, ${clock}`;
+}
+
+// ------------------------------------------------------------------ the clue form ("Layouts I had…")
+//
+// The second step of Half-remembered: instead of words, a few chips — which apps were open, roughly when, which room —
+// that narrow the list live. Ranking is fuzzy (a layout with one of two apps, or seen a day outside the window, still
+// shows, lower down) and explainable (each result says which clues fit and which did not). "Not it" hides a result for
+// this search and is remembered on this device so the same layout ranks lower next time.
+
+/** Roughly when: today, yesterday, the last 7 days, or before that. */
+export type RecallWhenChip = "today" | "yesterday" | "week" | "earlier";
+export const RECALL_WHEN_CHIPS: readonly { id: RecallWhenChip; label: string }[] = [
+  { id: "today", label: "Today" }, { id: "yesterday", label: "Yesterday" }, { id: "week", label: "This week" }, { id: "earlier", label: "Earlier" },
+];
+export interface RecallClues { apps: readonly string[]; when?: RecallWhenChip; room?: string }
+export const noClues: RecallClues = { apps: [] };
+
+/** "Not it" marks, by layout signature: how many times and when last. Kept on this device, capped. */
+export interface NotItMark { n: number; at: number }
+export type NotItMarks = Readonly<Record<string, NotItMark>>;
+export const NOT_IT_KEY = "mini.layoutRecall.notIt.v1";
+export const NOT_IT_MAX = 200;
+/** Each "Not it" multiplies a layout's fit by this (so twice is 0.36): lower, never gone for good. */
+export const NOT_IT_FACTOR = 0.6;
+/** A result needs at least this fit to stay in the list while clues are set. */
+export const CLUE_MIN_FIT = 0.5;
+
+/** The window a "when" chip names, [from, to) in ms (local days; "This week" is the last 7 days including today). */
+export function whenWindow(c: RecallWhenChip, now: number): [number, number] {
+  const today = startOfDay(now), tomorrow = addDays(today, 1);
+  switch (c) {
+    case "today": return [today, tomorrow];
+    case "yesterday": return [addDays(today, -1), today];
+    case "week": return [addDays(today, -6), tomorrow];
+    case "earlier": return [Number.NEGATIVE_INFINITY, addDays(today, -6)];
+  }
+}
+/** 1 when the entry stood in the window, 0.5 when it stood within a day of it (the fuzzy edge), else 0. */
+export function whenFit(e: RecallEntry, c: RecallWhenChip, now: number): number {
+  const [from, to] = whenWindow(c, now);
+  if (e.at < to && e.until >= from) return 1;
+  const gap = e.until < from ? from - e.until : e.at - to;
+  return gap <= DAY ? 0.5 : 0;
+}
+
+/** The apps (id and current name) and rooms seen in the record, most recently seen first: the chips the form offers. */
+export function recallChoices(r: RecallRecord, appName: (appId: string, recorded: string) => string = (_a, x) => x): { apps: { id: string; name: string }[]; rooms: string[] } {
+  const apps = new Map<string, string>();
+  const rooms = new Set<string>();
+  for (let k = r.entries.length - 1; k >= 0; k--) {
+    const e = r.entries[k]!;
+    for (const v of [...e.panes, ...(e.dock ? [e.dock] : [])]) if (!apps.has(v.appId)) apps.set(v.appId, appName(v.appId, v.app) || v.appId);
+    if (e.room) rooms.add(e.room);
+  }
+  return { apps: [...apps].map(([id, name]) => ({ id, name })), rooms: [...rooms] };
+}
+
+/** Start the form from what was typed: time words set "when", app and room names set those chips. */
+export function cluesFromQuery(query: string, r: RecallRecord, now: number, appName?: (appId: string, recorded: string) => string): RecallClues {
+  const { clues, rest } = parseTimeWords(query, now);
+  const ch = recallChoices(r, appName);
+  const words = rest.filter((w) => !LAYOUT_WORDS.has(w)).flatMap(wordsOf);
+  const apps = ch.apps.filter((a) => words.some((w) => wordsOf(a.name).some((n) => n.startsWith(w)))).map((a) => a.id);
+  const room = ch.rooms.find((rm) => words.some((w) => wordsOf(rm).some((n) => n.startsWith(w))));
+  let when: RecallWhenChip | undefined;
+  for (const c of clues) {
+    if (c.word === "today") when = "today";
+    else if (c.word === "yesterday") when = "yesterday";
+    else if (c.word === "this week") when = "week";
+    else if (c.word === "last week") when = "earlier";
+    else if (c.from !== undefined && when === undefined) when = c.from >= addDays(startOfDay(now), -6) ? (c.from === addDays(startOfDay(now), -1) ? "yesterday" : "week") : "earlier";
+  }
+  return { apps, ...(when ? { when } : {}), ...(room ? { room } : {}) };
+}
+
+export interface RankedRecall {
+  entry: RecallEntry;
+  /** 0..1 after any "Not it" down-ranking. */
+  fit: number;
+  /** Clue phrases that fit ("Browser and Notes", "yesterday", "room Write") and that did not. */
+  fits: string[];
+  misses: string[];
+  notIt: number;
+}
+
+const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const WHEN_WORD: Record<RecallWhenChip, string> = { today: "today", yesterday: "yesterday", week: "this week", earlier: "earlier" };
+
+/**
+ * The layouts the clues point to, best first, one per distinct layout (its newest time that fits best). With no clue set,
+ * the newest distinct layouts. Each clue counts the same; an app clue counts by the share of the chosen apps the layout
+ * had. Below `CLUE_MIN_FIT` a layout leaves the list. `hidden` (signatures marked "Not it" in this search) never shows;
+ * `notIt` (marks from earlier searches) lowers the fit by `NOT_IT_FACTOR` per mark. Ties go to the more recent.
+ */
+export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: { limit?: number; appName?: (appId: string, recorded: string) => string; hidden?: ReadonlySet<string>; notIt?: NotItMarks } = {}): RankedRecall[] {
+  const name = (id: string) => {
+    for (let k = r.entries.length - 1; k >= 0; k--) {
+      const v = [...r.entries[k]!.panes, ...(r.entries[k]!.dock ? [r.entries[k]!.dock!] : [])].find((x) => x.appId === id);
+      if (v) return (o.appName ? o.appName(v.appId, v.app) : v.app) || id;
+    }
+    return id;
+  };
+  const best = new Map<string, RankedRecall>();
+  for (let k = r.entries.length - 1; k >= 0; k--) {
+    const e = r.entries[k]!;
+    if (o.hidden?.has(e.sig)) continue;
+    let sum = 0, weight = 0;
+    const fits: string[] = [], misses: string[] = [];
+    if (clues.apps.length) {
+      const have = new Set([...e.panes, ...(e.dock ? [e.dock] : [])].map((v) => v.appId));
+      const hit = clues.apps.filter((a) => have.has(a)), miss = clues.apps.filter((a) => !have.has(a));
+      sum += hit.length / clues.apps.length; weight += 1;
+      if (hit.length) fits.push(and(hit.map(name)));
+      if (miss.length) misses.push(`no ${and(miss.map(name))}`);
+    }
+    if (clues.when) {
+      const f = whenFit(e, clues.when, now);
+      sum += f; weight += 1;
+      (f === 1 ? fits : misses).push(f === 1 ? WHEN_WORD[clues.when] : f > 0 ? `a day off ${WHEN_WORD[clues.when]}` : `not ${WHEN_WORD[clues.when]}`);
+    }
+    if (clues.room) {
+      const f = e.room === clues.room ? 1 : 0;
+      sum += f; weight += 1;
+      (f ? fits : misses).push(f ? `room ${clues.room}` : e.room ? `room ${e.room}, not ${clues.room}` : `no room`);
+    }
+    const raw = weight ? sum / weight : 1;
+    if (weight && raw < CLUE_MIN_FIT) continue;
+    const marks = o.notIt?.[e.sig]?.n ?? 0;
+    const fit = raw * NOT_IT_FACTOR ** marks;
+    const prev = best.get(e.sig);
+    if (prev && prev.fit >= fit) continue;
+    best.set(e.sig, { entry: e, fit, fits, misses, notIt: marks });
+  }
+  return [...best.values()]
+    .sort((a, b) => b.fit - a.fit || b.entry.at - a.entry.at)
+    .slice(0, o.limit ?? 8);
+}
+
+/** Add one "Not it" mark for layout `sig`. Keeps the newest `NOT_IT_MAX` marks. */
+export function markNotIt(m: NotItMarks, sig: string, now: number): NotItMarks {
+  const next: Record<string, NotItMark> = { ...m, [sig]: { n: (m[sig]?.n ?? 0) + 1, at: now } };
+  const keys = Object.keys(next);
+  if (keys.length <= NOT_IT_MAX) return next;
+  const keep = keys.sort((a, b) => next[b]!.at - next[a]!.at).slice(0, NOT_IT_MAX);
+  return Object.fromEntries(keep.map((k) => [k, next[k]!]));
+}
+/** Read stored marks defensively; marks for layouts no longer in the record are dropped. */
+export function parseNotIt(raw: unknown, r?: RecallRecord): NotItMarks {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const sigs = r ? new Set(r.entries.map((e) => e.sig)) : null;
+  const out: Record<string, NotItMark> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const o = v as { n?: unknown; at?: unknown } | null;
+    if (k.length > 2048 || !o || typeof o.n !== "number" || typeof o.at !== "number" || !(o.n >= 1)) continue;
+    if (sigs && !sigs.has(k)) continue;
+    out[k] = { n: Math.min(10, Math.floor(o.n)), at: o.at };
+  }
+  return out;
+}

@@ -89,12 +89,13 @@ function syncMarkdown(md, sdk, where) {
 
 const SDK_TARGETS = {
   // the singleton and its sub-APIs: members of the value `mini`
-  "mini": { value: "mini", skip: ["kv", "fs", "net", "model", "vault", "portal", "activity", "pty", "webview", "ui", "island", "sidebar", "actions", "intents", "status", "widgets"] },
+  "mini": { value: "mini", skip: ["kv", "fs", "net", "model", "condense", "vault", "portal", "activity", "pty", "webview", "ui", "island", "sidebar", "actions", "intents", "status", "widgets"] },
   "mini.actions": { value: "mini", path: ["actions"] },
   "mini.kv": { value: "mini", path: ["kv"] },
   "mini.fs": { value: "mini", path: ["fs"] },
   "mini.net": { value: "mini", path: ["net"] },
   "mini.model": { value: "mini", path: ["model"] },
+  "mini.condense": { value: "mini", path: ["condense"] },
   "mini.vault": { value: "mini", path: ["vault"] },
   "mini.portal": { value: "mini", path: ["portal"] },
   "mini.activity": { value: "mini", path: ["activity"] },
@@ -116,6 +117,7 @@ const SDK_TARGETS = {
   "type:PtySpawnOptions": { type: "PtySpawnOptions" },
   "type:WebviewCreateOptions": { type: "WebviewCreateOptions" },
   "type:ModelRequest": { type: "ModelRequest" },
+  "type:CondenseRequest": { type: "CondenseRequest" },
   "type:IslandModeEvent": { type: "IslandModeEvent" },
   "type:Manifest": { type: "Manifest" },
   "type:ViewDef": { type: "ViewDef" },

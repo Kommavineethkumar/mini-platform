@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseAppMessage, parseGlassPanels, GLASS_FRAME_MAX } from "./bridgeMsg";
-import { GLASS_DEFAULTS, glassSupported, setGlassSupported } from "./glass";
+import { GLASS_DEFAULTS, glassSupported, glassWallpaper, setGlassSupported } from "./glass";
 import {
-  buildPanels, clip, configMessage, depthOf, floorAlpha, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureFrames, measureShell, parseCssRgb,
+  buildPanels, chromeContrast, clip, configMessage, fogTint, glassBackdrop, depthOf, floorAlpha, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureFrames, measureShell, parseCssRgb,
   parseGlassState, placeFramePanels, receiveGlassState, registerGlassFrame, TINT_FLOOR, TINT_FLOOR_CONTRAST, TINT_FLOOR_DENSE, tintRgba, wallpaperPath, type Measured, type PanelLook,
 } from "./glassBridge";
 
@@ -254,6 +254,50 @@ describe("tint, wallpaper and config", () => {
     expect(configMessage({ ...base, reduceMotion: true }).reflection.follow).toBe(false);
     expect(configMessage({ ...base, motionFull: false }).reflection.follow).toBe(false);
     expect(configMessage({ ...base, reflection: { rim: 500, sheen: -1, bloom: NaN, angle: 400, follow: false } }).reflection).toEqual({ rim: 100, sheen: 0, bloom: 0, angle: 360, follow: false });
+  });
+});
+
+describe("fog over a measured wallpaper", () => {
+  // Dark on the left half of the picture, white on the right; the window has the picture's shape.
+  const backdrop = { cols: 2, rows: 1, aspect: 2, hi: [0.15, 1], lo: [0, 0.9] };
+  const floor = { contrast: false, dark: true, clarity: 100 };
+  const fogged: PanelLook = { ...look, fog: { backdrop, user: null, floor } };
+  const win = { w: 200, h: 100 };
+
+  it("gives each chrome panel the floor its own patch needs, and leaves content panels on the content floor", () => {
+    const out = buildPanels([m("s.sidebar", 0, 0, 50, 100), m("s.band", 120, 0, 80, 20), m("s.stage", 0, 0, 200, 100, { content: true })], fogged, win);
+    const [side, band, stage] = out.map((p) => p.tint![3]);
+    expect(side).toBeLessThan(TINT_FLOOR.chrome.dark); // over the dark half the glass clears
+    expect(band).toBe(TINT_FLOOR.chrome.dark); // over white it keeps the full floor
+    expect(stage).toBe(look.tint.content[3]);
+    // Without the window's size there is nothing to place the panels on: the look's own tints.
+    expect(buildPanels([m("s.sidebar", 0, 0, 50, 100)], fogged)[0]!.tint).toEqual(look.tint.chrome);
+    expect(fogTint({ x: 0, y: 0, w: 50, h: 100 }, fogged.fog!, win)).toEqual(out[0]!.tint);
+  });
+
+  it("measures the meter over the hardest patch, and against the worst wallpaper without a backdrop", () => {
+    const worst = floorTint(null, "chrome", floor);
+    const plain: PanelLook = { ...look, tint: { ...look.tint, chrome: worst } };
+    const atWorst = chromeContrast(plain, [], null, true);
+    expect(atWorst).toBeGreaterThanOrEqual(4.5);
+    const calm = chromeContrast({ ...plain, fog: fogged.fog }, [{ x: 0, y: 0, w: 50, h: 100 }], win, true);
+    expect(calm).toBeGreaterThanOrEqual(4.5);
+    const both = chromeContrast({ ...plain, fog: fogged.fog }, [{ x: 0, y: 0, w: 50, h: 100 }, { x: 120, y: 0, w: 80, h: 20 }], win, true);
+    expect(both).toBeCloseTo(atWorst, 5);
+  });
+
+  it("takes a backdrop from the desktop only for the wallpaper it was sampled from", () => {
+    glassWallpaper.value = "/pics/dunes.jpg";
+    expect(parseGlassState({ supported: true, enabled: true, backdrop })).toEqual({ supported: true, enabled: true, increaseContrast: false, backdrop });
+    expect(parseGlassState({ supported: true, enabled: true, backdrop: { cols: 2 } })).toEqual({ supported: true, enabled: true, increaseContrast: false });
+    receiveGlassState({ supported: true, enabled: true, backdrop });
+    expect(glassBackdrop.value).toEqual(backdrop);
+    glassWallpaper.value = "/pics/other.jpg";
+    expect(glassBackdrop.value).toBeNull();
+    glassWallpaper.value = null;
+    receiveGlassState({ supported: true, enabled: true, backdrop });
+    expect(glassBackdrop.value).toBeNull(); // the desktop shows through: nothing Mini can measure
+    receiveGlassState({ supported: false, enabled: false });
   });
 });
 

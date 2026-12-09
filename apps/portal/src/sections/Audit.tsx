@@ -36,6 +36,7 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
   const dTarget = useDebounced(target, 200);
   const ms = RANGES.find((r) => r.value === range)!.ms;
   const [exporting, wrapExport] = useBusy();
+  const exportInFlight = useRef(false);
   const filter = () => ({ actor: actor || undefined, action: dAction.trim() || undefined, target: dTarget.trim() || undefined, since: ms ? Date.now() - ms : undefined });
   // Newer portals filter by target too (PO5); older ones ignore it, so the loaded rows are filtered here as well.
   const queryKey = JSON.stringify([actor, dAction, dTarget, range]);
@@ -58,20 +59,24 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
   const cutOff = (res.data?.length ?? 0) >= AUDIT_LIMIT;
 
   /** The portal's own export (up to AUDIT_EXPORT_MAX rows) when it has one, otherwise the rows shown. */
-  const exportCsv = () => wrapExport(async () => {
-    const isCurrent = () => active.current && renderedRevision === filterRevision.current;
-    if (!isCurrent() || !current || !rows.length) return;
-    const name = csvFileName("audit", s.org.name);
-    let csv: string | null = null, server = false;
-    try { csv = await api.auditCsvExport(org, { ...filter(), limit: AUDIT_EXPORT_MAX }); server = csv !== null; } catch { /* fall back to the rows on screen */ }
-    if (!isCurrent()) return;
-    if (csv === null) csv = auditCsv(rows, s.nameOf);
-    const count = server ? Math.max(0, csvRecords(csv) - 1) : rows.length;
-    const what = `${count} event${count === 1 ? "" : "s"}`;
-    if (downloadText(name, csv)) { toast(server ? `Exported ${what} to ${name}` : `Exported the ${what} shown to ${name}`); return; }
-    const copied = await copyText(csv);
-    if (isCurrent()) toast(copied ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
-  });
+  const exportCsv = () => {
+    if (exportInFlight.current) return;
+    exportInFlight.current = true;
+    return wrapExport(async () => {
+      const isCurrent = () => active.current && renderedRevision === filterRevision.current;
+      if (!isCurrent() || !current || !rows.length) return;
+      const name = csvFileName("audit", s.org.name);
+      let csv: string | null = null, server = false;
+      try { csv = await api.auditCsvExport(org, { ...filter(), limit: AUDIT_EXPORT_MAX }); server = csv !== null; } catch { /* fall back to the rows on screen */ }
+      if (!isCurrent()) return;
+      if (csv === null) csv = auditCsv(rows, s.nameOf);
+      const count = server ? Math.max(0, csvRecords(csv) - 1) : rows.length;
+      const what = `${count} event${count === 1 ? "" : "s"}`;
+      if (downloadText(name, csv)) { toast(server ? `Exported ${what} to ${name}` : `Exported the ${what} shown to ${name}`); return; }
+      const copied = await copyText(csv);
+      if (isCurrent()) toast(copied ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
+    }).finally(() => { exportInFlight.current = false; });
+  };
 
   const hourly = useMemo(() => hourlyBuckets(rows.map((r) => r.at)), [rows]);
   const peak = Math.max(0, ...hourly);

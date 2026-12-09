@@ -224,6 +224,23 @@ fn lasting_rules(suggested: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// What `rules` would allow, in Claude Code's own terms: "Bash(npm test:*)", or the tool alone when a rule names no
+/// content. `None` when there is no rule, so nothing lasting is offered.
+fn covered_by(rules: &[Value]) -> Option<String> {
+    let names: Vec<String> = rules
+        .iter()
+        .flat_map(|rule| rule["rules"].as_array().into_iter().flatten())
+        .filter_map(|rule| {
+            let tool = rule["toolName"].as_str().filter(|t| !t.is_empty())?;
+            Some(match rule["ruleContent"].as_str().filter(|c| !c.is_empty()) {
+                Some(content) => format!("{tool}({content})"),
+                None => tool.to_owned(),
+            })
+        })
+        .collect();
+    (!names.is_empty()).then(|| clip(&names.join(", "), ACTIVITY_LABEL_CHARS))
+}
+
 /// Answers a request Claude Code makes of Mini. A tool call goes to the person; anything else is
 /// refused.
 async fn answer(
@@ -242,10 +259,16 @@ async fn answer(
         }
         offered.push("Deny".to_owned());
         // The person decides on the whole command, so the title is cut much later than a label is.
+        // The tool and its input go with the question, so Mini states the card's cells from the call itself.
+        let lasting = (!rules.is_empty()).then(|| covered_by(&rules).unwrap_or_else(|| tool.to_owned()));
         let ask = PermissionAsk {
             title: label(tool, &request["input"], ACTIVITY_TEXT_CHARS),
             kind: kind(tool).to_owned(),
             offered,
+            tool: (!tool.is_empty()).then(|| tool.to_owned()),
+            input: request["input"].is_object().then(|| request["input"].clone()),
+            lasting,
+            ..PermissionAsk::default()
         };
         let allow = |rules: Vec<Value>| json!({"behavior":"allow","updatedInput":request["input"],"updatedPermissions":rules});
         let decided = match asker.ask(ask).await {
@@ -373,5 +396,8 @@ mod tests {
             ]
         );
         assert!(lasting_rules(&Value::Null).is_empty());
+        assert_eq!(covered_by(&lasting_rules(&suggested)).as_deref(), Some("Bash(ls)"));
+        assert_eq!(covered_by(&[json!({"rules":[{"toolName":"WebFetch"}]})]).as_deref(), Some("WebFetch"));
+        assert_eq!(covered_by(&[]), None);
     }
 }

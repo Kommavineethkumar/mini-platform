@@ -16,3 +16,60 @@ it("selects the first result when indexing finishes after Arrow Down", () => {
   expect(pick).toHaveBeenCalledWith("file.txt");
   act(() => render(null, root)); root.remove();
 });
+
+it("lets the input method handle its keys and opens a file only on fresh Enter", () => {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const pick = vi.fn(), close = vi.fn();
+  act(() => render(<QuickOpen files={["first.txt", "second.txt"]} open={[]} loading={false} truncated={false} onPick={pick} onClose={close} />, root));
+  try {
+    const input = root.querySelector("input")!;
+    const key = (name: string, options: KeyboardEventInit = {}, keyCode?: number) => {
+      const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
+      if (keyCode !== undefined) Object.defineProperty(e, "keyCode", { value: keyCode });
+      act(() => { input.dispatchEvent(e); });
+      return e;
+    };
+    for (const name of ["Escape", "ArrowDown", "Enter"]) {
+      expect(key(name, { isComposing: true }).defaultPrevented).toBe(false);
+    }
+    expect(key("Enter", {}, 229).defaultPrevented).toBe(false);
+    key("Enter", { repeat: true });
+    expect(close).not.toHaveBeenCalled();
+    expect(pick).not.toHaveBeenCalled();
+    key("Enter");
+    expect(pick).toHaveBeenCalledExactlyOnceWith("first.txt");
+    key("Escape");
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("exposes the current keyboard result to assistive technology and removes stale references", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn();
+  const draw = (files: string[]) => render(<QuickOpen files={files} open={[]} loading={false} truncated={false} onPick={pick} onClose={() => {}} />, root);
+  try {
+    act(() => draw(["first.txt", "second.txt"]));
+    const input = root.querySelector("input")!;
+    const active = () => document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
+    const key = (name: string) => act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })); });
+    expect(active()?.textContent).toContain("first.txt");
+    expect(active()?.parentElement?.id).toBe(input.getAttribute("aria-controls"));
+    key("ArrowDown");
+    expect(active()?.textContent).toContain("second.txt");
+    expect(active()?.getAttribute("aria-selected")).toBe("true");
+    act(() => draw(["replacement.txt"]));
+    expect(active()?.textContent).toContain("replacement.txt");
+    key("Enter");
+    expect(pick).toHaveBeenCalledExactlyOnceWith("replacement.txt");
+    act(() => draw([]));
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});

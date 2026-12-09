@@ -542,10 +542,13 @@ pub fn router(state: PortalState) -> Router {
             get(list_templates).post(create_template),
         )
         .route("/orgs/{org}/templates/effective", get(effective_template))
+        .route("/orgs/{org}/templates/operations/{operation}", get(read_template_creation).post(write_template_creation))
+        .route("/orgs/{org}/templates/operations/{operation}/close", post(close_template_creation))
         .route(
             "/templates/{id}",
             put(update_template).delete(delete_template),
         )
+        .route("/templates/{id}/reviewed", put(update_reviewed_template).delete(delete_reviewed_template))
         .route("/orgs/{org}/policy", get(effective_policy))
         .route("/orgs/{org}/kits", get(list_kits).post(publish_kit))
         .route("/orgs/{org}/kits/{name}", get(get_kit).delete(retract_kit))
@@ -891,6 +894,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/tasks/{id}/review-coverage/{offer}/accept", post(accept_review_coverage))
         .route("/tasks/{id}/work", get(get_task_work).post(post_task_work))
         .route("/tasks/{id}/work/renew", post(renew_task_work))
+        .route("/tasks/{id}/work/decline-report", post(decline_task_report))
         .route("/orgs/{org}/control-room", get(control_room))
         .route("/tasks/{id}/control", get(get_task_control))
         .route("/tasks/{id}/control/pause", post(pause_task_dispatch))
@@ -2569,6 +2573,32 @@ async fn create_template(
     .map(|t| json!({"template": t})))
 }
 
+async fn read_template_creation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| admin::read_template_creation(tx, u, &org, &operation))
+}
+
+async fn write_template_creation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<admin::TemplateCreationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::write_template_creation(tx, u, &org, &operation, input))
+}
+
+async fn close_template_creation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<admin::TemplateCreationCloseIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::close_template_creation(tx, u, &org, &operation, input))
+}
+
 async fn update_template(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -2585,6 +2615,39 @@ async fn delete_template(
     Path(id): Path<String>,
 ) -> ApiResult {
     write!(s, c, |tx, u| admin::delete_template(tx, u, &id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedTemplatePatch {
+    expected_updated_at: i64,
+    #[serde(flatten)]
+    patch: admin::TemplatePatch,
+}
+
+async fn update_reviewed_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<ReviewedTemplatePatch>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::update_template_at(tx, u, &id, b.patch, Some(b.expected_updated_at))
+        .map(|t| json!({"template": t})))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedTemplateDelete {
+    expected_updated_at: i64,
+}
+
+async fn delete_reviewed_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    Q(q): Q<ReviewedTemplateDelete>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::delete_template_at(tx, u, &id, Some(q.expected_updated_at)))
 }
 
 #[derive(Deserialize, Default)]
@@ -2975,6 +3038,10 @@ async fn get_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Pa
 
 async fn post_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::WorkIn>) -> ApiResult {
     write!(s, c, |tx, u| tasks::work::transition(tx, u, &id, b))
+}
+
+async fn decline_task_report(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::DeclineReportIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::work::decline_report(tx, u, &id, b))
 }
 
 async fn get_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {

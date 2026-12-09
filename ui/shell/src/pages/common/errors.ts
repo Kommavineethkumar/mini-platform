@@ -1,6 +1,22 @@
 // Turn host and network errors into plain words (X1: errors never blame the person).
 import { HostError } from "../../api/client";
 
+/** The start of `humanError`'s words for a portal 429; ErrorState's card reads the wait back from them (fixPlanners.ts `failureNote`). */
+export const PORTAL_SLOW_DOWN = "The portal asked Mini to slow down.";
+
+/** A wait as words: "12 seconds", "1 second", "2 minutes" (whole seconds under a minute, else whole minutes, rounded up). */
+export function waitWords(ms: number): string {
+  const secs = Math.max(1, Math.ceil(ms / 1000));
+  if (secs < 60) return `${secs} ${secs === 1 ? "second" : "seconds"}`;
+  const mins = Math.ceil(secs / 60);
+  return `${mins} ${mins === 1 ? "minute" : "minutes"}`;
+}
+
+/** A portal 429 in plain words, with how long it asked Mini to wait. */
+export function portalSlowDown(retryAfterMs: number): string {
+  return `${PORTAL_SLOW_DOWN} Wait ${waitWords(retryAfterMs)}, then try again.`;
+}
+
 export function humanError(e: unknown): string {
   if (e instanceof HostError) {
     switch (e.code) {
@@ -10,6 +26,12 @@ export function humanError(e: unknown): string {
       case "denied_by_rule": return e.message || "A rule blocks this. Check Settings > Agent and access.";
       case "capability_not_granted": return e.message || "That permission has not been granted.";
       case "request_expired": return "That request expired. Ask again.";
+      case "rate_limited": {
+        // The portal's 429 (the host adds `portalStatus` and `retryAfterMs`, crates/mini-host/src/portal.rs): say how long.
+        const d = (e.detail && typeof e.detail === "object" ? e.detail : {}) as { portalStatus?: unknown; retryAfterMs?: unknown };
+        if (d.portalStatus === 429 && typeof d.retryAfterMs === "number" && d.retryAfterMs > 0) return portalSlowDown(d.retryAfterMs);
+        return e.message || "Too many requests. Wait a moment, then try again.";
+      }
       case "upstream_error": return `The portal did not answer properly. ${e.message}`.trim();
       case "timeout": return "That took too long. Try again.";
       case "unsupported_role": return e.message || "This Mini does not support that.";

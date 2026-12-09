@@ -8,6 +8,9 @@ import { installUiInvoke } from "./uiInvoke";
 import { IntentChooser, installIntents } from "./IntentChooser";
 import { Lasso } from "./Lasso";
 import { LassoCapture } from "./LassoCapture";
+import { TalkPointOverlay } from "./TalkPointOverlay";
+import { FirstLook, wireFirstLook } from "./FirstLook";
+import { Rehearse } from "./Rehearse";
 import { wireLassoPrefs } from "../state/lasso";
 import "../state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./settingsPush";
@@ -38,11 +41,12 @@ export function WindowApp() {
     wireLassoPrefs(); // the Lasso shortcuts (core setting `lasso`)
     if (!isRuntimeWindow) wireRemoteSync();
     if (!isRuntimeWindow) wireGlance(); // the menu bar popover and the notch island draw what this window publishes
+    if (!isRuntimeWindow) wireFirstLook(); // Labs: First look, Builder's switch
     // Suggestions only ever add a quiet offer to the widget gallery: they wait until the first app view has had the
     // processor and the connections to itself.
     return whenIdle(wireSuggestions);
   }, []);
   if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /><Lasso /><LassoCapture /></>;
   if (firstRun.value && hasOnboardingPage()) return <Gate />;
-  return <><Frame /><IntentChooser /><Lasso /><LassoCapture /></>;
+  return <><Frame /><IntentChooser /><Lasso /><LassoCapture /><TalkPointOverlay /><FirstLook /><Rehearse /></>;
 }

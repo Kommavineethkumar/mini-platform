@@ -22,6 +22,8 @@ export interface WorkPortal {
    * `to: "waiting_owner", wait: "result"` it is the report that waits, kept on the portal for the owner's devices alone.
    */
   move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; code?: WorkError; report?: { body: string; via: string }; run?: string; reportHash?: string; deferUntil?: number }): Promise<WorkTask>;
+  /** Decline only the reviewed held report; never translate this into a generic work move. */
+  declineReport?(id: string, host: string, reviewed: HeldReportReview): Promise<WorkTask>;
   /** This host's claim goes on (`conflict` once another host holds it). */
   renew(id: string, host: string): Promise<void>;
   /** Brings the card to `column` as the bot (`via`), so the portal records the bot, not its owner, and keeps it from closing the work out. */
@@ -309,14 +311,31 @@ export async function postHeld(h: WorkHost, taskId: string, host: string, text: 
 }
 
 /** The owner turns work down: it fails with their reason, and any held report is dropped. */
-export async function declineWaiting(h: WorkHost, taskId: string, host: string): Promise<WorkOutcome> {
-  try {
-    await h.portal.move(taskId, { from: "waiting_owner", to: "failed", host, code: "declined" });
-  } catch (e) {
-    if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
-    throw e;
+export async function declineWaiting(h: WorkHost, taskId: string, host: string, reviewed?: HeldReportReview): Promise<WorkOutcome> {
+  if (reviewed) {
+    if (!h.portal.declineReport) return { outcome: "skipped", reason: "This Portal cannot safely turn down a reviewed report." };
+    try { await h.portal.declineReport(taskId, host, reviewed); }
+    catch (e) {
+      if (code(e) === "conflict") return { outcome: "skipped", reason: "This report is no longer waiting. Check now to see the current report." };
+      if (code(e) === "not_found") return { outcome: "skipped", reason: "Could not turn down this report safely. Check now; this Portal may need an update." };
+      return { outcome: "skipped", reason: "Could not confirm that this report was turned down. Use Check now before trying again." };
+    }
+    const key = heldKey(taskId);
+    const cached = await h.kv.get<HeldReport>(key).catch(() => undefined);
+    if (cached?.runId === reviewed.run && cached.hash === reviewed.hash) {
+      await h.kv.compareExchange?.(key, cached, undefined).catch(() => undefined);
+    }
+  } else {
+    const task = await h.portal.task(taskId);
+    if (task.work?.state !== "waiting_owner" || task.work.wait === "result") {
+      return { outcome: "skipped", reason: "The task changed. Review the current work before turning it down." };
+    }
+    try { await h.portal.move(taskId, { from: "waiting_owner", to: "failed", host, code: "declined" }); }
+    catch (e) {
+      if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
+      throw e;
+    }
   }
-  await h.kv.delete?.(heldKey(taskId));
   return { outcome: "failed", error: "Its owner turned it down." };
 }
 

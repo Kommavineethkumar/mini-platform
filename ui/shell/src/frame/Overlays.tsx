@@ -1,21 +1,28 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { ComponentType } from "preact";
-import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
+import type { ComponentChildren, ComponentType } from "preact";
+import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
 import { api, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
-  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toasts, toast,
+  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
 } from "../state/store";
 import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, inPlace, type Offer } from "../state/trustModel";
+import { labTide, labTideLine } from "../state/labSignals";
+import { TideLine } from "./TideLine";
+import { quietActive, quietHeldRequests } from "../state/quietSignals";
+import { glanceAudience } from "../state/glanceSafeStore";
+import { glanceNotice, glanceRequest } from "../state/glanceSafe";
+import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, placeIsSite, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
+import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
+import { DEFAULT_KEYS, formatChord } from "../state/shortcutsModel";
 import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard } from "./ApprovalCard";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
@@ -63,16 +70,18 @@ const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
 function requestToasts(): StackToast[] {
   const open = reviewRequestId.value;
   const gone = dismissedRequests.value;
+  // Quiet hour (labs.quiet) holds requests that can wait: still pending and unanswered, raised again when the hour ends.
+  const held = quietHeldRequests.value;
   // The Requests page already lists them: no toasts on top of it.
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
   const now = Date.now();
   return pendingRequests.value
-    .filter((r) => r.id !== open && !gone.has(r.id) && now - asMs(r.createdAt) < FRESH_MS)
+    .filter((r) => r.id !== open && !gone.has(r.id) && !held.has(r.id) && now - asMs(r.createdAt) < FRESH_MS)
     .slice(-3)
     .map((r) => {
       const decide = async (d: Decision) => {
-        try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check" }); }
-        catch (e) { toast(explain(e), { icon: "warn" }); }
+        try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
+        catch (e) { const no = decideRefusal(e); if (no) toast(no.text, { icon: "warn" }); else failToast(e); }
       };
       const review = () => { reviewRequestId.value = r.id; };
       // High-risk requests and installs are only answered from the full review; a question is answered, never approved.
@@ -80,10 +89,12 @@ function requestToasts(): StackToast[] {
       // (TRUST-SPEC.md 5.11, "Line" form).
       const question = r.kind === "question";
       const card = question ? undefined : cardFor(r);
-      const quick = !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update";
+      // Glance-safe (Labs): while anyone else may be looking the notice says only who asks and what kind, and is never answered in place.
+      const seen = glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, glanceAudience.value);
+      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update";
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
-        text: r.summary, sub: `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`,
+        text: seen.text, sub: seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`,
         actions: quick
           ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: () => decide("allow_once") }]
           : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }],
@@ -91,11 +102,20 @@ function requestToasts(): StackToast[] {
     });
 }
 
+/** The kit's toast timer props under the Tide lab (BUILD.md row 18): the stack times plain toasts, waits while hovered
+ *  or focused and while the window is hidden, shows the time left, and keeps a toast with an action (Undo) up for the
+ *  undo window. A toast whose timer runs out while the person is elsewhere collects in the tide line (TideLine.tsx). */
+export const TIDE_TOAST_PROPS = { pauseOnHover: true, pauseWhenHidden: true, countdown: true, undoWindowMs: UNDO_WINDOW_MS } as const;
+
 export function Toasts() {
   const ref = useRef<HTMLDivElement>(null);
+  const tide = labTide.value;
+  const audience = glanceAudience.value;
   const plain: StackToast[] = toasts.value.map((t) => ({
-    id: t.id, text: t.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
+    id: t.id, text: glanceNotice(t, audience).text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
     actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
+    // Requests are never timed: they stay until answered or dismissed.
+    ...(tide && t.ttl ? { duration: t.ttl } : {}),
   }));
   // Requests stay in front of plain notices (the last item is the front of the stack).
   const items = [...plain, ...requestToasts()];
@@ -111,10 +131,14 @@ export function Toasts() {
   }, [n]);
   return (
     <div ref={ref} class="toasts">
-      <ToastStack items={items} label="Notifications" onDismiss={(id) => {
+      <ToastStack items={items} label="Notifications" {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {
+        // Requests are never timed and never collect in the tide line.
         if (typeof id === "string" && id.startsWith("req:")) dismissedRequests.value = new Set([...dismissedRequests.value, id.slice(4)]);
+        else if (reason === "timeout") toastTimedOut(id as number);
         else dismissToast(id as number);
       }} />
+      {/* While a quiet hour runs the line stays down; what would have collected goes into the hour's account. */}
+      {tide && labTideLine.value && !quietActive.value && <TideLine />}
     </div>
   );
 }
@@ -142,14 +166,23 @@ export function findShortcuts(query: string): [string, [string, Keys][]][] {
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
   const groups = findShortcuts(query);
+  void activeBindings.value; // keys the person moved show where they are now (Settings › Shortcuts)
+  /** A default key as it is now: moved, removed, or still the default. */
+  const keyNow = (k: string): ComponentChildren => {
+    const cmd = Object.keys(DEFAULT_KEYS).find((c) => DEFAULT_KEYS[c] === k);
+    if (!cmd) return <Kbd>{formatShortcut(k)}</Kbd>;
+    const cur = keyFor(cmd);
+    return cur ? <Kbd>{formatChord(cur, shortcutOs)}</Kbd> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
+  };
   return (
-    <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}>
+    <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
+      footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>
       <Field ariaLabel="Find a binding" placeholder="Find a binding" icon="search" value={query} onInput={setQuery} autoFocus />
       {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? <Kbd>{formatShortcut(k.sc)}</Kbd> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
+          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? keyNow(k.sc) : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
         ])}
       </div>
     </Dialog>
@@ -252,9 +285,12 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [sheet, setSheet] = useState<Offer | undefined>();
+  // Decisions the host refused (TRUST-HOST.md "Decide", Part 2): each narrows the card to what is left, the latest is said on it.
+  const [refused, setRefused] = useState<DecideRefusal[]>([]);
   const base = useMemo(() => cardFor(r), [r]);
-  const place = placeOf(r);
-  const card = useMemo(() => ({ ...base, offers: base.offers.filter((o) => o.id !== "always" || !!place) }), [base, place]);
+  // A guest's Always is a pane scope (TRUST-HOST.md Part 5): the pane is its place, and it binds to no folder or site.
+  const place = placeOf(r) ?? base.guest?.pane;
+  const card = useMemo(() => refused.reduce(narrowForRefusal, { ...base, offers: base.offers.filter((o) => o.id !== "always" || !!place) }), [base, place, refused]);
   const armed = useClickGuard(card);
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
@@ -274,7 +310,15 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       await api.decide(r.id, d, limits); await refreshRequests();
       toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { icon: d === "deny" ? "x" : "check" });
       close();
-    } catch (e) { setErr(explain(e)); setBusy(false); }
+    } catch (e) {
+      const no = decideRefusal(e);
+      if (no) {
+        setRefused((x) => [...x, no]);
+        // A wrong place keeps the scope sheet open to pick another; any other refusal closes it.
+        if (no.reason !== "where_not_a_parent") setSheet(undefined);
+      } else setErr(explain(e));
+      setBusy(false);
+    }
   };
   const pick = (o: Offer) => { if (o.id === "always") setSheet(o); else void decide(o.decision); };
   const org = r.routedTo.startsWith("org:");
@@ -287,9 +331,9 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         <span style={{ flex: 1 }} />
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
       </>}>
-      <ApprovalCardBody card={card}
-        extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} busy={busy}
-          onCancel={() => setSheet(undefined)} onConfirm={(ms) => void decide("allow_always", alwaysLimits(sheet, ms, true))} /> : null} />
+      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text}
+        extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
+          onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
         <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>

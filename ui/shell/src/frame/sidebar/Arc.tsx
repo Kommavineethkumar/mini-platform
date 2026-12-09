@@ -1,11 +1,14 @@
 // Arc-style ("Browser") layout: favourites grid, the workspace's tabs (folders, lineage, "Earlier today"), then
 // Tasks, Sessions, Chats and runs and each app's items. Sections show only when they have entries.
 import { Icon } from "@mini/kit";
-import { buildArc, flatten, keyOf, type Folder, type Node } from "../../state/sidebarModel";
+import { buildArc, flatten, keyOf, type Folder, type Node, type SbEntry } from "../../state/sidebarModel";
 import { appName, entries, folded, now, toggleFold } from "../../state/sidebar";
 import { EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
+import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
+import { labGravity } from "../../state/labSignals";
+import "./places.css";
 
 const TAG: Record<string, string> = { grey: "#8e8e93", gray: "#8e8e93", red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#34c759", teal: "#30b0c7", blue: "#0a84ff", indigo: "#5856d6", purple: "#af52de", pink: "#ff2d55", brown: "#a2845e" };
 
@@ -90,12 +93,30 @@ export function usePins() {
   return buildArc(entries.value, now.value, appName).pins;
 }
 
+/** Pins as places: show the pinned tab, then load the page it was pinned on in it (the Browser's `home` action). */
+export async function backToPlace(e: SbEntry): Promise<void> {
+  await sidebarCommand(e, "activate");
+  await sidebarCommand(e, "action", { action: PLACE_HOME_ACTION });
+}
+
 export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
   const badge = e.state?.badge;
-  return (
-    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={e.title} title={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
+  // Rides on Gravity's switch (queue row 12 is "Gravity, with Pins as places").
+  const away = labGravity.value ? placeAway(e) : null;
+  const tile = (
+    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={away ? `${e.title}, away from ${away.place}` : e.title} title={away ? `${e.title}\nAway from ${away.place}` : e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
       <EntryIcon e={e} size={22} />
       {badge !== undefined && badge !== 0 && badge !== "" && <span class="sb-badge num">{badge}</span>}
     </button>
+  );
+  if (!away) return tile;
+  // A pinned tab that followed a link elsewhere: the tile still opens it where it is now; the corner takes it back in one press.
+  return (
+    <span class="sb-pinw" data-away="">
+      {tile}
+      <button type="button" class="sb-place-back" aria-label={away.back} title={away.back} onClick={() => void backToPlace(e)}>
+        <Icon name="pin" size={9} stroke={2} />
+      </button>
+    </span>
   );
 }

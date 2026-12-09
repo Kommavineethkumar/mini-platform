@@ -89,6 +89,9 @@ async function boot() {
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
     embedded: inShell(),
     loadWorkshop,
+    // Builder's own Labs switches (manifest `settings`). Outside Mini there are none, so every lab is off.
+    settings: () => (inside ? mini.settings : null),
+    onSettings: (f) => { if (inside) mini.on("settings", (s) => f(s as Record<string, unknown>)); },
   };
   render(h(App, { initial: draft, host }), root);
 }

@@ -36,7 +36,7 @@ export function MyListings(props: { tree: ContextsTree | undefined; account?: st
         {props.outcome && <Banner tone={tone} role="status" title={props.outcome.status === "pending" ? "Sent for approval" : props.outcome.status === "unknown" ? "Published" : listingStatusLabel(props.outcome.status)}>{props.outcome.text}</Banner>}
         {accounts.length > 1 && <Select label="Portal account" value={account} onChange={(v) => { setAccount(v); setFilter(undefined); }}
           options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />}
-        {res.error && !res.data ? <ErrorState error={res.error} onRetry={res.reload} title="Mini cannot load your listings" />
+        {res.error && !res.data ? <ErrorState error={res.error} cause={res.cause} onRetry={res.reload} title="Mini cannot load your listings" safe="Your listings were not changed." />
           : res.loading && !res.data ? <Loading rows={3} />
           : !rows.length ? <EmptyPanel size="compact" icon="upload" title="Nothing published yet" body="Apps you publish to a project, workspace or organisation wait here for an approver." />
           : <>

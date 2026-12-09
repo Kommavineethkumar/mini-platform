@@ -13,7 +13,7 @@
 use crate::dispatch;
 use crate::state::{HostState, S};
 use mini_contract::{
-    now_ms, ActionDef, ActionInfo, Actor, ApprovalRequest, ErrorCode, Event, Handler, InstalledApp, MiniError,
+    now_ms, ActionDef, ActionInfo, Actor, ApprovalRequest, Context, ErrorCode, Event, Handler, InstalledApp, MiniError,
     MiniResult, RequestKind, RequestStatus, Risk, Scope, ScopeKind, SideEffect,
 };
 use serde_json::{json, Map, Value};
@@ -60,6 +60,18 @@ pub struct OAuthCfg {
     scope: Option<String>,
 }
 
+/// Agent IDs (Labs): sign each agent in with its own short-lived Workload Authorization Grant (see `wag.rs`).
+#[derive(Debug, Clone)]
+pub struct WagCfg {
+    pub token_url: String,
+    /// The authorization server's issuer: the grant's only audience.
+    pub audience: String,
+    pub scope: Option<String>,
+    /// Only agents working in these workspaces get an ID for this server (empty: any workspace). The fence only
+    /// narrows: the person's own calls are not fenced, and an agent outside the list gets no ID at all.
+    pub workspaces: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ServerCfg {
     pub name: String,
@@ -67,6 +79,7 @@ pub struct ServerCfg {
     pub env: BTreeMap<String, String>,
     pub headers: BTreeMap<String, String>,
     pub oauth: Option<OAuthCfg>,
+    pub wag: Option<WagCfg>,
     pub disabled: bool,
     pub timeout_ms: u64,
     pub side_effect: Option<SideEffect>,
@@ -87,6 +100,9 @@ impl ServerCfg {
                 let mut v = json!({ "url": url, "env": self.env, "headers": self.headers });
                 if let Some(o) = &self.oauth {
                     v["oauth"] = json!({"tokenUrl": o.token_url, "clientId": o.client_id, "clientSecret": o.client_secret, "scope": o.scope});
+                }
+                if let Some(w) = &self.wag {
+                    v["wag"] = json!({"tokenUrl": w.token_url, "audience": w.audience, "scope": w.scope, "workspaces": w.workspaces});
                 }
                 v
             },
@@ -208,6 +224,43 @@ pub fn parse_server(name: &str, v: &Value) -> MiniResult<ServerCfg> {
             Some(OAuthCfg { token_url, client_id, client_secret, scope })
         }
     };
+    let wag = match obj.get("wag") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let o = v.as_object().ok_or_else(|| MiniError::invalid("wag must be an object."))?;
+            if o.keys().any(|k| !["tokenUrl", "audience", "scope", "workspaces"].contains(&k.as_str())) {
+                return Err(MiniError::invalid("Unsupported wag option."));
+            }
+            let field = |key: &str| -> MiniResult<String> {
+                o.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && s.len() <= 2000)
+                    .map(String::from).ok_or_else(|| MiniError::invalid(format!("wag {key} must be non-empty text.")))
+            };
+            let token_url = field("tokenUrl")?;
+            let audience = field("audience")?;
+            let scope = match o.get("scope") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(field("scope")?),
+            };
+            if !matches!(&kind, Kind::Http { url } if crate::wag::secure_url(url)) || !crate::wag::secure_url(&token_url) || !crate::wag::secure_url(&audience) {
+                return Err(MiniError::invalid("Agent IDs need HTTPS server, token and audience addresses without credentials or fragments."));
+            }
+            if oauth.is_some() {
+                return Err(MiniError::invalid("A server signs in with either OAuth or Agent IDs, not both."));
+            }
+            if headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) {
+                return Err(MiniError::invalid("Agent IDs cannot be combined with an Authorization header."));
+            }
+            let workspaces = match o.get("workspaces") {
+                None | Some(Value::Null) => vec![],
+                Some(Value::Array(a)) if a.len() <= 64 => a
+                    .iter()
+                    .map(|x| x.as_str().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 200).map(String::from).ok_or_else(|| MiniError::invalid("wag workspaces must be workspace ids.")))
+                    .collect::<MiniResult<Vec<_>>>()?,
+                _ => return Err(MiniError::invalid("wag workspaces must be a list of at most 64 workspace ids.")),
+            };
+            Some(WagCfg { token_url, audience, scope, workspaces })
+        }
+    };
     let timeout_ms = obj.get("timeoutMs").and_then(|t| t.as_u64()).unwrap_or(DEFAULT_TIMEOUT_MS).clamp(1000, MAX_TIMEOUT_MS);
     Ok(ServerCfg {
         name: name.to_string(),
@@ -215,6 +268,7 @@ pub fn parse_server(name: &str, v: &Value) -> MiniResult<ServerCfg> {
         env,
         headers,
         oauth,
+        wag,
         disabled: obj.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
         timeout_ms,
         side_effect: obj.get("sideEffect").and_then(parse_side_effect),
@@ -643,6 +697,35 @@ async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, tim
 
 // ---------------------------------------------------------------- the hub
 
+/// The server a connection key belongs to (`<server>` or, for one agent's Agent ID connection, `<server>\u{1f}<agent>`).
+fn server_of(key: &str) -> &str {
+    key.split('\u{1f}').next().unwrap_or(key)
+}
+
+/// Where `actor`'s connection to `cfg` is kept.
+fn conn_key(cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> String {
+    if cfg.wag.is_none() {
+        return cfg.name.clone();
+    }
+    match crate::wag::agent_of(actor).0.as_str() {
+        "mini" => cfg.name.clone(),
+        agent => format!("{}\u{1f}{agent}\u{1f}{}", cfg.name, ctx.map(|c| c.workspace.as_str()).unwrap_or("")),
+    }
+}
+
+/// The workspace fence of an Agent ID server: `Err` when an agent works outside the workspaces it allows.
+fn wag_fence(cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> MiniResult<()> {
+    let Some(w) = &cfg.wag else { return Ok(()) };
+    if w.workspaces.is_empty() || !actor.is_agentic() {
+        return Ok(());
+    }
+    match ctx {
+        Some(c) if w.workspaces.iter().any(|x| x == &c.workspace) => Ok(()),
+        _ => Err(MiniError::new(ErrorCode::Forbidden, format!("{} gets no Agent ID for MCP server {} in this workspace. The server only takes agents from the workspaces chosen for it in Settings › MCP servers.", actor.label(), cfg.name))
+            .with_detail(json!({ "reason": "wag_workspace", "server": cfg.name, "workspace": ctx.map(|c| c.workspace.clone()) }))),
+    }
+}
+
 #[derive(Default)]
 struct CfgCache {
     stamp: Option<(SystemTime, u64)>,
@@ -692,7 +775,7 @@ impl McpHub {
                 let stale: Vec<String> = g
                     .conns
                     .iter()
-                    .filter(|(n, c)| current.get(*n).is_none_or(|s| s.disabled || s.hash() != c.hash))
+                    .filter(|(n, c)| current.get(server_of(n)).is_none_or(|s| s.disabled || s.hash() != c.hash))
                     .map(|(n, _)| n.clone())
                     .collect();
                 for n in stale {
@@ -769,6 +852,7 @@ impl McpHub {
             timeout_ms: Some(cfg.timeout_ms),
             view: None,
             reads: None,
+            card: None,
         })
     }
 
@@ -828,8 +912,51 @@ impl McpHub {
     }
 
     fn live_conn(&self, cfg: &ServerCfg) -> Option<Arc<Conn>> {
+        self.live_conn_at(&cfg.name, cfg)
+    }
+
+    fn live_conn_at(&self, key: &str, cfg: &ServerCfg) -> Option<Arc<Conn>> {
         let g = self.inner.lock().unwrap();
-        g.conns.get(&cfg.name).filter(|c| c.alive() && c.hash == cfg.hash()).cloned()
+        g.conns.get(key).filter(|c| c.alive() && c.hash == cfg.hash()).cloned()
+    }
+
+    /// Drop every connection of server `name`: Mini's own and each agent's (Agent IDs).
+    fn drop_conns(&self, name: &str) -> Vec<Arc<Conn>> {
+        let mut g = self.inner.lock().unwrap();
+        let keys: Vec<String> = g.conns.keys().filter(|k| server_of(k) == name).cloned().collect();
+        keys.into_iter().filter_map(|k| g.conns.remove(&k)).collect()
+    }
+
+    /// The connection `actor` uses. A server that signs agents in with Agent IDs keeps one connection, with its own
+    /// token and session, per agent; every other server, and Mini itself, uses the server's one connection.
+    async fn ensure_conn_as(&self, state: &S, cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> MiniResult<Arc<Conn>> {
+        wag_fence(cfg, actor, ctx)?;
+        let key = conn_key(cfg, actor, ctx);
+        if key == cfg.name {
+            return self.ensure_conn(state, cfg).await;
+        }
+        if let Some(c) = self.live_conn_at(&key, cfg) {
+            return Ok(c);
+        }
+        let lock = self.start_lock(&key);
+        let _g = lock.lock().await;
+        if let Some(c) = self.live_conn_at(&key, cfg) {
+            return Ok(c);
+        }
+        if let Some(old) = self.inner.lock().unwrap().conns.remove(&key) {
+            old.kill_now();
+        }
+        match self.connect(state, cfg, actor, ctx).await {
+            Ok((conn, _)) => {
+                let conn = Arc::new(conn);
+                self.inner.lock().unwrap().conns.insert(key, conn.clone());
+                Ok(conn)
+            }
+            Err(e) => {
+                state.log(actor, Some(APP_ID), "mcp.error", None, format!("MCP server {} did not accept {}", cfg.name, actor.label()), "error", json!({ "server": cfg.name, "reason": e.message }), None, None);
+                Err(e)
+            }
+        }
     }
 
     /// A running connection for `cfg`, starting the server (and caching its tools) when needed.
@@ -845,7 +972,7 @@ impl McpHub {
         if let Some(old) = self.inner.lock().unwrap().conns.remove(&cfg.name) {
             old.kill_now();
         }
-        let res = self.connect(state, cfg).await;
+        let res = self.connect(state, cfg, &Actor::System, None).await;
         match res {
             Ok((conn, tools)) => {
                 let _ = state.store.kv_set(NS, &format!("tools/{}", cfg.name), &json!({ "hash": cfg.hash(), "at": now_ms(), "tools": tools }));
@@ -868,7 +995,7 @@ impl McpHub {
         }
     }
 
-    async fn connect(&self, state: &S, cfg: &ServerCfg) -> MiniResult<(Conn, Vec<Value>)> {
+    async fn connect(&self, state: &S, cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> MiniResult<(Conn, Vec<Value>)> {
         let mut secrets: Vec<String> = Vec::new();
         let mut env: BTreeMap<String, String> = BTreeMap::new();
         for (k, v) in &cfg.env {
@@ -883,6 +1010,23 @@ impl McpHub {
         if let Some(oauth) = &cfg.oauth {
             let secret = resolve_value(state, &oauth.client_secret, &mut secrets)?;
             let (token, expires) = oauth_token(oauth, &secret, timeout, &cfg.name).await?;
+            headers.push(("Authorization".into(), format!("Bearer {token}")));
+            secrets.push(token);
+            token_expires = Some(expires);
+        }
+        if let (Some(w), Kind::Http { url }) = (&cfg.wag, &cfg.kind) {
+            if !crate::wag::enabled(state) {
+                return Err(MiniError::new(ErrorCode::Conflict, format!("MCP server {} signs agents in with Agent IDs, which is off. Turn it on in Settings › Labs.", cfg.name)).with_detail(json!({ "reason": "wag_off" })));
+            }
+            let issuer = crate::wag::issuer(state).ok_or_else(|| {
+                MiniError::new(ErrorCode::Conflict, format!("MCP server {} signs agents in with Agent IDs, but Mini has no issuer address yet. Add one in Settings › MCP servers.", cfg.name)).with_detail(json!({ "reason": "wag_no_issuer" }))
+            })?;
+            let grant = crate::wag::mint(state, &crate::wag::GrantReq {
+                issuer: &issuer, audience: &w.audience, scope: w.scope.as_deref(), actor, server: &cfg.name,
+                workspace: ctx.map(|c| c.workspace.as_str()), org: ctx.and_then(|c| c.org.as_deref()),
+            })?;
+            secrets.push(grant.jwt.clone());
+            let (token, expires) = crate::wag::exchange(&w.token_url, &grant, url, w.scope.as_deref(), timeout, &cfg.name).await?;
             headers.push(("Authorization".into(), format!("Bearer {token}")));
             secrets.push(token);
             token_expires = Some(expires);
@@ -1015,8 +1159,11 @@ impl McpHub {
 
     pub fn stop(&self, state: &HostState, name: &str) -> MiniResult<Value> {
         let cfg = self.load(state).get(name).cloned().ok_or_else(|| MiniError::not_found(format!("No MCP server named {name}.")))?;
-        if let Some(c) = self.inner.lock().unwrap().conns.remove(name) {
-            c.kill_now();
+        let dropped = self.drop_conns(name);
+        if !dropped.is_empty() {
+            for c in dropped {
+                c.kill_now();
+            }
             state.log(&Actor::System, Some(APP_ID), "mcp.stopped", None, format!("Stopped MCP server {name}"), "ok", json!({ "server": name }), None, None);
         }
         state.emit(Event::new("mcp.changed", json!({ "server": name })));
@@ -1096,6 +1243,9 @@ impl McpHub {
         }
         if let Some(o) = &cfg.oauth {
             v["oauth"] = json!({"tokenUrl": o.token_url, "clientId": o.client_id, "clientSecret": null, "scope": o.scope});
+        }
+        if let Some(w) = &cfg.wag {
+            v["wag"] = json!({"tokenUrl": w.token_url, "audience": w.audience, "scope": w.scope, "workspaces": w.workspaces});
         }
         if let Some(e) = self.inner.lock().unwrap().errors.get(&cfg.name) {
             v["error"] = json!(e);
@@ -1179,10 +1329,10 @@ impl McpHub {
                 oauth.insert("clientSecret".into(), reference);
             }
         }
-        for k in ["command", "args", "env", "cwd", "url", "headers", "oauth", "timeoutMs", "sideEffect"] {
+        for k in ["command", "args", "env", "cwd", "url", "headers", "oauth", "wag", "timeoutMs", "sideEffect"] {
             entry.remove(k);
         }
-        for k in ["command", "args", "env", "cwd", "url", "headers", "oauth", "timeoutMs", "sideEffect"] {
+        for k in ["command", "args", "env", "cwd", "url", "headers", "oauth", "wag", "timeoutMs", "sideEffect"] {
             if let Some(v) = b.get(k).filter(|v| !v.is_null()) {
                 entry.insert(k.into(), v.clone());
             }
@@ -1219,7 +1369,7 @@ impl McpHub {
             return Err(MiniError::not_found(format!("No MCP server named {name}.")));
         }
         self.write_raw(&raw)?;
-        if let Some(c) = self.inner.lock().unwrap().conns.remove(name) {
+        for c in self.drop_conns(name) {
             c.kill_now();
         }
         self.forget(state, name);
@@ -1330,9 +1480,9 @@ impl McpHub {
     }
 
     /// Run a tool and return the wrapped (untrusted) result.
-    pub async fn call(&self, state: &S, action: &str, input: Value) -> MiniResult<Value> {
+    pub async fn call(&self, state: &S, action: &str, input: Value, actor: &Actor, ctx: Option<&Context>) -> MiniResult<Value> {
         let (cfg, tool, _) = self.lookup(state, action).ok_or_else(|| MiniError::not_found(format!("No MCP tool {action}.")))?;
-        let conn = self.ensure_conn(state, &cfg).await?;
+        let conn = self.ensure_conn_as(state, &cfg, actor, ctx).await?;
         let args = if input.is_object() { input } else { json!({}) };
         let name = tool["name"].as_str().unwrap_or_default().to_string();
         let r = conn.request("tools/call", json!({ "name": name, "arguments": args })).await;
@@ -1471,6 +1621,108 @@ mod tests {
         bad = entry;
         bad["oauth"]["grantType"] = json!("authorization_code");
         assert!(parse_server("s", &bad).is_err());
+    }
+
+    #[test]
+    fn agent_ids_configuration_is_secure_and_consent_bound() {
+        let entry = json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example", "scope":"tickets:read"}});
+        let cfg = parse_server("s", &entry).unwrap();
+        assert_eq!(cfg.wag.as_ref().unwrap().audience, "https://auth.example");
+        let mut changed = entry.clone();
+        changed["wag"]["audience"] = json!("https://other.example");
+        assert_ne!(cfg.hash(), parse_server("s", &changed).unwrap().hash(), "a new audience needs new consent");
+        for (path, value) in [("url", json!("http://mcp.example/mcp")), ("tokenUrl", json!("http://auth.example/token")), ("audience", json!("auth.example"))] {
+            let mut bad = entry.clone();
+            if path == "url" { bad[path] = value; } else { bad["wag"][path] = value; }
+            assert!(parse_server("s", &bad).is_err(), "{path}");
+        }
+        let mut bad = entry.clone();
+        bad["headers"] = json!({"Authorization":"Bearer shared"});
+        assert!(parse_server("s", &bad).is_err(), "no shared key beside Agent IDs");
+        bad = entry.clone();
+        bad["oauth"] = json!({"tokenUrl":"https://auth.example/token", "clientId":"c", "clientSecret":"vault:x"});
+        assert!(parse_server("s", &bad).is_err(), "OAuth or Agent IDs, not both");
+        bad = entry;
+        bad["wag"]["clientSecret"] = json!("vault:x");
+        assert!(parse_server("s", &bad).is_err());
+    }
+
+    #[test]
+    fn agent_ids_keep_one_connection_per_agent() {
+        let wag = parse_server("s", &json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example"}})).unwrap();
+        let plain = parse_server("p", &json!({"url":"https://mcp.example/mcp"})).unwrap();
+        let agent = Actor::Agent { run_id: "r".into(), app_id: "dev.mini.agent".into() };
+        let ext = Actor::External { agent_id: "cc".into(), name: "Claude Code".into() };
+        let home = Context { account: None, org: None, workspace: "local:ws_home".into(), project: None };
+        let work = Context { account: None, org: None, workspace: "local:ws_work".into(), project: None };
+        assert_eq!(conn_key(&plain, &agent, Some(&home)), "p");
+        assert_eq!(conn_key(&wag, &Actor::User, Some(&home)), "s");
+        assert_eq!(conn_key(&wag, &Actor::System, None), "s");
+        let (a, b) = (conn_key(&wag, &agent, Some(&home)), conn_key(&wag, &ext, Some(&home)));
+        assert_ne!(a, b);
+        assert_ne!(a, conn_key(&wag, &agent, Some(&work)), "one ID per agent per workspace");
+        assert_eq!(server_of(&a), "s");
+        assert_eq!(server_of(&b), "s");
+        assert_eq!(server_of("p"), "p");
+    }
+
+    #[test]
+    fn agent_ids_workspace_fence_only_narrows() {
+        let fenced = parse_server("s", &json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example", "workspaces":["local:ws_work"]}})).unwrap();
+        let open = parse_server("o", &json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example"}})).unwrap();
+        let agent = Actor::Agent { run_id: "r".into(), app_id: "dev.mini.agent".into() };
+        let work = Context { account: None, org: None, workspace: "local:ws_work".into(), project: None };
+        let home = Context { account: None, org: None, workspace: "local:ws_home".into(), project: None };
+        assert!(wag_fence(&fenced, &agent, Some(&work)).is_ok());
+        let err = wag_fence(&fenced, &agent, Some(&home)).unwrap_err();
+        assert_eq!(err.detail.unwrap()["reason"], "wag_workspace");
+        assert!(wag_fence(&fenced, &agent, None).is_err(), "no workspace, no ID");
+        assert!(wag_fence(&fenced, &Actor::User, Some(&home)).is_ok(), "the person is not fenced");
+        assert!(wag_fence(&open, &agent, Some(&home)).is_ok());
+        let mut other = json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example", "workspaces":["local:ws_home"]}});
+        assert_ne!(fenced.hash(), parse_server("s", &other).unwrap().hash(), "a new fence needs new consent");
+        other["wag"]["workspaces"] = json!("local:ws_home");
+        assert!(parse_server("s", &other).is_err());
+    }
+
+    #[tokio::test]
+    async fn agent_id_grant_is_exchanged_with_no_client_secret() {
+        use axum::{routing::post, Router};
+        use base64::Engine as _;
+        let key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        let public = key.verifying_key();
+        let app = Router::new()
+            .route("/token", post(move |body: String| async move {
+                use ed25519_dalek::Verifier;
+                let f: HashMap<String, String> = reqwest::Url::parse(&format!("http://x/?{body}")).unwrap().query_pairs().into_owned().collect();
+                assert_eq!(f["grant_type"], crate::wag::GRANT_TYPE);
+                assert_eq!(f["resource"], "https://mcp.example/mcp");
+                assert!(!f.contains_key("client_id") && !f.contains_key("client_secret"));
+                let parts: Vec<&str> = f["assertion"].split('.').collect();
+                let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+                let sig = ed25519_dalek::Signature::from_slice(&b64.decode(parts[2]).unwrap()).unwrap();
+                public.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig).unwrap();
+                let claims: Value = serde_json::from_slice(&b64.decode(parts[1]).unwrap()).unwrap();
+                assert_eq!(claims["sub"], "wimse://ids.example/agent/external.cc");
+                assert_eq!(claims["aud"], json!(["https://auth.example"]));
+                assert_eq!(claims["workspace"], "local:ws_home");
+                axum::Json(json!({"access_token":"agent-token", "token_type":"Bearer", "expires_in":300, "scope": f.get("scope")}))
+            }))
+            .route("/refuse", post(|| async { (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"error":"invalid_grant"}))) }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let ext = Actor::External { agent_id: "cc".into(), name: "Claude Code".into() };
+        let req = crate::wag::GrantReq { issuer: "https://ids.example", audience: "https://auth.example", scope: Some("read"), actor: &ext, server: "s", workspace: Some("local:ws_home"), org: None };
+        let c = crate::wag::claims(&req, now_ms() / 1000, "j1");
+        let grant = crate::wag::Grant { jwt: crate::wag::sign(&key, &c), jti: "j1".into(), sub: c["sub"].as_str().unwrap().into(), claims: c };
+        let (token, until) = crate::wag::exchange(&format!("http://{addr}/token"), &grant, "https://mcp.example/mcp", Some("read"), Duration::from_secs(5), "s").await.unwrap();
+        assert_eq!(token, "agent-token");
+        assert!(until > std::time::Instant::now());
+        let err = crate::wag::exchange(&format!("http://{addr}/refuse"), &grant, "https://mcp.example/mcp", None, Duration::from_secs(5), "s").await.unwrap_err();
+        assert!(err.message.contains("invalid_grant"));
+        assert!(!err.message.contains(&grant.jwt), "the grant never shows in an error");
+        server.abort();
     }
 
     #[tokio::test]

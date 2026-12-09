@@ -135,6 +135,7 @@ export async function synthesizeSnapshot(mini: MiniApi, prev?: RemoteSnapshot | 
       ...(r.detail?.prompt ? { prompt: String(r.detail.prompt) } : {}),
       ...(Array.isArray(r.detail?.choices) ? { choices: r.detail.choices } : {}),
       ...(r.detail?.allowText !== undefined ? { allowText: !!r.detail.allowText } : {}),
+      ...(isObj(r.detail?.card) ? { card: r.detail.card } : {}),
     })),
     sessions: list(sessions, "sessions").filter(isObj).map((x: any) => ({ id: String(x.id), appId: String(x.appId ?? ""), title: String(x.title ?? x.id), kind: String(x.kind ?? "session"), status: String(x.status ?? "running"), startedAt: Number(x.startedAt ?? 0) })),
     recentActivity: (Array.isArray(activity) ? activity : []).filter(isObj).map((e: any) => ({ id: String(e.id), at: Number(e.at ?? 0), ...(e.appId ? { appId: e.appId } : {}), ...(e.action ? { action: e.action } : {}), kind: String(e.kind ?? ""), summary: String(e.summary ?? ""), result: String(e.result ?? "ok"), actorKind: String(e.actor?.kind ?? "user") })),

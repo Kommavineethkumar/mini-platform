@@ -6,6 +6,8 @@ import { labPoint } from "../../state/labs";
 import { phase as layoutEditPhase } from "../../state/layoutEdit";
 import { appById, isRuntimeWindow, layout, openCore } from "../../state/store";
 import { partFor, type Part, type PartSetting } from "./partRegistry";
+import { announce } from "../../state/announce";
+import { captureControl, controlFor, optionLabel } from "./pointControls";
 import { boxOf, labelOf, parentRegion, regionIdOf, regionOf, shellRegions } from "./shellRegions";
 
 export type PointPhase = "off" | "pointing" | "open";
@@ -29,6 +31,7 @@ export function startPointing(): boolean {
 export function stopPointing(): void {
   pointPhase.value = "off";
   pointTarget.value = null;
+  pointUndo.value = [];
 }
 
 /** Show a part's settings. */
@@ -36,11 +39,55 @@ export function openPart(el: HTMLElement): void {
   if (pointPhase.peek() === "off") return;
   pointTarget.value = el;
   pointPhase.value = "open";
+  pointUndo.value = [];
 }
 
-/** Close the popover and go on pointing, the part still outlined. */
+/** Close the panel and go on pointing, the part still outlined. What was changed stays changed. */
 export function closePart(): void {
   if (pointPhase.peek() === "open") pointPhase.value = "pointing";
+  pointUndo.value = [];
+}
+
+/** One change made in the open panel: what Undo puts back. */
+export interface PointChange {
+  /** `section/row`. */
+  key: string;
+  /** The row's title, for Undo's name and what is said. */
+  title: string;
+  /** The value before, in the control's words. */
+  was: string;
+  restore: () => void;
+}
+
+/** The open panel's changes, oldest first. Cleared when the panel closes or another part opens. */
+export const pointUndo = signal<PointChange[]>([]);
+
+/**
+ * Change one of the open part's rows in place, through its own setter. Repeated changes to the same row (arrowing along a
+ * segmented control) are one step for Undo, back to the value before the first.
+ */
+export function changePartSetting(s: PartSetting, v: string): void {
+  if (pointPhase.peek() !== "open") return;
+  const c = controlFor(s);
+  if (!c) return;
+  const cur = c.get();
+  if (v === cur || !c.options().some((o) => o.value === v)) return;
+  const key = `${s.section}/${s.row}`;
+  const stack = pointUndo.peek();
+  if (stack.at(-1)?.key !== key) pointUndo.value = [...stack, { key, title: s.title, was: optionLabel(c, cur), restore: captureControl(c) }];
+  c.set(v);
+  announce(`${s.title}: ${optionLabel(c, v)}.`, { key: "point" });
+}
+
+/** Undo the open panel's last change. False when there is nothing to undo. */
+export function undoPointChange(): boolean {
+  const stack = pointUndo.peek();
+  const last = stack.at(-1);
+  if (!last) return false;
+  pointUndo.value = stack.slice(0, -1);
+  last.restore();
+  announce(`Undid ${last.title}. Back to ${last.was}.`, { key: "point" });
+  return true;
 }
 
 /** The registered region for `el`: itself when the registry names it, else its nearest parent region that it names. */

@@ -18,8 +18,9 @@ import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./r
 import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
+import { stainForHost } from "./stain";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, roomFields, roomOfContext, runDream, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, type CustomsStop, type MemoryContext } from "./memory";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -33,7 +34,8 @@ import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkil
 import { parseGraph, saveGraph } from "./task-graph";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
-import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
+import { clampConcurrency } from "./crew";
+import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { PROGRESSIVE_TOOL_THRESHOLD, actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
@@ -237,6 +239,8 @@ const MAX_SNAPSHOT_FILES = 12;
 const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;
 /** Child progress saves the parent's run record at most this often (its live event is sent every time). */
 const CHILD_SAVE_INTERVAL_MS = 250;
+/** The person's limit on sub-agents of one fan-out at once (Labs: Crew), clamped to 1..4; none when it is not set. */
+const fanoutLimit = (v: number | undefined): number | undefined => (v === undefined ? undefined : clampConcurrency(v));
 /** `<bot_state>` shows the bot's memory as JSON up to this size, else as a compact summary. */
 const BOT_STATE_INLINE_CHARS = 1_200;
 /** What a step keeps of the text before and after a write (the diff itself is bounded separately). */
@@ -1227,6 +1231,28 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     memoryShown = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember);
     ({ core, recalled } = memoryShown);
   }
+  // Customs (labs): the wall. A run in a Room asks only its own Room's notes, so a question that only another Room's note
+  // answers is stopped at the border: the run is told where it is kept (never what it says) and the person sees a stop
+  // they can bring it across from. No Room (the lab off), no check. A reviewed run adds nothing it did not show.
+  const customsShown = new Set<string>(run.steps.flatMap((s) => (s.customs ? [s.customs.itemId] : [])));
+  const customsCheck = async (actionId: string, appId: string | undefined, toolInput: unknown): Promise<CustomsStop | undefined> => {
+    if (!memoryActive || !memCtx.room || appId !== AGENT_APP_ID) return undefined;
+    const ask = customsAsk(actionId, toolInput);
+    return ask ? await memory.across(memCtx, ask).catch(() => undefined) : undefined;
+  };
+  if (memoryActive && memCtx.room && !review && input.text.trim()) {
+    const stop = await memory.across(memCtx, { query: input.text }).catch(() => undefined);
+    if (stop) {
+      recalled = { ...recalled, text: [recalled.text, `Customs: ${customsNote(stop)}`].filter(Boolean).join("\n\n") };
+      if (!customsShown.has(stop.itemId)) {
+        customsShown.add(stop.itemId);
+        const at = now();
+        const border: Step = { id: newId("step"), kind: "model", action: "customs", title: "Kept at the border", summary: stop.roomName ? `a note in ${stop.roomName}` : "a note in another room", status: "ok", startedAt: at, endedAt: at, customs: stop };
+        run.steps.push(border);
+        run.segments.push({ type: "step", stepId: border.id });
+      }
+    }
+  }
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
   if (!contextBlocked) for (const s of botSkills) if (s.skill) noteSkill(run, s.skill, "read");
   /** What the context meter reports beyond tokens: the loaded instruction files and the bot's skills. */
@@ -2201,17 +2227,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         saveRunThrottled();
       }
     };
-    // Read-only children at once (bounded), the rest one at a time; both groups go together.
+    // Read-only children at once (bounded), the rest one at a time; both groups go together. The person's own limit
+    // (Labs: Crew) caps every child of the call, both groups counted together; without it nothing changes.
     const parallelIdx = prepared.map((c, i) => (c.serial ? -1 : i)).filter((i) => i >= 0);
     const serialIdx = prepared.map((c, i) => (c.serial ? i : -1)).filter((i) => i >= 0);
+    const limit = fanoutLimit(opts.fanoutConcurrency);
+    const slots = new Slots(limit ?? Infinity);
     let cursor = 0;
-    const workers = Array.from({ length: Math.min(MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
+    const workers = Array.from({ length: Math.min(limit ?? MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
       while (cursor < parallelIdx.length) {
         const i = parallelIdx[cursor++];
-        await runOne(prepared[i], i);
+        await slots.run(() => runOne(prepared[i], i));
       }
     });
-    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => runOne(prepared[i], i)))]);
+    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => slots.run(() => runOne(prepared[i], i))))]);
     budgetPool.settle();
     const ok = reports.filter((r) => r.status === "done").length;
     step.endedAt = now();
@@ -2408,6 +2437,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     }
     // Labs (Stain): a call that would send text read from a web page out of Mini carries a "stained" flag (never with the switch off).
     const stain = simulated ? undefined : guard.stainFor(action.id, input, risk);
+    // The host is told (TRUST-HOST.md Part 2): a stained call always asks there, and its card offers only Allow once and Don't
+    // allow. When no origin is a site the host would take, the call still asks: it goes in Ask mode (never looser than the run's).
+    const hostStain = stain ? stainForHost(stain) : undefined;
+    const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
+    const invokeExtra = hostStain ? { stain: hostStain } : undefined;
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
@@ -2441,7 +2475,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       await execution?.dispatched(tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk)
         : reattach ? { status: "pending", request: reattach.request, expiresAt: reattach.expiresAt ?? 0, invocation: "" }
-        : await p.invoke(action.id, scoped, runId, callMode, runContext);
+        : await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
         step.request = res.request;
@@ -2465,7 +2499,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           // The host only recorded the approval: it permits this one invoke (the first execution), never a replay.
           else if (approval === "not_run") {
             await execution?.dispatched(tu.id);
-            res = await p.invoke(action.id, scoped, runId, callMode, runContext);
+            res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
           }
           // The host may already have run it: invoking again could repeat its side effect, so it is left for a person.
           else throw Object.assign(new Error(`It was approved, but the host neither returned its result nor said it had not run, so it may have run. Mini did not run it again; check it on the host before calling ${action.id} again`), { code: "approval_outcome_unknown" });
@@ -2498,6 +2532,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       const code = errorCode(e);
       if (conv!.bot && isPlain(e) && e.botAmbiguous === true) throw e;
+      // Customs (labs): a read of a note by id that only another Room keeps is a stop at the border, not a failure.
+      const stop = code === "invalid_input" ? await customsCheck(action.id, action.appId, input) : undefined;
+      if (stop) {
+        step.status = "ok";
+        step.summary = "Kept at the border";
+        step.endedAt = now();
+        if (!customsShown.has(stop.itemId)) {
+          customsShown.add(stop.itemId);
+          step.customs = stop;
+        }
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${customsNote(stop)}` };
+      }
       step.status = "error";
       step.error = errMessage(e);
       step.endedAt = now();
@@ -2516,6 +2563,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       step.status = "ok";
       step.summary = summarize(res.output);
+      // The host's id for a call that changed something: its activity row names the Trust line that let it run (ui/trustMark.ts).
+      if (!simulated && action.sideEffect !== "none" && typeof res.invocation === "string" && res.invocation) step.invocation = res.invocation;
       if (action.id === "agent.memory.remember.v1" && run.memory && res.output && typeof res.output === "object") {
         const st = (res.output as { status?: unknown }).status;
         if (st === "saved") run.memory.saved++;
@@ -2570,6 +2619,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         if (read) noteSkill(run, read, "read");
       }
       let content = resultForModel(extracted.output);
+      // Customs (labs): a read that reached for a note kept in another Room says so, and the step carries the stop.
+      const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
+      if (stop) {
+        content += `\nCustoms: ${customsNote(stop)}`;
+        if (!customsShown.has(stop.itemId)) {
+          customsShown.add(stop.itemId);
+          step.customs = stop;
+        }
+      }
       if (web.web) {
         guard.recordStain(web.source, cleanOutput.output);
         content = wrapUntrusted(action.id, web, content);

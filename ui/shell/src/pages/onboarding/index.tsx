@@ -13,11 +13,15 @@ import type { AccountNode, CatalogEntry } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
 import { onboarded, relaySessionId } from "../../state/store";
+import { labFifteen, labMoving } from "../../state/labSignals";
+import { applyFifteen, clearPending, planContext, readPending, savePending } from "../../state/fifteenStore";
+import { keptChoices, planFifteen, type ChoiceId, type FifteenAnswers } from "../../state/fifteen";
+import { FifteenSentence } from "./Fifteen";
 import { humanError } from "../common/errors";
 import { useAction, useLoad } from "../common/hooks";
 import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
-import { type PageProps, leaveOnboarding } from "../common/shell";
+import { type PageProps, leaveOnboarding, leaveOnboardingInPlace } from "../common/shell";
 import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { ConnectFields, useConnect } from "../settings/Accounts";
@@ -31,6 +35,8 @@ import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../lib
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
+import { labBackdrop } from "../../state/labSignals";
+import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
   DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
   agentSummary, destinationKey, foundSummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
@@ -144,6 +150,11 @@ export function OnboardingPage(props: PageProps) {
     setStart("me"); setExpress(true); setPicked(undefined); go("done", 1);
   };
   const begin = () => { setExpress(false); go(nextStep(start, "welcome", false), 1); };
+  /** Fifteen seconds: That's it keeps the sentence for the last step, which installs the starter pack and then applies it. */
+  const keepFifteen = (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => {
+    savePending(answers, undone, startedAt);
+    setStart("me"); setExpress(true); setPicked(undefined); go("done", 1);
+  };
 
   // Each step takes focus, except the first paint of a fresh run: the first field when the step has one, else the selected
   // choice (or the first when none is selected) so the arrow keys work at once, else the step itself. Focus is never taken
@@ -187,11 +198,12 @@ export function OnboardingPage(props: PageProps) {
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
     <Page>
-      <div class="onb-wrap">
+      {labBackdrop.value && <OnboardingBackdrop />}
+      <div class={`onb-wrap${labBackdrop.value ? " has-backdrop" : ""}`}>
         <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} />
           <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
-            {step === "welcome" && <Welcome {...ctx} next={begin} onQuick={quickStart} note={quickNote} />}
+            {step === "welcome" && <Welcome {...ctx} next={begin} onQuick={quickStart} note={quickNote} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
             {step === "team" && <Team {...ctx} value={start} onChange={(value) => { if (value !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); } setStart(value); }} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
@@ -273,7 +285,7 @@ const stepText = (c: Ctx) => `Step ${c.info.index - 1} of ${c.info.total - 1}`;
 export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size?: number }) => <span key={k} class="onb-swap" aria-hidden="true"><Icon name={name} size={size} /></span>;
 
 // ------------------------------------------------------------------ welcome: one way in, plus Quick start
-function Welcome(c: Ctx & { onQuick: () => Promise<void>; note?: string }) {
+function Welcome(c: Ctx & { onQuick: () => Promise<void>; note?: string; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
   const [busy, setBusy] = useState(false);
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
   return (
@@ -287,8 +299,10 @@ function Welcome(c: Ctx & { onQuick: () => Promise<void>; note?: string }) {
           {busy ? <><Spinner size={12} />Setting up…</> : "Quick start"}
         </button>
       </div>
+      {labBackdrop.value && <LookPicker />}
       <div class="muted onb-desc onb-fine" role="status" aria-live="polite">{c.note}</div>
       <div id="onb-quick-what" class="muted onb-desc onb-fine">Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.</div>
+      {labFifteen.value && c.onFifteen && <FifteenSentence entries={c.catalog ?? []} installed={c.installed ?? []} onKeep={c.onFifteen} busy={busy} />}
     </div>
   );
 }
@@ -367,7 +381,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: (ids: string[]) => void }) {
         <Button onClick={() => { c.onPick([]); c.next(); }}>Skip</Button>
         <Button kind="primary" onClick={c.next}>{chosen.length ? `Continue with ${chosen.length}` : "Continue"}</Button>
       </>}>
-      {cat.error && !cat.data ? <ErrorState error={cat.error} onRetry={cat.reload} title="Mini cannot load the catalog" />
+      {cat.error && !cat.data ? <ErrorState error={cat.error} cause={cat.cause} onRetry={cat.reload} title="Mini cannot load the catalog" safe="Nothing was installed." />
         : cat.loading && !cat.data ? <Loading rows={4} />
         : entries.length === 0 ? <Empty icon="grid" title="No built-in apps found" sub="This Mini has no local catalog. You can still install apps from the Library later." />
         : (
@@ -473,7 +487,7 @@ export function BrowserEngine(c: Ctx) {
         <Button onClick={c.next} disabled={act.busy}>Skip</Button>
         <Button kind="primary" onClick={() => void go()} disabled={act.busy || (list.loading && !list.data)}>{act.busy ? "Working..." : pickLabel(chosen?.engine, current)}</Button>
       </>}>
-      {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot list the engines" />
+      {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list the engines" safe="Your engines were not changed." />
         : list.loading && !list.data ? <Loading rows={3} />
         : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
         : (
@@ -1059,14 +1073,30 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   const settled = settledCount(rows);
   const ready = Object.values(rows).filter((v) => v === "installed").length;
   const busy = phase === "running" || phase === "review" || !cat.data;
-  const finish = () => { clearOnboardingProgress(); leaveOnboarding(); };
+  // Fifteen seconds: the sentence kept on the first screen is applied here, once the starter apps are in.
+  const fifteen = useMemo(() => (labFifteen.value ? readPending() : null), []);
+  const fifteenPlan = useLoad(async () => {
+    if (!fifteen || busy) return null;
+    const kept = keptChoices(planFifteen(fifteen.answers, await planContext()), new Set(fifteen.undone));
+    return kept;
+  }, [busy]);
+  const fifteenRoom = fifteenPlan.data?.find((x) => x.id === "room");
+  const finishing = useAction();
+  const finish = () => {
+    clearOnboardingProgress();
+    if (!fifteen) { clearPending(); leaveOnboarding(); return; }
+    void finishing.run(async () => {
+      const r = await applyFifteen(fifteen);
+      if (r?.entered) leaveOnboardingInPlace(); else leaveOnboarding();
+    });
+  };
   const steps = c.info.total - 1;
   return (
     <Frame title={busy ? "Setting up Mini" : "You are set"} sub={busy ? "Installing your starter apps. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings."}
       left={busy ? <span class="onb-count">{settled} of {total} apps</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
       lead={busy ? <span class="onb-mark busy" aria-hidden="true"><Spinner size={18} color="var(--on-accent)" /></span> : <Tile icon="check" size={44} radius={13} color="var(--ok-ink)" bg="var(--ok-wash)" />}
       right={busy ? <Button kind="ghost" onClick={c.back} disabled>Back</Button>
-        : <><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={finish}>{dash ? "Open Dashboard" : "Start using Mini"}<Icon name="right" size={13} /></Button></>}>
+        : <><Button kind="ghost" onClick={c.back} disabled={finishing.busy}>Back</Button><Button kind="primary" onClick={finish} disabled={finishing.busy}>{fifteenRoom && fifteenRoom.id === "room" ? `Open ${fifteenRoom.name}` : dash ? "Open Dashboard" : "Start using Mini"}<Icon name="right" size={13} /></Button></>}>
       {total > 0 && (
         <div class="onb-list" aria-label="Starter apps">
           {busy && <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: "var(--sp-15)" }} />}
@@ -1096,6 +1126,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
             { icon: "grid", text: apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
             { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
             ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
+            ...(fifteenPlan.data ?? []).map((x) => ({ icon: x.id === "room" ? "columns" : x.id === "quiet" ? "bell" : x.id === "leash" ? "shield" : "window", text: `From your sentence: ${x.sentence}` })),
           ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
         </div>
       )}
@@ -1104,6 +1135,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
         {/* With no app there is nothing for "Start using Mini" to open, so the one place to get an app is a click away. */}
         {!busy && apps.length === 0 && <Button size="sm" icon="grid" onClick={() => { finish(); c.navigate("library"); }}>Open Library</Button>}
         {!busy && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
+        {!busy && labMoving.value && apps.some((a) => a.id === "dev.mini.browser") && <Button size="sm" icon="box" onClick={() => { finish(); c.navigate("moving"); }}>Move in from another browser</Button>}
       </div>
       {errors.map((n) => <ErrorNote error={n} />)}
       {reviews && <CombinedReview reviews={reviews} onClose={() => finishReview([], true)} onDone={(failed) => finishReview(failed, false)} />}

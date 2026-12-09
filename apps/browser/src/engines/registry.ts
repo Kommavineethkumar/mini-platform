@@ -73,14 +73,27 @@ export function setCurrent(id: string | undefined) {
   if (id) void mini.kv.set(KV.engine, id).catch(() => {});
 }
 
+let ruleWrites = Promise.resolve();
+let ruleRevision = 0;
 export async function loadRules() {
-  try { siteRules.value = readRules(await mini.kv.get(KV.siteEngines)); } catch { /* none */ }
+  const revision = ruleRevision;
+  try {
+    const stored = readRules(await mini.kv.get(KV.siteEngines));
+    if (revision === ruleRevision) siteRules.value = stored;
+  } catch { /* Keep the last confirmed rules. */ }
 }
 
-/** Set (or with null remove) the rule for a site, in memory and in storage. */
-export async function saveRule(host: string, engine: string | null) {
-  siteRules.value = withRule(siteRules.value, host, engine);
-  try { await mini.kv.set(KV.siteEngines, siteRules.value); } catch (e) { console.warn("site rule not saved", e); }
+/** Only a confirmed save changes the displayed rules or lets the caller act on them. */
+export function saveRule(host: string, engine: string | null): Promise<void> {
+  const write = ruleWrites.then(async () => {
+    const stored = readRules(await mini.kv.get(KV.siteEngines));
+    const next = withRule(stored, host, engine);
+    await mini.kv.set(KV.siteEngines, next);
+    ruleRevision++;
+    siteRules.value = next;
+  });
+  ruleWrites = write.catch(() => {});
+  return write;
 }
 
 /** What menus and the sidebar need to offer "Reopen in …" and "Always open … in …". */

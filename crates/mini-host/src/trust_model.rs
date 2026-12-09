@@ -1,10 +1,11 @@
 //! Trust (TRUST-HOST.md): the host's model of a request's kind and risk, and how long a yes may last. Pure, no I/O.
 //!
-//! `kind_of`, `command_risk`, `risk_for_kind` and `expiry_for` are ports of `kindOf`, `commandRisk`, `riskForKind` and
-//! `expiryFor` in `ui/shell/src/state/trustModel.ts`, with the same order and word lists, so the shell and the host name
-//! the same kind and risk for the same request.
+//! `kind_of`, `command_risk`, `risk_for_kind`, `expiry_for` and `offers_for` are ports of `kindOf`, `commandRisk`,
+//! `riskForKind`, `expiryFor` and `offersFor` in `ui/shell/src/state/trustModel.ts`, with the same order and word lists, so
+//! the shell and the host name the same kind, risk and buttons for the same request (the offers are checked against the
+//! shared cases in `sdk/js/contract/trust-offers.cases.json`).
 
-use mini_contract::{ActionKind, ApprovalRequest, RequestKind, Risk};
+use mini_contract::{ActionKind, ApprovalRequest, CardFlag, Decision, Offer, OfferId, RequestKind, Risk};
 use serde_json::Value;
 
 pub use mini_contract::TASK_YES_MAX_MS;
@@ -214,6 +215,119 @@ pub fn lasting_needs_ledger(kind: ActionKind) -> bool {
     matches!(kind, ActionKind::Send | ActionKind::Pay | ActionKind::Delete | ActionKind::Share | ActionKind::Install)
 }
 
+// ---------------------------------------------------------------- offers (spec 5.4)
+
+/// One cell of the matrix in spec 5.4: which offers exist (`T*` is the task yes bound to the Where place). `""` means the
+/// risk cannot occur for the kind.
+fn matrix(kind: ActionKind, risk: Risk) -> &'static str {
+    use ActionKind::*;
+    match (kind, risk) {
+        (Send | Delete | Share, Risk::Low) => "",
+        (Send | Delete | Share, Risk::Medium) => "O T* D",
+        (Pay, Risk::Low | Risk::Medium) => "",
+        (Edit | Guest, Risk::Low) => "O T A D",
+        (Edit | Guest, Risk::Medium) => "O T* A D",
+        (Run, Risk::Low) => "O T A D",
+        (Run, Risk::Medium) => "O T* D",
+        (Site, Risk::Low) => "O T* A D",
+        (Site, Risk::Medium) => "O T* D",
+        (Install, Risk::Low) => "",
+        (Credential, _) => "O T* D",
+        (_, _) => "O D",
+    }
+}
+
+/// The matrix as text, for the table test: "O T· D", or "-" when the risk cannot occur for the kind.
+pub fn matrix_cell(kind: ActionKind, risk: Risk) -> String {
+    let c = matrix(kind, risk);
+    if c.is_empty() {
+        "-".into()
+    } else {
+        c.replace("T*", "T·")
+    }
+}
+
+/// What a card's offers depend on besides its kind and risk (`OfferOpts` in the shell).
+#[derive(Debug, Clone, Default)]
+pub struct OfferOpts {
+    pub flags: Vec<CardFlag>,
+    pub blocked: bool,
+    /// The place the task yes is bound to, in words ("northwind.example", "~/Downloads/old").
+    pub bound: Option<String>,
+    /// The bound place is a site host (label "Allow {host} for this task", decision `allow_task_site`). Otherwise a folder or
+    /// a recipient the host named in `detail.bind` ("Allow for this task, {place} only", `allow_task_where`).
+    pub bound_is_site: bool,
+    /// A harness card ("Allow for this conversation").
+    pub harness: bool,
+    /// The request belongs to a task; without one there is no task yes to give. `None` counts as a task (the shell's default).
+    pub task: Option<bool>,
+}
+
+/// Middle ellipsis so a path keeps its file name and an address keeps its domain (`middleEllipsis` in the shell).
+pub fn middle_ellipsis(s: &str, max: usize) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= max {
+        return s.to_string();
+    }
+    let keep = max.saturating_sub(1);
+    let tail = (keep * 6).div_ceil(10);
+    let head: String = chars[..keep - tail].iter().collect();
+    let end: String = chars[chars.len() - tail..].iter().collect();
+    format!("{head}…{end}")
+}
+
+fn offer(id: OfferId, decision: Decision, label: impl Into<String>) -> Offer {
+    Offer { id, decision, label: label.into(), bound: None, primary: None, default_expiry_ms: None, max_expiry_ms: None }
+}
+
+/// The buttons for a card, in tab order (Don't allow first, the safest first). Once and Deny are always there unless the
+/// card is blocked. High risk never offers a task or a lasting yes; pay and install never do; send, pay, delete, share and
+/// install never offer Always. `injection` and `stained` leave Once and Deny; `blocked` leaves Deny.
+pub fn offers_for(kind: ActionKind, risk: Risk, opts: &OfferOpts) -> Vec<Offer> {
+    let connect = kind == ActionKind::Connect;
+    let deny = offer(OfferId::Deny, Decision::Deny, if connect { "Don't connect" } else { "Don't allow" });
+    if opts.blocked {
+        return vec![deny];
+    }
+    let risk = risk_for_kind(kind, risk);
+    let cell = matrix(kind, risk);
+    let mut out = vec![deny, offer(OfferId::Once, Decision::AllowOnce, if connect { "Connect" } else { "Allow once" })];
+    let flagged = opts.flags.iter().any(|f| matches!(f, CardFlag::Injection | CardFlag::Stained));
+    if !flagged && opts.task.unwrap_or(true) {
+        if cell.contains("T*") {
+            // A bound task yes needs a place to bind to; without one there is no task yes (never an unbound one in its stead).
+            if let Some(bound) = &opts.bound {
+                let label = if opts.harness {
+                    "Allow for this conversation".to_string()
+                } else if opts.bound_is_site {
+                    format!("Allow {bound} for this task")
+                } else {
+                    format!("Allow for this task, {} only", middle_ellipsis(bound, 40))
+                };
+                let decision = if opts.bound_is_site { Decision::AllowTaskSite } else { Decision::AllowTaskWhere };
+                let mut o = offer(OfferId::Task, decision, label);
+                o.bound = Some(bound.clone());
+                out.push(o);
+            }
+        } else if cell.contains('T') {
+            let label = if opts.harness { "Allow for this conversation" } else { "Allow for this task" };
+            out.push(offer(OfferId::Task, Decision::AllowTask, label));
+        }
+    }
+    if let (false, true, Some((default_ms, max_ms)), false) = (flagged, cell.contains('A'), expiry_for(risk), opts.harness) {
+        let mut o = offer(OfferId::Always, Decision::AllowAlways, "Always for this…");
+        o.default_expiry_ms = Some(default_ms);
+        o.max_expiry_ms = Some(max_ms);
+        out.push(o);
+    }
+    // Primary: the task yes at low risk, once at medium and high. Deny is never primary.
+    let primary = if risk == Risk::Low { out.iter().position(|o| o.id == OfferId::Task).or_else(|| out.iter().position(|o| o.id == OfferId::Once)) } else { out.iter().position(|o| o.id == OfferId::Once) };
+    if let Some(i) = primary {
+        out[i].primary = Some(true);
+    }
+    out
+}
+
 /// A rule's risk in the ledger, from its kind alone (a rule keeps no risk): the lowest risk the kind can have.
 pub fn rule_risk(kind: ActionKind) -> Risk {
     let floor = if matches!(kind, ActionKind::Pay | ActionKind::Credential) { Risk::High } else { Risk::Low };
@@ -321,5 +435,87 @@ mod tests {
         assert_eq!(risk_for_kind(ActionKind::Delete, Risk::Low), Risk::Medium);
         assert_eq!(risk_for_kind(ActionKind::Edit, Risk::Low), Risk::Low);
         assert_eq!(TASK_YES_MAX_MS, 8 * 60 * 60 * 1000);
+    }
+
+    /// The matrix in spec 5.4, cell for cell.
+    #[test]
+    fn the_matrix_is_the_specs() {
+        use ActionKind::*;
+        let rows = [
+            (Send, ["-", "O T· D", "O D"]),
+            (Pay, ["-", "-", "O D"]),
+            (Delete, ["-", "O T· D", "O D"]),
+            (Edit, ["O T A D", "O T· A D", "O D"]),
+            (Run, ["O T A D", "O T· D", "O D"]),
+            (Site, ["O T· A D", "O T· D", "O D"]),
+            (Share, ["-", "O T· D", "O D"]),
+            (Install, ["-", "O D", "O D"]),
+            (Guest, ["O T A D", "O T· A D", "O D"]),
+            (Credential, ["O T· D", "O T· D", "O T· D"]),
+            (Connect, ["O D", "O D", "O D"]),
+            (Update, ["O D", "O D", "O D"]),
+            (Other, ["O D", "O D", "O D"]),
+        ];
+        for (kind, cells) in rows {
+            for (risk, want) in [Risk::Low, Risk::Medium, Risk::High].into_iter().zip(cells) {
+                assert_eq!(matrix_cell(kind, risk), want, "{kind:?} {risk:?}");
+                assert_eq!(matrix(kind, risk).is_empty(), !risk_occurs(kind, risk), "{kind:?} {risk:?}");
+            }
+        }
+    }
+
+    /// `offers_for` gives the shell's `offersFor` list for every case in sdk/js/contract/trust-offers.cases.json (read at test
+    /// time: the shell may add cases).
+    #[test]
+    fn offers_equal_the_shared_cases() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/js/contract/trust-offers.cases.json");
+        let text = std::fs::read_to_string(&path).expect("sdk/js/contract/trust-offers.cases.json");
+        let file: Value = serde_json::from_str(&text).unwrap();
+        let cases = file["cases"].as_array().expect("cases");
+        assert!(cases.len() >= 351, "{}", cases.len());
+        for c in cases {
+            let kind: ActionKind = serde_json::from_value(c["kind"].clone()).unwrap();
+            let risk: Risk = serde_json::from_value(c["risk"].clone()).unwrap();
+            let o = &c["opts"];
+            let opts = OfferOpts {
+                flags: o["flags"].as_array().map(|l| l.iter().filter_map(|f| serde_json::from_value(f.clone()).ok()).collect()).unwrap_or_default(),
+                blocked: o["blocked"] == true,
+                bound: o["bound"].as_str().map(String::from),
+                bound_is_site: o["boundIsSite"] == true,
+                harness: o["harness"] == true,
+                task: o["task"].as_bool(),
+            };
+            let got = serde_json::to_value(offers_for(kind, risk, &opts)).unwrap();
+            assert_eq!(got, c["offers"], "{kind:?} {risk:?} {o}");
+        }
+    }
+
+    #[test]
+    fn invariants_of_the_offers() {
+        use ActionKind::*;
+        let all = [Send, Pay, Delete, Edit, Run, Site, Share, Install, Guest, Credential, Connect, Update, Other];
+        let bound = OfferOpts { bound: Some("x.example".into()), ..Default::default() };
+        for kind in all {
+            for risk in [Risk::Low, Risk::Medium, Risk::High] {
+                let ids: Vec<OfferId> = offers_for(kind, risk, &bound).into_iter().map(|o| o.id).collect();
+                assert!(ids.contains(&OfferId::Once) && ids.contains(&OfferId::Deny), "{kind:?} {risk:?}");
+                if risk_for_kind(kind, risk) == Risk::High && kind != Credential {
+                    assert!(!ids.contains(&OfferId::Task) && !ids.contains(&OfferId::Always), "{kind:?} {risk:?}");
+                }
+                if matches!(kind, Pay | Install) {
+                    assert!(!ids.contains(&OfferId::Task) && !ids.contains(&OfferId::Always));
+                }
+                if lasting_needs_ledger(kind) {
+                    assert!(!ids.contains(&OfferId::Always));
+                }
+                for flag in [CardFlag::Injection, CardFlag::Stained] {
+                    let flagged = OfferOpts { flags: vec![flag], ..bound.clone() };
+                    let ids: Vec<OfferId> = offers_for(kind, risk, &flagged).into_iter().map(|o| o.id).collect();
+                    assert_eq!(ids, [OfferId::Deny, OfferId::Once], "{kind:?} {risk:?} {flag:?}");
+                }
+                let blocked = OfferOpts { blocked: true, ..bound.clone() };
+                assert_eq!(offers_for(kind, risk, &blocked).into_iter().map(|o| o.id).collect::<Vec<_>>(), [OfferId::Deny]);
+            }
+        }
     }
 }

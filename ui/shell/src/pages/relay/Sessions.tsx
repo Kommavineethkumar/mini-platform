@@ -1,6 +1,7 @@
 import { Button, ErrorNote, Pill, Section } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction, useLoad, useVisiblePoll } from "../common/hooks";
+import { ErrorState } from "../common/ui";
 
 export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: () => Promise<void> }) {
   const load = useLoad(() => api.relaySessions(), [count]);
@@ -12,7 +13,9 @@ export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: ()
     await onRevoke();
   });
   return <Section title="Paired devices" sub="Revoking a session signs that device out, and forgets it if it was remembered. It must pair again to reconnect.">
-    <ErrorNote error={load.error} />
+    {load.error && !load.data
+      ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot list paired devices" safe="No device was signed out or forgotten." />
+      : <ErrorNote error={load.error} />}
     <ErrorNote error={action.error} />
     {!load.data && !load.error && <div class="muted">Loading paired devices…</div>}
     {load.data?.sessions.length === 0 && <div class="muted">No paired devices.</div>}

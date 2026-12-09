@@ -1,0 +1,171 @@
+import type { SeamCrossed, SeamCrossedKind, SeamCrossedVia } from "@mini/types/seam";
+import { parseSeamCrossed } from "@mini/types/seam";
+
+/**
+ * Living seams (CONTRACT § 5, "Seam crossings"): tell the shell that something arrived in this app from outside it, so
+ * it can draw the seam between the pane it came from and this one. Optional; nothing breaks without it.
+ */
+export interface SeamUi {
+  /**
+   * Call from your paste or drop handler when content arrives from outside the app: `mini.seam.crossed({ kind: "link" })`,
+   * `mini.seam.crossed({ kind: "file", via: "drop" })`. Only the kind goes to the shell, never the content. At most one
+   * call a second is sent (later ones in that second are dropped); the shell ignores it unless the Living seams lab is on.
+   * Returns whether the message was sent.
+   */
+  crossed(c: SeamCrossed): boolean;
+  /**
+   * Report a `paste` or `drop` event by its kind (`kindOfTransfer`), from inside the handler while its data can still be
+   * read. Returns whether a message was sent. The shell decides whether it came from another Mini pane: it records a seam
+   * only when another pane copied or started a drag since Mini last had the focus, so a paste from another program is not one.
+   */
+  report(e: ClipboardEvent | DragEvent): boolean;
+  /**
+   * Report every paste and drop in this document (or under `root`) that the app takes: one the app handled
+   * (`preventDefault`), or text or a link that lands in an editable field. `skip` is asked at each one: return true to
+   * leave it out (the Browser does while its tab in front is private). Returns a function that stops it.
+   */
+  watch(root?: Document | HTMLElement, opts?: { skip?: () => boolean }): () => void;
+}
+
+/** The fewest milliseconds between two messages a frame sends. The shell keeps the same limit. */
+export const SEAM_CROSSED_INTERVAL_MS = 1000;
+
+const LINK_RE = /^https?:\/\/\S+$/i;
+const LINK_MAX = 2048;
+
+/**
+ * What kind of thing a paste or drop carries, or null when it carries none of the four (a private Browser tab's drag
+ * carries only its ids). Reads the data inside the frame to tell a link from text; only the kind ever leaves it.
+ */
+export function kindOfTransfer(dt: DataTransfer | null | undefined): SeamCrossedKind | null {
+  if (!dt) return null;
+  const types = Array.from(dt.types ?? []);
+  const files = Array.from(dt.files ?? []);
+  const fileItems = Array.from(dt.items ?? []).filter((i) => i.kind === "file");
+  if (files.length || fileItems.length || types.includes("Files")) {
+    const mimes = files.length ? files.map((f) => f.type) : fileItems.map((i) => i.type);
+    return mimes.length && mimes.every((m) => m.startsWith("image/")) ? "image" : "file";
+  }
+  if (types.some((t) => t.startsWith("image/"))) return "image";
+  if (types.includes("text/uri-list")) return "link";
+  let text = "";
+  try { text = types.includes("text/plain") || !types.length ? dt.getData("text/plain").trim() : ""; } catch { /* protected */ }
+  if (text) return text.length <= LINK_MAX && LINK_RE.test(text) ? "link" : "text";
+  return types.includes("text/html") ? "text" : null;
+}
+
+/** An input, a textarea or contenteditable content that takes typing: a paste or drop of text there lands without the app doing anything. */
+export function takesText(target: EventTarget | null | undefined): boolean {
+  const el = target as (HTMLElement & { readOnly?: boolean; disabled?: boolean; type?: string }) | null;
+  if (!el || typeof el.closest !== "function") return false;
+  const tag = el.tagName;
+  if (tag === "TEXTAREA") return !el.readOnly && !el.disabled;
+  if (tag === "INPUT") return !el.readOnly && !el.disabled && /^(text|search|url|email|tel|password|)$/i.test(el.type ?? "");
+  return !!el.closest('[contenteditable]:not([contenteditable="false"])');
+}
+
+export function makeSeam(post: (payload: Record<string, unknown>) => void, now: () => number = Date.now, doc: () => Document | null | undefined = () => (globalThis as { document?: Document }).document): SeamUi {
+  let last = -Infinity;
+  const crossed = (c: SeamCrossed): boolean => {
+    const m = parseSeamCrossed(c);
+    if (!m) return false;
+    const t = now();
+    if (t - last < SEAM_CROSSED_INTERVAL_MS) return false;
+    last = t;
+    post(m.via === "paste" ? { kind: m.kind } : { kind: m.kind, via: m.via });
+    return true;
+  };
+  const viaOf = (e: Event): SeamCrossedVia => (e.type === "drop" ? "drop" : "paste");
+  const transferOf = (e: ClipboardEvent | DragEvent) => ("clipboardData" in e ? e.clipboardData : (e as DragEvent).dataTransfer);
+  return {
+    crossed,
+    report(e) {
+      const kind = kindOfTransfer(transferOf(e));
+      return kind ? crossed({ kind, via: viaOf(e) }) : false;
+    },
+    watch(root, opts = {}) {
+      const node = root ?? doc();
+      const win = (node && ("defaultView" in node ? node.defaultView : node.ownerDocument?.defaultView)) || null;
+      if (!node || !win) return () => {};
+      const on = (e: Event) => {
+        // The data can be read only while the event is dispatched; whether the app took it is known once it has been.
+        if (opts.skip?.()) return;
+        const kind = kindOfTransfer(transferOf(e as ClipboardEvent | DragEvent));
+        if (!kind) return;
+        const lands = (kind === "text" || kind === "link") && takesText(e.target);
+        win.setTimeout(() => { if (e.defaultPrevented || lands) crossed({ kind, via: viaOf(e) }); }, 0);
+      };
+      node.addEventListener("paste", on, true);
+      node.addEventListener("drop", on, true);
+      return () => { node.removeEventListener("paste", on, true); node.removeEventListener("drop", on, true); };
+    },
+  };
+}
+
+// ---------------------------------------------------------------- what this frame lifted
+
+/** Something that takes `seam.lifted` messages (the bridge). */
+export interface SeamLiftTransport { post(type: string, payload?: Record<string, unknown>): void }
+
+/** Whether the document has something selected that a copy would take. */
+function hasSelection(doc: Document): boolean {
+  const a = doc.activeElement as (HTMLInputElement | HTMLTextAreaElement | null);
+  if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) {
+    try { if (a.selectionStart != null && a.selectionEnd != null && a.selectionEnd > a.selectionStart) return true; } catch { /* input type without selection */ }
+  }
+  const s = doc.getSelection?.();
+  return !!s && !s.isCollapsed && s.toString().length > 0;
+}
+
+/**
+ * Call `onWrite` after every write through `navigator.clipboard` in `win` (`writeText`, `write`) that succeeds. Returns a
+ * function that puts the methods back. The shell uses the same watch to forget an app's copy when it writes the clipboard itself.
+ */
+export function watchClipboardWrites(win: Window, onWrite: () => void): () => void {
+  const clip = (win.navigator as Navigator | undefined)?.clipboard as (Clipboard & Record<string, unknown>) | undefined;
+  if (!clip) return () => {};
+  const undo: (() => void)[] = [];
+  for (const name of ["writeText", "write"] as const) {
+    const orig = clip[name] as ((...a: unknown[]) => Promise<void>) | undefined;
+    if (typeof orig !== "function") continue;
+    const own = Object.getOwnPropertyDescriptor(clip, name);
+    const wrapped = function (this: unknown, ...a: unknown[]) {
+      const p = orig.apply(clip, a);
+      Promise.resolve(p).then(onWrite, () => {});
+      return p;
+    };
+    try { Object.defineProperty(clip, name, { value: wrapped, configurable: true, writable: true }); } catch { continue; }
+    undo.push(() => { try { if (own) Object.defineProperty(clip, name, own); else delete clip[name]; } catch { /* leave it */ } });
+  }
+  return () => { for (const u of undo.splice(0)) u(); };
+}
+
+/**
+ * Tell the shell, through `t`, whenever this frame lifts something (CONTRACT § 5, "Seam crossings"): a copy or cut with
+ * something selected or written by the app, a Clipboard API write, a drag that starts (and is not cancelled), and that
+ * drag's end (once). Nothing about what is sent. The SDK installs this in every app frame; returns a function that stops it.
+ */
+export function installSeamLift(t: SeamLiftTransport, doc: Document | null | undefined): () => void {
+  const win = doc?.defaultView;
+  if (!doc || !win) return () => {};
+  const copy = () => t.post("seam.lifted", { via: "copy" });
+  const onCopy = (e: Event) => {
+    const had = hasSelection(doc);
+    win.setTimeout(() => { if (had || e.defaultPrevented) copy(); }, 0);
+  };
+  let dragging = false;
+  const onDragStart = (e: Event) => { win.setTimeout(() => { if (e.defaultPrevented) return; dragging = true; t.post("seam.lifted", { via: "drag" }); }, 0); };
+  const onDragEnd = () => { if (!dragging) return; dragging = false; t.post("seam.lifted", { via: "drag", ended: true }); };
+  win.addEventListener("copy", onCopy, true);
+  win.addEventListener("cut", onCopy, true);
+  win.addEventListener("dragstart", onDragStart, true);
+  win.addEventListener("dragend", onDragEnd, true);
+  const stopWrites = watchClipboardWrites(win, copy);
+  return () => {
+    win.removeEventListener("copy", onCopy, true);
+    win.removeEventListener("cut", onCopy, true);
+    win.removeEventListener("dragstart", onDragStart, true);
+    win.removeEventListener("dragend", onDragEnd, true);
+    stopWrites();
+  };
+}

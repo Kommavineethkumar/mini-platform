@@ -1,7 +1,8 @@
-import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, CapCaller } from "./caps";
+import { makeCondense } from "./condense";
 import { EventsSocket, MultiplexedEvents, type EventBus, WSCtor } from "./events";
 import { MiniApiError, toMiniError } from "./errors";
 import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
@@ -13,6 +14,7 @@ import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
+import { installSeamLift, makeSeam } from "./seam";
 import { Bounds, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
@@ -77,7 +79,11 @@ export interface UiHandlerCtx {
   readonly policy: Readonly<Record<string, Record<string, unknown>>>;
 }
 
-export interface InvokeOptions { task?: string; waitMs?: number; context?: Context }
+export interface InvokeOptions {
+  task?: string; waitMs?: number; context?: Context;
+  /** The input carries text from these sites (TRUST-HOST.md Part 2): the host always asks, and offers only Allow once and Don't allow. */
+  stain?: TrustStain;
+}
 export interface InvokeOrWaitOptions extends InvokeOptions { /** Give up waiting for a person's decision after this long (default 10 minutes). */ timeoutMs?: number; signal?: AbortSignal }
 
 export interface ReadyOptions {
@@ -172,6 +178,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /** The layout editor wired to this document's bridge (none in standalone mode or without a DOM). */
   let layoutEdit: LayoutEditConnection | null = null;
   let stopSelection: (() => void) | null = null;
+  let stopSeamLift: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
   /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
   let markReady!: () => void;
@@ -555,6 +562,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       }
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) stopSelection = installSelection(bridge, e.document);
+      // Living seams: the shell needs to know when this frame copies or starts a drag, to tell a paste from another pane from one from outside Mini.
+      if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document);
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document);
       let init: InitInfo;
@@ -597,7 +606,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopShellKeys?.(); stopShellKeys = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopShellKeys?.(); stopShellKeys = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 
@@ -630,6 +639,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (opts.task) body.task = opts.task;
     if (opts.waitMs !== undefined) body.waitMs = opts.waitMs;
     if (opts.context) body.context = opts.context;
+    if (opts.stain) body.stain = opts.stain;
     // 200 ok / 202 pending / 403 denied all carry an InvokeResponse body: only other failures throw.
     const r = await http().raw("POST", "/api/v1/actions/invoke", body);
     const text = await r.text();
@@ -642,7 +652,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   async function invokeOrWait(action: string, input?: unknown, opts: InvokeOrWaitOptions = {}): Promise<InvokeResponse> {
     const deadline = Date.now() + (opts.timeoutMs ?? 10 * 60_000);
     let context = opts.context;
-    let res = await invoke(action, input, { task: opts.task, context, waitMs: opts.waitMs ?? 0 });
+    let res = await invoke(action, input, { task: opts.task, context, waitMs: opts.waitMs ?? 0, ...(opts.stain ? { stain: opts.stain } : {}) });
     while (res.status === "pending") {
       if (opts.signal?.aborted) throw new MiniApiError("timeout", "Cancelled while waiting for a decision.");
       const left = deadline - Date.now();
@@ -653,7 +663,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (req.status === "expired") return { status: "denied", error: { code: "request_expired", message: "The request expired before anyone decided." }, invocation: res.invocation };
       // The host records the resolved context on action approvals, including calls that omitted it.
       context = req.detail?.context ?? context;
-      res = await invoke(action, input, { task: opts.task, context, waitMs: 0 });
+      res = await invoke(action, input, { task: opts.task, context, waitMs: 0, ...(opts.stain ? { stain: opts.stain } : {}) });
     }
     return res;
   }
@@ -872,6 +882,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     git: makeGit({ ...callerBase }),
     net: makeNet({ ...callerBase }),
     model: makeModel({ ...callerBase }),
+    /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`. Needs `condense`. HOST_API "condense". */
+    condense: makeCondense({ ...callerBase }),
     vault: makeVault({ ...callerBase }),
     portal: makePortal({ ...callerBase }),
     activity: makeActivity({ ...callerBase }),
@@ -884,6 +896,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     glass: makeGlass({ post: (panels) => bridge?.post("glass.panels", { panels }), getDocument: () => getEnv().document }),
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
     island: makeIsland(),
+    /** Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". */
+    seam: makeSeam((payload) => bridge?.post("seam.crossed", payload), Date.now, () => getEnv().document),
     sidebar,
     /** Hand content to other apps: `mini.intents.send({intent: "share.url", data: {url}})`. CONTRACT § 3.8. */
     intents,

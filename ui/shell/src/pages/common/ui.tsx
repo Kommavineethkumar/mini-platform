@@ -1,8 +1,12 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, Dialog, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
+import { Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
+import { labKind, labPremended } from "../../state/labSignals";
+import { humanError } from "./errors";
+import { failureNote, reconnectDelay, type StagedFix } from "./fixPlanners";
+import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
 /** Root of a page: fills the pane, positions sheets. */
@@ -29,8 +33,227 @@ export function Loading({ rows = 4 }: { rows?: number }) {
   );
 }
 
-/** X1 "Page failed to load": icon tile, what happened, one sentence of why, one primary action. */
-export function ErrorState({ error, onRetry, title = "Mini cannot load this" }: { error: string; onRetry?: () => void; title?: string }) {
+/** Where a staged fix stands: staged (Fix it), running, applied (Undo), or undoing. */
+export type FixPhase = "staged" | "applying" | "applied" | "undoing";
+
+/** A staged fix with its state, from `useStagedFix`, for ErrorState's `fix`. */
+export interface HeldFix {
+  fix: StagedFix;
+  /** What went wrong, as it was when the fix was staged (kept while the fix runs and after, when the error itself is gone). */
+  message: string;
+  phase: FixPhase;
+  /** Why the last apply or undo did not work, in plain words. */
+  error?: string;
+  apply: () => void;
+  undo: () => void;
+}
+
+/** Holds a planner's staged fix (Pre-mended, fixPlanners.ts) and runs it. While it runs and after it ran, the card keeps the
+ *  fix it applied even though the error, and so the plan, are gone, so Undo stays within the card; after Undo the newest
+ *  plan shows again (or none, if nothing is wrong any more). Pass undefined when the lab is off. */
+export function useStagedFix(plan: StagedFix | undefined, message: string | undefined): HeldFix | undefined {
+  const [s, setS] = useState<{ phase: FixPhase; fix?: StagedFix; message?: string; error?: string; for?: string }>({ phase: "staged" });
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+  const set = (v: typeof s) => { if (live.current) setS(v); };
+  const fix = s.phase === "staged" ? plan : s.fix;
+  const said = (s.phase === "staged" ? message : s.message) ?? "";
+  if (!fix) return undefined;
+  return {
+    fix,
+    message: said,
+    phase: s.phase,
+    error: s.for === fix.id ? s.error : undefined,
+    apply: () => {
+      if (s.phase !== "staged") return;
+      set({ phase: "applying", fix, message: said });
+      fix.apply().then(() => set({ phase: "applied", fix, message: said }), (e) => set({ phase: "staged", error: humanError(e), for: fix.id }));
+    },
+    undo: () => {
+      if (s.phase !== "applied") return;
+      set({ phase: "undoing", fix, message: said });
+      fix.undo().then(() => set({ phase: "staged" }), (e) => set({ phase: "applied", fix, message: said, error: humanError(e), for: fix.id }));
+    },
+  };
+}
+
+/** Runs `retry` again by itself while it is given: after `delay(attempt)` (by default `reconnectDelay`: 2 s, doubling to 30 s)
+ *  each time the last try settled, and (with `onOnline`) at once when the browser comes back online. `now` tries at once and
+ *  starts the waits over. `nextAt` is when the next try is due (for a countdown), undefined while one runs. Stops when
+ *  `retry` is taken away or the card goes (a retry that worked removes the card). */
+function useRetryUntilBack(retry: (() => unknown) | undefined, o: { delay?: (attempt: number) => number; onOnline?: boolean; key?: string } = {}): { busy: boolean; now: () => void; nextAt?: number } {
+  const [busy, setBusy] = useState(false);
+  const [nextAt, setNextAt] = useState<number | undefined>(undefined);
+  const latest = useRef(retry);
+  latest.current = retry;
+  const delayRef = useRef(o.delay ?? reconnectDelay);
+  delayRef.current = o.delay ?? reconnectDelay;
+  const tryNow = useRef<(() => void) | undefined>(undefined);
+  const on = !!retry;
+  const onOnline = o.onOnline !== false;
+  useEffect(() => {
+    if (!on) return undefined;
+    let live = true, running = false, attempt = 0, waiting = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setBusy(false); // a try the last run started may still settle, after this one took over
+    const schedule = () => {
+      clearTimeout(timer);
+      const ms = delayRef.current(attempt++);
+      setNextAt(Date.now() + ms);
+      timer = setTimeout(run, ms);
+    };
+    function run() {
+      if (!live || running || !latest.current) return;
+      // No reloads while the window is hidden: the try waits until it is shown again.
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") { waiting = true; return; }
+      clearTimeout(timer);
+      running = true;
+      setBusy(true);
+      setNextAt(undefined);
+      let out: unknown;
+      try { out = latest.current(); } catch { /* a throwing retry is one more failed try */ }
+      void Promise.resolve(out).catch(() => {}).then(() => {
+        running = false;
+        if (!live) return;
+        setBusy(false);
+        schedule();
+      });
+    }
+    const again = () => { attempt = 0; run(); };
+    tryNow.current = again;
+    const shown = () => { if (waiting && document.visibilityState !== "hidden") { waiting = false; run(); } };
+    if (onOnline) window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", shown);
+    schedule();
+    return () => { live = false; clearTimeout(timer); if (onOnline) window.removeEventListener("online", again); document.removeEventListener("visibilitychange", shown); tryNow.current = undefined; };
+  }, [on, onOnline, o.key]);
+  return { busy: on && busy, now: () => tryNow.current?.(), nextAt: on ? nextAt : undefined };
+}
+
+/** Seconds left until `at`, ticking once a second while `at` is set (at least 1 while it has not come). */
+function useSecondsLeft(at: number | undefined): number | undefined {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (at === undefined) return undefined;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [at]);
+  return at === undefined ? undefined : Math.max(1, Math.ceil((at - now) / 1000));
+}
+
+/** X1 "Page failed to load": icon tile, what happened, one sentence of why, one primary action.
+ *  With the Pre-mended lab on (labs.premended), the kit's three-part ErrorCard instead: What happened (`error`), What is safe
+ *  (`safe`, drawn only when the caller passes it, because only the caller knows it is true) and One thing to do (`todo`, or
+ *  "Try again." when there is a retry), with Try again as its one action and `details` behind Details. Given `fix` (a
+ *  planner's staged fix, from `useStagedFix`), ③ is the staged fix and its diff, the action is "Fix it", and once it ran the
+ *  card says what changed and offers Undo. With no fix, a host or network it cannot reach or a full disk gets the words of
+ *  `failureNote` where the caller gave none, and for the first the card tries `onRetry` again by itself until it works (so
+ *  `onRetry` must be a reload of what failed to load, as it is for every caller). A portal that asked Mini to slow down (429,
+ *  errors.ts `portalSlowDown`) gets a warning card that counts its wait down, tries once the wait is over, and offers
+ *  "Try again now". With the lab off the markup is exactly
+ *  the old state; `safe`, `todo`, `details` and `fix` are not drawn, and nothing is retried.
+ *  With Kind failures on (labs.kind), the same card, and its words come from the shared catalogue (kindFailures.ts) read
+ *  from `cause` (the error itself) or else from `error`: ① says what happened in plain words, the code and the system's
+ *  words go behind Details, ② and ③ fill in where the caller gave none, and when trying again cannot help the one action is
+ *  the fix Mini can make (reload the window, open the Settings row that decides). A staged fix still comes first. A portal
+ *  429 is the catalogue's rate-limit kind, on the same warning card with the same countdown and "Try again now". */
+export function ErrorState({ error, cause, onRetry, title = "Mini cannot load this", safe, todo, details, fix, autoRetry = true }: {
+  error: string;
+  /** The error itself, when the caller has it (`useLoad`'s `cause`), so Kind failures can read its code. */
+  cause?: unknown;
+  onRetry?: () => void;
+  /** Let the card run `onRetry` by itself for a host it cannot reach or a portal 429 (the default). False where a retry is
+   *  costly or remounts the card (an app frame's reload): the card then promises no try of its own, and Try again stays. */
+  autoRetry?: boolean;
+  title?: string;
+  /** What this failure did not change or lose. Pass it only where that is true for the call site (a failed read changes nothing). */
+  safe?: ComponentChildren;
+  /** The one thing to do, as a sentence. Defaults to "Try again." when `onRetry` is given. */
+  todo?: ComponentChildren;
+  /** Technical words (a code, a log line) for the card's Details. */
+  details?: ComponentChildren;
+  /** Pre-mended: the staged fix, from `useStagedFix`. Only drawn with the lab on. */
+  fix?: HeldFix;
+}) {
+  // Pre-mended: a host or network it cannot reach, or a full disk, gets true words from `failureNote` (no fix exists); for the
+  // first, this card tries again by itself, which is what lets it say so. Only with the lab on.
+  const kind = labKind.value;
+  const note = (labPremended.value || kind) && !fix ? failureNote(error, { canRetry: !!onRetry && autoRetry }) : undefined;
+  // A portal 429 (STA-18): the wait it asked for, then one try; a try turned away again says how long anew (`key`).
+  const limit = note?.kind === "limit" ? note.waitMs : undefined;
+  const auto = useRetryUntilBack(note?.retries ? onRetry : undefined, limit !== undefined ? { delay: () => limit, onOnline: false, key: error } : {});
+  const left = useSecondsLeft(limit !== undefined ? auto.nextAt : undefined);
+  const retryIn = limit !== undefined && note?.retries
+    ? <span class="mini-retry-in" aria-live="off">{left !== undefined ? `Mini will try again in ${left} ${left === 1 ? "second" : "seconds"}.` : "Mini is trying again."}</span>
+    : undefined;
+  if (kind && !fix) {
+    const f = kindFailure(cause ?? error, { canRetry: !!onRetry, autoRetry: !!note?.retries });
+    const retry = onRetry && (note?.retries
+      ? { label: auto.busy ? "Trying again…" : limit !== undefined ? "Try again now" : "Try again", icon: "refresh", onClick: auto.now, disabled: auto.busy }
+      : { label: "Try again", icon: "refresh", onClick: onRetry });
+    // Where trying again cannot help, the one action is the fix Mini can make (unless the caller said its own ③).
+    const made = !f.retryHelps && !todo && f.fix && f.fix.id !== "retry" ? fixAction(f.fix) : undefined;
+    const action = made ? { label: made.label, icon: f.fix?.id === "reload" ? "refresh" : "right", onClick: made.run } : retry;
+    // A failure the catalogue does not know keeps the caller's words, when they are plain enough to lead.
+    const happened = f.known || !plainEnough(error) ? f.happened : error;
+    return (
+      <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+        <div style={{ width: "100%", maxWidth: 520 }}>
+          <ErrorCard
+            title={title}
+            tone={f.kind === "rule" || f.kind === "forbidden" || f.kind === "grant" || f.kind === "locked" ? "blocked" : f.kind === "rate" || limit !== undefined ? "warn" : "error"}
+            happened={happened}
+            safe={retryIn ? <>{safe ?? f.safe ?? note?.safe} {retryIn}</> : safe ? (note?.retries ? <>{safe} {note.also}</> : safe) : f.safe}
+            todo={todo ?? f.todo ?? (onRetry ? "Try again." : undefined)}
+            action={action}
+            details={details ?? f.details}
+            attrs={{ "data-kind": f.kind, ...(made ? { "data-kind-fix": f.fix!.id } : {}), ...(note ? { "data-failure": note.kind } : {}) }}
+          />
+        </div>
+      </div>
+    );
+  }
+  if (labPremended.value || kind) {
+    const ran = fix && (fix.phase === "applied" || fix.phase === "undoing");
+    const busy = fix && (fix.phase === "applying" || fix.phase === "undoing");
+    const failed = fix?.error && <span class="mini-fix-failed"> It did not work: {fix.error}</span>;
+    return (
+      <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+        <div style={{ width: "100%", maxWidth: 520 }}>
+          {fix ? (
+            <ErrorCard
+              title={ran ? "Fixed" : title}
+              tone={ran ? "ok" : "error"}
+              happened={error}
+              safe={safe}
+              staged={{ change: <>{ran ? fix.fix.done : fix.fix.summary}{failed}</>, diff: fix.fix.diff }}
+              labels={ran ? { staged: "What changed" } : undefined}
+              action={ran ? onRetry && { label: "Try again", icon: "refresh", onClick: onRetry } : { label: fix.phase === "applying" ? "Fixing…" : "Fix it", icon: "check", onClick: fix.apply, disabled: busy }}
+              undo={ran ? { label: fix.phase === "undoing" ? "Undoing…" : "Undo", onClick: fix.undo, disabled: busy } : undefined}
+              details={details}
+              attrs={{ "data-fix": fix.fix.id, "data-fix-phase": fix.phase }}
+            />
+          ) : (
+            <ErrorCard
+              title={title}
+              tone={limit !== undefined ? "warn" : "error"}
+              happened={error}
+              safe={retryIn
+                ? <>{safe ?? note?.safe} {retryIn}</>
+                : note?.retries && safe ? <>{safe} {note.also}</> : safe ?? note?.safe}
+              todo={todo ?? note?.todo ?? (onRetry ? "Try again." : undefined)}
+              action={onRetry && (note?.retries
+                ? { label: auto.busy ? "Trying again…" : limit !== undefined ? "Try again now" : "Try again", icon: "refresh", onClick: auto.now, disabled: auto.busy }
+                : { label: "Try again", icon: "refresh", onClick: onRetry })}
+              details={details}
+              attrs={note ? { "data-failure": note.kind } : undefined}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "var(--sp-25)", padding: 36 }}>
       <Tile icon="warn" size={40} color="var(--muted)" bg="var(--wash)" radius={12} />

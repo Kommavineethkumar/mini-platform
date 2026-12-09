@@ -3,6 +3,8 @@
 //   B4  Browser:   { prompt, page?: { url, title, text } }
 //   SA8 Terminal:  { prefill, attachments: [{ kind: "terminal", label, text }], source: "terminal" }
 //   Palette:       { prompt, source: "palette" }  (and the live `palette.ask` command with { text })
+//   Customs:       { prefill, source: "customs" }  (the shell, after the person's press on its `room.ask` card; never sent,
+//                  and a view already open starts a new chat for it so nothing from the chat on screen goes with it)
 //
 // One convention: `prefill` (alias `prompt`, `text`) fills the composer and is NOT sent; `attachments` (and `page`, which is
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
@@ -134,7 +136,9 @@ export function parseLaunch(params: unknown): Launch {
   const source = typeof p.source === "string" && p.source ? p.source.slice(0, 32) : undefined;
   const mode = LAUNCH_MODES.includes(p.mode as Mode) ? (p.mode as Mode) : undefined;
   const recipe = typeof p.recipe === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(p.recipe) ? p.recipe : undefined;
-  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send: p.send === true || (source === "palette" && !!prefill.trim()), source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}) };
+  // Customs (labs): a question the person took to another Room arrives as a draft only, whatever else the params say.
+  const send = source !== "customs" && (p.send === true || (source === "palette" && !!prefill.trim()));
+  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send, source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}) };
 }
 
 /** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */

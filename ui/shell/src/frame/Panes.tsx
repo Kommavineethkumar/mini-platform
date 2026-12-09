@@ -5,6 +5,7 @@
 // Magnetic layout (docs/design/magnetic-layout-and-runtimes.md § 3): grips rest on detents (25 / 33 / 50 / 67 / 75 %)
 // with catch/release hysteresis (Alt bypasses), a dragged pane can be inserted between columns, swapped, docked or
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
+import { PaneRim, rimLabel } from "./Rim";
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, textPx } from "@mini/kit";
@@ -27,10 +28,18 @@ import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
 import { skinTarget } from "../state/stageModeModel";
 import { appSlotsOf } from "../state/launcherArrange";
 import { occlude } from "../state/occlusion";
+import { labSeams } from "../state/labs";
+import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
+import { dividerSeams } from "../state/seamDivider";
+import { SeamMark } from "./SeamMark";
 import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
+import { MiseCard } from "./MiseCard";
+import { SeasonCard } from "./SeasonCard";
+import { LentBand } from "./PassingPaper";
+import { lockedPanes } from "../state/paneLocks";
 import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
 import "./magnet.css";
@@ -251,22 +260,27 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
   const attaching = !absorbing && lastAttached.value === item.id;
   return (
     <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} style={style}
-      aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}`}
+      aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}${rimLabel(item.id)}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
+      {/* Ambient rim (labs.rim): under the frame layer, so it shows only over the pane's own chrome. */}
+      <PaneRim id={item.id} here={focusedPane && multi} />
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && <PaneHeader item={item} onPointerDown={onDown} />}
-      <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body"><ViewBody item={item} /></div>
+      <LentBand item={item} />
+      <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body" inert={lockedPanes.value.has(item.id) || undefined}><ViewBody item={item} /></div>
     </section>
   );
 }
 
 // ---------------------------------------------------------------- empty slot
-function EmptySlot({ index, style }: { index: number; style: Record<string, string | number> }) {
+function EmptySlot({ index, style, mise }: { index: number; style: Record<string, string | number>; /** The first empty pane offers the desk of the moment (labs.mise). */ mise?: boolean }) {
   const apps = launchable.value.slice(0, 8);
   // Always this column of the split, never the full page; an app already open in another column gets a second pane here.
   const open = (appId: string) => openView({ appId, slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId) });
   return (
     <div class="slot-empty" data-slot={index} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+      {mise && <SeasonCard />}
+      {mise && <MiseCard />}
       <Icon name="lay1" size={20} />
       <div>Open something here</div>
       <div class="apps">
@@ -317,7 +331,13 @@ function TabDropZone({ target, label }: { target: TabDropTarget; label: string }
       e.preventDefault(); e.stopPropagation();
       const tab = tabDrag.value;
       setTabDrag(null); setHot(false);
-      if (tab) { const request = tabDropRequest(layout.value, tab, target); if (request) openView(request); }
+      if (!tab) return;
+      const request = tabDropRequest(layout.value, tab, target);
+      if (!request) return;
+      openView(request);
+      // Living seams (labs): a tab moved onto another pane is a crossing; a no-op with the lab off.
+      const seam = tabDropSeam(tab, "instance" in target ? target.instance : undefined);
+      if (seam) recordSeam(seam);
     }}>{label}</div>;
 }
 
@@ -612,6 +632,8 @@ export function Panes() {
   const extInsert = !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
   const colPos = (i: number) => (n < 2 ? undefined : i === 0 ? "first" as const : i === n - 1 ? "last" as const : "mid" as const);
+  // Living seams (labs): the dividers something crossed this session. Not while a pane, tab or sidebar row is being dragged.
+  const seams = labSeams.value && dragId === null && !tabDrag.value && !extOn ? dividerSeams(seamPairsNow.value, slots, rendered) : [];
 
   return (
     <div class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={n} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: templateRows }}>
@@ -620,7 +642,7 @@ export function Panes() {
           style={it.slot === "dock" ? dockStyle : place(slotIndex.get(it.id)!)} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
-      {!firstRunShown.value && Array.from({ length: n }, (_, i) => i).filter((i) => !slots[i]).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}
+      {!firstRunShown.value && Array.from({ length: n }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} mise={k === 0} />)}
 
       {Array.from({ length: n - 1 }, (_, i) => {
         const v = colValue(i);
@@ -632,6 +654,10 @@ export function Panes() {
             onDblClick={() => setLayout(resetWidths(layout.value))} />
         );
       })}
+      {seams.map((sm) => (
+        <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)}
+          style={{ gridColumn: 2 * sm.index + 2, gridRow: spanAll ? "1" : "1 / -1" }} />
+      ))}
       {dock && dv && (
         <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }}
           aria-valuemin={dv.min} aria-valuemax={dv.max} aria-valuenow={dv.now} aria-valuetext={dv.text} aria-controls={`pane-${dock.id}`}

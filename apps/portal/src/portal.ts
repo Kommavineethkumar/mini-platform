@@ -1195,9 +1195,73 @@ export async function templates(o: string): Promise<Template[]> {
   return asList(await req("GET", `/orgs/${enc(o)}/templates`), "templates").map(normTemplate);
 }
 export const createTemplate = (o: string, body: { scopeKind: string; scopeId: string; name: string; items: TemplateItem[] }) => req("POST", `/orgs/${enc(o)}/templates`, body);
+export type TemplateCreationScope = {
+  account: string;
+  actor: string;
+  org: string;
+  operation: string;
+  scopeKind: "org" | "workspace";
+  scopeId: string;
+};
+export type TemplateCreationReceipt =
+  | { state: "not_recorded" | "removed" | "closed" }
+  | { state: "recorded" | "changed"; templateId: string; createdAt: number };
+
+type TemplateCreationAction = { kind: "check" } | { kind: "close" } | { kind: "create"; name: string; items: TemplateItem[] };
+async function templateCreation(scope: TemplateCreationScope, action: TemplateCreationAction): Promise<TemplateCreationReceipt> {
+  const { account, actor, org, operation, scopeKind, scopeId } = scope;
+  const path = `/orgs/${enc(org)}/templates/operations/${enc(operation)}`;
+  const who = { expectedActorId: actor, expectedOrgId: org };
+  let reply: Record<string, unknown> | null;
+  try {
+    reply = action.kind === "check" ? await req("GET", path, undefined, account) : action.kind === "close"
+      ? await req("POST", `${path}/close`, who, account)
+      : await req("POST", path, { ...who, scopeKind, scopeId, name: action.name, items: action.items }, account);
+  } catch (e) {
+    const err = toPortalError(e);
+    if (err.code === "not_found" && err.message === "No such endpoint.") {
+      throw toPortalError({ code: "not_found", message: "This Portal does not support verified template creation. Update Portal before creating a template." });
+    }
+    throw err;
+  }
+  if (reply?.operationId === operation && reply.orgId === org) {
+    const { state, templateId, createdAt } = reply;
+    if (state === "not_recorded" || state === "removed" || state === "closed") return { state };
+    if ((state === "recorded" || state === "changed") && reply.scopeKind === scopeKind && reply.scopeId === scopeId &&
+        typeof templateId === "string" && /^tpl_[A-Za-z0-9_-]+$/.test(templateId) &&
+        typeof createdAt === "number" && Number.isSafeInteger(createdAt) && createdAt > 0) {
+      return { state, templateId, createdAt };
+    }
+  }
+  throw toPortalError({ code: "invalid_input", message: "Portal did not confirm this exact template operation." });
+}
+
+export const createReviewedTemplate = (scope: TemplateCreationScope, input: { name: string; items: TemplateItem[] }) =>
+  templateCreation(scope, { kind: "create", ...input });
+export const readTemplateCreation = (scope: TemplateCreationScope) => templateCreation(scope, { kind: "check" });
+export const closeTemplateCreation = (scope: TemplateCreationScope) => templateCreation(scope, { kind: "close" });
+
 /** The server only lets a template's name and items change. */
 export const putTemplate = (id: string, body: { name: string; items: TemplateItem[] }) => req("PUT", `/templates/${enc(id)}`, body);
 export const deleteTemplate = (id: string) => req("DELETE", `/templates/${enc(id)}`);
+/** The reviewed endpoint is intentionally separate: older Portals must not silently ignore the precondition. */
+async function reviewedTemplateRequest(account: string, method: "PUT" | "DELETE", id: string, expectedUpdatedAt: number, body?: { name: string; items: TemplateItem[] }) {
+  const path = `/templates/${enc(id)}/reviewed`;
+  try {
+    return await req(method, method === "DELETE" ? path + qs({ expectedUpdatedAt }) : path,
+      method === "PUT" ? { ...body, expectedUpdatedAt } : undefined, account);
+  } catch (e) {
+    const err = toPortalError(e);
+    if (err.code === "not_found" && err.message === "No such endpoint.") {
+      throw toPortalError({ code: "not_found", message: "This Portal does not support guarded template changes. Update Portal before saving or deleting this template." });
+    }
+    throw err;
+  }
+}
+export const putReviewedTemplate = (account: string, id: string, stamp: number, body: { name: string; items: TemplateItem[] }) =>
+  reviewedTemplateRequest(account, "PUT", id, stamp, body);
+export const deleteReviewedTemplate = (account: string, id: string, stamp: number) =>
+  reviewedTemplateRequest(account, "DELETE", id, stamp);
 export async function effectiveTemplate(o: string, workspace?: string): Promise<EffectiveItem[]> {
   const r: any = await req("GET", `/orgs/${enc(o)}/templates/effective${qs({ workspace })}`);
   return asList<any>(r, "apps", "installs", "packages").map((i) => ({ packageId: String(i.packageId ?? i.id ?? ""), version: i.version, required: !!i.required || i.availability === "required", name: i.name }));

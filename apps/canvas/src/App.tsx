@@ -2,12 +2,18 @@
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
-import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
+import { Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, doorwayLab, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom, useDoorway } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { tally, threads, type Note } from "./feedback";
+import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
+import { frameBoard } from "./boardBots";
+import { frameOf, pinTally, shapeName, threadsAt } from "./review";
+import { useReviewRoundSwitch } from "./useReview";
+import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
+import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
@@ -17,6 +23,11 @@ import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
 import { Layout, handleAt, hitTest, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { applyLinear, boxBounds, invert } from "./transform";
+import { annotateLab, queueKey, target } from "./annotate";
+import { sentKey } from "./agentReplies";
+import { AnnotateLayer } from "./AnnotateLayer";
+import { boardPicture } from "./boardPicture";
+import { COLLAB_LIMITS } from "@mini/types";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
@@ -49,6 +60,7 @@ const STATUS: Record<string, { kind: "ok" | "warn" | "neutral"; text: string }> 
 const loadChatPanel = () => import("./ChatPanel");
 const loadFeedbackPanel = () => import("./FeedbackPanel");
 const loadWorkshopPanel = () => import("./WorkshopPanel");
+const loadReviewPanel = () => import("./ReviewPanel");
 const panelCache = new WeakMap<() => Promise<unknown>, unknown>();
 const panelInflight = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
 
@@ -92,15 +104,30 @@ export function App() {
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
   const [feedbackOpen, setFeedbackOpenState] = useState(false);
   const [workshopOpen, setWorkshopOpenState] = useState(false);
+  const [reviewOpen, setReviewOpenState] = useState(false);
   // One side panel at a time: the board keeps its width.
-  const only = (which: "chat" | "feedback" | "workshop") => { setChatOpenState(which === "chat"); setFeedbackOpenState(which === "feedback"); setWorkshopOpenState(which === "workshop"); };
+  const only = (which: "chat" | "feedback" | "workshop" | "review") => { setChatOpenState(which === "chat"); setFeedbackOpenState(which === "feedback"); setWorkshopOpenState(which === "workshop"); setReviewOpenState(which === "review"); };
   const setChatOpen = (on: boolean) => (on ? only("chat") : setChatOpenState(false));
   const setFeedbackOpen = (on: boolean) => (on ? only("feedback") : setFeedbackOpenState(false));
   const setWorkshopOpen = (on: boolean) => (on ? only("workshop") : setWorkshopOpenState(false));
+  const setReviewOpen = (on: boolean) => (on ? only("review") : setReviewOpenState(false));
   const [composeRequest, setComposeRequest] = useState(0);
   // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
   useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
+  // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
+  const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setAnnotateOn(annotateLab(s))), []);
+  // Doorway (Labs): the Canvas's own `labsDoorway` setting, followed live. On, teammates arrive and leave with motion,
+  // their pointers fly out of their chips and glide between updates; off, the stack and pointers are as before.
+  const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setDoorwayOn(doorwayLab(s))), []);
+  const door = useDoorway(rs.peers);
+  const chipAnchors = useRef(new Map<string, HTMLElement>());
+  const [commenting, setCommenting] = useState(false);
+  const [composeFor, setComposeFor] = useState<ShapeId | null>(null);
+  // Switched off, view only, or another board: nothing stays open for a shape that is not there to comment on.
+  useEffect(() => { setCommenting(false); setComposeFor(null); }, [annotateOn, room, rs.readOnly]);
 
   const roomRef = useRef<CanvasRoom | null>(null);
   /** The shapes and where they are on the canvas. Outside Preact state: pointer moves read it at 60 fps. */
@@ -120,6 +147,9 @@ export function App() {
   /** The text shape just made with the text tool: left empty, it goes again without an undo step of its own. */
   const fresh = useRef<ShapeId | null>(null);
   const spaceDown = useRef(false);
+  /** Comments to the Agent (Labs): `allowed` while the switch is on and I can edit; `picking` while a click on a shape opens the composer instead of selecting or dragging it. */
+  const annotating = useRef({ allowed: false, picking: false });
+  const annotPinsRef = useRef<HTMLDivElement>(null);
   const openGen = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -144,7 +174,10 @@ export function App() {
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
     [fs.entries, rs.entries],
   );
-  const pins = useMemo(() => tally(views), [views]);
+  // Review round (Labs, off by default): with the switch off, none of it renders and markers stay on frames.
+  const reviewOn = useReviewRoundSwitch(mini);
+  const shapeExists = (id: ShapeId) => store.current.doc.has(id);
+  const pins = useMemo(() => (reviewOn ? pinTally(views, shapeExists) : tally(views)), [views, reviewOn]);
   const openThreads = useMemo(() => views.reduce((n, v) => n + (v.value.resolved && !v.pending ? 0 : 1), 0), [views]);
   const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
   const workshop = useWorkshopRoom(collab, room);
@@ -158,7 +191,21 @@ export function App() {
     ? `canvas-chat-draft:v1:${JSON.stringify([room.scope.key, chat.me, chat.conversation.id])}` : undefined;
   const draftWorkspace = mini.context?.workspace;
   const feedbackMod = useLazyPanel(loadFeedbackPanel, feedbackOpen && !!room);
+  // Tag a bot on the board (Labs, off by default): with the switch off this is inert.
+  const tagBotsSwitch = useTagBotsSwitch(mini);
+  const frameNameRef = useRef<(id: ShapeId) => string>(() => "a frame");
+  const tagBots = useBoardBots({
+    on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id),
+    board: (frame, pinned) => frameBoard(store.current, frame, pinned),
+  });
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
+  const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
+  // Review round's next version: the board's lineage of versions, and the one draft this device is waiting on or holding.
+  const versions = useVersionsRoom(collab, room, reviewOn);
+  const vs = useCollabRoom<Version, never>(versions.room);
+  const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
+  const nextVersion = useNextVersion((action, input) => mini.call(action, input));
+  const [placing, setPlacing] = useState(false);
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
@@ -187,14 +234,15 @@ export function App() {
   /** Comment markers sit on their frame's top-right corner as drawn, so they follow a drag or resize as it happens. */
   const pinsRef = useRef<HTMLDivElement>(null);
   const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
-    const box = pinsRef.current;
-    if (!box) return;
     const layout = store.current, v = vpRef.current;
-    for (const el of Array.from(box.children) as HTMLElement[]) {
-      const id = el.dataset.frame as ShapeId, p = placed.get(id);
-      const b = p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id);
-      el.style.visibility = b ? "" : "hidden";
-      if (b) el.style.transform = `translate(${(b.x + b.w - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
+    // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
+    for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
+      for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
+        const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
+        const b = p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id);
+        el.style.visibility = b ? "" : "hidden";
+        if (b) el.style.transform = `translate(${(b.x + (right ? b.w : 0) - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
+      }
     }
   };
   const paint = () => {
@@ -421,6 +469,8 @@ export function App() {
     canvasRect.current = canvasEl.getBoundingClientRect();
     const screen = local(e), at = toWorld(screen), z = vpRef.current.zoom;
     const layout = store.current, sel = selRef.current;
+    // Comments to the Agent: no selecting or dragging; no mousedown either, so the canvas does not take focus back from the composer.
+    if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
     const only = sel.length === 1 ? sel[0] : undefined;
     const one = only === undefined ? undefined : layout.bounds(only);
     const handle = one && !readOnly ? handleAt(one, at.x, at.y, 6 / z) : null;
@@ -445,8 +495,8 @@ export function App() {
   };
 
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null, a = acts.current;
@@ -468,6 +518,8 @@ export function App() {
       if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length) { e.preventDefault(); a.removeSelection(); return; }
       if (e.key === "]") { a.reorderSelection("front"); return; }
       if (e.key === "[") { a.reorderSelection("back"); return; }
+      // Comments to the Agent (Labs): C opens the composer for the one selected shape.
+      if (k === "c" && annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); return; }
       const found = TOOLS.find((x) => x.key === k);
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };
@@ -590,14 +642,81 @@ export function App() {
   const frameNo = new Map<ShapeId, number>();
   for (const id of order) if (store.current.doc.get(id)?.kind === "frame") frameNo.set(id, frameNo.size + 1);
   const frameName = (id: ShapeId) => (frameNo.has(id) ? `Frame ${frameNo.get(id)}` : "a removed frame");
+  frameNameRef.current = frameName;
   const onlySelected = selection.length === 1 ? selection[0] : undefined;
   const focus = onlySelected !== undefined && frameNo.has(onlySelected) ? onlySelected : null;
   const canComment = !!feedback.room && !fs.readOnly;
   const commentOnFrame = () => { setFeedbackOpen(true); setComposeRequest((n) => n + 1); };
+  const canAnnotate = annotateOn && !readOnly;
+  annotating.current = { allowed: canAnnotate, picking: canAnnotate && commenting };
+  const describeShape = (id: ShapeId) => {
+    const s = store.current.doc.get(id), b = store.current.bounds(id);
+    if (!s || !b) return null;
+    const holder = frameOf(store.current.doc, store.current.tree, id);
+    return target(id, s, b, s.kind === "frame" ? frameName(id) : undefined, holder && holder !== id ? frameName(holder) : undefined);
+  };
+  /** Comments to the Agent: the board around the commented shapes, drawn for the Agent with each one outlined and numbered. */
+  const pictureOf = (marks: readonly { n: number; shape: ShapeId }[]) => {
+    const stage = stageRef.current, pal = palette.current ?? (stage ? readPalette(stage) : null);
+    return pal ? boardPicture(store.current, pal, marks) : null;
+  };
+  const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
+  const annotateSentKey = room ? sentKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
+  const pinName = (id: ShapeId) => (frameNo.has(id) ? frameName(id) : shapeName(store.current.doc.get(id)));
+  const reviewFrame = onlySelected !== undefined ? frameOf(store.current.doc, store.current.tree, onlySelected) : null;
+  /** Select a frame and bring it into view: where a version lives on the board. */
+  const showFrame = (id: ShapeId) => {
+    const b = store.current.bounds(id), s = stageRef.current;
+    if (!b) return;
+    setSelection([id]);
+    const w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
+    if (!w || !h) return;
+    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, b.w), (h - 80) / Math.max(1, b.h), vpRef.current.zoom)));
+    setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
+  };
+  const draftNextVersion = (frame: ShapeId) => {
+    const brief = versionBrief(store.current.doc, store.current.tree, frame, views);
+    if (!brief) { setToast("This frame has no open comments for Mini to answer."); return; }
+    nextVersion.start(brief, () => store.current.doc);
+  };
+  const placeNextVersion = async () => {
+    const d = nextVersion.draft;
+    if (d?.status !== "ready" || placing) return;
+    setPlacing(true);
+    const { doc, tree } = store.current;
+    const r = await placeVersion({
+      doc, tree, proposal: d.proposal, me, now: Date.now(), round: roundOf(made, d.frame), count: doc.size,
+      nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId, commit: (ops) => commit(ops),
+      versions: versions.room, feedback: feedback.room,
+    });
+    setPlacing(false);
+    if ("frame" in r) { nextVersion.discard(); showFrame(r.frame); }
+    if (r.problem) setToast(r.problem);
+  };
+  const nextVersionPanel = (frame: ShapeId) => {
+    if (!reviewMod) return null;
+    const { doc, tree } = store.current;
+    const here = nextVersion.draft?.frame === frame ? nextVersion.draft : null;
+    const other = nextVersion.draft && !here && nextVersion.draft.status !== "problem";
+    const prior = made.get(frame);
+    const ready = here?.status === "ready" ? here.proposal : null;
+    const text = new Map(views.map((v) => [v.id, v.value.text]));
+    return (
+      <reviewMod.NextVersion frame={frame} label={frameLabel(doc.get(frame))} open={roundComments(views, frame).length}
+        chain={lineage(made, frame).map((id) => ({ id, label: frameLabel(doc.get(id)), exists: doc.get(id)?.kind === "frame" }))}
+        draft={here} busyElsewhere={!!other}
+        blocked={readOnly ? "Your access to this canvas is view only, so Mini cannot add a version to it." : !feedback.room || fs.readOnly ? "Comments are not open on this board yet." : null}
+        compare={ready ? compareProposal(doc, tree, ready) : prior ? compareVersion(doc, tree, prior) : null}
+        answers={ready ? ready.answers.map((a) => ({ comment: text.get(a.thread) ?? "", done: a.done, note: a.note })) : []}
+        placing={placing} onDraft={() => draftNextVersion(frame)} onPlace={() => void placeNextVersion()} onDiscard={nextVersion.discard} onShow={showFrame} />
+    );
+  };
   return (
-    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined}>
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: t.label }))} value={tool} onChange={(t) => setTool(t)} />}
+        {canAnnotate && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed={commenting}
+          onClick={() => { setCommenting(!commenting); setComposeFor(null); }} />}
         <span class="group">
           <IconButton icon="trash" label="Delete" disabled={!hasSel} onClick={removeSelection} />
           <IconButton icon="up" label="Bring to front" disabled={!hasSel} onClick={() => reorderSelection("front")} />
@@ -618,6 +737,9 @@ export function App() {
               Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
             </Button>
           )}
+          {reviewOn && room && (
+            <Button size="sm" kind="ghost" icon="edit" pressed={reviewOpen} label="Inspect: edit the selected shape and comment on it" onClick={() => setReviewOpen(!reviewOpen)}>Inspect</Button>
+          )}
           {team && (
             <Button size="sm" kind="ghost" icon="list" pressed={workshopOpen} label="Workshop" onClick={() => setWorkshopOpen(!workshopOpen)}>Workshop</Button>
           )}
@@ -629,7 +751,8 @@ export function App() {
         </span>
         <span class="grow" />
         {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
-        {team && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
+        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
+        {team && !doorwayOn && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} />}
       </header>
       <ErrorNote error={error} />
@@ -643,7 +766,12 @@ export function App() {
           <canvas ref={canvasRef} tabIndex={0} role="img" aria-label={`Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => dispatch({ type: "up" })} onPointerCancel={() => dispatch({ type: "cancel" })}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
-          {rs.peers.map((p) => {
+          {doorwayOn ? door.items.map((it) => {
+            const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
+            return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
+              ? <DoorCursor key={it.key} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} leaving={it.phase === "leaving"} from={() => chipAnchors.current.get(it.key)} />
+              : null;
+          }) : rs.peers.map((p) => {
             const cx = p.cursor?.x, cy = p.cursor?.y;
             return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
               ? <PeerCursor key={p.session ?? p.id} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} />
@@ -652,12 +780,17 @@ export function App() {
           <div ref={pinsRef} class="fb-pins">
             {[...pins].map(([id, t]) => (
               <button key={id} type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} aria-pressed={feedbackOpen && focus === id}
-                aria-label={`${frameName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
-                onClick={() => { setSelection([id]); setFeedbackOpen(true); }}>
+                aria-label={`${pinName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
+                onClick={() => { setSelection([id]); if (reviewOn && !frameNo.has(id)) setReviewOpen(true); else setFeedbackOpen(true); }}>
                 {t.open || t.total}
               </button>
             ))}
           </div>
+          {canAnnotate && annotateKey && (
+            <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey, ...(annotateSentKey ? { sent: annotateSentKey } : {}) } : undefined}
+              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
+              stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
+          )}
           {editing && editShape && (
             <textarea class="text-edit" aria-label="Text" value={draft} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
               style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
@@ -689,7 +822,18 @@ export function App() {
           <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
-            composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)} />
+            composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)}
+            {...(tagBots.on ? { tagBots } : {})}
+            {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
+        )}
+        {reviewOpen && reviewOn && room && reviewMod && (
+          <reviewMod.ReviewPanel doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
+            frame={reviewFrame} frameName={frameName} me={me}
+            threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
+            comments={{ room: feedback.room, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries }}
+            onOpenComments={(f) => { setSelection([f]); setFeedbackOpen(true); }} onClose={() => setReviewOpen(false)}>
+            {reviewFrame && nextVersionPanel(reviewFrame)}
+          </reviewMod.ReviewPanel>
         )}
         {workshopOpen && team && workshopMod && (
           <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}

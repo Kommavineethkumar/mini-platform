@@ -402,7 +402,8 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
     let role = if policy["routeTo"].as_str() == Some("admins") { "admin" } else { "approver" };
     let body = json!({
         "summary": request.summary,
-        "detail": { "hostRequest": request.id, "action": request.action, "input": request.detail["input"], "where": request.detail["where"], "policy": policy, "actor": request.actor.label() },
+        // The card this Mac built (its preview is redacted) and the Mac's name, for the Portal's card (TRUST-SPEC.md 5.11).
+        "detail": { "hostRequest": request.id, "action": request.action, "input": request.detail["input"], "where": request.detail["where"], "policy": policy, "actor": request.actor.label(), "card": request.detail["card"], "device": portal::hostname() },
         "risk": request.risk,
         "routedToRole": role,
         "expiresInMs": (request.expires_at - now_ms()).max(60_000),

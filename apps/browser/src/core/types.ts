@@ -39,6 +39,11 @@ export interface Tab {
   profile?: string;
   /** Engine the person picked for this tab ("Reopen in Chromium"): `"system"` or an engine pack's id. Null/absent = the usual rules. */
   engine?: string | null;
+  /**
+   * Pins as places (core/place.ts): the page a pinned tab was pinned on, which it comes back to with "Back to …". Kept only on
+   * a pinned tab that is neither private nor the agent's; `settleHome` adds and drops it as the pin changes.
+   */
+  home?: { url: string; title: string };
 }
 
 export interface Group { id: string; name: string; color: string; collapsed: boolean }
@@ -75,6 +80,18 @@ export interface Settings {
   askBeforeEngineSwitch: boolean;
   /** Labs, Visible hands (core/hands.ts): press the agent's cursor to pause the run, and a short trail of its last targets. Off by default. */
   labsHands: boolean;
+  /** Labs, Look again (core/lookAgain.ts): keep the Reader text of pages you visit on this device for 30 days. Off by default; off = nothing read or kept. */
+  labsLookAgain: boolean;
+  /** Labs, Ask from where it asked (core/prompts.ts): a permission is answered Allow once, Allow for this task or Don't allow, under the address. Off by default. */
+  labsAskWhere: boolean;
+  /** Labs, Gathered highlights (core/highlights.ts): mark passages in Reader and see them gathered beside the article. Off by default. */
+  labsGathered: boolean;
+  /** Labs, Pinch to shorten (ui/Reader.tsx, @mini/kit zoom): pinch an article in Reader to shorten it. Off by default. */
+  labsZoom: boolean;
+  /** Labs, Downloads land (core/landing.ts): a finished download lands as a card at the bottom of the pane, with a shelf of recent ones. Off by default. */
+  labsDownloads: boolean;
+  /** Labs, Typeset Reader (core/typeset.ts): Reader sets the article as a typeset page, notes in the margin, figures kept. Off by default. */
+  labsTypeset: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -86,6 +103,12 @@ export const DEFAULT_SETTINGS: Settings = {
   tabStrip: "auto",
   askBeforeEngineSwitch: true,
   labsHands: false,
+  labsLookAgain: false,
+  labsAskWhere: false,
+  labsGathered: false,
+  labsZoom: false,
+  labsDownloads: false,
+  labsTypeset: false,
 };
 
 export const KV = {
@@ -94,16 +117,22 @@ export const KV = {
   private: "browser.private",
   history: "browser.history",
   bookmarks: "browser.bookmarks",
+  /** What recent bookmark imports added (ids only), so Moving day can take one back. */
+  bookmarkImports: "browser.bookmarkImports",
   settings: "browser.settings",
   /** Last main-view instance the person interacted with. */
   focus: "browser.focus",
   /** Time (ms) the person pressed Stop on an agent tab; agent actions are refused for a while after. */
   agentStop: "browser.agentStop",
   readerPrefs: "browser.readerPrefs",
+  /** Labs, Gathered highlights (core/highlights.ts): passages marked in Reader, by page. Never from private tabs. */
+  highlights: "browser.highlights",
   /** Which main view holds the page of each tab, so two Browser views never both place the same page. */
   owners: "browser.owners",
   /** Recent downloads (never from private tabs). */
   downloads: "browser.downloads",
+  /** Labs, Downloads land: the ids of downloads taken off the shelf (ids only, never names or paths; never private rows). */
+  downloadShelf: "browser.downloadShelf",
   /** Site icons by host: small data URLs the sidebar shows. */
   icons: "browser.icons",
   /** Tiny page thumbnails by tab (Stacks piles). */

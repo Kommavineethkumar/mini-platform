@@ -1,10 +1,16 @@
 // "What it can touch": a map of Mini and this computer where the parts an app can reach are lit, sensitive ones amber.
 // Every tile is also a sentence for screen readers (list semantics underneath), and the map is one Tab stop with the
 // arrows moving between tiles (kit useRovingGrid). In the install review a lit tile switches that permission on or
-// off; on an installed app's page a lit tile revokes it.
-import { useState } from "preact/hooks";
+// off; on an installed app's page a lit tile revokes it, and for a short while the tile it revoked says so, with an
+// Undo when the host can put that very grant back (touchMap.ts revokeFromMap / undoMapRevoke).
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
-import { tileStatus, touchAreas, type TouchLine, type TouchTile } from "./touchMap";
+import type { Grant } from "@mini/types";
+import { useAction } from "./hooks";
+import {
+  TOUCH_UNDO_MS, lastUsedText, revokeFromMap, tileName, tileStatus, touchAreas, undoMapRevoke, undoRefusal,
+  type MapRevoke, type RevokeApi, type TouchLine, type TouchTile,
+} from "./touchMap";
 import "./touchMap.css";
 
 export interface CapabilityMapProps {
@@ -15,7 +21,14 @@ export interface CapabilityMapProps {
   onRevoke?: (id: string) => void;
   busy?: boolean;
   title?: string;
+  /** Installed: tiles revoked from the map a moment ago, each with its inline "Revoked · Undo" while the undo window lasts. */
+  recent?: readonly RecentRevoke[];
+  /** Installed: when an agent last used each capability (activity log); a lit tile with an entry says so. */
+  lastUsed?: Readonly<Record<string, number>>;
 }
+
+/** A tile revoked a moment ago. `onUndo` absent: the host cannot put it back, and `note` says why. */
+export interface RecentRevoke { id: string; onUndo?: () => void; undoing?: boolean; note?: string }
 
 let seq = 0;
 
@@ -26,7 +39,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const mode = props.onRevoke ? "installed" : "review";
   const [uid] = useState(() => `cmap${++seq}`);
   const anyLit = tiles.some((t) => t.state === "lit");
-  const anyNew = tiles.some((t) => t.isNew);
+  const anyNew = tiles.some((t) => t.isNew && !t.wider);
+  const anyWider = tiles.some((t) => t.wider);
   let i = -1;
   return (
     <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-testid="capability-map">
@@ -36,6 +50,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
           <span><i class="cmap-key" data-k="lit" />Can reach</span>
           <span><i class="cmap-key" data-k="amber" />Sensitive</span>
           {anyNew && <span><i class="cmap-key" data-k="new" />New</span>}
+          {anyWider && <span><i class="cmap-key" data-k="wider" />Wider</span>}
           <span><i class="cmap-key" data-k="dim" />Out of reach</span>
         </span>
       </div>
@@ -46,7 +61,12 @@ export function CapabilityMap(props: CapabilityMapProps) {
             <div class="cmap-area-h" id={`${uid}-${a.id}`}>{a.name}</div>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
             <ul class="cmap-tiles" role="list">
-              {a.tiles.map((t) => { i++; return <Tile key={t.id} t={t} mode={mode} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke} />; })}
+              {a.tiles.map((t) => {
+                i++;
+                return <Tile key={t.id} t={t} mode={mode} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke}
+                  recent={mode === "installed" ? props.recent?.find((r) => r.id === t.id) : undefined}
+                  lastUsed={mode === "installed" && t.state === "lit" ? props.lastUsed?.[t.id] : undefined} />;
+              })}
             </ul>
           </div>
         ))}
@@ -59,19 +79,40 @@ export function CapabilityMap(props: CapabilityMapProps) {
   );
 }
 
-function Tile({ t, mode, tabIndex, busy, onToggle, onRevoke }: {
+function Tile({ t, mode, tabIndex, busy, onToggle, onRevoke, recent, lastUsed }: {
   t: TouchTile; mode: "review" | "installed"; tabIndex: 0 | -1; busy?: boolean;
   onToggle?: (id: string, on: boolean) => void; onRevoke?: (id: string) => void;
+  recent?: RecentRevoke; lastUsed?: number;
 }) {
   const status = tileStatus(t, mode);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const hasUndo = Boolean(recent?.onUndo);
+  // The pressed tile turns from a button into a plain tile once the grant is gone, which drops focus on the page: the
+  // inline Undo takes it, so the keyboard stays where the person was.
+  useEffect(() => {
+    if (!hasUndo) return;
+    const a = document.activeElement;
+    if (!a || a === document.body) undoRef.current?.focus();
+  }, [hasUndo]);
+  const after = recent && (
+    <span class="cmap-undo" data-testid="cmap-undo">
+      <span>Revoked</span>
+      {recent.onUndo
+        ? <>{" · "}<button ref={undoRef} type="button" class="cmap-undo-btn" aria-disabled={recent.undoing ? "true" : undefined}
+            aria-label={`Undo: allow ${t.name} again`} onClick={() => { if (!recent.undoing) recent.onUndo?.(); }}>{recent.undoing ? "Undoing…" : "Undo"}</button></>
+        : recent.note && <span class="muted">{` · ${recent.note}`}</span>}
+    </span>
+  );
   const body = (
     <>
       <span class="cmap-top">
         <Icon name={t.info.sensitive && t.state === "lit" ? "warn" : t.icon} size={14} />
         <span class="cmap-name">{t.name}</span>
-        {t.isNew && <span class="cmap-tag" data-k="new" aria-hidden="true">New</span>}
+        {t.isNew && <span class="cmap-tag" data-k={t.wider ? "wider" : "new"} aria-hidden="true">{t.wider ? "Wider" : "New"}</span>}
       </span>
       {t.state !== "dim" && <span class="cmap-sentence">{t.info.sentence}</span>}
+      {t.dropped && <span class="cmap-tags" aria-hidden="true"><span class="cmap-tag" data-k="dropped">No longer asks</span></span>}
+      {lastUsed !== undefined && <span class="cmap-last" data-testid="cmap-last">{lastUsedText(lastUsed)}</span>}
       {(t.state === "off" || t.perUse || t.autoGranted) && (
         <span class="cmap-tags" aria-hidden="true">
           {t.state === "off" && <span class="cmap-tag">Off</span>}
@@ -87,19 +128,87 @@ function Tile({ t, mode, tabIndex, busy, onToggle, onRevoke }: {
     "data-state": t.state,
     "data-amber": t.amber ? "" : undefined,
     "data-new": t.isNew ? "" : undefined,
+    "data-wider": t.wider ? "" : undefined,
+    "data-dropped": t.dropped ? "" : undefined,
     "data-cap": t.id,
-    title: t.state === "dim" ? `${t.name}: out of reach` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : ""].filter(Boolean).join(". "),
+    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
-  const revokes = mode === "installed" && onRevoke && t.state === "lit";
+  const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;
   if (toggles || revokes) {
     return (
       <li class="cmap-cell" data-grid-cell>
         <button type="button" {...attrs} data-grid-focus tabIndex={tabIndex} aria-disabled={busy ? "true" : undefined}
           aria-pressed={toggles ? t.state === "lit" : undefined}
           onClick={() => { if (busy) return; if (toggles) onToggle?.(t.id, t.state !== "lit"); else onRevoke?.(t.id); }}>{body}</button>
+        {after}
       </li>
     );
   }
-  return <li class="cmap-cell" data-grid-cell><div {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div></li>;
+  return <li class="cmap-cell" data-grid-cell><div {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
+}
+
+type MapGrant = Pick<Grant, "id" | "capability" | "decision" | "grantedBy">;
+export type MapNotify = (text: string, o?: { action?: string; onAction?: () => void; icon?: string; ttl?: number }) => void;
+
+/**
+ * Press-to-revoke on an installed app's map, with its undo. A press revokes everything held for that capability; when
+ * every grant it took is one the host keeps a tombstone for, a toast with Undo and the tile's inline "Revoked · Undo"
+ * put back exactly those grants (never a new or wider one: the host re-inserts the stored grant). Otherwise the tile
+ * says there is no undo here. `notify` is the shell's toast; `reload` refetches the app.
+ */
+export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; appName: string; notify: MapNotify; reload: () => void }) {
+  const act = useAction();
+  const [recent, setRecent] = useState<Record<string, { r: MapRevoke; undoing?: boolean; note?: string }>>({});
+  const timers = useRef(new Map<string, { r: MapRevoke; t: ReturnType<typeof setTimeout> }>());
+  // A press is undone once: the toast's Undo and the tile's share it.
+  const spent = useRef(new WeakSet<MapRevoke>());
+  const live = useRef(o);
+  live.current = o;
+  useEffect(() => () => { for (const x of timers.current.values()) clearTimeout(x.t); }, []);
+  /** Take the inline line off the tile, if it still belongs to this press (a newer press on the same tile keeps its own). */
+  const drop = (id: string, r: MapRevoke) => {
+    setRecent((cur) => {
+      if (cur[id]?.r !== r) return cur;
+      const { [id]: _gone, ...rest } = cur;
+      return rest;
+    });
+    const x = timers.current.get(id);
+    if (x?.r === r) { clearTimeout(x.t); timers.current.delete(id); }
+  };
+  const undo = async (r: MapRevoke) => {
+    if (!r.undoable || spent.current.has(r)) return;
+    spent.current.add(r);
+    const { api, appName, notify, reload } = live.current;
+    const id = r.capability;
+    setRecent((cur) => { const x = cur[id]; return x?.r === r ? { ...cur, [id]: { ...x, undoing: true } } : cur; });
+    act.setError(undefined);
+    try {
+      await undoMapRevoke(api, r);
+      drop(id, r);
+      notify(`${appName} can reach ${tileName(id)} again`);
+    } catch (e) {
+      drop(id, r);
+      act.setError(undoRefusal(e));
+    }
+    reload();
+  };
+  const revoke = async (id: string) => {
+    const { api, grants, appName, notify, reload } = live.current;
+    const held = grants.filter((g) => g.capability === id && g.decision !== "deny");
+    const r = await act.run(() => revokeFromMap(api, grants, id));
+    if (!r) return;
+    const fromInstall = held.some((g) => r.deleted.includes(g.id) && g.grantedBy === "user");
+    const note = r.undoable ? undefined : fromInstall ? "Allowed when it was installed, so there is no undo here" : "There is no undo here";
+    const prev = timers.current.get(id);
+    if (prev) clearTimeout(prev.t);
+    setRecent((cur) => ({ ...cur, [id]: { r, note } }));
+    timers.current.set(id, { r, t: setTimeout(() => drop(id, r), TOUCH_UNDO_MS) });
+    const said = `${appName} can no longer reach ${tileName(id)}`;
+    if (r.undoable) notify(said, { action: "Undo", onAction: () => { void undo(r); }, ttl: TOUCH_UNDO_MS });
+    else notify(`${said}. ${note}.`);
+    reload();
+  };
+  const list: RecentRevoke[] = Object.entries(recent).map(([id, x]) => ({ id, undoing: x.undoing, note: x.note, onUndo: x.r.undoable ? () => { void undo(x.r); } : undefined }));
+  return { revoke, recent: list, busy: act.busy, error: act.error };
 }

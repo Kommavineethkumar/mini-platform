@@ -3,12 +3,14 @@
 // (TopbarActions.tsx) and the theme frames (frames/actions.tsx) draw their own button and open the same menu through
 // `useMoreActions`. A leaf: it imports state/ modules and the kit only, so frames may reach it (see frames/registry.ts).
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import type { TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { hasChoices, hideAction, moveActionTo, pressTopbarAction, resetActions, showAction, strip } from "../state/topbarActions";
 import { menuActions } from "../state/topbarActionsModel";
+import { appById } from "../state/store";
+import { copyCallLine, isCopyCallKey, topbarCallLine, useCallHeld } from "./callView";
 import "./topbarActions.css";
 
 /** `Mod+N` as people read it: ⌘N on a Mac or iPad, Ctrl+N elsewhere (the kit's `formatShortcut`). */
@@ -38,11 +40,34 @@ export interface MoreActions {
 export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreActions | null {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [customize, setCustomize] = useState(false);
+  // Copy as call (labs.copycall): while ⌥ is held each action item shows its `mini call` line under its title; ⌥ with Return or a
+  // click copies it instead of running, and ⌥C copies the focused item's. Customize and Reset have no line.
+  const held = useCallHeld();
   const s = strip.value;
+  const label = s ? `${s.appName} actions` : "";
+  const lines = s && !s.preview && !lockedNow.value ? menuActions(s.model, all).map((a) => topbarCallLine(appById.value.get(s.appId)?.manifest, a)) : [];
+  useEffect(() => {
+    if (!menu || !held) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isCopyCallKey(e)) return;
+      const el = document.activeElement;
+      const box = el?.closest("[role=menu]");
+      if (!el || !box || box.getAttribute("aria-label") !== label) return;
+      const line = lines[[...box.querySelectorAll('[role="menuitem"]')].indexOf(el)];
+      if (line) { e.preventDefault(); e.stopPropagation(); copyCallLine(line); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [menu, held, label, lines.join("\n")]);
   if (!s || lockedNow.value) return null;
   const { model, appId, appName, preview } = s;
   const listed = menuActions(model, all);
   const press = (a: TopbarAction) => { if (!preview) void pressTopbarAction(appId, a); };
+  const choose = (a: TopbarAction, i: number) => {
+    setMenu(null);
+    const line = held ? lines[i] : null;
+    if (line) copyCallLine(line); else press(a);
+  };
   return {
     open: (anchor) => { const r = anchor.getBoundingClientRect(); setMenu({ x: r.right - MENU_WIDTH, y: r.bottom + 6 }); },
     expanded: !!menu,
@@ -51,7 +76,7 @@ export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreAct
       <>
         {menu && (
           <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`${appName} actions`} onClose={() => setMenu(null)}>
-            {listed.map((a) => <MenuItem key={a.id} icon={a.icon} shortcut={a.shortcut ? shortcutLabel(a.shortcut) : undefined} onClick={() => { setMenu(null); press(a); }}>{a.title}</MenuItem>)}
+            {listed.map((a, i) => <MenuItem key={a.id} icon={a.icon} shortcut={a.shortcut ? shortcutLabel(a.shortcut) : undefined} sub={held && lines[i] ? <span class="call-sub">{lines[i]}</span> : undefined} onClick={() => choose(a, i)}>{a.title}</MenuItem>)}
             {listed.length > 0 && <MenuSep />}
             <MenuItem icon="gear" onClick={() => { setMenu(null); setCustomize(true); }}>Customize actions…</MenuItem>
             <MenuItem icon="refresh" disabled={!hasChoices(appId)} onClick={() => { setMenu(null); void resetActions(appId); }}>Reset to default</MenuItem>

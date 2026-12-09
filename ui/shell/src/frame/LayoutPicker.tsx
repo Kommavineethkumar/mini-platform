@@ -19,6 +19,11 @@ import {
   propose, proposals, readLayoutFile, saveCopy, sharedWithMe, team, teamError, type Received,
 } from "../state/sharedLayouts";
 import { toast } from "../state/store";
+import { labIntentTile } from "../state/labSignals";
+import { lazyComponent } from "./lazy";
+
+// Intent tiling (labs.intenttile) loads only once its lab is on and the menu opens.
+const IntentTileField = lazyComponent(() => import("./IntentTile").then((m) => m.IntentTileField));
 
 // ---------------------------------------------------------------- shared sections
 const partList = (r: Received) => (r.decoded.ok ? partsOf(r.decoded.bundle).map((k) => PART_LABEL[k]).join(", ") : "");
@@ -136,6 +141,8 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
   return (
     <Popover x={x} y={y} width={328} onClose={onClose} label="Arrange and saved layouts">
       <div class="lp">
+        {/* Intent tiling (labs.intenttile): say what you are doing, see the arrangement and why, then Arrange. */}
+        {labIntentTile.value && <IntentTileField glyph={LayoutGlyph} onDone={onClose} />}
         <div class="lp-h">Split &amp; pane arrangements</div>
         <div class="lp-grid">
           {ARRANGEMENT_PRESETS.map((p) => {

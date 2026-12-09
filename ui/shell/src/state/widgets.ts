@@ -10,7 +10,7 @@ import { api, explain, HostError } from "../api/client";
 import { sameContext } from "./contextSwitch";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
-import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, toast } from "./store";
+import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast, toast } from "./store";
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
@@ -90,7 +90,7 @@ export async function resumeWidget(w: WidgetRef): Promise<void> {
     const s = await api.widgetResume(w.app, w.widget, w.input);
     if (requests.get(k) === request) setState(k, s);
   } catch (e) {
-    if (requests.get(k) === request) toast(explain(e), { icon: "warn" });
+    if (requests.get(k) === request) failToast(e);
   } finally {
     if (requests.get(k) === request) requests.delete(k);
     pruneStates();
@@ -167,7 +167,7 @@ function queueSidebarSave(next: SidebarWidget[]): void {
   sidebarSaveQueue = sidebarSaveQueue.then(() => api.saveCoreSettings({ [SIDEBAR_WIDGETS_KEY]: { ...serializeSidebarWidgets(next), [SYSMON_MIGRATED]: true } }))
     .then(() => { confirmedSidebarWidgets = next; }, (e) => {
       if (sidebarWidgets.peek() === next) sidebarWidgets.value = confirmedSidebarWidgets;
-      toast(explain(e), { icon: "warn" });
+      failToast(e);
     })
     .finally(() => { if (--pendingSidebarSaves === 0 && reloadAfterSidebarSave) { reloadAfterSidebarSave = false; void loadSidebarWidgets(); } });
 }
@@ -175,7 +175,7 @@ function queueSidebarSave(next: SidebarWidget[]): void {
 function saveTopbar(next: SidebarWidget[]): void {
   const before = topbarWidgets.value;
   topbarWidgets.value = next;
-  api.saveCoreSettings({ [TOPBAR_WIDGETS_KEY]: serializeSidebarWidgets(next) }).catch((e) => { topbarWidgets.value = before; toast(explain(e), { icon: "warn" }); });
+  api.saveCoreSettings({ [TOPBAR_WIDGETS_KEY]: serializeSidebarWidgets(next) }).catch((e) => { topbarWidgets.value = before; failToast(e); });
 }
 export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w));
 export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));

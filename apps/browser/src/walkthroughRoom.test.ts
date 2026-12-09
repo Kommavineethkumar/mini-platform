@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { capabilitiesFor, type CollabEntry, type CollabPeer, type CollabScope, type CollabScopeKind } from "@mini/types";
 import { followPhase, followTarget, walkthroughProblem, type WalkthroughEntry } from "./core/walkthrough";
 import {
@@ -168,6 +168,40 @@ describe("a walkthrough room", () => {
     expect(followTarget(ben.state())).toBeNull();
     again.close();
     ben.close();
+  });
+
+  it("does not republish the same guest list when Invite is repeated", async () => {
+    const space = fakeSpace();
+    const room = space.join("asha");
+    const asha = await present(room, "Onboarding");
+    const updates = vi.spyOn(room, "update");
+    const ben = { id: "ben", name: "Ben" };
+    await Promise.all([asha.invite([ben]), asha.invite([ben])]);
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(asha.guests()).toEqual([ben]);
+    await asha.invite([{ id: "cara", name: "Cara" }]);
+    expect(updates).toHaveBeenCalledTimes(2);
+    expect(asha.guests().map(guest => guest.id)).toEqual(["ben", "cara"]);
+  });
+
+  it("keeps the guest when removing them is refused, even while another guest is invited", async () => {
+    const space = fakeSpace();
+    const room = space.join("asha");
+    const asha = await present(room, "Onboarding");
+    const ben = follow(space.join("ben"), "asha");
+    await asha.invite([{ id: "ben", name: "Ben" }]);
+    await asha.share(page(1));
+    vi.spyOn(room, "update").mockRejectedValueOnce(new Error("Portal refused guest change"));
+    const removal = expect(asha.revoke("ben")).rejects.toThrow("Portal refused guest change");
+    const invitation = asha.invite([{ id: "cara", name: "Cara" }]);
+    await removal;
+    await invitation;
+    expect(asha.guests().map(guest => guest.id)).toEqual(["ben", "cara"]);
+    expect(space.entries.get("access")?.value).toEqual({ guests: [{ id: "ben", name: "Ben" }, { id: "cara", name: "Cara" }] });
+    expect(followTarget(ben.state())?.seq).toBe(1);
+    await asha.revoke("ben");
+    expect(followPhase(ben.state())).toBe("revoked");
+    expect(asha.guests().map(guest => guest.id)).toEqual(["cara"]);
   });
 
   it("stops following at once when revoked, takes no later step and withdraws the teammate's signal", async () => {

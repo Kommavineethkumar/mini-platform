@@ -106,9 +106,29 @@ describe("Approvals queue", () => {
     state.listings = [];
     mount();
     await findText("Send email");
-    press("Deny");
+    press("Don't allow");
     await findText("Say why, so they know what to change.");
     expect(state.posts).toHaveLength(0);
+  });
+
+  it("shows the Mac's card, who asked and where, and offers Allow once and Don't allow only (TRUST-SPEC.md 5.11)", async () => {
+    state.listings = [];
+    state.agent = [{
+      id: "ar2", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Send the report", risk: "medium", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000,
+      detail: { device: "studio-mac", input: { to: "ops@example.com", token: "abc" }, card: { title: "Send the report to ops@example.com", what: { text: "Send 1 email", source: "mini" }, where: { text: "ops@example.com", source: "mini" }, cost: { text: "Free", source: "mini" }, undo: { text: "Can't be undone", source: "mini", state: "no" }, preview: { kind: "text", text: "Hello team" } } },
+    }];
+    mount();
+    await findText("Send the report to ops@example.com");
+    expect(root.textContent).toContain("Asked by Ada on studio-mac");
+    expect([...root.querySelectorAll(".pt-card-cell dt")].map((d) => d.textContent)).toEqual(["What", "Where", "Cost", "Undo"]);
+    expect(root.textContent).toContain("Hello team");
+    expect(root.textContent).not.toContain("abc");
+    expect(root.textContent).toContain("It makes no lasting rule on Ada's Mac");
+    expect(buttons("Allow once")).toHaveLength(1);
+    expect(buttons("Don't allow")).toHaveLength(1);
+    expect(root.textContent).not.toMatch(/Allow for this task|Always for|Allow always/);
+    press("Allow once");
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/ar2/decide", body: { decision: "allow" } }]));
   });
 
   it("shows project access requests the manager can decide, with a count", async () => {

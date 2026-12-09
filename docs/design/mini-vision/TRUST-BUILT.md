@@ -64,18 +64,86 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
 - **Bound task yes.** Requests carry `detail.bind` (site, path or one recipient). `allow_task_where` covers only that place in that task; every task yes ends after 8 hours. High risk, pay and install get no task yes; an unbound task yes is refused for send, delete and share. Harness asks are left alone until step 10.
 - **Read model.** `GET /api/v1/trust` merges rules, live task yeses and request grants, with end dates, uses and struck lines. `POST /api/v1/trust/{id}/revoke` and `/restore` keep 30-day tombstones.
 - **Shell.** The ledger reads `/trust`, shows real end dates, strikes and restores through the host, and falls back to the PR 7 behaviour on an older host. Approval cards bind the task yes to `detail.bind`, so send, delete (one item at medium) and share (with a stated size) offer "Allow for this task, {place} only" again.
-- Still not built from 5 to 8: "Add a line" (ledger-made lines, including high risk and capped pay), and choosing a parent place in the scope sheet (the host accepts `whereValue`; the sheet does not offer it yet).
+
+## Host, steps 2, 8 and 10 (TRUST-HOST.md Parts 2 and 3)
+
+- **Host-built card.** `card.rs` builds `detail.card` (What, Where, Cost, Undo, offers) from the action's declared card fields; the shell narrows by the host's offers and keeps its own card for an older host.
+- **Stain and Kin on the host.** `actions.invoke` takes `stain {from, to}`; the request gets the `stained` flag, the card says where the text came from, and only Allow once or Don't allow are offered. `sidebar.rs` keeps Kin's `from` links instead of dropping them.
+- **Add a line.** `POST /api/v1/trust/lines` (and `/preview`) makes a ledger line, including high risk and capped pay, only with the typed confirm sentence. The ledger sheet offers it and retypes the host's sentence on `confirm_mismatch`.
+- **Parent place.** The Always sheet's Where chip offers the place or a parent folder or domain and sends `whereValue`.
+- **Harness yeses (step 10).** Claude Code, Codex and ACP asks carry the call and get a host card ("Allow for this conversation", never Always, none at high risk). A lasting answer records a harness line that lives with the agent's process and shows in the ledger. Striking it ends the agent after the turn or now; it cannot be restored. ACP lines carry the T6 note.
+- **Refusals.** The approval card narrows itself on `blocked`, `stained` and the other decide refusals and says why.
+
+## Earned leash host, row menu, refusals (TRUST-HOST.md Part 4)
+
+- **Earned leash, host (9b).** `leash_history` (migration v8) and a pure `leash_proposal` shared with `leash.ts` through `leash-proposal.cases.json`. `POST /trust/{id}/leash/accept` and `/decline` answer only from the main window, Settings, the ledger or Requests. A widened line ends within 30 days; decline cuts it to 7. A rewind of a step the line approved shortens it; flagged runs never count. Proposals stay off until `labs.leash` is turned on; shortening is always on.
+- **Earned leash, ledger (9c).** A Labs switch, Earned leash, off by default, turns on proposals. The ledger and Requests page show a "1 proposal" strip with "Widen for 30 days" and "Not now", and rows the leash touched show their level, end date and because sentence.
+- **Agent yeses end on record.** A harness line that ends with its process writes a `trust.ended` activity row.
+- **Row menu.** Renew (lines ending within 3 days, ended, or expired while struck), Disconnect (lines that name one external agent), Details, and Export of the lines on screen as JSON or CSV. "Give them 30 days" for lines with no end. Since Part 6, Renew and Keep work in place on the host (see below).
+- **Refusal wording everywhere.** The Requests page, menu bar, island, request toast and commands show the plain sentence and keep only the offers the refusal leaves.
+
+## Guests (TRUST-HOST.md Part 5, spec step 11)
+
+- **Connect card.** An `agent_connect` request gets a host card of kind `connect`: "Connect {agent} as a guest", Where "Mini · lists apps only until you allow each pane", Undo "Revoke any time", and only Connect and Don't connect. Nothing lasting can be given there (`connect_once`).
+- **A guest's card.** Calls over MCP carry the MCP session as `task` and, when the agent gives one in `_meta.reason`, a claim. The card says "Let {agent} edit in {Pane}", quotes the claim as `{agent} says: "…"`, and carries `card.guest`. The shell shows the violet Guest badge "Guest · {agent} · via MCP" and "{agent} is waiting" with a countdown and the session's age.
+- **Pane scope.** Always on a guest's card makes an `external` rule for `{appprefix}.*` in the project or workspace, for that one agent (`constraints.agent`). It covers only calls a card could have allowed for good: never destructive, never riskier than it was given at, never send, pay, delete, share, install, credential or run. The scope sheet says "Let {agent} edit in {Pane}" and has no place to pick.
+- **Ledger.** The connection is an `agent:<id>` line with the token's status, which ends "Until you disconnect it". Its button is Disconnect, and it has no Restore. Pane scopes and task yeses show the agent, "via MCP" and the MCP session in their chips and details. Striking a pane scope leaves the session, and the next call asks. Disconnect revokes the token and strikes the agent's pane scopes. Agent and access calls it Disconnect too.
+
+## Surfaces (step 12)
+
+- **Host.** `DECIDE_SURFACES` is menubar, island, phone, lock and dashboard. From any of them a task yes or Always is refused (`once_only_here`); from the Dashboard Allow once is refused above low risk (`needs_full_card`). A paired phone's decision is recorded as from phone or lock.
+- **Phone (apps/remote).** Stacked cells, Allow once and Don't allow only (Don't allow only when blocked). Allow once checks presence first; Don't allow never does. With `requestDetails` off the lock form says "Something needs you in Mini".
+- **Portal.** The admin sees the Mac's cells, who asked and on which device, and the no-line sentence. An admin's yes covers one request and makes no rule (T7). Allow for this task is not offered: the Portal stores only allowed or denied.
+- **Dashboard.** Title only. Low risk offers Allow once; medium or high offers Open.
+
+## Migration, nudge and docs (spec step 13)
+
+- **Legacy nudge.** A local allow rule made before yeses had an end is listed as `legacy` and keeps working unchanged until the person acts. The ledger shows the amber banner "Some yeses were made before yeses had an end date. Still right? Give them 30 days, or strike any you don't need. Nothing changes until you do.", a bulk **Give them 30 days**, and **Keep 30 days** and **Strike** on each such row. Keeping gives the rule a 30-day end in place (`POST /api/v1/trust/keep`, TRUST-HOST.md Part 6), so it keeps its id, its limits (`constraints`, such as one agent or a pay cap), its scope and its use count. A legacy rule with limits can now be kept too.
+- **The mark left after a permission.** The Agent keeps the host's invocation id on a step that changed something (`Step.invocation`). In the thread (`StepsBlock`) and on the run page (`RunView`), a step whose `action.invoke` row names a line it ran under with no card (`approvedBy: "rule:<id>"`, or `trustLine: "req:<id>"` for a task yes on a step that was not asked about) shows a small mark, "Allowed by your yes" or "Allowed by your yes for this task". A press opens Settings, Agent and access, with the line's row in the ledger shown, its details open and focused (`focusLine`). A line no longer listed says "That yes is no longer in the ledger. It may have ended or been struck." The code is `apps/agent/src/ui/trustMark.ts` with tests in `apps/agent/test/trust-mark.test.tsx`, and the ledger side is tested in `trustLedgerMenu.ui.test.ts`.
+- **Docs.** CONTRACT § 4 (cards, `detail.bind`, what a yes may be, rules with ends and constraints, Trust lines and the activity row fields), HOST_API (invoke `claim` and `stain`, rules, decide, a Trust section with the leash endpoints and the harness revoke body, Disconnect, surface tokens), EXTERNAL_AGENTS (the connect card, the claim from `_meta.reason`, pane scopes, Disconnect) and AGENT_HARNESSES (harness cards, Allow for this conversation, harness lines and how they end).
+
+Differs from the spec: the spec's mark reads "Allowed by your yes of 28 Nov". The Agent app can't read `/trust` (shell only), and the activity row names the line but not when it was given, so the mark has no date; the ledger it opens shows it.
+
+## Leftovers (TRUST-HOST.md Part 6)
+
+- **A strike never loosens an ask line.**
+  - Striking a widened line (level 2, or a level 3 the leash widened) ends the widening. The rule goes back to `ask` with no end, under the same id, with one `struck` row and a 30-day tombstone, so it keeps asking in Full mode.
+  - Restore widens it again to its old level and end, but only before that end passes and only while the rule is unchanged.
+  - Striking a plain ask line keeps it as it is and records `struck`.
+  - An ask rule whose end passes is kept, never deleted.
+  - The ledger offers Strike again on level 2 rows ("The widening ended, so it asks every time again.").
+- **Forgive.**
+  - `POST /trust/{id}/leash/forgive` works from the main window, Settings, the ledger or Requests only.
+  - `/trust` lines carry the last 5 rewinds as `leash.ticks`.
+  - The ledger row shows each rewind as a red tick that can be pressed to forgive it, and a forgiven one as a ring.
+  - A forgiven rewind counts as clean. It changes no rule or end, and a proposal still waits for the person.
+- **Renew in place.**
+  - `POST /trust/{id}/renew` and `/renew/preview` keep the line's id, limits, scope and use count.
+  - They renew a live line, one that ended in the last 30 days, or one that ended while struck.
+  - The end is clamped as a lasting yes's is. Send, pay, delete, share, install, high-risk and capped lines need the sentence typed back.
+  - In the ledger, Renew shows the host's sentence to type back, or one "Renew for N days" confirm, inline in the row. The renew sheet, the scoped make-new-then-delete path and their helpers are gone.
+- **Keep.** `POST /trust/keep` with `{ ids, days: 30 }` gives yeses with no end an end in place, with their limits. "Give them 30 days" and "Keep 30 days" use it, and the restriction on legacy lines with limits is gone.
+- **Ended lines.**
+  - `GET /trust?include=ended` lists lines that ended in the last 30 days, with `status: "ended"` and `endedAt`. Harness lines that end now leave a tombstone too.
+  - The ledger asks for them. They show greyed at the end of their group with "Ended <date>. It asks again." and a Renew button where they can be renewed.
+  - They are not counted as yeses ("1 ended" beside the group).
+- **Export.** `GET /trust/export` returns `mini-trust.v1` with the device and every line, without request ids and proposals. The ledger's JSON uses it, cut to the lines on screen, and falls back to its own file on an older host.
+- **Activity.** These rows are new: `trust.renewed`, `trust.kept` and `leash.forgiven`. `trust.expired` now has `kept: "ask"` when an ask rule stayed at its end.
+
+Choices that differ, and why:
+- **Striking a deny rule still removes it**, as before. In Full mode, the action then runs unasked. The ledger does not offer Strike on deny lines (they are edited in Rules), and this part changed only ask lines.
+- **A strike on a plain ask line answers with the line as it is** (`status: "active"`) rather than `revoked`, because nothing was removed and there is nothing to restore.
+- **The host's status for an ended line is `ended`.** The shell reads it as `expired` from `expiresAt`, as it reads any line past its end, so it needed no change in `trustModel.ts`.
+- **Keep preserving constraints is tested in a unit test** (`trust::tests`), because the rules API can't make a rule with constraints from an integration test.
+
+## Compact cards (step 4)
+
+- **Island and menu bar.** Each pending request is a two-line row built from the host card: What and Where, then Cost and Undo. "Allow once" and "Don't allow" show in place only when all four cells are known and short, risk is below high, there are no flags and the host offers Allow once. Every other row, legacy requests included, shows Review, which opens the full card in Mini. Decisions go as `via: island` or `menubar`; a refusal narrows the row. While presenting, rows say "Needs you" and Review only. Grant buttons wait 500 ms and re-arm when a request changes; a new row never takes focus.
+- **Agent thread.** The ask card reads the host card and shows the title, risk, What, Where and Undo, with Review only. The Agent app never decides; Review posts `request.review`.
 
 ## Not built
 
-- These host steps:
-  - card.rs (2)
-  - the add-line endpoint (8)
-  - earned leash (9b, 9c)
-  - harness and guest integration (10, 11)
-  - phone, Portal and Dashboard (12)
-- The thread card in the Agent app, the island and the menu bar (the rest of step 4).
-- "Add a line" in the ledger, Renew, Export, Disconnect in the row menu, and the harness rows.
+- The leash glyph in pane headers.
 
 ## Checked, and not checked
 
@@ -85,4 +153,13 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
   - `pnpm lint:style` passes.
   - Other packages: Canvas, Reader, Portal, Teamboard and Agent each have one or two failing tests, and every one of those also fails on the base commit. Editor failed once and passed on a rerun.
   - The Biome half of `pnpm lint` already fails on the base commit. This branch still adds non-null assertions and a few ARIA-role findings of the kinds the repo already has. The Rust half could not run here (no GTK libraries).
+- Step 13 (Dec 9, 2026): `pnpm -C ui/shell typecheck` and `pnpm -C apps/agent typecheck` pass; `pnpm -C ui/shell test` 4532 pass and only `storeRemoteLayout.test.ts` fails, as before; the Agent's tests pass except `bot-face-sites.test.tsx` ("heads the bot's work"), which fails the same way with this step's changes taken out; `pnpm lint:style` passes.
+- Part 6 (Dec 9, 2026):
+  - `cargo build --workspace --exclude mini --exclude mini-desktop` passes.
+  - `cargo test -p mini-host` passes for `--test trust`, `--test leash`, `--test guests`, `--test trust_surfaces` and `--test security`.
+  - `cargo test -p mini-host --lib`: 938 pass and 44 fail, and every one of the 44 also fails on the base commit.
+  - `cargo test -p mini-store` passes.
+  - `pnpm -C ui/shell typecheck` passes.
+  - `pnpm -C ui/shell test`: 4861 pass and only `storeRemoteLayout.test.ts` fails, as before.
+  - `pnpm lint:style` passes.
 - No screen was looked at in a running Mini.

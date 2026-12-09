@@ -4,12 +4,17 @@
 // browser publishes `order` as that index). While a row is lifted `dragging` holds `sidebar:<key>` so app iframes stop
 // taking pointer events (`.shell.is-dragging iframe`). Screen readers hear each move through `sbAnnounce`.
 import { signal } from "@preact/signals";
-import { BROWSER_TAB_MIME } from "../../state/tabDrop";
-import { setTabDrag } from "../../state/tabDrag";
+import type { BrowserTabDrag } from "@mini/types";
+import { BROWSER_TAB_MIME, tabAdoptParams } from "../../state/tabDrop";
+import { setTabDrag, tabDrag } from "../../state/tabDrag";
 import { announce, politeText } from "../../state/announce";
 import { columnSlots, columns } from "../../state/layout";
 import { viewForSlot } from "../../state/launcherArrange";
-import { appById, closeView, dragging, finishTabDrag, focusView, insertItem, layout, moveItem, openView, popOut, setMode } from "../../state/store";
+import { appById, closeView, dragging, finishTabDrag, focused, focusView, insertItem, layout, moveItem, newItemId, openView, popOut, setMode } from "../../state/store";
+import { AGENT_APP, BROWSER_APP } from "../../state/labs";
+import { labPair } from "../../state/labSignals";
+import { canPair, pairApps, pairTarget, pairViews, paneItemFor } from "../../state/pair";
+import type { ViewItem } from "../../state/layout";
 import { entries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { sidebarCommand } from "./commands";
@@ -98,6 +103,7 @@ export function endDrag(ev?: DragEvent) {
 
 function clearSidebarDrag() {
   watchRowDrag(false);
+  pairTarget.value = null;
   externalPaneDrag.value = null;
   externalPaneHover.value = null;
   sbDrag.value = null;
@@ -109,7 +115,15 @@ function clearSidebarDrag() {
 export function overRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
   const src = sbDrag.value;
   if (!src) return;
-  const pos = dropPos(ev.clientY, el.getBoundingClientRect());
+  const rect = el.getBoundingClientRect();
+  // Pair lab: the middle third of another tab's row splits the two tabs; its edges still reorder.
+  if (tabPairable(src, target) && midRow(ev.clientY, rect)) {
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+    if (sbDrop.value?.key !== keyOf(target) || sbDrop.value.pos !== "into") { sbDrop.value = { key: keyOf(target), pos: "into" }; say(`Split with ${target.title}`); }
+    return;
+  }
+  const pos = dropPos(ev.clientY, rect);
   if (!planMove(src, target, pos, indexPair(src, target))) { if (sbDrop.value?.key === keyOf(target)) sbDrop.value = null; return; }
   ev.preventDefault();
   if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
@@ -136,7 +150,9 @@ export function dropOnRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
   endDrag();
   if (!src) return;
   ev.preventDefault();
-  const pos = dropPos(ev.clientY, el.getBoundingClientRect());
+  const rect = el.getBoundingClientRect();
+  if (tabPairable(src, target) && midRow(ev.clientY, rect)) { pairTabs(src, target); return; }
+  const pos = dropPos(ev.clientY, rect);
   const args = planMove(src, target, pos, indexPair(src, target));
   if (args) void send(src, args, `Moved ${src.title} ${pos === "before" ? "above" : "below"} ${target.title}.`);
 }
@@ -280,8 +296,9 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
   const move = (ev: PointerEvent) => {
     if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < PANE_DRAG_THRESHOLD) return;
     moved = true;
-    // Still inside the sidebar: nothing to show yet.
-    if (ev.clientX <= sidebarRight() - 12) { if (externalPaneDrag.value) clearPaneDrag(); return; }
+    // Still inside the sidebar: nothing to show yet, unless the Pair lab finds another app's icon under the pointer.
+    if (ev.clientX <= sidebarRight() - 12) { if (externalPaneDrag.value) clearPaneDrag(); hoverPair(src.appId, ev.clientX, ev.clientY); return; }
+    if (pairTarget.value) pairTarget.value = null;
     if (!externalPaneDrag.value) { dragging.value = `${APP_DRAG}${src.appId}`; say(`Picked up ${src.title}. Drop it on a slot of the workspace.`); }
     externalPaneDrag.value = { ...src, x: ev.clientX, y: ev.clientY };
     externalPaneHover.value = slotUnder(ev.clientX, ev.clientY);
@@ -291,14 +308,16 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
     window.removeEventListener("pointerup", up, true);
     window.removeEventListener("pointercancel", cancel, true);
     window.removeEventListener("keydown", key, true);
-    const d = externalPaneDrag.value, k = externalPaneHover.value;
+    const d = externalPaneDrag.value, k = externalPaneHover.value, pairWith = pairTarget.value;
     clearPaneDrag();
+    pairTarget.value = null;
     if (!moved) return;
     // The click that follows a drag must not also open the app.
     const eat = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
     window.addEventListener("click", eat, { capture: true, once: true });
     setTimeout(() => window.removeEventListener("click", eat, true), 0);
     if (drop && d && k) placeExternal(d, k);
+    else if (drop && pairWith && labPair.value) pairApps(src.appId, pairWith);
   };
   const up = () => finish(true);
   const cancel = () => finish(false);
@@ -330,4 +349,107 @@ function watchRowDrag(on: boolean) {
   const f = on ? "addEventListener" : "removeEventListener";
   document[f]("dragover", rowOver as EventListener);
   document[f]("drop", rowDrop as EventListener);
+}
+
+// ---------------------------------------------------------------- Pair (lab `labs.pair`, state/pair.ts)
+//
+// Inside the sidebar a dragged app icon held over another app's icon pairs the two; a tab row dropped on the middle of
+// another tab row splits the two tabs into two Browser panes; a tab dropped on the Agent's icon opens the Agent beside
+// the Browser pane showing it, with the page attached as context (never sent). With the lab off none of this answers.
+
+/** The app button under the pointer (`data-app-id`, set by useAppButton). */
+function appButtonUnder(x: number, y: number): string | null {
+  for (const n of document.elementsFromPoint?.(x, y) ?? []) {
+    const b = (n as Element).closest?.<HTMLElement>("[data-app-id]");
+    if (b?.dataset.appId) return b.dataset.appId;
+  }
+  return null;
+}
+
+function hoverPair(self: string, x: number, y: number) {
+  if (!labPair.value) return;
+  const id = appButtonUnder(x, y);
+  const next = id && id !== self && canPair(id) && canPair(self) ? id : null;
+  if (next === pairTarget.value) return;
+  pairTarget.value = next;
+  if (next) say(`Split with ${appById.value.get(next)?.manifest.name ?? next}`);
+}
+
+const isBrowserTab = (e: SbEntry) => e.kind === "tab" && e.appId === BROWSER_APP && !e.redacted;
+const tabPairable = (src: SbEntry, target: SbEntry) => labPair.value && isBrowserTab(src) && isBrowserTab(target) && keyOf(src) !== keyOf(target);
+const midRow = (y: number, r: { top: number; height: number }) => r.height > 0 && y >= r.top + r.height / 3 && y <= r.top + (2 * r.height) / 3;
+export const tabOf = (e: SbEntry): BrowserTabDrag => ({ appId: BROWSER_APP, tabId: e.id, url: e.url ?? "", title: e.title, sourceInstance: e.ownerInstance ?? "" });
+const browserPane = (instance: string | undefined): ViewItem | undefined => layout.value.items.find((i) => i.id === instance && i.appId === BROWSER_APP);
+/** A new Browser view that takes `tab` over from its instance (the Panes tab drop's params, state/tabDrop.ts). */
+const adoptingBrowser = (tab: BrowserTabDrag): ViewItem => ({ id: newItemId(), appId: BROWSER_APP, viewId: "main", slot: "pane", params: tabAdoptParams(tab) });
+
+/** Tab onto tab: `src` on the left, `target` on the right, each in a Browser pane. */
+export function pairTabs(src: SbEntry, target: SbEntry): boolean {
+  if (!canPair(BROWSER_APP)) return false;
+  const right = browserPane(target.ownerInstance) ?? paneItemFor(BROWSER_APP);
+  if (!right || !findIn(right.id)) { say(`${target.title} is not in a Browser pane here.`); return false; }
+  const own = browserPane(src.ownerInstance);
+  // Two tabs of one Browser view: the dragged one moves to a new view; tabs already in two views keep their views.
+  const left = own && own.id !== right.id ? own : adoptingBrowser(tabOf(src));
+  pairViews(left, right);
+  void sidebarCommand(target, "activate");
+  if (left === own) void sidebarCommand(src, "activate");
+  say(`${src.title} and ${target.title} side by side.`);
+  return true;
+}
+const findIn = (id: string) => layout.value.items.some((i) => i.id === id);
+
+/** The tab the focused Browser pane shows, when it is not `e` (a tab row's menu offers to split `e` with it). */
+export function frontTab(e: SbEntry): SbEntry | null {
+  const f = focused.value;
+  if (!f || f.appId !== BROWSER_APP || !isBrowserTab(e)) return null;
+  const t = entries.value.find((x) => isBrowserTab(x) && x.ownerInstance === f.id && x.state?.active);
+  return t && keyOf(t) !== keyOf(e) ? t : null;
+}
+
+/** A tab held over an app button: only the Agent's takes it. */
+/** The sidebar row of a dragged tab (a row's own drag, else the row the Browser published for it). */
+const rowOfTab = (tab: BrowserTabDrag): SbEntry | null => sbDrag.value ?? entries.value.find((e) => e.appId === tab.appId && e.kind === "tab" && e.id === tab.tabId) ?? null;
+
+export function overAppButton(appId: string, ev: DragEvent) {
+  const tab = tabDrag.value;
+  // A private tab is never handed to the Agent (as Kin never links to or from one).
+  if (!labPair.value || appId !== AGENT_APP || !tab || !canPair(AGENT_APP) || rowOfTab(tab)?.private) return;
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+  if (pairTarget.value !== appId) { pairTarget.value = appId; say(`Ask the Agent about ${tab.title}`); }
+}
+
+export function leaveAppButton(appId: string, ev: DragEvent) {
+  const to = ev.relatedTarget as Node | null;
+  if (to && (ev.currentTarget as HTMLElement).contains(to)) return;
+  if (pairTarget.value === appId) pairTarget.value = null;
+}
+
+export function dropOnAppButton(appId: string, ev: DragEvent) {
+  const tab = tabDrag.value;
+  if (!labPair.value || appId !== AGENT_APP || !tab) return;
+  const entry = rowOfTab(tab);
+  if (entry?.private) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  endDrag();
+  pairTabWithAgent(tab, entry);
+}
+
+/**
+ * Tab onto the Agent: the Agent beside the Browser pane showing `tab`, handed the page as a context chip in its launch
+ * format (apps/agent/src/core/launch.ts). No prompt and no `send`: nothing runs until the person asks. A new Agent opens its
+ * `panel` view, the compact chat made for beside a page, which is also the view Talk and point's marked words go to.
+ */
+export function pairTabWithAgent(tab: BrowserTabDrag, entry: SbEntry | null): boolean {
+  const params = { page: { url: tab.url, title: tab.title }, source: "pair" };
+  const agent = paneItemFor(AGENT_APP, params, "panel");
+  if (!agent || !canPair(BROWSER_APP)) { say("The Agent cannot be opened beside this tab."); return false; }
+  const own = browserPane(tab.sourceInstance);
+  const left = own ?? adoptingBrowser(tab);
+  pairViews(left, agent, { focus: agent.id, deliver: findIn(agent.id) ? agent.id : undefined });
+  if (own && entry) void sidebarCommand(entry, "activate");
+  say(`The Agent is beside ${tab.title}, with the page attached.`);
+  return true;
 }

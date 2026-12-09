@@ -11,7 +11,7 @@ import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } fr
 import { openAction } from "../agent";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
-import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
+import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -43,12 +43,13 @@ const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => 
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyReaderControls = lazyModule(() => import("./Reader").then((m) => m.ReaderControls));
+const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
 const LazyAddProfileDialog = lazyModule(() => import("./Identity").then((m) => m.AddProfileDialog));
 const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) => m.ClearProfileDialog));
 const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
 const LazyLinkAskDialog = lazyModule(() => import("./Identity").then((m) => m.LinkAskDialog));
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
-import { AuthDialog, FileBar, PageDialog, PermissionBar } from "./Prompts";
+import { AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { FailedNote, PageNote, StartingNote } from "./PageNotes";
 import { blockedTabs } from "../orgPolicy";
@@ -56,6 +57,7 @@ import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { PageActions } from "./PageActions";
+import { LookAgainChip, LookAgainPanel } from "./LookAgain";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
@@ -64,6 +66,7 @@ import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
+import { DownloadLanding } from "./Landing";
 import { askParams, openUrlOf, shareData } from "../core/share";
 import { suggest } from "../core/suggest";
 import { enterPick, resolveCommit } from "../core/omnibox";
@@ -86,6 +89,14 @@ const readerFor = (id: string): ReaderState | undefined => {
   if (t && sameDoc(r.source.url, t.url) && !p?.loading && p?.wvId === r.source.wvId
     && p?.loadStart === r.source.loadStart && p?.loadCompletion === r.source.loadCompletion) return r;
 };
+/**
+ * Gathered highlights (Labs): a passage kept on another page is being opened from the Reader rail. The tab shows that page;
+ * once it has loaded, Reader opens on it, and Reader itself scrolls to the passage (highlights.ts `pendingJump`). Dropped when
+ * the person moves to another tab, Reader could not open, or after two minutes.
+ */
+const readerJump = signal<{ tabId: string; url: string; started: boolean; at: number } | null>(null);
+const READER_JUMP_MS = 120_000;
+
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
@@ -183,6 +194,23 @@ export function Main() {
       // Returning to the same URL does not bring the old request or article back.
       for (const id of Object.keys(readers.value)) if (!readerFor(id)) untracked(() => setReader(id, null));
     }));
+    stops.push(effect(() => {
+      const j = readerJump.value;
+      if (!j) return;
+      const t = activeTab.value;
+      const p = pages.value[j.tabId];
+      void readers.value;
+      untracked(() => {
+        if (!t || t.id !== j.tabId || Date.now() - j.at > READER_JUMP_MS) { readerJump.value = null; return; }
+        const r = readerFor(j.tabId);
+        if (!j.started) {
+          if (!p || p.loading || p.failed || p.elsewhere || p.starting || p.askEngine || !sameDoc(t.url, j.url)) return;
+          if (r) { readerJump.value = null; return; } // Reader is already open there: it shows the passage itself
+          readerJump.value = { ...j, started: true };
+          commandRef.current("browser.reader");
+        } else if (!r || r.state === "ready") readerJump.value = null; // open (it jumps), or it could not open (its note says why)
+      });
+    }));
     visible.value = isVisible(); // the shell reports visibility right after init, before this view mounted
     const offVis = mini.on("visibility", (v: boolean) => { visible.value = v; if (v) scheduleBounds(); });
     // Every layout change reports the page rect again: the shell's `rect` pushes (move, resize, slot, split), the
@@ -222,7 +250,9 @@ export function Main() {
     const onResize = () => { setNarrow(innerWidth < 520); scheduleBounds(); };
     onResize();
     addEventListener("resize", onResize);
-    mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => { if (p && p.font && p.theme && p.size) setPrefsState({ ...DEFAULT_READER, ...p }); }).catch(() => {});
+    mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => {
+      if (p && p.font && p.theme && p.size) { const { justify, ...rest } = p; setPrefsState({ ...DEFAULT_READER, ...rest, ...(typeof justify === "boolean" ? { justify } : {}) }); }
+    }).catch(() => {});
     void loadClosed().catch(() => {});
     if (standalone) demoFromQuery();
 
@@ -397,7 +427,8 @@ export function Main() {
     const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
     setReader(t.id, request);
     try {
-      const article = await fetchArticle(t.id);
+      // Typeset Reader (Labs): the article is read for typesetting (notes moved out, figures kept). Still only on this device.
+      const article = settings.peek().labsTypeset ? await fetchArticle(t.id, { typeset: true }) : await fetchArticle(t.id);
       if (readerFor(t.id) !== request) return;
       if (!sameDoc(article.url, t.url)) { setReader(t.id, null); return; }
       if (!isReadable(article)) { setReader(t.id, null); setNote("This page doesn't look like an article, so there's nothing to simplify."); return; }
@@ -594,6 +625,7 @@ export function Main() {
         <IconButton icon={info?.loading ? "x" : "refresh"} label={info?.loading ? "Stop loading" : "Reload"} onClick={() => tab && control(tab.id, info?.loading ? "stop" : "reload").catch(toastErr)} disabled={!web} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
         <Omnibox tab={tab} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
+        <LookAgainChip tab={tab} />
         <Chip class="eng-chip" label={`${shortName(engInfo)}. Engine options`} title="Engine options" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)}>{Math.round(zoomed * 100)}%</Chip>}
@@ -631,8 +663,11 @@ export function Main() {
         </div>
       )}
 
+      {/* Look again (Labs): the diff panel the change chip opens. Nothing with the switch off. */}
+      <LookAgainPanel tab={tab} />
+
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
-      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} />}
+      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} />}
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} />}
 
       <div class={`br-card ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
@@ -650,7 +685,15 @@ export function Main() {
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
           {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
-          {rd?.state === "ready" && !internal && <LazyReaderView article={rd.article} prefs={prefs} />}
+          {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
+          {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. */}
+          {rd?.state === "ready" && !internal && !settings.value.labsTypeset && <LazyReaderView article={rd.article} prefs={prefs}
+            gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "" } : undefined}
+            onOpenPage={(u, id) => void openGathered(u, id)}
+            zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
+          {rd?.state === "ready" && !internal && settings.value.labsTypeset && <LazyTypesetView article={rd.article} prefs={prefs}
+            page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "" } : undefined}
+            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
@@ -688,6 +731,9 @@ export function Main() {
           ))}
         </div>
       </div>
+
+      {/* Downloads land (Labs): a finished download lands here, under the page, with the shelf. Nothing with the switch off. */}
+      <DownloadLanding />
 
       {mode.value === "iframe" && web && !standalone && !offscreenTab && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
@@ -784,7 +830,7 @@ export function Main() {
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "reader" && (
         <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
-          <LazyReaderControls prefs={prefs} onChange={setPrefs} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
+          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset} onChange={setPrefs} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
         </Popup>
       )}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
@@ -796,6 +842,18 @@ export function Main() {
     // The picker loads on first use; a load that fails reads like any other page that can't be popped out.
     const outcome = await import("../elementPop").then((m) => m.popOutElement(tabId)).catch((): "unavailable" => "unavailable");
     if (outcome === "unavailable") mini.ui.toast("This page can't be popped out here.");
+  }
+
+  /** Gathered highlights: open a passage kept on another page, in the tab that already shows it or a new one beside this. */
+  async function openGathered(url: string, id: string) {
+    if (!isWebUrl(url)) return;
+    const from = activeTab.value;
+    (await import("../highlights")).requestJump(url, id);
+    const existing = tabs.value.tabs.find((x) => !x.private && !x.agent && !x.snoozedUntil && sameDoc(x.url, url));
+    let tabId: string;
+    if (existing) { tabId = existing.id; await activate(existing.id); }
+    else tabId = await openTab(url, { after: from?.id });
+    readerJump.value = { tabId, url, started: false, at: Date.now() };
   }
 
   async function openInternal(page: "history" | "bookmarks") {
@@ -856,6 +914,7 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span>Third-party cookies</span><Pill kind={settings.value.blockThirdPartyCookies ? "ok" : "warn"}>{settings.value.blockThirdPartyCookies ? "Blocked" : "Allowed"}</Pill></div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
+      <TaskPermissions tab={tab} name={permissionName} />
       {remembered.length > 0 && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }}>
           <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Permissions you answered</div>

@@ -1620,6 +1620,51 @@
       "handler": "worker"
     },
     {
+      "id": "browser.bookmarks.import.v1",
+      "title": "Import bookmarks from a file",
+      "description": "Reads an exported bookmarks file (Netscape HTML from Safari, Chrome, Arc, Edge or Firefox) and adds the new bookmarks. With dryRun it only says what would move. Only web links are kept; returns a batch id that can undo the import.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "html": { "type": "string", "description": "The text of the bookmarks file" },
+          "dryRun": { "type": "boolean", "description": "Only count what would move" },
+          "source": { "type": "string", "description": "Where the file came from, like Chrome" }
+        },
+        "required": ["html"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "recognized": { "type": "boolean" },
+          "found": { "type": "number" },
+          "added": { "type": "number" },
+          "duplicates": { "type": "number" },
+          "overCap": { "type": "number" },
+          "newFolders": { "type": "number" },
+          "foldersAdded": { "type": "number" },
+          "batch": { "type": ["string", "null"] }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.bookmarks.import.undo.v1",
+      "title": "Undo a bookmark import",
+      "description": "Removes the bookmarks one import added, and the folders it created once they are empty.",
+      "input": {
+        "type": "object",
+        "properties": { "batch": { "type": "string", "description": "The batch id the import returned" } },
+        "required": ["batch"]
+      },
+      "output": {
+        "type": "object",
+        "properties": { "found": { "type": "boolean" }, "removed": { "type": "number" }, "foldersRemoved": { "type": "number" } }
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
       "id": "browser.snooze.wake.v1",
       "title": "Bring snoozed tabs back",
       "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
@@ -1942,6 +1987,10 @@
       "reason": "Ask the Agent about the page you are reading."
     },
     {
+      "id": "condense",
+      "reason": "Shorten an article in Reader when you pinch it (Labs). Only the shortening reaches your model, and only when you ask."
+    },
+    {
       "id": "storage.kv",
       "reason": "Keep tabs, history, bookmarks and settings"
     },
@@ -2029,6 +2078,48 @@
       "type": "boolean",
       "title": "Labs: Visible hands",
       "description": "Press the Agent cursor to pause the run, and show a short trail of its last targets. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLookAgain",
+      "type": "boolean",
+      "title": "Labs: Look again",
+      "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAskWhere",
+      "type": "boolean",
+      "title": "Labs: Ask from where it asked",
+      "description": "Answer a site's permission request under its address: allow once, allow for this task, or don't allow. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGathered",
+      "type": "boolean",
+      "title": "Labs: Gathered highlights",
+      "description": "Mark passages while reading an article in Reader, and see them gathered beside it to copy, share, send to Notes or jump back to. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsZoom",
+      "type": "boolean",
+      "title": "Labs: Pinch to shorten",
+      "description": "Pinch an article in Reader to shorten it, pinch again for one line, spread to read it all. Your highlights stay word for word. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDownloads",
+      "type": "boolean",
+      "title": "Labs: Downloads land",
+      "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTypeset",
+      "type": "boolean",
+      "title": "Labs: Typeset Reader",
+      "description": "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes in the margin, its figures kept, and your highlights and margin notes beside the text, kept on this device. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

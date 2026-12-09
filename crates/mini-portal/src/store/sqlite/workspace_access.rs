@@ -19,6 +19,16 @@ ON workspace_access_requests(workspace_id, user_id) WHERE status='pending';
 CREATE INDEX IF NOT EXISTS workspace_access_requests_user ON workspace_access_requests(org_id, user_id, created_at);
 "#;
 
+pub(super) const WITHDRAWAL_RECEIPTS: &str = r#"
+CREATE TABLE IF NOT EXISTS workspace_access_withdrawal_receipts(
+  id TEXT PRIMARY KEY NOT NULL,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  withdrawn_at INTEGER NOT NULL);
+"#;
+
 const COLS: &str = "id, org_id, workspace_id, user_id, status, created_at, decided_by, decided_at";
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceAccessRequest> {
@@ -45,6 +55,22 @@ impl WorkspaceAccessTx for SqliteTx<'_> {
     }
     fn access_request_by_id(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
         self.one(&format!("SELECT {COLS} FROM workspace_access_requests WHERE id = ?1"), [id], row)
+    }
+    fn access_withdrawal_receipt(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
+        self.one(
+            "SELECT id, org_id, workspace_id, user_id, 'withdrawn', created_at, NULL, withdrawn_at FROM workspace_access_withdrawal_receipts WHERE id = ?1",
+            [id],
+            row,
+        )
+    }
+    fn recent_access_withdrawals(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
+        self.many(
+            "SELECT id, org_id, workspace_id, user_id, 'withdrawn', created_at, NULL, withdrawn_at
+             FROM workspace_access_withdrawal_receipts WHERE org_id = ?1 AND user_id = ?2
+             ORDER BY withdrawn_at DESC, id DESC LIMIT 20",
+            params![org_id, user_id],
+            row,
+        )
     }
     fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
         self.one(
@@ -80,7 +106,15 @@ impl WorkspaceAccessTx for SqliteTx<'_> {
             params![id, status, by, at],
         )? > 0)
     }
-    fn access_request_withdraw(&mut self, id: &str, user_id: &str) -> MiniResult<bool> {
+    fn access_request_withdraw(&mut self, id: &str, user_id: &str, at: i64) -> MiniResult<bool> {
+        if self.exec(
+            "INSERT INTO workspace_access_withdrawal_receipts(id,org_id,workspace_id,user_id,created_at,withdrawn_at)
+             SELECT id,org_id,workspace_id,user_id,created_at,?3 FROM workspace_access_requests
+             WHERE id = ?1 AND user_id = ?2 AND status = 'pending'",
+            params![id, user_id, at],
+        )? == 0 {
+            return Ok(false);
+        }
         Ok(self.exec(
             "DELETE FROM workspace_access_requests WHERE id = ?1 AND user_id = ?2 AND status = 'pending'",
             params![id, user_id],

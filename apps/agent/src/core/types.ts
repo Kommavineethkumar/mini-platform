@@ -1,5 +1,5 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
-import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect } from "@mini/types";
+import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
 import type { MemoryConfig } from "./memory/config";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
@@ -156,6 +156,11 @@ export interface Step {
   outputChars?: number;
   /** Set when a mutating tool call was simulated rather than executed (`dryRun` / Bot Test Bench). */
   simulated?: boolean;
+  /**
+   * The host's invocation id of a call it ran (`InvokeResponse.invocation`). Its `action.invoke` activity row carries the same
+   * id, and names the Trust line that let it run without a card (TRUST-SPEC.md 5.9, "the mark left after a permission").
+   */
+  invocation?: string;
   /** The Browser did nothing because a page dialog is open (`blocked_by_dialog`); it does not count against the step limit. */
   blocked?: boolean;
   /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */
@@ -1051,8 +1056,11 @@ export interface AgentPlatform {
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   listTools(): Promise<ActionInfo[]>;
-  /** `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). */
-  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext): Promise<InvokeResponse>;
+  /**
+   * `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). `extra.stain` (Labs: Stain) says the input
+   * carries text read from other sites; the host then always asks, and offers only Allow once and Don't allow.
+   */
+  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse>;
   /**
    * Long-poll an approval request. An `allowed` answer carries the action's `result` when the host ran it, or says
    * `execution: "not_run"` only when the host's contract guarantees it did not; otherwise the action may have run (see
@@ -1793,11 +1801,31 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 
 // ---------------------------------------------------------------- Labs: Stain (core/stain.ts)
 
+/** What else goes with an `actions.invoke` (TRUST-HOST.md Part 2): a stained call's `stain`, in the shape the host accepts. */
+export interface InvokeExtra {
+  stain?: TrustStain;
+}
+
 export interface RunOptions {
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
+  /**
+   * Labs (Crew, off by default): how many sub-agents of one `delegate_parallel` call run at once, 1 to 4, counting the
+   * ones that take turns. Absent: the loop's own limit. It can only make a fan-out narrower, never wider.
+   */
+  fanoutConcurrency?: number;
 }
 export interface Step {
   /** Labs (Stain): this call would send text read from a web page out of Mini. Set before the call; the host's request for it is `request`. */
   stain?: import("./stain").StainFlag;
+}
+
+// ---------------------------------------------------------------- Labs: Customs, the wall (core/memory/customs.ts)
+
+export interface Step {
+  /**
+   * Labs (Customs): this read reached for a note kept in another Room. The run was given the customs note instead of the
+   * content; the UI shows a "Customs" chip whose press (the person's only) brings that one note into the run's Room.
+   */
+  customs?: import("./memory/customs").CustomsStop;
 }

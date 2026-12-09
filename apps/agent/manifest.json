@@ -82,6 +82,12 @@
         "full-page"
       ],
       "default": "full-page"
+    },
+    {
+      "id": "stream",
+      "title": "Stream",
+      "slots": ["full-page", "pane"],
+      "default": "full-page"
     }
   ],
   "actions": [
@@ -3056,6 +3062,10 @@
       "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
     },
     {
+      "id": "condense",
+      "reason": "Shorten long replies on screen when you pinch the chat (Labs). Display only: the reply itself is kept as it is."
+    },
+    {
       "id": "actions.invoke",
       "as": "agent",
       "reason": "Can act as your agent: call your apps' actions under your agent mode and rules."
@@ -3330,6 +3340,55 @@
       "type": "boolean",
       "title": "Labs: Stain",
       "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsStream",
+      "type": "boolean",
+      "title": "Labs: Stream",
+      "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReplay",
+      "type": "boolean",
+      "title": "Labs: Replay",
+      "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsShades",
+      "type": "boolean",
+      "title": "Labs: Shades",
+      "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsZoom",
+      "type": "boolean",
+      "title": "Labs: Pinch to shorten",
+      "description": "Pinch the chat to shorten long replies and fold the steps, pinch again for one line each, spread to read it all. Code stays word for word. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCrew",
+      "type": "boolean",
+      "title": "Labs: Crew",
+      "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "crewConcurrency",
+      "type": "number",
+      "title": "Crew: sub-agents at once",
+      "description": "With Labs: Crew on, how many sub-agents of one split run at the same time (1 to 4). The rest wait for a free slot.",
+      "default": 4
+    },
+    {
+      "key": "labsPorthole",
+      "type": "boolean",
+      "title": "Labs: Porthole",
+      "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
