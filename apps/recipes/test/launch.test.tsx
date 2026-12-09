@@ -290,3 +290,50 @@ it.each(["Delete routine", "Save"])("keeps routine actions exclusive when %s is 
     root.remove();
   }
 });
+
+it("retires all old routine controls as soon as the sheet closes", async () => {
+  const refused = new Error("Fixture refused");
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(refused);
+  const fire = vi.spyOn(api, "fire").mockRejectedValue(refused);
+  const remove = vi.spyOn(api, "removeRoutine").mockRejectedValue(refused);
+  const close = vi.fn(), saved = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const recipe = BUILTIN.find(r => r.id === "summarise-page");
+  if (!recipe) throw new Error("Missing recipe fixture");
+  const routine = {
+    id: "fixture-routine", recipeId: recipe.id, label: "Fixture review", createdAt: 1, updatedAt: 1,
+    enabled: true, catchUp: false, schedule: { kind: "daily" as const, at: "09:30" }, tzOffsetMinutes: 0,
+    inputs: { url: "https://example.org/fixture" }, notify: "none" as const, history: [], allow: [],
+  };
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing button: ${label}`);
+    return found;
+  };
+  const show = (key: string) => act(() => render(<RoutineSheet key={key} recipe={recipe} routine={routine}
+    actions={[]} installed={new Set()} onClose={close} onSaved={saved} />, root));
+  try {
+    await show("first");
+    await act(async () => {
+      button("Close").click();
+      button("Run now").click();
+      button("Save").click();
+      button("Delete routine").click();
+      button("Close").click();
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(fire).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
+    await show("fresh");
+    await act(async () => { button("Save").click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: routine.id, label: routine.label }));
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe(refused.message);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
