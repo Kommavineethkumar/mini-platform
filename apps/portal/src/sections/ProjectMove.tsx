@@ -123,7 +123,11 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
   const deciders = mustBeMapped(ids, choice);
   const map = identityMap(ids, choice);
   const shared = sharedTargets(choice);
-  const close = () => { if (!importing.current) onClose(); };
+  const close = () => {
+    if (importing.current) return;
+    fileRead.current++;
+    onClose();
+  };
   const submit = async () => {
     if (importing.current || reading || !picked || picked.read !== fileRead.current) return;
     const selected = currentOptions.current;
