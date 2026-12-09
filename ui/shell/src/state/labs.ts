@@ -207,6 +207,7 @@ export const LABS: readonly Lab[] = [
     sentence: "A request that needs your OK can't be swiped or closed away: you answer it or snooze it for 10 minutes, and it says how long it has waited. Snoozing never answers it.",
     where: "Request toasts (needs \"Tide\")",
     switch: { kind: "core", key: "labs.tidesnooze" },
+    alsoNeeds: "tide",
   },
   {
     id: "tideline",
