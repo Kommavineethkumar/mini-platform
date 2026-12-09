@@ -2,7 +2,7 @@
 // The chip sits at the start of the address bar on every tab, the new tab page included; its panel says where this tab's
 // site state is kept, lets the person pick (mouse or keyboard) the profile new tabs open in, add a profile for a Portal
 // project, and clear one project profile alone. The deep-link dialog asks when a link names a project with no profile here.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
 import { Popup } from "./common";
 import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity, type PickerState } from "../core/identity";
@@ -105,20 +105,46 @@ export function LinkAskDialog({ ask, url, onClose }: { ask: { projectId: string;
   useOcclusion(true, "profile-ask");
   const name = ask.projectName || "this project";
   const [error, setError] = useState<string | null>(null);
-  const make = async () => {
-    try { const p = await ensureProfile({ id: ask.projectId, name: ask.projectName || ask.projectId }); await openIn(url, { kind: "project", key: p.key }); onClose(); }
-    catch (e) { setError((e as Error).message); }
+  const [busy, setBusy] = useState(false);
+  const active = useRef<object>();
+  const opening = useRef<object>();
+  const contextKey = () => JSON.stringify([mini.context?.account, mini.context?.workspace, mini.context?.project]);
+  useLayoutEffect(() => {
+    active.current = {};
+    setBusy(false);
+    setError(null);
+    return () => { active.current = undefined; };
+  }, [url, ask.projectId, ask.reason]);
+  const close = () => { if (opening.current !== active.current) onClose(); };
+  const choose = async (project: boolean) => {
+    const view = active.current;
+    if (!view || opening.current === view) return;
+    const context = contextKey();
+    const current = () => active.current === view && contextKey() === context;
+    opening.current = view;
+    setBusy(true);
+    setError(null);
+    try {
+      const profile = project ? await ensureProfile({ id: ask.projectId, name: ask.projectName || ask.projectId }) : undefined;
+      if (!current()) return;
+      await openIn(url, profile ? { kind: "project", key: profile.key } : { kind: "personal" });
+      if (current()) onClose();
+    } catch (e) {
+      if (current()) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (opening.current === view) opening.current = undefined;
+      if (active.current === view) setBusy(false);
+    }
   };
-  const personal = async () => { await openIn(url, { kind: "personal" }); onClose(); };
   return (
-    <Dialog title={`Open a link for ${name}?`} width={460} onClose={onClose}
+    <Dialog title={`Open a link for ${name}?`} width={460} onClose={close}
       sub={ask.reason === "unsupported"
         ? `This link is for ${name}, but this computer cannot keep a project's sign-ins apart. It can open in your personal profile, with your own accounts.`
         : `This link is for ${name}, which has no profile on this computer. Mini will not open it with another profile's accounts.`}
       footer={<>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button onClick={() => void personal()}>Open in Personal</Button>
-        {ask.reason === "no_profile" && <Button kind="primary" onClick={() => void make()}>Make a profile for {name}</Button>}
+        <Button disabled={busy} onClick={close}>Cancel</Button>
+        <Button disabled={busy} onClick={() => void choose(false)}>Open in Personal</Button>
+        {ask.reason === "no_profile" && <Button kind="primary" disabled={busy} onClick={() => void choose(true)}>Make a profile for {name}</Button>}
       </>}>
       <p class="muted id-url">{url}</p>
       {error && <p class="err" role="alert">{error}</p>}

@@ -83,6 +83,31 @@ describe("a project link with no profile here", () => {
     expect(ensureProfile).toHaveBeenCalledWith({ id: "prj_new", name: "New work" });
   });
 
+  it("claims one link destination and never opens a replaced link after setup", async () => {
+    let ready!: (profile: Awaited<ReturnType<typeof ensureProfile>>) => void;
+    const waiting = new Promise<Awaited<ReturnType<typeof ensureProfile>>>(resolve => { ready = resolve; });
+    ensureProfile.mockReturnValueOnce(waiting);
+    const onClose = vi.fn();
+    const ask = { projectId: "prj_new", reason: "no_profile" as const };
+    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? ""))!;
+    await show(h(LinkAskDialog, { ask, url: "https://first.test/", onClose }));
+    const make = button(/^Make a profile/), personal = button(/^Open in Personal$/), cancel = button(/^Cancel$/);
+    await act(() => { make.click(); make.click(); personal.click(); cancel.click(); });
+    try {
+      expect(ensureProfile).toHaveBeenCalledTimes(1);
+      expect(openIn).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      await show(h(LinkAskDialog, { ask, url: "https://second.test/", onClose }));
+    } finally {
+      await act(async () => { ready({ key: "prj-new", projectId: "prj_new", name: "New", createdAt: 1 }); await waiting; });
+    }
+    expect(openIn).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(() => button(/^Open in Personal$/).click());
+    await vi.waitFor(() => expect(openIn).toHaveBeenCalledExactlyOnceWith("https://second.test/", { kind: "personal" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("where profiles cannot be kept apart it offers Personal, said plainly, and no profile", async () => {
     await show(h(LinkAskDialog, { ask: { projectId: "prj_new", reason: "unsupported" }, url: "https://site.test/", onClose: () => {} }));
     expect(root.textContent).toMatch(/cannot keep a project's sign-ins apart/);
