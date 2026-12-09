@@ -5,7 +5,7 @@
 // The portal enforces every rule (who may suggest, approve or decline, which evidence a reader may open); the
 // panel only hides buttons the reader cannot use.
 import { useEffect, useState } from "preact/hooks";
-import { Button, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -119,7 +119,7 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
             <fieldset class="dr-pick">
               <legend class="lbl">Evidence from this board</legend>
               {evidenceChoices.map((t) => (
-                <label key={t.id}><input type="checkbox" checked={draft.evidence.some((e) => e.kind === "task" && e.id === t.id)} onChange={() => toggleEvidence(t.id)} /> {t.title}</label>
+                <Checkbox key={t.id} checked={draft.evidence.some((e) => e.kind === "task" && e.id === t.id)} onChange={() => toggleEvidence(t.id)} label={t.title} />
               ))}
             </fieldset>
           )}

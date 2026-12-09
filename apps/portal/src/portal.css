@@ -204,23 +204,23 @@
 .portal-shell :where(select, textarea, input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"], input[type="email"], input[type="datetime-local"]):where(:not(.inp)) {
   box-sizing: border-box; font: inherit; font-size: var(--field-fs); color: var(--ink);
   border: 0; border-radius: var(--r-md); background-color: var(--field);
-  box-shadow: 0 0 0 .5px var(--hair3), inset 0 1px 1px rgba(0,0,0,.03); /* style-ok: field chrome (chevron geometry, field padding) until the kit themed controls land */
-  padding: 0 10px; min-height: var(--field-h); /* style-ok: field chrome (chevron geometry, field padding) until the kit themed controls land */
+  box-shadow: 0 0 0 var(--bw) var(--hair3);
+  padding: 0 var(--sp-25); min-height: var(--field-h);
 }
-.portal-shell :where(textarea):where(:not(.inp)) { padding: 6px 10px; } /* style-ok: field chrome (chevron geometry, field padding) until the kit themed controls land */
+.portal-shell :where(textarea):where(:not(.inp)) { padding: var(--sp-15) var(--sp-25); }
 .portal-shell :where(select):where(:not(.inp)), .portal-shell select.inp {
-  appearance: none; -webkit-appearance: none; padding-right: 28px; /* style-ok: field chrome (chevron geometry, field padding) until the kit themed controls land */
+  appearance: none; -webkit-appearance: none; padding-right: var(--sp-8);
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; /* style-ok: field chrome (chevron geometry, field padding) until the kit themed controls land */
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat;
 }
 .portal-shell input[type="file"] { font: inherit; font-size: var(--fs-sm); color: var(--muted); max-width: 100%; }
 .portal-shell input[type="file"]::file-selector-button {
   font: inherit; font-weight: var(--fw-medium); color: var(--ink); cursor: default;
   min-height: var(--hit-sm); margin-right: var(--sp-25); padding: 0 var(--sp-3);
-  border: 0; border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: field chrome (chevron geometry, field padding) until the kit themed controls land */
+  border: 0; border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair);
 }
-.portal-shell input[type="file"]::file-selector-button:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); } /* style-ok: field chrome (chevron geometry, field padding) until the kit themed controls land */
-.portal-shell :where(select, textarea, input):where(:not(.inp)):focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: field chrome (chevron geometry, field padding) until the kit themed controls land */
+.portal-shell input[type="file"]::file-selector-button:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
+.portal-shell :where(select, textarea, input):where(:not(.inp)):focus-visible { outline: none; box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
 
 .portal-meter { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 
@@ -520,7 +520,7 @@
 .net-pop-meta { color: var(--muted); font-size: var(--fs-meta); }
 .net-pop-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
 .net-btn {
-  height: 26px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); color: var(--ink);
+  height: var(--icon-hit); padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); color: var(--ink);
   font: inherit; font-size: var(--fs-sm); cursor: pointer;
 }
 .net-btn:hover:not(:disabled) { background: var(--fill2); }
