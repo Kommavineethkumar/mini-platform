@@ -38,7 +38,7 @@ it("shows when it runs, what each run gathered, what failed and who saw it", asy
   await flush();
   expect(mocks.call).toHaveBeenCalledWith("checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" });
   await act(async () => { button("Retry").click(); });
-  expect(mocks.call).toHaveBeenCalledWith("checkin.check.run.v1", { checkId: "chk1", trigger: "retry" });
+  expect(mocks.call).toHaveBeenCalledWith("checkin.check.run.v1", { checkId: "chk1", trigger: "retry", retryPeriod: "2026-W46" });
 });
 
 it("previews the inputs and audience before scheduling with the previewed scope", async () => {
@@ -174,7 +174,7 @@ it.each([
   await flush();
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.run.v1")).toEqual([
-    ["checkin.check.run.v1", { checkId: "chk1", trigger }],
+    ["checkin.check.run.v1", { checkId: "chk1", trigger, ...(trigger === "retry" ? { retryPeriod: "2026-W46" } : {}) }],
   ]);
 });
 

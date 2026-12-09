@@ -323,6 +323,28 @@ describe("provider outage", () => {
     expect(fx.f.published.filter(p => p.period === "2026-W48")).toHaveLength(1);
   });
 
+  it("retries the selected failed week without starting the current week", async () => {
+    const now = { t: iso("2026-11-10T00:00:00Z") };
+    const fx = await approvedFirst(now);
+    const w48 = iso("2026-11-23T08:00:00Z");
+    now.t = w48 + 1000;
+    const failed = { period: "2026-W48", scheduledFor: w48, status: "failed", trigger: "schedule",
+      startedAt: now.t, attempts: 1, duplicateWakes: 0, failure: { stage: "provider", message: "Fixture unavailable", retryable: true } };
+    await fx.env.client.set(`checkin:check-runs:${fx.check.id}`, [failed, ...(await loadRuns(fx.env, fx.check.id))]);
+    now.t = iso("2026-11-30T09:00:00Z");
+    const retry = { checkId: fx.check.id, trigger: "retry" as const, retryPeriod: "2026-W48" };
+    expect(await runCheck(fx.env, { checkId: fx.check.id, trigger: "retry" })).toEqual({ run: null, retryUnavailable: true });
+    const recorded = await runCheck(fx.env, { ...retry, retryPeriod: "2026-W20" });
+    expect(recorded).toEqual({ run: null, retryUnavailable: true });
+    expect(fx.f.posts).toBe(1);
+    const result = await runCheck(fx.env, retry);
+    expect(result.run).toMatchObject({ period: "2026-W48", status: "published", attempts: 2 });
+    expect((await loadRuns(fx.env, fx.check.id)).some(r => r.period === "2026-W49")).toBe(false);
+    expect(fx.f.published.filter(p => p.period === "2026-W48")).toHaveLength(1);
+    expect(await runCheck(fx.env, retry)).toEqual({ run: null, retryUnavailable: true });
+    expect(fx.f.posts).toBe(2);
+  });
+
   it("a portal that does not answer while gathering is a failed, retryable run, not lost access", async () => {
     const now = { t: iso("2026-11-10T00:00:00Z") };
     const fx = await approvedFirst(now);

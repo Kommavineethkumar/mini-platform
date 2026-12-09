@@ -23,6 +23,7 @@ const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZo
 const call = <T,>(action: string, input: unknown) => mini.call(action, input) as Promise<T>;
 
 function runMessage(result: RunResult | undefined): string {
+  if (result?.retryUnavailable) return "This run is no longer eligible for retry. Nothing was started.";
   if (result?.unknown) return "This check no longer exists.";
   if (result?.duplicate) return "This week already has a run. No new run was started.";
   const run = result?.run;
@@ -128,7 +129,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
             return "Could not confirm publication for this run.";
           })}>Approve and publish</Button>
         </div> : null}
-        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry" })))}>Retry</Button> : null}
+        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry", retryPeriod: r.period })))}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
       </details>; })}
     </article>)}
