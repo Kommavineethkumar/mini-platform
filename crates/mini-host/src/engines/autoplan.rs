@@ -448,7 +448,7 @@ pub fn parse_overlay(a: &Value) -> MiniResult<Value> {
     }
     parse_overlay_hands(a, &mut o)?;
     if o.is_empty() {
-        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint or clear: true."));
+        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint, xray or clear: true."));
     }
     Ok(Value::Object(o))
 }
@@ -504,6 +504,10 @@ fn parse_overlay_hands(a: &Value, o: &mut Map<String, Value>) -> MiniResult<()> 
             }
             _ => return Err(bad("hint must be a string or null.")),
         }
+    }
+    // X-ray (Labs): outline what the top document loads from other origins, until `xray: false` or `clear`.
+    if let Some(x) = opt_bool(a, "xray")? {
+        o.insert("xray".into(), json!(x));
     }
     Ok(())
 }
@@ -628,6 +632,10 @@ mod tests {
         assert!(parse_overlay(&json!({ "trail": [{ "x": 1 }] })).is_err());
         assert!(parse_overlay(&json!({ "trail": "here" })).is_err());
         assert!(parse_overlay(&json!({ "grab": "yes" })).is_err());
+        // X-ray: a plain switch, nothing else rides with it.
+        assert_eq!(parse_overlay(&json!({ "xray": true })).unwrap(), json!({ "xray": true }));
+        assert_eq!(parse_overlay(&json!({ "xray": false })).unwrap(), json!({ "xray": false }));
+        assert!(parse_overlay(&json!({ "xray": "on" })).is_err());
         assert!(parse_overlay(&json!({ "hint": 3 })).is_err());
         let long = "a".repeat(200);
         assert_eq!(parse_overlay(&json!({ "hint": long })).unwrap()["hint"].as_str().unwrap().len(), OVERLAY_HINT_MAX);

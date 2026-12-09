@@ -1,6 +1,8 @@
 // Labs: X-ray (browse.html#xray), first step: in site information, the other sites this page sent requests to. The
 // engine host counts origins per document (CONTRACT § 3.1.1 `origins`); core/xray.ts groups them into sites. Read when the
-// panel opens, never stored. Blocking and the hold-to-see view build on this later.
+// panel opens, never stored. "Show on the page" asks the engine to outline, on the page itself, each visible frame, image
+// or video that loads from another site (CONTRACT `overlay` `xray`), until pressed again or the panel closes. Blocking
+// builds on this later.
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { siteDetail, xrayOf, xraySummary, type Xray } from "../core/xray";
@@ -13,6 +15,8 @@ export function XraySection({ wvId }: { wvId: string }) {
   const [x, setX] = useState<Xray | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const [onPage, setOnPage] = useState(false);
+  const [drawFailed, setDrawFailed] = useState(false);
   useEffect(() => {
     let live = true;
     wv.origins(wvId).then(
@@ -21,6 +25,15 @@ export function XraySection({ wvId }: { wvId: string }) {
     );
     return () => { live = false; };
   }, [wvId]);
+  // The outlines go when the panel closes: they are for looking, not a mode the page stays in.
+  useEffect(() => {
+    if (!onPage) return;
+    return () => { void wv.overlay(wvId, { xray: false }).catch(() => {}); };
+  }, [wvId, onPage]);
+  const toggleOnPage = () => {
+    const next = !onPage;
+    wv.overlay(wvId, { xray: next }).then(() => { setDrawFailed(false); setOnPage(next); }, () => { setDrawFailed(true); setOnPage(false); });
+  };
   const shown = x ? (all ? x.sites : x.sites.slice(0, XRAY_FIRST)) : [];
   return (
     <div class="xray" style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }} aria-live="polite">
@@ -39,6 +52,8 @@ export function XraySection({ wvId }: { wvId: string }) {
         </ul>
       )}
       {x && x.sites.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${x.sites.length}`}</Button>}
+      {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={onPage} onClick={toggleOnPage}>Show on the page</Button>}
+      {drawFailed && <div class="muted" style={{ fontSize: 11.5 }}>This page can't show outlines right now.</div>}
       {x && !x.complete && <div class="muted" style={{ fontSize: 11.5, paddingTop: "var(--sp-1)" }}>This computer's engine may miss some requests.</div>}
       <div class="muted" style={{ fontSize: 11.5, paddingTop: "var(--sp-1)" }}>Counted since this page loaded. Only sites and counts, gone when the page closes.</div>
     </div>
