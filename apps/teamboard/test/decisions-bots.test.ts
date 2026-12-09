@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Bot work by id (queued, never dispatched from the board), task deep-links and Decision records.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -56,6 +56,9 @@ const whoField = (): HTMLButtonElement => { const b = document.querySelector<HTM
 const whoRows = async () => { await act(async () => { whoField().click(); }); return [...document.querySelectorAll<HTMLElement>('[role="option"]')]; };
 const whoLabels = async () => { const r = await whoRows(); const l = r.map((x) => x.querySelector(".t")?.textContent ?? ""); await act(async () => { whoField().click(); }); return l; };
 const whoPick = async (label: string) => { const r = (await whoRows()).find((x) => x.querySelector(".t")?.textContent === label); if (!r) throw new Error(`no row ${label}`); await act(async () => { r.click(); }); };
+/** A save goes through storage and, for a bot, its queued work: give it more than waitFor's 1 s when the machine is busy. */
+const SAVED = { timeout: 5_000 };
+
 describe("bot listing", () => {
   it("uses agent.bots.list.v1", async () => {
     sdk.mini.call.mockResolvedValueOnce({ bots: [bot("b1", "Scout")] });
@@ -156,6 +159,12 @@ describe("decision helpers", () => {
 });
 
 describe("board", () => {
+  // The task sheet is loaded lazily on first open. Load it once up front, so a cold import on a busy machine does not
+  // eat into the waits after Save below.
+  beforeAll(async () => {
+    await Promise.all([import("../src/Board"), import("../src/TaskSheet")]);
+  }, 60_000);
+
   const titles = () => [...host.querySelectorAll("[data-task]")].map((n) => n.querySelector(".t-title")?.textContent);
   async function mount() {
     const { Board } = await import("../src/Board");
@@ -176,7 +185,7 @@ describe("board", () => {
     await click(btn("Insert decision template"));
     await click(btn("Save"));
     // The save goes through the portal and back before the card redraws, which a loaded machine can stretch past a fixed flush.
-    await vi.waitFor(() => expect(host.querySelector(`[data-task="${firstId}"] .t-labels`)?.textContent).toContain("Decision"));
+    await vi.waitFor(() => expect(host.querySelector(`[data-task="${firstId}"] .t-labels`)?.textContent).toContain("Decision"), SAVED);
     const seg = (name: string) => [...host.querySelectorAll('[aria-label="Show tasks or decisions"] button, [aria-label="Show tasks or decisions"] [role="radio"]')].find((b) => b.textContent === name)!;
     await click(seg("Decisions"));
     expect(titles()).toEqual([firstTitle]);
@@ -234,14 +243,14 @@ describe("board", () => {
       const task = boardState().tasks.find((t) => t.assignee === "bot:me/id_two");
       expect(task).toMatchObject({ assigneeLabel: "Scout", work: { state: "done" }, commentCount: 1 });
       return task;
-    });
+    }, SAVED);
     expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.bot.trigger.v1")).toBe(false);
     const work = sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.bot.work.v1");
     expect(work).toHaveLength(1);
     expect(work[0]?.[1]).toMatchObject({ op: "personal", botId: "id_two" });
     // the task names the bot; its work went queued, claimed, running, done; the report is a comment from the bot
     expect(boardState().comments.find((c: any) => c.taskId === saved.id)).toMatchObject({ body: "Sorted it.", from: "bot:me/id_two", fromName: "Scout" });
-    await vi.waitFor(() => expect(host.querySelector(`[data-task="${saved.id}"]`)?.closest(".task-wrap")?.textContent).toContain("Bot done"));
+    await vi.waitFor(() => expect(host.querySelector(`[data-task="${saved.id}"]`)?.closest(".task-wrap")?.textContent).toContain("Bot done"), SAVED);
     // run once: a second look at the board finds nothing queued
     await mount();
     expect(sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.bot.work.v1")).toHaveLength(1);
