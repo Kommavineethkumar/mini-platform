@@ -25,6 +25,45 @@ shell test suite.
 - Missing: Reopen restores the room as it is now, not as it was; no per-pane diaries; no scroll positions.
 - Code: ui/shell/src/state/journal.ts, journalStore.ts, frame/sidebar/Journal.tsx, pages/settings/PrivacyJournal.tsx.
 
+## Mise en place (`start.html#mise`, replaced The next thing)
+- Switch: Settings › Labs › Mise en place (`labs.mise`), off by default.
+- Two local sources, no model. Schedule's Up next rows (its `next` widget, read once a minute while the lab is on): an
+  event starting in the next 30 minutes, or up to 10 minutes ago, gets its desk. A room whose name the event's title
+  carries is that desk; otherwise Schedule beside Notes opened on a search for the title. And rooms you keep opening at
+  this hour: visits within 45 minutes of now on two of the same weekday or three of any day in the last five weeks.
+- The first empty pane (the shell's new tab) shows a dashed card: "Set the desk for Design review", "Because your 10:00
+  Design review starts in 12 minutes.", Rooms' small miniature, the apps it opens, and Set it up, Not now, Never for this.
+  The palette lists the same desks ("Set the desk for …").
+- Set it up goes through `replaceLayout` (or enters the room): one undo step, the old views parked, not closed. The toast
+  and the palette offer Put it back for 10 minutes while the panes are still the ones it set; a room is left first so its
+  autosave keeps the room as set. Not now lasts until the moment ends; Never for this is per event title or per room, with
+  an Undo. Answers stay in localStorage (`mini.mise.v1`). Nothing is offered while locked or presenting.
+- It only arranges panes: it never runs the Agent, sends, edits or acts before you press. Entering a room does load that
+  room's pages, as entering it by hand does.
+- Missing: the editable rule (press the because line, drag a pane onto it), "Load page" for web panes, recents, review
+  queue and Agent activity as sources, opening at a position inside a pane (ROOMS-SPEC G2), and the Dashboard as a surface.
+- Code: ui/shell/src/state/mise.ts, miseStore.ts, frame/MiseCard.tsx, frame/miseCommands.ts.
+
+## Rewind the desk, and Tape with the time ribbon as its folded form (`shell.html#rewind-desk`, `sidebar.html#tape`)
+- Switch: Settings › Labs › Tape (`labs.tape`), off by default. Its own record, not Half-remembered's: Tape keeps each
+  pane's address and has its own retention and redaction rule (PRODUCT.md, "Stored history raises privacy cost").
+- A moment is structure, never pixels: the split, which app and view stood in each column and the dock, and each pane's
+  address (scheme, host and path; no sign-in, query or fragment). Noted once the desk has stood 5 s; a title change is
+  not a new moment, an address change is. Kept on this device for 30 days, at most 600. A private pane is a blank; while
+  Mini is locked or Presenting every pane is a blank and the room and workspace names are left off. Forget this hour and
+  Forget today (palette, Tape, Rewind the desk, Settings › Privacy and data), and Forget the tape.
+- Rewind the desk (palette): the kit's RewindScrubber over the last day's moments and the desk now, opened one step back,
+  with the moment drawn as a diagram (panes and addresses). "Put the desk back like this" applies it through the
+  saved-layout path with one undo step; blanks stay empty. It says it is not a time machine for documents.
+- Tape (a sidebar layout under Labs): the film, newest first, with the legend of what is and is not on it. Hover or Enter
+  turns the panes into a diagram of that moment, Enter again puts the desk back, Escape comes back, arrows move. Fold to
+  ribbon goes back to the layout you had; the time ribbon at the sidebar foot (today's hours, a mark per moment) unfolds it.
+- Missing: scroll and selection inside a pane (the shell does not know them), reloading each page at its address on
+  step in (open views keep their own page), pinned-page pixels, scrubbing by dragging the ribbon, pop-out positions, the
+  run and everything scopes of Fork the moment.
+- Code: ui/shell/src/state/deskTape.ts, deskTapeStore.ts, frame/DeskTape.tsx, frame/sidebar/Tape.tsx, frame/tapeCommands.ts,
+  pages/settings/PrivacyTape.tsx.
+
 ## Shortcuts page and the Hyper key (`settings.html#hyper`, SET-04)
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
   resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
@@ -44,3 +83,23 @@ shell test suite.
 - Dusk (apps/theme-dusk) is recoloured to plum with a sea glass teal accent in both themes, never amber.
 - Missing: the native wallpaper sampler, Glass as a choice on machines without macOS 26, Dusk's floating rail and pill band.
 - Code: ui/shell/src/state/glassCapability.ts, glassFog.ts, pages/settings/LiquidGlass.tsx.
+
+## The data receipt (`settings.html`, story.html's last scene)
+- On by default (lab `labs.receipt`, can be turned off): Settings › Privacy and data › Today's data receipt, and the palette
+  command "Show today's data receipt". It only shows what Mini kept today; every Forget is an explicit press.
+- Lines that forget through each store's own path: browsing history today (the same call as Delete browsing data, range
+  today), layouts Half-remembered keeps, Journal entries, Cairn stones, app use counts. A line that can be undone goes at
+  once with Undo; one that can't asks first. The activity log is counted but not forgettable, and says why.
+- Kept inside apps, with a button to open the app: Look again page text, downloads, Agent memory. Cookies and site data are
+  listed without a button, saying no clear path exists yet.
+- End-of-day note "Your data receipt is ready" behind `receipt.dailyNote`, off.
+- Missing: "Left this computer", the week view and Forget all, counts for the app-kept lines.
+- Code: ui/shell/src/state/receipt.ts, receiptSources.ts, receiptNote.ts, pages/settings/PrivacyReceipt.tsx.
+
+## Moving day (`start.html#moving`)
+- Switch: Settings › Labs › Moving day (`labs.moving`), off by default. Opens from Settings › General › Move in from another
+  browser, or from the last first-run step.
+- Works: the bookmarks file box. Pick a Netscape bookmarks file, the Browser counts it (dry run), Move in imports it, Undo
+  removes only what that import added (new Browser actions `browser.bookmarks.import.v1` and `.undo.v1`).
+- Chrome, Safari and Firefox boxes show that they need Mini's desktop app to read the profile. Passwords stay sealed and
+  the shell never reads one. Host contract for profile readers and the sealed box: MOVING-BUILT.md.

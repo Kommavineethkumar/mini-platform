@@ -66,6 +66,17 @@ function capture(l: ShellLayout, now: number): RecallEntry | null {
   return captureRecall(l, { maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id: newId(now) });
 }
 
+/**
+ * How many layouts are kept on this device, for the data receipt (state/receiptSources.ts). Read even with the lab off: the
+ * receipt says what is kept, and a record left from before the lab was turned off is still kept until it is forgotten. Read
+ * only: with the lab off nothing is loaded, recorded or searched.
+ */
+export function keptLayouts(now = Date.now()): readonly RecallEntry[] {
+  if (labRecall.peek()) return recallRecord(now).entries;
+  return pruneRecall(read(), now).entries;
+}
+
+
 // ------------------------------------------------------------------ "Not it" (the clue form)
 
 /** Layouts marked "Not it" in the clue form, by signature: they rank lower in later searches. Read only with the lab on. */

@@ -182,6 +182,15 @@ The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the 
 - Off by default: it takes clicks in Mini's window while Voice listens, and the occlusion hold and capture have not been seen in a running Mini.
 - Not built: pop-out windows and the top band, pictures from apps other than the Browser, a marked sentence to a named bot.
 
+### Crew (from a reference, not in the hub's queue)
+
+From a design post ("One agent plans. Four agents build"): a lead agent's plan fans out to sub-agents that run side by side, each on a card that follows it live, and the results merge back into one summary that says how much faster running them at once was. Mini already had the engine (`delegate_parallel`, up to 4 children); Crew changes how it reads and lets the person narrow it. Agent app setting `labsCrew`, off by default.
+
+- `apps/agent/src/core/crew.ts` is the pure model: each child's phase (waiting for a slot, working, trying again, returned, failed, stopped), what the lead is doing (N working, writing summary, done), the summary (the lead's next words after the fan-out step), and tokens, cost, wall time against one-after-another time with the speed-up.
+- `apps/agent/src/ui/CrewCard.tsx` replaces the fan-out grid while the lab is on: the lead's plan with one colour per sub-agent, rails down to a card per sub-agent (model, time, short title, latest step, result, tokens and cost, details and its trace), rails back into the summary, the four figures, "N× faster than one after another" and Copy summary. Stop stops the lead run.
+- "At once 1 2 3 4" on the card saves the app setting `crewConcurrency`. With the lab on, the loop runs at most that many children of one call at once, counting the ones that take turns (`Slots` in `core/subagents.ts`); it only narrows today's limit of 4, never widens it, and with the lab off nothing changes. A change takes effect on the next split.
+- Not built: a "Run again" button (re-sending a turn takes the earlier answer out of the chat), and the card's look in a running Mini.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -190,5 +199,6 @@ The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the 
 - Round three, on latest main: `pnpm typecheck` and `lint:style` pass. Shell 3623 pass with the same `storeRemoteLayout.test.ts` failure; Kit 795, Browser 1474 and SDK 1317 pass; Agent 2921 pass with the same `bot-face-sites.test.tsx` failure.
 - Round four: `pnpm typecheck` and `lint:style` pass. Shell 3682 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1493 and SDK 1317 pass; Agent 2946 pass with the same `bot-face-sites.test.tsx` failure.
 - Round four (Talk and point): `pnpm typecheck`, `lint:style` and `check:case` pass; Shell tests pass except the same `storeRemoteLayout.test.ts` failure, Voice tests all pass.
+- Crew: agent `pnpm typecheck`, `lint:style` and `check:case` pass; the new tests (`crew.test.ts`, `crew-card.test.tsx`) and the Shell Labs tests pass.
 - Round five: `pnpm typecheck` and `lint:style` pass. Shell 3990 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1572 and SDK 1332 pass; Agent 3007 pass with the same `bot-face-sites.test.tsx` failure; the Rust `kin_tests` pass on the shared cases.
 - Nothing was looked at in a running Mini.

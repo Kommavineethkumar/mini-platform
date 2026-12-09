@@ -137,7 +137,8 @@ export function touchRecall(r: RecallRecord, sig: string, now: number): RecallRe
 
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const str = (v: unknown, max = 200) => (typeof v === "string" && v.length <= max ? v : undefined);
-function parseView(v: unknown): RecallView | null {
+/** One stored view, re-checked (ids, the app's name, params through the same privacy rules). Desk Tape reads its record with it too. */
+export function parseRecallView(v: unknown): RecallView | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
   const appId = str(o.appId, 128), viewId = str(o.viewId, 128), app = str(o.app) ?? "";
@@ -156,10 +157,10 @@ export function parseRecall(raw: unknown): RecallRecord {
     if (!id || typeof at !== "number" || typeof until !== "number" || !(mode === 1 || mode === 2 || mode === 3)) continue;
     const weights = Array.isArray(o.weights) && o.weights.every((w) => typeof w === "number" && w > 0) ? (o.weights as number[]) : [];
     const panes = (Array.isArray(o.panes) ? o.panes : []).flatMap((p) => {
-      const v = parseView(p); const col = (p as { col?: unknown })?.col;
+      const v = parseRecallView(p); const col = (p as { col?: unknown })?.col;
       return v && typeof col === "number" && col >= 0 && col < 3 ? [{ col, ...v }] : [];
     });
-    const dv = o.dock ? parseView(o.dock) : null;
+    const dv = o.dock ? parseRecallView(o.dock) : null;
     const d = o.dock as { size?: unknown; span?: unknown } | undefined;
     const dock = dv ? { ...dv, size: typeof d?.size === "number" ? d.size : 220, span: d?.span === "all" ? "all" as const : "first" as const } : undefined;
     if (!panes.length && !dock) continue;

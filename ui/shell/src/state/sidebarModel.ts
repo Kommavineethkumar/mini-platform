@@ -14,7 +14,7 @@
 
 import type { KinLink as PublishedKin } from "@mini/types";
 
-export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites" | "journal";
+export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites" | "journal" | "tape";
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
   { id: "thread", label: "Classic (Thread + Lens)", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap" },
   { id: "rooms", label: "Rooms", hint: "Your pane arrangements as tiny screens; one click puts a whole room back" },
@@ -25,8 +25,9 @@ export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
   { id: "sites", label: "Sites", hint: "Browse tabs by site" },
 ];
 /** Layouts behind a Labs switch: listed in the sidebar menu only while their lab is on (frame/Sidebar.tsx). */
-export const LAB_LAYOUTS: { id: SidebarLayout; label: string; hint: string; lab: "journal" }[] = [
+export const LAB_LAYOUTS: { id: SidebarLayout; label: string; hint: string; lab: "journal" | "tape" }[] = [
   { id: "journal", label: "Journal", hint: "A diary of your day you can act on; drafts dissolve at midnight", lab: "journal" },
+  { id: "tape", label: "Tape", hint: "Your desk as a film: layout and addresses, never what was in the panes", lab: "tape" },
 ];
 export const isLayout = (v: unknown): v is SidebarLayout => LAYOUTS.some((layout) => layout.id === v) || LAB_LAYOUTS.some((layout) => layout.id === v);
 
