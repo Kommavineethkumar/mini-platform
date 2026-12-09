@@ -39,3 +39,28 @@ it("keeps the latest profile fields even when Keep is pressed before repaint", a
     root.remove();
   }
 });
+
+it.each(["cancel", "keep removal"] as const)("does not save a stale Terminal profile list after %s", async action => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const onSave = vi.fn(), onClose = vi.fn();
+  const profile = { id: "fixture", name: "Fixture profile", shell: "", args: [], cwd: "", env: {}, scheme: "" as const };
+  const button = (label: string) => {
+    const el = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!el) throw new Error("Missing profile control: " + label);
+    return el;
+  };
+  try {
+    await act(() => render(<ProfileDialog profiles={[profile]} onSave={onSave} onClose={onClose} />, root));
+    await act(() => {
+      const save = button("Save");
+      button(action === "cancel" ? "Cancel" : "Delete").click();
+      save.click(); save.click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    if (action === "cancel") expect(onSave).not.toHaveBeenCalled();
+    else expect(onSave).toHaveBeenCalledExactlyOnceWith([]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
