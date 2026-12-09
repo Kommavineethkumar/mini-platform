@@ -21,6 +21,7 @@ import { followGlanceLab, glanceAudience } from "../state/glanceSafeStore";
 import { glanceWindowTitle } from "../state/glanceSafe";
 import { wireDeskTape } from "../state/deskTapeStore";
 import { bandSettled, wireChromeOnDemand } from "../state/chromeOnDemand";
+import { wireBaton } from "../state/baton";
 import { ChromeSeam } from "./ChromeSeam";
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -290,7 +291,7 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wireChromeOnDemand(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wireChromeOnDemand(); wireBaton(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

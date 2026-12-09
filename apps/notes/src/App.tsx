@@ -4,7 +4,7 @@ import type { CollabScope } from "@mini/types";
 import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
-import { CURRENT_REVISION, type Note, type NoteView, type PlaceState, type RevisionView, type SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { CURRENT_REVISION, KEY_PREFIX, type Note, type NoteView, type PlaceState, type RevisionView, type SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
 import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
@@ -19,6 +19,9 @@ import { createLandings, createSources, landedEdit, landSeams, placeSeams, SEAM_
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
+import { BATON_PAUSE_MS, createBaton, heldFrom, holdMore, likelyBase, markerWords, rebase as batonRebase, takeAllClean, takeItem, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
+import { batonLab } from "./batonLab";
+import { BatonReview, BatonStrip } from "./BatonPanel";
 
 const loadBriefPanel = () => import("./BriefPanel");
 let cachedBriefMod: Awaited<ReturnType<typeof loadBriefPanel>> | null = null;
@@ -150,6 +153,9 @@ export function App() {
     return sources.current.add(open.id, ta.value, ta.selectionStart, ta.selectionEnd);
   }), []);
   const pending = useRef<string | null>(null);
+  /** Baton (labs; src/baton.ts): the open note as this pane last saved or read it, and the Agent's last write to it seen here. */
+  const batonBase = useRef<{ id: string; saved: string; agentLast: string | null } | null>(null);
+  const batonSaved = (id: string, text: string) => { if (batonBase.current?.id === id) batonBase.current.saved = text; else batonBase.current = { id, saved: text, agentLast: null }; };
   const timer = useRef<number>();
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
   const workspace = useRef(mini.context?.workspace);
@@ -351,11 +357,13 @@ export function App() {
         if (s.kind === "note") {
           upsert(await store.current.update(s.id, { text }, workspace.current));
           if (roomRef.current) rebase(s.id, text, text);
+          batonSaved(s.id, text);
         }
         else if (s.kind === "new") {
           if (!text.trim()) { setSave("idle"); return true; }
           const r = await store.current.create(text, false, workspace.current);
           upsert(r.note);
+          batonSaved(r.id, text);
           const next: Sel = { kind: "note", id: r.id };
           selRef.current = next; setSel(next);
         }
@@ -511,6 +519,7 @@ export function App() {
     setViewScope("notes");
     clearConflict();
     if (roomRef.current) rebase(id, n.text);
+    batonBase.current = { id, saved: n.text, agentLast: null }; batonClear();
     setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s); return true;
   }, [flush, upsert]);
 
@@ -966,6 +975,143 @@ export function App() {
     const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamUpdateActs.current(input));
     return () => { offLand(); offUndo(); offSource(); offUpdate(); };
   }, []);
+  // Baton (labs, core setting `labs.baton`; src/baton.ts): the person holds the pen while they type. An edit the Agent
+  // makes to the note open here (stamped by the worker as an agent's) is held instead of landing under their cursor: the
+  // person's text goes back into the note (the Agent's version stays in History), and once they stop typing for a moment,
+  // or press the marker, the held edits are rebased onto what they wrote and listed to take or drop. Only notes on this
+  // device: a team note settles a second writer through the room's conflict notice instead.
+  const [batonOn, setBatonOn] = useState(batonLab.on);
+  useEffect(() => batonLab.subscribe(setBatonOn), []);
+  const batonOnRef = useRef(batonOn); batonOnRef.current = batonOn;
+  const baton = useRef(createBaton());
+  const [holder, setHolder] = useState<Holder>("you");
+  const [held, paintHeld] = useState<HeldEdit[]>([]);
+  const heldRef = useRef(held);
+  const setHeld = (next: HeldEdit[]) => { heldRef.current = next; paintHeld(next); };
+  const [batonReview, setBatonReview] = useState(false);
+  /** The last take, for one Undo while the note still reads as it left it. */
+  const [batonUndo, setBatonUndo] = useState<{ before: string; after: string; edits: HeldEdit[] } | null>(null);
+  const batonPause = useRef<number>();
+  const batonIds = useRef(0);
+  function batonClear() {
+    heldRef.current = []; paintHeld([]); setBatonReview(false); setBatonUndo(null);
+    baton.current.reset(); setHolder("you");
+    window.clearTimeout(batonPause.current);
+  }
+  const batonHere = (): boolean => {
+    const open = selRef.current;
+    return batonOnRef.current && store.current === api && !team && open.kind === "note" && !readOnlyRef.current && !conflictRef.current && deletingRef.current?.id !== open.id;
+  };
+  /** The person typed: they hold the pen, and the review folds back into the marker until they stop for a moment. */
+  const batonTyped = () => {
+    if (!batonOnRef.current) return;
+    if (baton.current.holder !== "you") { baton.current.typed(); setHolder("you"); announce("You have the pen again."); }
+    else baton.current.typed();
+    if (heldRef.current.length) setBatonReview(false);
+    batonAfterPause();
+  };
+  /** Once the person has stopped typing for a moment, show what is held. */
+  const batonAfterPause = () => {
+    window.clearTimeout(batonPause.current);
+    batonPause.current = window.setTimeout(() => { if (heldRef.current.length && !baton.current.typing()) setBatonReview(true); }, BATON_PAUSE_MS);
+  };
+  const batonActs = useRef({ check: async () => {} });
+  batonActs.current.check = async () => {
+    if (!batonHere()) return;
+    const open = selRef.current;
+    if (open.kind !== "note") return;
+    const ws = workspace.current, id = open.id;
+    let n: Note | undefined;
+    try { n = await mini.kv.get<Note>(KEY_PREFIX + id, ws); } catch { return; }
+    const now = selRef.current;
+    if (!n || typeof n.text !== "string" || n.trashedAt !== undefined || ws !== workspace.current || now.kind !== "note" || now.id !== id || !batonHere()) return;
+    if (batonBase.current?.id !== id) batonBase.current = { id, saved: draftRef.current, agentLast: null };
+    const base = batonBase.current;
+    const text = n.text;
+    // Only an agent's write that this pane has not seen yet; the pane's own saves come back here too.
+    if (n.editedBy !== "agent" || text === base.saved || text === draftRef.current) return;
+    if (text === base.agentLast) {
+      // The same write again (a retry): nothing new to hold, but the note goes back to the person's text while they hold the pen.
+      if (baton.current.holder === "you") { pending.current = draftRef.current; window.clearTimeout(timer.current); void runSave(); }
+      return;
+    }
+    const before = likelyBase(base.agentLast === null ? [base.saved] : [base.saved, base.agentLast], text);
+    base.agentLast = text;
+    if (baton.current.straightIn(draftRef.current === base.saved && pending.current === null && !saving.current)) {
+      // The Agent has the pen and the note shows what was saved: its edit goes straight in, as it is already stored.
+      base.saved = text; draftRef.current = text; setDraft(text);
+      upsert({ ...n, title: titleOf(text) });
+      announce("The Agent changed this note.");
+      return;
+    }
+    setHeld(holdMore(heldRef.current, heldFrom(before, text, () => `b${++batonIds.current}`)));
+    // Held, not applied: the person's text goes back into the note now. The Agent's version is kept in History by the worker.
+    pending.current = draftRef.current; window.clearTimeout(timer.current); void runSave();
+    announce(`${markerWords(heldRef.current.length)}.`);
+    if (!baton.current.typing()) setBatonReview(true); else batonAfterPause();
+  };
+  useEffect(() => {
+    if (!batonOn) { batonClear(); return; }
+    const off = mini.on("storage.changed", (e) => {
+      const open = selRef.current;
+      if ((e.appId !== undefined && e.appId !== "dev.mini.notes") || e.workspace !== workspace.current || open.kind !== "note" || e.key !== KEY_PREFIX + open.id) return;
+      void batonActs.current.check();
+    });
+    const onFocus = () => { void batonActs.current.check(); };
+    window.addEventListener("focus", onFocus);
+    void batonActs.current.check();
+    return () => { off(); window.removeEventListener("focus", onFocus); window.clearTimeout(batonPause.current); };
+  }, [batonOn]);
+  const batonItems = useMemo<Rebased[]>(() => {
+    if (!batonOn || !held.length || !batonReview) return [];
+    return batonRebase(held, draft).items;
+  }, [batonOn, held, draft, batonReview]);
+  // An edit the note already says (the person wrote the same) is no longer waiting.
+  useEffect(() => {
+    if (!batonOn || !held.length || !batonReview) return;
+    const { already } = batonRebase(held, draft);
+    if (already.length) setHeld(withoutIds(heldRef.current, already));
+  }, [batonOn, held, draft, batonReview]);
+  useEffect(() => { if (batonReview && !held.length) { setBatonReview(false); announce("Nothing from the Agent is waiting."); } }, [held, batonReview]);
+  /** Put `next` into the note through the same path as typing, and keep the take for Undo. */
+  const batonWrite = (next: string, edits: HeldEdit[], said: string) => {
+    const before = draftRef.current;
+    setHeld(withoutIds(heldRef.current, edits.map((e) => e.id)));
+    draftRef.current = next; onInput(next);
+    setBatonUndo({ before, after: next, edits });
+    announce(said);
+  };
+  const batonTake = (item: Rebased, said: string) => {
+    if (!batonHere()) return;
+    const next = takeItem(draftRef.current, item);
+    const edit = heldRef.current.find((h) => h.id === item.id);
+    if (next === null || !edit) { announce("The note changed since. Look at the list again."); return; }
+    batonWrite(next, [edit], said);
+  };
+  const batonTakeAll = () => {
+    if (!batonHere()) return;
+    const { text, taken } = takeAllClean(heldRef.current, draftRef.current);
+    if (!taken.length) return;
+    batonWrite(text, heldRef.current.filter((h) => taken.includes(h.id)), `Took ${taken.length} of the Agent's edits.`);
+  };
+  const batonDrop = (ids: string[], said: string) => { setHeld(withoutIds(heldRef.current, ids)); setBatonUndo(null); announce(said); };
+  const batonUndoTake = () => {
+    const u = batonUndo;
+    if (!u || !batonHere() || draftRef.current !== u.after) { setBatonUndo(null); return; }
+    setBatonUndo(null);
+    setHeld(holdMore(u.edits, heldRef.current));
+    draftRef.current = u.before; onInput(u.before);
+    announce("Put the note back as it was.");
+  };
+  const batonHand = async () => {
+    if (!batonHere()) return;
+    // What the person typed is saved first, so the Agent's next edit lands on the note as they left it.
+    if (!await flush()) return;
+    baton.current.handToAgent(); setHolder("agent");
+    announce("The Agent has the pen. Its edits go straight into this note until you type.");
+  };
+  const batonTakeBack = () => { baton.current.takeBack(); setHolder("you"); announce("You have the pen again."); };
+  const batonShown = batonOn && sel.kind === "note" && store.current === api && !team && !readOnly;
   // Passing paper's Copy (src/duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of the
   // note open here; only on their second press after Undo does it ask to delete that copy (to Trash, and only while unchanged).
   // Only notes on this device: a team note would reach the team, so a Copy there opens the same note.
@@ -1256,6 +1402,7 @@ export function App() {
       if (!sameWorkspace()) return;
       upsert(note);
       if (!sameNote()) return;
+      batonSaved(id, note.text);
       if (pending.current === null) {
         setDraft(note.text); setSave("saved"); setSaveErr(null);
       }
@@ -1516,6 +1663,7 @@ export function App() {
                   </fieldset>
                 );
               })()}
+              {batonShown && <BatonStrip holder={holder} waiting={held.length} open={batonReview} onHand={() => void batonHand()} onTakeBack={batonTakeBack} onReview={() => setBatonReview((o) => !o)} />}
               {(actionItems.length > 0 || ctx?.account) && (
                 <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
                   {actionItems.length > 0 && <><span class="num">{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>Hand off items</Button></>}
@@ -1533,9 +1681,16 @@ export function App() {
                 <div class="body rev-preview" role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{previewing.text}</div>
               ) : (
                 <>
+                {batonShown && batonReview && batonItems.length > 0 && (
+                  <BatonReview items={batonItems} canUndo={!!batonUndo && batonUndo.after === draft}
+                    onTake={(item) => batonTake(item, "Took the Agent's edit.")} onUseTheirs={(item) => batonTake(item, "Used the Agent's lines there.")}
+                    onDrop={(id) => batonDrop([id], "Dropped the Agent's edit. It is still in History.")}
+                    onTakeAll={batonTakeAll} onDropAll={() => batonDrop(heldRef.current.map((h) => h.id), "Dropped the Agent's edits. They are still in History.")}
+                    onUndo={batonUndoTake} onClose={() => setBatonReview(false)} />
+                )}
                 {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c)} error={conflictErr} />}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
-                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) onInput((e.target as HTMLTextAreaElement).value); }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); void flush(); }} />}
+                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) { batonTyped(); onInput((e.target as HTMLTextAreaElement).value); } }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); void flush(); }} />}
                   {showPreview && (
                     <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                       <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} readOnly={locked || readOnly} />

@@ -120,3 +120,4 @@ export const labChromeOnDemand = signal(false);
 
 /** Phone as a remote hand (mobile.html#remote-hand): the paired phone's pad drives the person's own second cursor inside Mini (state/remoteHandStore.ts). */
 export const labRemoteHand = signal(false);
+export const labBaton = signal(false);
