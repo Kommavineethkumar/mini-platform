@@ -9,7 +9,7 @@
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:browser": "node ../../apps/editor/test/run-browser.mjs src/pages/settings/layout.browser.mjs src/frame/sidebar/rail-fit.browser.mjs src/frame/frames/frames.night.browser.mjs src/frame/frames/frames.shapes.browser.mjs src/frame/frames/frames.dial.browser.mjs src/frame/frames/frames.pearl.browser.mjs src/frame/frames/frames.tint.browser.mjs src/pages/themes/themes.browser.mjs"
+    "test:browser": "node ../../apps/editor/test/run-browser.mjs src/pages/settings/layout.browser.mjs src/frame/sidebar/rail-fit.browser.mjs src/frame/frames/frames.night.browser.mjs src/frame/frames/frames.shapes.browser.mjs src/frame/frames/frames.dial.browser.mjs src/frame/frames/frames.pearl.browser.mjs src/frame/frames/frames.tint.browser.mjs src/pages/themes/themes.browser.mjs src/firstPaint.browser.mjs"
   },
   "dependencies": {
     "preact": "10.29.8",
