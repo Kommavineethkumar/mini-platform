@@ -151,11 +151,24 @@ function Field() {
   // No sliding mark (the current row is inverted); the hook only scrolls the current row into view when it changes.
   useIndicator(run, noMark, '.po-pick[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
+  const MORE_MIN = 26; // the "More" label's own height, px
   // Rows hidden below the list's end mark the list (data-more), so poster.css can say "More" instead of cutting a row silently.
   useEffect(() => {
     const el = run.current;
     if (!el) return;
-    const mark = () => el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    const mark = () => {
+      el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+      // The "More" block covers the list's bottom edge; its height is whatever makes the rows above it end on a row edge, so a half
+      // row never shows. Edges are measured with the block out of the way (--po-more-h: 0px), against the list's own top.
+      el.style.setProperty("--po-more-h", "0px");
+      const top = el.getBoundingClientRect().top - el.scrollTop;
+      let fit = 0;
+      for (const r of el.querySelectorAll<HTMLElement>(".po-pick, .po-h")) {
+        const edge = r.getBoundingClientRect().bottom - top;
+        if (edge <= el.clientHeight - MORE_MIN && edge > fit) fit = edge;
+      }
+      el.style.setProperty("--po-more-h", el.scrollHeight > el.clientHeight + 1 && fit > 0 ? `${el.clientHeight - fit}px` : "0px");
+    };
     mark();
     const ro = new ResizeObserver(mark);
     ro.observe(el);
