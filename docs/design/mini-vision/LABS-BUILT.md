@@ -307,6 +307,16 @@ From a design post about commenting on a canvas to instruct an agent. Canvas set
 - Sends and answers stay on this device, per board and person (20, for a week), never in the board's shared rooms. Add to chat sends nothing, so it leaves no pin.
 - Not built: a comment on several shapes or an area at once, an answer that edits the board, the answer card's look in a running Mini.
 
+### Agent IDs (from a reference, not in the hub's queue)
+
+- The reference: Workload Authorization Grants (WAG), an open OAuth profile Anthropic co-authored (IETF draft-carleton-workload-authz-grant). An agent platform signs each agent a short-lived grant; the agent presents it at a system's token endpoint with the JWT bearer grant (RFC 7523) and gets a token for that agent alone. No shared API key or client secret.
+- Mini is the agent platform. `crates/mini-host/src/wag.rs` keeps an Ed25519 issuer key in `<profile>/wag/issuer.key` (0600), signs `EdDSA` grants (`typ: oauth-wag+jwt`, 45 seconds, unique `jti`, `sub` = `wimse://<issuer host>/agent/<agent>`), records each one (who, server, scope, workspace, when; never the grant) and exchanges it at the server's token address.
+- An MCP server entry takes `"wag": { "tokenUrl", "audience", "scope"?, "workspaces"? }` (https only; not with OAuth or an Authorization header). Each agent gets its own connection with its own token and session; Mini itself (listing tools, the person's own calls) signs in as `agent/mini`.
+- The Mini twist: the workspace fence. Claude Tag lets admins pick which Slack channels may reach a system; here a server can be limited to the workspaces whose agents may get an ID, and every grant names the workspace it was made in. The fence only narrows: an agent outside it gets no ID; the person is not fenced.
+- Settings › MCP servers › Agent IDs: the issuer address, the discovery document and public keys to publish there (a Mac's loopback address can't serve them), badges for the IDs alive now that empty and fade as they run out, and recent IDs by agent.
+- Off by default (`labs.agentids`): it needs an issuer address the person publishes and a server whose sign-in service trusts it, and it has not been tried against a real WAG server.
+- Not built: key rotation, ES256 keys (some sign-in services may accept only ES256), publishing the documents through the org portal, Agent IDs on approval cards and in the Trust ledger.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
