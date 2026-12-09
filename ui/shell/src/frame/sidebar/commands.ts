@@ -8,6 +8,7 @@ import { columns } from "../../state/layout";
 import { isNoHandler, orderFrames } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
+import { PLACE_HOME_ACTION, PLACE_SPOT_ACTION } from "../../state/places";
 
 export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
 
@@ -40,8 +41,11 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
 
   const owner = layout.value.items.find((i) => i.id === e.ownerInstance && i.appId === e.appId
     && (i.slot === "dock" || columns(layout.value).slice(0, layout.value.mode).some((c) => c.id === i.id)) && frameById(i.id));
-  // Activating: show the app's main view (open it if needed, focus it otherwise).
-  if (cmd === "activate") {
+  // Activating: show the app's main view (open it if needed, focus it otherwise). Going back to a place from a row's menu
+  // ("Back to …", "Back to where you were") shows it too, so the place opens where the person can see it and never in a
+  // hidden frame (a pinned note's place is in Notes' main view).
+  const opensPlace = cmd === "action" && (extra.action === PLACE_SPOT_ACTION || extra.action === PLACE_HOME_ACTION);
+  if (cmd === "activate" || opensPlace) {
     const main = owner ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
     if (main) focusView(main.id);
