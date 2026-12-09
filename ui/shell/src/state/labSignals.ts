@@ -78,3 +78,6 @@ export const labMaterials = signal(false);
 
 /** Focus dims the world (labs.focusdim): a focus block dims every pane but one and holds notices for a digest at the end. */
 export const labFocusDim = signal(false);
+
+/** Lanes (labs.lanes): the room you are in shown as named lanes you drag its items between. */
+export const labLanes = signal(false);
