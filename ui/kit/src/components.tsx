@@ -557,11 +557,21 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
         if (at >= 0) { items[at]!.focus(); e.preventDefault(); }
       } else if (o.trap && e.key === "Tab") {
-        const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+        const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== "hidden");
         if (!f.length) { e.preventDefault(); return; }
         const first = f[0]!, last = f[f.length - 1]!;
-        if (e.shiftKey && (document.activeElement === first || !el.contains(document.activeElement))) { last.focus(); e.preventDefault(); }
-        else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+        // Focus that is not inside the panel at all (still on the page behind it) comes in at the near end, never on to
+        // the next control of the page.
+        if (!el.contains(document.activeElement)) { (e.shiftKey ? last : first).focus(); e.preventDefault(); }
+        else {
+          // Wrap at the ends, also from a scroller the browser made focusable by itself (a list that overflows): it is in
+          // no selector, so "is it the last one" is asked of the order of the page, not of identity.
+          const a = document.activeElement as HTMLElement;
+          const after = f.some((x) => x !== a && !!(a.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING));
+          const before = f.some((x) => x !== a && !!(a.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_PRECEDING));
+          if (e.shiftKey && !before) { last.focus(); e.preventDefault(); }
+          else if (!e.shiftKey && !after) { first.focus(); e.preventDefault(); }
+        }
       }
     };
     document.addEventListener("keydown", onKey, true);
@@ -744,12 +754,14 @@ function shieldPress() {
  * `up`: `y` is the anchor's top edge and the menu opens above it (footer menus).
  */
 /** `role`: a menu of actions (the default), or a `listbox` of choices whose rows are `[role=option]` and whose chosen row takes focus first. */
-export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox" }
+export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox";
+  /** A dialog-like panel (the Inbox): Tab and Shift+Tab stay inside it until it is closed. Without it, a menu closes on Tab and focus moves on from its opener. */
+  modal?: boolean }
 export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu" }: PopoverProps) {
+function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -757,7 +769,29 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold("menu");
   const ready = useOverlayReady();
-  useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false } : { menu: true, restore: false });
+  useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal } : { menu: true, restore: false, trap: modal });
+  // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
+  // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
+  useEffect(() => {
+    if (modal) return;
+    const onTab = (e: KeyboardEvent) => {
+      const el = ref.current;
+      if (e.key !== "Tab" || !el || !el.contains(document.activeElement) || e.defaultPrevented) return;
+      e.preventDefault();
+      const back = e.shiftKey;
+      closeRef.current?.();
+      // After the close has put focus back on the opener, step on from it.
+      setTimeout(() => {
+        const at = document.activeElement as HTMLElement | null;
+        const all = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0 && x.tabIndex >= 0 && !x.closest("[inert]"));
+        const i = at ? all.indexOf(at) : -1;
+        const next = i < 0 ? all[back ? all.length - 1 : 0] : all[(i + (back ? -1 : 1) + all.length) % all.length];
+        next?.focus();
+      }, 0);
+    };
+    document.addEventListener("keydown", onTab, true);
+    return () => document.removeEventListener("keydown", onTab, true);
+  }, [modal]);
   // Register with the window's manager: it owns every way a menu can end (popup.ts) and returns focus to the opener.
   useLayoutEffect(() => {
     const m = popups();
