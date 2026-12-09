@@ -3,7 +3,7 @@ import { blockedHostNotice } from "./hostCompatibility";
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
 import { labKind, labPremended, labTide, labTideLine } from "./labSignals";
-import { denialWords, ledgerParams, readDenial } from "../pages/common/denial";
+import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
@@ -499,7 +499,7 @@ export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown;
   if (denial) {
     const w = denialWords(denial, { canRetry: !!o.retry });
     const lead = o.lead ? `${o.lead.trim().replace(/[:.\s]+$/, "")}. ` : "";
-    const act = w.open ? { label: w.open.label, run: () => { openCore("settings", "agent", ledgerParams(w.open?.line)); } }
+    const act = w.open ? { label: w.open.label, run: () => { const t = denialTarget(w.open); openCore("settings", t.section, t); } }
       : w.again && o.retry ? { label: w.again.label, run: () => { void o.retry?.(); } } : undefined;
     return toast(`${lead}${[w.happened, w.safe, w.todo].filter(Boolean).join(" ")}`, {
       icon: "warn",

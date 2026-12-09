@@ -9,7 +9,7 @@ import { failureNote, horizonWords, reconnectDelay, UNDO_HORIZON_MS, type FixPar
 import { canKeep, dropKept, readKept, saveKept, type FixKeep } from "./fixKeep";
 import { clock } from "./format";
 import { fixAction, kindFailure, plainEnough } from "./kindFailures";
-import { readDenial } from "./denial";
+import { denialTarget, readDenial } from "./denial";
 import { DenialCard } from "./DenialCard";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 import "./pages.css";
@@ -404,7 +404,7 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
       <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
         <div style={{ width: "100%", maxWidth: 520 }}>
           <DenialCard denial={denial} title={title} onRetry={onRetry}
-            onOpen={open ? (line) => fixAction({ id: "settings", label: "", section: "agent", row: "trust", ...(line ? { line } : {}) })?.run() : undefined} />
+            onOpen={open ? (line, to) => fixAction({ id: "settings", label: "", ...denialTarget({ line, to }) })?.run() : undefined} />
         </div>
       </div>
     );
