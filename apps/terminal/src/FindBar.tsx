@@ -22,11 +22,19 @@ export function FindBar(props: {
   const { state: f } = props;
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
+  const closed = useRef(false);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    props.onClose();
+  };
+  const step = (dir: 1 | -1) => { if (!closed.current) props.onStep(dir); };
+  const change = (patch: Partial<FindState>) => { if (!closed.current) props.onChange(patch); };
   const [composition, setComposition] = useState<string | null>(null);
   const sent = useRef(f.query);
   useEffect(() => { sent.current = f.query; }, [f.query]);
   const changeQuery = (query: string) => {
-    if (query === sent.current) return;
+    if (closed.current || query === sent.current) return;
     sent.current = query;
     props.onChange({ query });
   };
@@ -55,17 +63,17 @@ export function FindBar(props: {
           else changeQuery(value);
         }}
         onKeyDown={(e) => {
-          if (composing.current || e.isComposing || e.keyCode === 229) return;
-          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) props.onStep(e.shiftKey ? -1 : 1); }
-          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); props.onClose(); }
+          if (closed.current || composing.current || e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) step(e.shiftKey ? -1 : 1); }
+          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
         }}
       />
       <span class="findn" aria-live="polite" data-empty={f.count === 0 && !!f.query}>{label}</span>
-      <button type="button" class="fbtn" aria-pressed={f.caseSensitive} title="Match case" onClick={() => props.onChange({ caseSensitive: !f.caseSensitive })}>Aa</button>
-      <button type="button" class="fbtn" aria-pressed={f.regex} title="Regular expression" onClick={() => props.onChange({ regex: !f.regex })}>.*</button>
-      <IconButton icon="up" label="Previous match" onClick={() => props.onStep(-1)} disabled={!f.query} />
-      <IconButton icon="down" label="Next match" onClick={() => props.onStep(1)} disabled={!f.query} />
-      <IconButton icon="x" label="Close find" onClick={props.onClose} />
+      <button type="button" class="fbtn" aria-pressed={f.caseSensitive} title="Match case" onClick={() => change({ caseSensitive: !f.caseSensitive })}>Aa</button>
+      <button type="button" class="fbtn" aria-pressed={f.regex} title="Regular expression" onClick={() => change({ regex: !f.regex })}>.*</button>
+      <IconButton icon="up" label="Previous match" onClick={() => step(-1)} disabled={!f.query} />
+      <IconButton icon="down" label="Next match" onClick={() => step(1)} disabled={!f.query} />
+      <IconButton icon="x" label="Close find" onClick={close} />
     </div>
   );
 }
