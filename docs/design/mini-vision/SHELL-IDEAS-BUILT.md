@@ -108,8 +108,12 @@ shell test suite.
   (`Lab.alsoNeeds`, `labWaitsOn`). It records nothing of its own.
 - Rewind the desk gets "Fork from here" under the scrubber (off for "The desk now" and for a moment whose panes were all
   private). It opens a new Room named "Fork of <room> at <time>" (the room the moment stood in, else "the desk"), laid out
-  at the moment's split, with fresh views: a page reopens at its address (the Browser's `url` param), a core page as it
-  was, anything else as it is now (its current saved version). A private pane, or one from while Mini was locked or
+  at the moment's split, with fresh views: a page reopens at its address in a view of its own (the Browser's `url` param
+  with `fresh: true`; the tab's own routing params, like `tabId`, are dropped), a core page as it was, anything else as it
+  is now (its current saved version). With `fresh` the Browser opens a new tab in that view even when a tab elsewhere already
+  has the address, so the fork never takes that tab from the desk you left or sends you to it; a later document of the view
+  finds its own tab again by owner and address (apps/browser/src/viewHandoff.ts `applyFresh`). Without `fresh` the Browser
+  is unchanged. A private pane, or one from while Mini was locked or
   Presenting, stays empty, and so does an app that is not installed. Params that could start something (replay, resume,
   autorun and the like) are dropped, so no agent step is run again and nothing is replayed. Replay is untouched.
 - The desk you are on is left as it is: its room is saved as it is, its views are parked (not closed), one undo step goes
@@ -117,14 +121,22 @@ shell test suite.
 - Rooms shows the branch while you are in a fork you have not kept: the desk you left and the fork side by side as two
   small screens, how each pane came back, the note of each pane that could not be put back, and Keep fork, Back and Close
   fork (Close goes back first, then deletes the fork with the usual ten-second Undo). A kept fork is an ordinary room whose
-  row still says where it came from. Each pane that opened as it is now wears "As it is now" in its header; an empty column
-  says why it is empty.
+  row still says where it came from. Each pane that opened as it is now wears "As it is now" in its header; where the
+  classic header is not drawn (a pack frame's own pane head, or a pane alone on the stage) it is a thin band under the head
+  with the reason written out. An empty column says why it is empty, under any frame.
+- The command bar lists, only when they apply: "Fork from here" while Tape's scrubber is on an earlier moment that can be
+  forked (Rewind the desk's scrubber while it is open, else the Tape frame the panes show; Tape on too), and "Keep fork",
+  "Back to <room>" (or "Back to the desk"; left out once that desk is gone) and "Close fork" while you are in a fork you
+  have not kept. They run the same code as the buttons. Rewind's dialog sits above the command bar, so while it is open the
+  row is reached by a shortcut or the menu; `rewindPick` in state/deskTapeStore.ts says where its scrubber stands.
 - Missing: the run and everything scopes (an agent-log prefix: CRITIQUE's "moment" needs an append-only agent log, which
   Mini does not keep), scroll and selection inside a pane, the address's query (the tape never keeps it), archived copies of
-  pages, palette commands for Keep and Close, and the notes on a pack frame's own pane heads.
-- Code: ui/shell/src/state/forkMoment.ts, forkMomentStore.ts, frame/ForkBranch.tsx, frame/forkBranch.css; `openNewRoom` in
-  state/roomsStore.ts, `Room.fork` in state/rooms.ts; "Fork from here" in frame/DeskTape.tsx. Tests forkMoment.test.ts,
-  forkMomentStore.test.ts, frame/forkBranch.ui.test.ts.
+  pages, a "Fork from here" button on the Tape sidebar's own frames, and the command bar drawn above Rewind the desk.
+- Code: ui/shell/src/state/forkMoment.ts, forkMomentStore.ts, frame/ForkBranch.tsx, frame/forkBranch.css,
+  frame/forkCommands.ts; `openNewRoom` in state/roomsStore.ts, `Room.fork` in state/rooms.ts; "Fork from here" in
+  frame/DeskTape.tsx; the band in frame/Panes.tsx `Pane`; `fresh` in apps/browser/src/viewHandoff.ts. Tests
+  forkMoment.test.ts, forkMomentStore.test.ts, frame/forkBranch.ui.test.ts, frame/forkMore.ui.test.ts,
+  apps/browser/src/viewHandoff.test.ts.
 
 ## Shortcuts page and the Hyper key (`settings.html#hyper`, SET-04)
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts

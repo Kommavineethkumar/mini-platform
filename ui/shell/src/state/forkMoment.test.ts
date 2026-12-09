@@ -46,9 +46,10 @@ describe("forkPlan", () => {
     const p = must(forkPlan(moment(), env(), { id: "rm_abcdefgh" }));
     expect(p.name).toBe("Fork of Research at 2:20 PM");
     expect(p.layout).toMatchObject({ id: "rm_abcdefgh", kind: "bundle", mode: 3, weights: [1.2, 0.9, 0.9] });
-    // The page reopens at its address; the document opens with its own params, minus anything that would start something.
+    // The page reopens at its address in a view of its own (`fresh`), never through the tab it had (that tab may be open
+    // elsewhere now); the document opens with its own params, minus anything that would start something.
     expect(p.layout.panes).toEqual([
-      { col: 0, appId: "browser", viewId: "main", params: { tabId: "t9", url: "https://github.com/mini/pull/12" }, size: 1.2 },
+      { col: 0, appId: "browser", viewId: "main", params: { url: "https://github.com/mini/pull/12", fresh: true }, size: 1.2 },
       { col: 1, appId: "notes", viewId: "main", params: { doc: "plan" }, size: 0.9 },
     ]);
     // The private pane stays empty and the missing app's dock is left out.
@@ -59,6 +60,14 @@ describe("forkPlan", () => {
     expect(must(p.panes[2]).note).toContain("Private then");
     expect(must(p.panes[2]).appId).toBe("");
     expect(must(p.panes[3]).note).toBe("Sketch is not installed here, so this pane is empty.");
+  });
+
+  it("gives a page a view of its own: no tab or view of the desk now is named, other params stay", () => {
+    const m = moment({ mode: 1, weights: [1], dock: undefined, panes: [{ col: 0, appId: "browser", viewId: "main", app: "Browser", address: "https://github.com/mini/pull/12",
+      params: { tabId: "t9", adoptFrom: "main", moveTab: true, routedTo: "pop_win_2", routedFallback: true, instance: "x", popElement: "#a", seam: true, profile: "work", url: "https://old.example/" } }] });
+    expect(must(forkPlan(m, env(), { id: "rm_abcdefgh" })).layout.panes).toEqual([
+      { col: 0, appId: "browser", viewId: "main", params: { profile: "work", url: "https://github.com/mini/pull/12", fresh: true }, size: 1 },
+    ]);
   });
 
   it("never carries anything from a private pane, even params that say private", () => {

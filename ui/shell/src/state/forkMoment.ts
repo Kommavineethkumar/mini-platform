@@ -64,6 +64,11 @@ export interface ForkEnv {
 
 /** Params that could start something rather than show it: never carried into a fork, so nothing is run or replayed. */
 const ACTION_KEY = /replay|rerun|autorun|autostart|autoplay|resume|execute|^run$|^start$|^send$|^submit$/i;
+/**
+ * Params that name a tab or view that exists now (the Browser's tab routing): never carried into a page the fork reopens,
+ * which gets its own view of the address (`fresh`) rather than taking or focusing the tab that has it elsewhere.
+ */
+const TAB_KEY = /^(tabId|adoptFrom|moveTab|routedTo|routedFallback|instance|popElement|seam)$/;
 
 /** "2:20 PM", "2:20 PM yesterday" or "Monday 2:20 PM": when the moment was, as a fork's name says it. */
 export function forkWhen(at: number, now: number, locale?: string): string {
@@ -103,7 +108,10 @@ function planPane(p: TapePane | TapeDock, key: ForkKey, env: ForkEnv, when: stri
   const params = cleanParams(p.params);
   if (p.appId === CORE) return { pane: { key, appId: p.appId, how: "same" }, view: { appId: p.appId, viewId: p.viewId, ...(params ? { params } : {}) } };
   if (p.address && env.opensAddress(p.appId)) {
-    return { pane: { key, appId: p.appId, how: "page" }, view: { appId: p.appId, viewId: p.viewId, params: { ...(params ?? {}), url: p.address } } };
+    // `fresh`: the Browser opens a tab of its own for the address in this view, even when a tab elsewhere already has it, so
+    // the fork never takes that tab from the desk you left or sends you to it (apps/browser/src/viewHandoff.ts).
+    const keep = Object.fromEntries(Object.entries(params ?? {}).filter(([k]) => !TAB_KEY.test(k)));
+    return { pane: { key, appId: p.appId, how: "page" }, view: { appId: p.appId, viewId: p.viewId, params: { ...keep, url: p.address, fresh: true } } };
   }
   const note = p.address
     ? `${name} opens as it is now, not at ${addressLabel(p.address)} as it was at ${when}.`
