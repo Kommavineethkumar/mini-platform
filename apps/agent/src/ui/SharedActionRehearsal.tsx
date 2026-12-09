@@ -4,12 +4,21 @@ import type { PlaybookRevision } from "../core/playbooks";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import type { FixtureRehearsal, FixtureRunReceipt } from "./playbookFixtureRehearsal";
 
+type FixtureReview = { input: string; result: Awaited<ReturnType<FixtureRehearsal["preview"]>> };
+const validInput = (input: string) => /^[a-z][a-z0-9-]{0,31}$/.test(input);
+
 export function SharedActionRehearsal({ actions, shared, revision }: {
-  actions: PlaybookActions; shared: SharedPlaybookSelection; revision: PlaybookRevision;
+  actions: Pick<PlaybookActions, "fixtureRehearsal">; shared: SharedPlaybookSelection; revision: PlaybookRevision;
 }) {
   const api = useMemo(() => actions.fixtureRehearsal(shared, revision), [actions, shared, revision]);
   const [input, setInput] = useState("");
-  const [review, setReview] = useState<Awaited<ReturnType<FixtureRehearsal["preview"]>>>();
+  const draft = useRef({ input: "" });
+  const [review, showReview] = useState<FixtureReview>();
+  const readyReview = useRef<FixtureReview>();
+  const setReview = (value?: FixtureReview) => {
+    readyReview.current = value;
+    showReview(value);
+  };
   const [result, setResult] = useState<FixtureRunReceipt>();
   const [pending, setPending] = useState(false);
   const [ready, setReady] = useState(false);
@@ -65,20 +74,26 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
       </>}
     </> : ready && <>
       <Field label="Synthetic record ID" placeholder="example-service" disabled={busy} value={input} onInput={value => {
+        draft.current = { input: value };
         setInput(value); setReview(undefined); setResult(undefined);
       }} />
-      <Button size="sm" disabled={busy || !/^[a-z][a-z0-9-]{0,31}$/.test(input)} onClick={() => void perform(async () => {
+      <Button size="sm" disabled={busy || !validInput(input)} onClick={() => void perform(async () => {
+        const requested = draft.current;
+        if (!validInput(requested.input)) return;
         setReview(undefined); setResult(undefined);
-        const found = await api.preview(input);
-        if (active.current) setReview(found);
+        try {
+          const result = await api.preview(requested.input);
+          if (active.current && draft.current === requested) setReview({ input: requested.input, result });
+        } catch (e) { if (draft.current === requested) throw e; }
       })}>Review fixture read</Button>
       {review && <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }} aria-label="Review exact fixture read">
-        <p>Revision {revision.sharedAction?.revision} will read <strong>{input}</strong> ({api.contract.input}).</p>
+        <p>Revision {revision.sharedAction?.revision} will read <strong>{review.input}</strong> ({api.contract.input}).</p>
         <p>Approve only {api.contract.scope} for this rehearsal. This does not grant access to any other tool or run.</p>
         <Button size="sm" kind="primary" disabled={busy} onClick={() => void perform(async () => {
+          if (readyReview.current !== review) return;
           setReview(undefined);
           try {
-            const outcome = await api.run(review);
+            const outcome = await api.run(review.result);
             if (active.current) setResult(outcome);
           } catch (e) {
             if (active.current) setPending(!!await api.pending());
