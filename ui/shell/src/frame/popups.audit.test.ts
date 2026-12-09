@@ -50,6 +50,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/zoomDesk.css": { holder: "frame/ZoomDesk.tsx", matches: /useOverlayHold\("zoom-desk"\)/ }, // Zoom out to the desk covers the window (labs.zoomout)
   "frame/tabletRooms.css": { holder: "frame/TabletRooms.tsx", matches: /useOverlayHold\("sheet"\)/ }, // the Rooms sheet of cards (labs.tabletrooms); the slide-over holds "slide-over" while it is out
   "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
+  "frame/deskTab.css": { holder: "frame/DeskTab.tsx", matches: /occlude\("desk-tab"\)/ }, // the ghost of the next move, only while it overlaps a native page (labs.desktab)
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/remoteHand.css": { why: "the remote hand's second cursor (labs.remotehand): a pointer that takes no pointer events; over a native page it may sit under it, and the hand never presses inside a page in a pane" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },
