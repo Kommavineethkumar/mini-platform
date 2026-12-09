@@ -39,6 +39,16 @@ describe("policy form <-> json", () => {
     ]);
     expect(f.values.domains).toEqual(["*.acme.com"]);
   });
+
+  it("reads text from web pages as member, admin or blocked, member by default", () => {
+    expect(defaultValues("agent").stain).toBe("member");
+    expect(jsonToForm("agent", { stain: "blocked" }).values.stain).toBe("blocked");
+    const odd = jsonToForm("agent", { stain: "sometimes" });
+    expect(odd.values.stain).toBe("member");
+    expect(odd.warnings).toHaveLength(1);
+    expect(formToJson("agent", { ...defaultValues("agent"), stain: "admin" }).stain).toBe("admin");
+    expect(enforcerOf("agent", "stain")).toBe("host");
+  });
 });
 
 describe("validate", () => {

@@ -90,6 +90,36 @@ it.each(["direct", "wrapped"])("updates Browser inputs on a %s warm handoff, inc
   await v.close();
 });
 
+it("keeps a newly opened recipe in view when an earlier editor save finishes", async () => {
+  let finish!: (saved: Awaited<ReturnType<typeof api.save>>) => void;
+  const held = new Promise<Awaited<ReturnType<typeof api.save>>>(resolve => { finish = resolve; });
+  const save = vi.spyOn(api, "save").mockReturnValue(held);
+  const original = BUILTIN.find(r => r.id === "summarise-page");
+  if (!original) throw new Error("Missing the summarize recipe");
+  const v = await open({ recipeId: original.id, inputs: { url: "https://example.org/first" } });
+  const button = (label: string) => {
+    const b = [...v.root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing button ${label}`);
+    return b;
+  };
+  try {
+    await act(() => button("Edit").click());
+    await act(() => button("Save").click());
+    expect(save).toHaveBeenCalledTimes(1);
+    await v.command({ name: "view.params", args: { recipeId: "daily-standup" } });
+    expect(v.root.querySelector('[role="dialog"][aria-label="Recipe Daily standup note"]')).not.toBeNull();
+    const refreshed = refresh.mock.calls.length;
+    await act(async () => { finish(original); await held; });
+    expect(v.root.querySelector('[role="dialog"][aria-label="Recipe Daily standup note"]')).not.toBeNull();
+    expect(v.root.querySelector('input[type="url"]')).toBeNull();
+    expect(refresh.mock.calls.length).toBe(refreshed + 1);
+    expect(save).toHaveBeenCalledTimes(1);
+  } finally {
+    finish(original);
+    await v.close();
+  }
+});
+
 it("runs the latest recipe input and checkbox choice before repaint", async () => {
   const run = vi.spyOn(api, "run").mockResolvedValue({ status: "ok", summary: "Done", steps: [] } as never);
   const v = await open({ recipeId: "summarise-page", inputs: { url: "https://example.org/old" } });
