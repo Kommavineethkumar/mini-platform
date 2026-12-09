@@ -81,6 +81,7 @@ function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
 
 export function App() {
   const [notes, setNotes] = useState<NoteView[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [ctx, setCtx] = useState(mini.context);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel>({ kind: "none" });
@@ -219,7 +220,7 @@ export function App() {
   const resetView = () => {
     navigation.current++; listVersion.current++;
     window.clearTimeout(timer.current); pending.current = null;
-    setNotes(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
+    setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
     setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false);
   };
@@ -235,8 +236,10 @@ export function App() {
       const result = await store.current.list();
       if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
       if (version !== listVersion.current) { void reload(); return; }
-      listVersion.current++; setNotes(order(result)); setError(null);
-    } catch (e) { if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) { setError(explain(e)); setNotes((c) => c ?? []); } }
+      listVersion.current++; setNotes(order(result)); setListError(null); setError(null);
+    } catch (e) {
+      if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) setListError(explain(e));
+    }
   }, []);
 
   /** Read Trash separately from notes; a failed read is not an empty list. */
@@ -387,7 +390,7 @@ export function App() {
       window.clearTimeout(timer.current);
       if (pending.current !== null || saving.current) { setSave("error"); setSaveErr(WS_CHANGED); return; }
       workspace.current = mini.context?.workspace;
-      setNotes(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+      setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false); void load(); void loadTrash();
     });
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
@@ -1034,6 +1037,10 @@ export function App() {
             </div>
           )}
           {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(); }}>Try again</Button></div></div>}
+          {!inTrash && listError && <div class="pad">
+            <ErrorNote error={notes === null ? listError : `${listError} Showing your last confirmed notes.`} />
+            <Button size="sm" icon="refresh" onClick={() => { setListError(null); void load(); }}>Retry notes</Button>
+          </div>}
           {!inTrash && hits?.query === query && hits.error && <div class="pad">
             <ErrorNote error={hits.error} />
             <Button size="sm" icon="refresh" onClick={() => { setHits(null); setSearchAttempt(n => n + 1); }}>Retry search</Button>
@@ -1043,15 +1050,15 @@ export function App() {
             <Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Retry Trash</Button>
           </div>}
           <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">
-            {(inTrash && trashError !== null && !shown?.length) || (!inTrash && hits?.query === query && hits.error) ? null : shown === null || notes === null ? (
+            {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
               <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
             ) : inTrash && shown.length === 0 ? (
               <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
-            ) : !inTrash && notes.length === 0 && !error ? (
+            ) : !inTrash && notes?.length === 0 && !error && !listError ? (
               <Empty icon="note" title="No notes yet" sub={team && !personalCopy ? `Notes here are shared with everyone in ${scopeName(scope!)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
-            ) : shown.length === 0 && query.trim() && !error ? (
+            ) : shown.length === 0 && query.trim() && !error && !listError ? (
               <Empty icon="search" title="No matches" sub={tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
-            ) : shown.length === 0 && tag && !error ? (
+            ) : shown.length === 0 && tag && !error && !listError ? (
               <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
             ) : (
               sections.map((s) => (

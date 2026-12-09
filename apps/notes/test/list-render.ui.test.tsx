@@ -331,3 +331,24 @@ describe("returning to the app", () => {
     expect(calls()).toEqual([base[0]! + 2, base[1]! + 2]);
   });
 });
+
+it("labels the last confirmed Notes list after a failed refresh and retries just that list", async () => {
+  await mount();
+  expect(titles()).toContain("Note 2");
+  apiMocks.list.mockRejectedValueOnce(new Error("Notes list unavailable"));
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await tick();
+  expect(host.textContent).toContain("Notes list unavailable");
+  expect(host.textContent).toContain("Showing your last confirmed notes");
+  expect(titles()).toContain("Note 2");
+  const trashReads = apiMocks.trash.mock.calls.length;
+  const reads = apiMocks.list.mock.calls.length;
+  apiMocks.list.mockResolvedValueOnce([notes[0]!]);
+  const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry notes");
+  await act(async () => { retry!.click(); });
+  await tick();
+  expect(apiMocks.list).toHaveBeenCalledTimes(reads + 1);
+  expect(apiMocks.trash).toHaveBeenCalledTimes(trashReads);
+  expect(titles()).toEqual(["Note 1"]);
+  expect(host.textContent).not.toContain("Showing your last confirmed notes");
+});
