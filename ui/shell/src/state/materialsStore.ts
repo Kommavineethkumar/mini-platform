@@ -90,6 +90,13 @@ export function previewMaterial(c: MaterialChoice | null): void {
   if (materialPreview.peek() !== c) materialPreview.value = c;
 }
 
+function dropUndoAndPreview(): void {
+  if (materialPreview.peek() !== null) materialPreview.value = null;
+  if (materialUndo.peek() !== null) materialUndo.value = null;
+  if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
+  if (toastId !== null) { dismissToast(toastId); toastId = null; }
+}
+
 /** Tests: start clean. */
 export function resetMaterialsForTests(s: MaterialState = EMPTY_STATE): void {
   materialState.value = s;
@@ -104,6 +111,8 @@ export function wireMaterials(): void {
   if (wired) return;
   wired = true;
   effect(() => {
+    // Off after use: nothing is left to undo, and no toast or preview lingers for a feature that is no longer there.
+    if (!labMaterials.value) dropUndoAndPreview();
     const c = wornMaterial.value;
     applyMaterial(c, c === "photo" ? materialState.value.photo : null);
   });
