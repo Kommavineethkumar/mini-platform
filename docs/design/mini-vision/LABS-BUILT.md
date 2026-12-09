@@ -492,7 +492,8 @@ Six more steps, built in parallel. The bar and What it can touch ride their on s
 
 - With the bar over a pane, only the other panes dim; the rest of the window stays clear, and a click outside still closes it. Tab with nothing typed moves the bar to the next pane in reading order (Shift+Tab back, wrapping, skipping panes too narrow), that pane takes focus, and the footer shows "⇥ next pane" (`frame/palette/barPanes.ts`).
 - ⇧⌘K opens the bar for the whole window ("in this window", no app leading); over a pane bar it widens it, and pressed again it closes. ⇧⌘K is its own shell key combo (`sdk/types/shellKeys.ts`, `Mod+Shift+K`).
-- Not built: the desktop app registers ⇧⌘K globally for the floating palette (`crates/mini-desktop`), so in the desktop app it opens that palette first; apps forward the new combo only once rebuilt with the new SDK.
+- The desktop app still registers ⇧⌘K globally for the floating palette, but while one of Mini's own windows has the keyboard it hands the key to that window's shell (`windowBar`, `crates/mini-desktop/src/app.rs` `palette_key_route`); from another app it opens the floating palette as before.
+- Not built: apps forward the new combo only once rebuilt with the new SDK.
 
 ### What it can touch (rank 8), in plain words
 

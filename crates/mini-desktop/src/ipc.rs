@@ -45,6 +45,14 @@ fn is_id(s: &str, allow_slash: bool) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') || (allow_slash && c == '/'))
 }
 
+/// A native App menu item's id: an id that may also hold `:`, because the shell names the item for an app action
+/// `action:<action id>` (`ui/shell/src/state/nativeAppMenu.ts`). The menu hands the id back by its tag, never as a
+/// selector or a script, and `app_menu_command_script` quotes it as a JSON string.
+fn is_menu_item_id(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && s.len() <= 160 && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':'))
+}
+
 fn parse_window_request(v: &Value) -> MiniResult<WindowRequest> {
     let app_id = v.get("appId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("appId is not a valid app id."))?;
     let view_id = v.get("viewId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("viewId is not a valid view id."))?;
@@ -806,7 +814,7 @@ fn parse_app_menu_items(v: &Value) -> MiniResult<Vec<AppMenuItem>> {
             out.push(AppMenuItem { id: String::new(), label: String::new(), shortcut: None, separator: true, enabled: true });
             continue;
         }
-        let id = item.get("id").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("menu item id is invalid."))?.to_string();
+        let id = item.get("id").and_then(|x| x.as_str()).filter(|s| is_menu_item_id(s)).ok_or_else(|| MiniError::invalid("menu item id is invalid."))?.to_string();
         let label = item.get("label").and_then(|x| x.as_str()).map(clean_text).filter(|s| !s.trim().is_empty()).ok_or_else(|| MiniError::invalid("menu item label is required."))?;
         let shortcut = item.get("shortcut").and_then(|x| x.as_str()).map(|s| s.chars().filter(|c| !c.is_control()).take(16).collect());
         let enabled = item.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
@@ -1639,6 +1647,20 @@ mod tests {
                 ],
             }
         );
+    }
+
+    #[test]
+    fn an_app_action_item_keeps_the_app_menu() {
+        // The shell names an app action's item `action:<action id>`: a menu with one must not be refused whole.
+        let ShellIpc::AppMenuSync { items, .. } = parse(r#"{"type":"menu.app","title":"Notes","items":[{"id":"action:notes.note.create.v1","label":"New note"},{"separator":true},{"id":"view.close","label":"Close View"}]}"#).unwrap() else { panic!("not a menu sync") };
+        assert_eq!(items[0].id, "action:notes.note.create.v1");
+        assert_eq!(items[2].id, "view.close");
+        for bad in [":lead", "a b", "a\"b", "a/b", "a<b"] {
+            let body = serde_json::json!({"type": "menu.app", "title": "T", "items": [{"id": bad, "label": "L"}]}).to_string();
+            assert!(parse(&body).is_err(), "{bad:?} is not a menu item id");
+        }
+        let long = format!("action:{}", "a".repeat(160));
+        assert!(parse(&serde_json::json!({"type": "menu.app", "title": "T", "items": [{"id": long, "label": "L"}]}).to_string()).is_err());
     }
 
     #[test]

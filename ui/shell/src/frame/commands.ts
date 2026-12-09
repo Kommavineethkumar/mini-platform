@@ -2,6 +2,7 @@
 // evaluated by mini-desktop) and the palette. One list, so a command added here reaches both. Also the requests an app's
 // own thread asks of the shell: review a request over the pane, answer a question it asked.
 import { toggleSidebar } from "./TopBand";
+import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
 import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS } from "./roomsCommands";
@@ -110,6 +111,8 @@ export const COMMANDS: Record<string, () => void> = {
   openBuilder: askToOpenBuilder,
   openPalette: () => { paletteOpen.value = true; },
   togglePalette: () => { paletteOpen.value = !paletteOpen.value; },
+  /** In-window ⇧⌘K, sent by the desktop app: it catches the key for the floating palette before the window sees it. */
+  windowBar: windowBarKey,
   /** The "All apps" launcher (⇧⌘A). */
   openLauncher,
   /** Start a voice session (or open Voice; a toast says so when it is not installed). */
