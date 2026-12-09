@@ -102,6 +102,30 @@ shell test suite.
 - Code: ui/shell/src/state/deskTape.ts, deskTapeStore.ts, frame/DeskTape.tsx, frame/sidebar/Tape.tsx, frame/tapeCommands.ts,
   pages/settings/PrivacyTape.tsx.
 
+## Fork the moment, desk scope (`frontier.html#fork-moment`, `shell.html#rewind-desk`, CRITIQUE "Time travel")
+- Switch: Settings › Labs › Fork the moment (`labs.fork`), off by default. It reads only Tape's record, so it also needs
+  Tape (`labs.tape`) on; while Tape is off its Labs row says "Needs Tape on too, which is off, so it does nothing yet"
+  (`Lab.alsoNeeds`, `labWaitsOn`). It records nothing of its own.
+- Rewind the desk gets "Fork from here" under the scrubber (off for "The desk now" and for a moment whose panes were all
+  private). It opens a new Room named "Fork of <room> at <time>" (the room the moment stood in, else "the desk"), laid out
+  at the moment's split, with fresh views: a page reopens at its address (the Browser's `url` param), a core page as it
+  was, anything else as it is now (its current saved version). A private pane, or one from while Mini was locked or
+  Presenting, stays empty, and so does an app that is not installed. Params that could start something (replay, resume,
+  autorun and the like) are dropped, so no agent step is run again and nothing is replayed. Replay is untouched.
+- The desk you are on is left as it is: its room is saved as it is, its views are parked (not closed), one undo step goes
+  back. From no room, the desk's arrangement is kept with the fork so the branch can draw it and go back to it.
+- Rooms shows the branch while you are in a fork you have not kept: the desk you left and the fork side by side as two
+  small screens, how each pane came back, the note of each pane that could not be put back, and Keep fork, Back and Close
+  fork (Close goes back first, then deletes the fork with the usual ten-second Undo). A kept fork is an ordinary room whose
+  row still says where it came from. Each pane that opened as it is now wears "As it is now" in its header; an empty column
+  says why it is empty.
+- Missing: the run and everything scopes (an agent-log prefix: CRITIQUE's "moment" needs an append-only agent log, which
+  Mini does not keep), scroll and selection inside a pane, the address's query (the tape never keeps it), archived copies of
+  pages, palette commands for Keep and Close, and the notes on a pack frame's own pane heads.
+- Code: ui/shell/src/state/forkMoment.ts, forkMomentStore.ts, frame/ForkBranch.tsx, frame/forkBranch.css; `openNewRoom` in
+  state/roomsStore.ts, `Room.fork` in state/rooms.ts; "Fork from here" in frame/DeskTape.tsx. Tests forkMoment.test.ts,
+  forkMomentStore.test.ts, frame/forkBranch.ui.test.ts.
+
 ## Shortcuts page and the Hyper key (`settings.html#hyper`, SET-04)
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
   resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting

@@ -3,7 +3,7 @@
 import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 import { ErrorNote, Section, Toggle } from "@mini/kit";
-import { LABS, labNeeds, readLab, setLab, type Lab, type LabId } from "../../state/labs";
+import { LABS, labNeeds, labWaitsOn, readLab, setLab, type Lab, type LabId } from "../../state/labs";
 import { apps } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
@@ -41,7 +41,10 @@ export function Labs(props: PageProps) {
         {LABS.map((lab) => {
           const on = load.data?.[lab.id] === true;
           const needs = labNeeds(lab, installed);
-          const sub = needs ? `Needs ${needs}, which is not installed.` : on ? `On${lab.defaultOn ? " by default" : ""}. ${lab.where}.` : "Off.";
+          // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
+          const base = labWaitsOn(lab, load.data);
+          const waits = base ? ` Needs ${base.name} on too, which is off, so it does nothing yet.` : "";
+          const sub = needs ? `Needs ${needs}, which is not installed.` : `${on ? `On${lab.defaultOn ? " by default" : ""}. ${lab.where}.` : "Off."}${waits}`;
           return (
             <Fragment key={lab.id}>
               <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={lab.sentence}

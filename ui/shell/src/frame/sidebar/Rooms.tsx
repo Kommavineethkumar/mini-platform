@@ -26,6 +26,7 @@ import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { Lanes } from "./Lanes";
+import { ForkBranch, forkLine } from "../ForkBranch";
 
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
 const HALL_KEY = "rooms:hall";
@@ -193,7 +194,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   };
 
   const roomRow = (r: Room, k: number) => {
-    const meta = `${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
+    const fork = forkLine(r);
+    const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
     return (
       <RoomRow key={r.id} r={r} meta={meta} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
         onRename={() => setEditing(r.id)} />
@@ -218,6 +220,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       )}
 
       {top}
+      {/* Fork the moment (labs.fork): in a fork you have not kept, the desk you left beside it. */}
+      <ForkBranch />
       {!list.length && (
         <div class="rm-empty">
           <p>Rooms remember how you arrange your panes.</p>

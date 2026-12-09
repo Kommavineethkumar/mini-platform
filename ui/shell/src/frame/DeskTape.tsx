@@ -8,9 +8,10 @@ import { Icon, RewindScrubber, useOverlayHold } from "@mini/kit";
 import "./shareLayout.css";
 import "./layoutPicker.css";
 import "./deskTape.css";
-import { NOW_STEP, TAPE_DAYS, addressLabel, momentWhen, momentWords, paneName, rewindStart, rewindSteps, type TapeDock, type TapeMoment, type TapePane } from "../state/deskTape";
+import { NOW_STEP, TAPE_DAYS, addressLabel, momentWhen, momentWords, paneName, restorable, rewindStart, rewindSteps, type TapeDock, type TapeMoment, type TapePane } from "../state/deskTape";
 import { deskNow, deskTape, forgetTapeSpan, openTape, restoreMoment, rewindOpen, tapeMoment, tapePreview, tapeRecord } from "../state/deskTapeStore";
-import { labTape } from "../state/labs";
+import { labFork, labTape } from "../state/labs";
+import { forkFromMoment } from "../state/forkMomentStore";
 import { recallAppName } from "../state/layoutRecallStore";
 
 /** The legend every Tape surface carries: what is on the film and what is not. */
@@ -131,6 +132,16 @@ function RewindDesk() {
           <div class="lp-empty">Nothing on the tape from today yet. Mini notes the desk once it has stood still for a few seconds.</div>
         ) : (
           <RewindScrubber items={steps} value={pick} onChange={setSel} onRestore={put} label="Desk moments" restoreLabel="Put the desk back like this" now={now} />
+        )}
+        {labFork.value && !empty && (
+          // Fork the moment (labs.fork): a new room laid out like this moment; the desk on screen stays as it is.
+          <div class="dt-fork">
+            <button type="button" class="sl-btn" aria-describedby="dt-fork-sub" disabled={pick === NOW_STEP || !m || !restorable(m)}
+              onClick={() => { if (pick !== NOW_STEP && forkFromMoment(pick)) close(); }}>
+              <Icon name="branch" size={13} />Fork from here
+            </button>
+            <span id="dt-fork-sub" class="dt-fork-sub">{pick === NOW_STEP ? "Pick an earlier moment to fork from it." : m && !restorable(m) ? "Every pane in this moment was private, so there is nothing to fork." : "Opens a new room laid out like this, beside the desk you are on, which stays as it is. Pages reopen at their address, everything else as it is now."}</span>
+          </div>
         )}
         <div class="sl-ft dt-ft">
           <button type="button" class="sl-btn" onClick={() => forgetTapeSpan("hour")}>Forget this hour</button>

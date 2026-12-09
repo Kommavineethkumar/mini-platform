@@ -87,3 +87,6 @@ export const labDeskHour = signal(false);
 
 /** Say it, see it (labs.sayit): a spoken command shows in the command bar as the action Mini understood, editable, and waits for a yes. */
 export const labSayIt = signal(false);
+
+/** Fork the moment, desk scope (labs.fork): "Fork from here" in Rewind the desk opens a new Room laid out as the desk was. Needs labs.tape. */
+export const labFork = signal(false);
