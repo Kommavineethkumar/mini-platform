@@ -9,6 +9,7 @@ import { wireNextThing } from "../state/nextThingStore";
 import { wireDashWrite } from "../state/dashWriteStore";
 import { wireQuiet } from "../state/quietHour";
 import { wireSeasons } from "../state/seasonsStore";
+import { wireMaterials } from "../state/materialsStore";
 import { wireGlance } from "../state/glanceSafeStore";
 import { wireDeskTape } from "../state/deskTapeStore";
 import { effect } from "@preact/signals";
@@ -39,7 +40,7 @@ import { CorePage } from "./CorePage";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
 
-import { Panes, isInteracting } from "./Panes";
+import { Panes, isInteracting, arrange } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
 import { Sidebar } from "./Sidebar";
@@ -58,7 +59,6 @@ import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
 import { sidebarResizing, wireKindFixes } from "../state/store";
-import { arrange } from "./Panes";
 import { SkinExit } from "./SkinExit";
 import { MagnetOverlay } from "./MagnetOverlay";
 import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
@@ -262,7 +262,7 @@ function useGlobalKeys() {
 export { Overlays };
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireMaterials(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

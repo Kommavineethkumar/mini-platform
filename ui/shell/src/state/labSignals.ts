@@ -72,3 +72,6 @@ export const labDoor = signal(false);
 
 /** Dashboard that writes itself (labs.dashwrite): ghost widgets on the Dashboard, proposed from local use, added only on a press. */
 export const labDashWrite = signal(false);
+
+/** Materials, not themes (labs.materials): Quick Style's material swatches and Theme from a photo for the shell's chrome. */
+export const labMaterials = signal(false);

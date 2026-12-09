@@ -122,6 +122,31 @@
   --peer-0:#fb923c; --peer-1:#60a5fa; --peer-2:#4ade80; --peer-3:#e879f9; --peer-4:#fbbf24; --peer-5:#22d3ee; --peer-6:#a78bfa; --peer-7:#fb7185; --on-peer:#0c0c0e;
   --guide:#60a5fa;
 }
+/* ---------------------------------------------------------------- materials (Materials, not themes; ui/shell/src/state/materials.ts)
+   A material colours the shell's chrome only: the continuous plane (sidebar, top band, the gutter round the panes) and the
+   pane heads. App content keeps the tokens above. Each material has a light and a dark face (a second axis beside the theme):
+   an opaque plane, the pane head one step off it, four inks that each keep 4.5:1 on the plane, the head and the selected row
+   (materials.test.ts), a hairline, the selection fill and the texture's ink. The shell maps the chosen one onto --chrome-*
+   (`:root[data-chrome-material]` below); a photo's derived palette is written straight into --chrome-* by the shell. */
+:root, .mini {
+  --material-paper-plane:#f3f0e8; --material-paper-head:#e9e5db; --material-paper-ink:#1c1a16; --material-paper-ink2:#2c2924; --material-paper-muted:#57524a; --material-paper-faint:#5f5a51;
+  --material-paper-hair:rgba(60,48,28,.14); --material-paper-sel:rgba(60,48,28,.08); --material-paper-grain:rgba(80,60,30,.07);
+  --material-slate-plane:#dde2e8; --material-slate-head:#d2d8df; --material-slate-ink:#101317; --material-slate-ink2:#20252c; --material-slate-muted:#444c57; --material-slate-faint:#49515c;
+  --material-slate-hair:rgba(20,30,45,.16); --material-slate-sel:rgba(20,30,45,.08); --material-slate-grain:rgba(255,255,255,.34);
+  --material-linen-plane:#ebe4d6; --material-linen-head:#e0d8c8; --material-linen-ink:#1d1a14; --material-linen-ink2:#2d2920; --material-linen-muted:#524a3c; --material-linen-faint:#585042;
+  --material-linen-hair:rgba(70,55,25,.15); --material-linen-sel:rgba(70,55,25,.08); --material-linen-grain:rgba(90,70,30,.08);
+}
+.dark, .mini.dark {
+  --material-paper-plane:#1f1d1a; --material-paper-head:#282622; --material-paper-ink:#f3efe6; --material-paper-ink2:#e3ddd1; --material-paper-muted:#b9b2a5; --material-paper-faint:#a39c8f;
+  --material-paper-hair:rgba(255,245,225,.10); --material-paper-sel:rgba(255,245,225,.09); --material-paper-grain:rgba(255,240,210,.04);
+  --material-slate-plane:#22272e; --material-slate-head:#2a3038; --material-slate-ink:#eef1f5; --material-slate-ink2:#dce1e8; --material-slate-muted:#b0b8c3; --material-slate-faint:#9aa2ae;
+  --material-slate-hair:rgba(220,230,245,.11); --material-slate-sel:rgba(220,230,245,.10); --material-slate-grain:rgba(255,255,255,.035);
+  --material-linen-plane:#25221d; --material-linen-head:#2e2b25; --material-linen-ink:#f2ecdf; --material-linen-ink2:#e1d9c9; --material-linen-muted:#b9b09e; --material-linen-faint:#a39a88;
+  --material-linen-hair:rgba(255,240,210,.10); --material-linen-sel:rgba(255,240,210,.09); --material-linen-grain:rgba(255,235,200,.045);
+}
+:root[data-chrome-material="paper"] { --chrome-plane:var(--material-paper-plane); --chrome-head:var(--material-paper-head); --chrome-ink:var(--material-paper-ink); --chrome-ink2:var(--material-paper-ink2); --chrome-muted:var(--material-paper-muted); --chrome-faint:var(--material-paper-faint); --chrome-hair:var(--material-paper-hair); --chrome-sel:var(--material-paper-sel); --chrome-grain:var(--material-paper-grain); --chrome-accent:var(--sys-accent); }
+:root[data-chrome-material="slate"] { --chrome-plane:var(--material-slate-plane); --chrome-head:var(--material-slate-head); --chrome-ink:var(--material-slate-ink); --chrome-ink2:var(--material-slate-ink2); --chrome-muted:var(--material-slate-muted); --chrome-faint:var(--material-slate-faint); --chrome-hair:var(--material-slate-hair); --chrome-sel:var(--material-slate-sel); --chrome-grain:var(--material-slate-grain); --chrome-accent:var(--sys-accent); }
+:root[data-chrome-material="linen"] { --chrome-plane:var(--material-linen-plane); --chrome-head:var(--material-linen-head); --chrome-ink:var(--material-linen-ink); --chrome-ink2:var(--material-linen-ink2); --chrome-muted:var(--material-linen-muted); --chrome-faint:var(--material-linen-faint); --chrome-hair:var(--material-linen-hair); --chrome-sel:var(--material-linen-sel); --chrome-grain:var(--material-linen-grain); --chrome-accent:var(--sys-accent); }
 /* Two names for the ground that must stay solid under Liquid Glass (below), where --ground turns transparent: --ground-solid
    for what has to hide everything behind it (the lock screen) or be a colour (ink on a fill), --cover for bars that
    content scrolls under (sticky headers and footers). Under Classic both are the ground. */
