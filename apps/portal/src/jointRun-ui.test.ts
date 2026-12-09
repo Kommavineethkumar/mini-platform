@@ -100,7 +100,7 @@ it("never proposes the previous workspace's order or sends a stale ceiling befor
     if (path.endsWith("/workspaces")) return { workspaces: ["first", "second", "sponsor"].map(workspace) };
     if (path.endsWith("/joint-runs")) return { jointRuns: [] };
     const from = path === "/workspaces/first/work-orders" ? "first" : "second";
-    return { sent: [{ id: from + "-order", objective: "Same title", status: "accepted", from: workspace(from), to: workspace("producing") }], received: [] };
+    return { sent: [{ id: `${from}-order`, objective: "Same title", status: "accepted", from: workspace(from), to: workspace("producing") }], received: [] };
   });
   await show();
   await click("Propose who pays");
