@@ -2175,6 +2175,31 @@
     }
   }
 
+  // ------------------------------------------------------------------------------------ stored
+  // X-ray, "Stored about you": how much the top document's origin keeps in local and session storage, as a count of keys
+  // and their size (UTF-16, keys and values), never a key or a value. null where the page cannot use that storage
+  // (opaque origins, storage turned off). The host adds the cookies, which it reads from the engine.
+  const STORED_MAX_KEYS = 10000;
+  const storageSize = (name) => {
+    try {
+      const st = globalThis[name];
+      if (!st) return null;
+      const n = st.length;
+      let bytes = 0;
+      const upto = Math.min(n, STORED_MAX_KEYS);
+      for (let i = 0; i < upto; i++) {
+        const k = st.key(i);
+        if (k == null) continue;
+        const v = st.getItem(k);
+        bytes += (k.length + (v ? v.length : 0)) * 2;
+      }
+      return n > upto ? { keys: n, bytes: bytes, partial: true } : { keys: n, bytes: bytes };
+    } catch (_e) {
+      return null;
+    }
+  };
+  const stored = () => ({ ok: true, local: storageSize('localStorage'), session: storageSize('sessionStorage') });
+
   // ------------------------------------------------------------------------------------ export
   var api = {
     version: 1,
@@ -2191,6 +2216,7 @@
     overlay: overlay,
     anchor: anchor,
     marks: marks,
+    stored: stored,
     watch: watch,
     metrics: metrics
   };
