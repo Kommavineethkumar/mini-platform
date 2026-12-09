@@ -72,9 +72,10 @@
 
 :root[data-frame="leaf"] .leaf-run {
   flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none;
-  /* A scroller clips what it draws outside itself, and a row's focus ring sits 2px off its box: the list is a ring's width larger on every
-     side, its rows kept where they were by the same width of padding. */
-  margin: calc(var(--sp-1) * -1); padding: var(--sp-1); scroll-padding-block: var(--sp-1);
+  /* A scroller clips what it draws outside itself, and a row's focus ring sits 2px off its box: the list is a ring's width larger at the
+     sides and the top, its rows kept where they were by the same width of padding, and has the width again below its last row (not a
+     negative margin there: that would run the list under the foot's rule). */
+  margin: calc(var(--sp-1) * -1) calc(var(--sp-1) * -1) 0; padding: var(--sp-1); scroll-padding-block: var(--sp-1);
 }
 :root[data-frame="leaf"] .leaf-run::-webkit-scrollbar { display: none; }
 /* A cut edge fades (data-fade, LeafFrame.tsx): the list has no scrollbar, so the fade says there is more. */
