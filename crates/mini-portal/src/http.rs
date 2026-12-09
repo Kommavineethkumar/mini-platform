@@ -739,6 +739,10 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/snapshot-storage", get(snapshot_storage))
         .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
         .route("/snapshots/{token}", get(open_snapshot))
+        .route(
+            "/projects/{project}/answer-shares/{attempt}",
+            get(read_answer_share).post(share_answer),
+        )
         .route("/orgs/{org}/handoffs", get(list_handoffs).post(offer_handoff))
         .route("/orgs/{org}/handoffs/{id}", get(get_handoff))
         .route("/orgs/{org}/handoffs/{id}/continuation", get(handoff_continuation))
@@ -4975,6 +4979,23 @@ async fn create_snapshot(
         b,
         url.as_deref()
     ))
+}
+
+async fn share_answer(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((project, attempt)): Path<(String, String)>,
+    JsonIn(answer): JsonIn<service::snapshots::AnswerShareIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::snapshots::share_answer(tx, u, &project, &attempt, answer))
+}
+
+async fn read_answer_share(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((project, attempt)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::snapshots::read_answer_share(tx, u, &project, &attempt))
 }
 
 async fn revoke_snapshot(

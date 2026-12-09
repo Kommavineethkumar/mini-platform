@@ -223,6 +223,18 @@ pub(crate) fn create_with_token(
     public_url: Option<&str>,
     token: String,
 ) -> MiniResult<Value> {
+    create_at_id(tx, user, org_key, input, public_url, token, new_id("snap"))
+}
+
+fn create_at_id(
+    tx: &mut dyn Tx,
+    user: &User,
+    org_key: &str,
+    input: SnapshotIn,
+    public_url: Option<&str>,
+    token: String,
+    id: String,
+) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(org.id.clone()))?;
     let mut title = clean_title(&input.title)?;
@@ -295,7 +307,7 @@ pub(crate) fn create_with_token(
     }
 
     let row = SnapshotRow {
-        id: new_id("snap"),
+        id,
         org_id: org.id.clone(),
         token_hash: super::hash_token(&token),
         title,
@@ -333,6 +345,84 @@ pub(crate) fn create_with_token(
         "url": public_url.map(|u| format!("{u}{path}")),
         "redactions": redactions,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnswerShareIn {
+    pub title: String,
+    pub content: String,
+}
+
+fn answer_scope(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Project> {
+    let project = tx.project_by_id(project_id)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
+    perm::require(tx, user, Perm::ViewProject, &Target::Project(project.id.clone()))?;
+    perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(project.org_id.clone()))?;
+    Ok(project)
+}
+
+const ANSWER_ADMISSION_MS: i64 = 60 * 60 * 1000;
+const ANSWER_CLOCK_SKEW_MS: i64 = 5 * 60 * 1000;
+
+fn answer_attempt(user: &User, attempt: &str) -> MiniResult<(String, i64)> {
+    let invalid = || MiniError::invalid("Use the original answer-share attempt ID.");
+    let (at, nonce) = attempt.split_once('.').ok_or_else(invalid)?;
+    if at.len() != 13 || !at.bytes().all(|c| c.is_ascii_digit())
+        || nonce.len() != 32 || !nonce.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) {
+        return Err(invalid());
+    }
+    let at = at.parse::<i64>().map_err(|_| invalid())?;
+    // An attempt is bound to the author across projects; a different reviewed destination cannot reuse it.
+    let id = format!("snap_{}", super::hash_token(&format!("agent-answer-v1\0{}\0{attempt}", user.id)));
+    Ok((id, at))
+}
+
+fn is_answer_snapshot(row: &SnapshotRow, user: &User, project: &Project) -> bool {
+    row.created_by == user.id && row.org_id == project.org_id && row.project_id.as_deref() == Some(project.id.as_str())
+        && row.kind == "run" && row.visibility == "org"
+}
+
+fn answer_receipt(row: &SnapshotRow, now: i64) -> Value {
+    json!({
+        "state": if live(row, now) { "shared" } else { "unavailable" },
+        "snapshotId": row.id,
+        "projectId": row.project_id,
+        "contentSha256": super::hash_token(&row.content),
+    })
+}
+
+pub fn share_answer(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &str, input: AnswerShareIn) -> MiniResult<Value> {
+    let project = answer_scope(tx, user, project_id)?;
+    let (id, at) = answer_attempt(user, attempt)?;
+    let title = clean_title(&input.title)?;
+    if let Some(row) = tx.snapshot_by_id(&id)? {
+        if !is_answer_snapshot(&row, user, &project) || row.title != title || row.content != input.content {
+            return Err(MiniError::new(ErrorCode::Conflict, "This attempt already belongs to a different reviewed answer."));
+        }
+        return Ok(answer_receipt(&row, now_ms()));
+    }
+    // Shared answers use the organisation's retention policy (at least one day). Admission
+    // closes sooner, so a lost reply can never recreate the answer after retention purges it.
+    let now = now_ms();
+    if now.saturating_sub(at) > ANSWER_ADMISSION_MS || at.saturating_sub(now) > ANSWER_CLOCK_SKEW_MS {
+        return Err(MiniError::new(ErrorCode::Conflict, "This share attempt expired. Review the answer again before sharing."));
+    }
+    let snapshot = SnapshotIn {
+        title, kind: "run".into(), content: input.content, visibility: Some("org".into()),
+        workspace_id: Some(project.workspace_id), project_id: Some(project.id),
+        expires_in_sec: None, expires_at: None, redact: None,
+    };
+    create_at_id(tx, user, &project.org_id, snapshot, None, random_token(), id.clone())?;
+    let row = tx.snapshot_by_id(&id)?.ok_or_else(|| MiniError::not_found("Answer share not found."))?;
+    Ok(answer_receipt(&row, now_ms()))
+}
+
+pub fn read_answer_share(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &str) -> MiniResult<Value> {
+    let project = answer_scope(tx, user, project_id)?;
+    let (id, _) = answer_attempt(user, attempt)?;
+    let row = tx.snapshot_by_id(&id)?.filter(|r| is_answer_snapshot(r, user, &project))
+        .ok_or_else(|| MiniError::not_found("Answer share not found."))?;
+    Ok(answer_receipt(&row, now_ms()))
 }
 
 /// Active snapshots of the org that `user` may see: their own, everything for org admins, and the others'

@@ -511,3 +511,11 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 .sb-env[data-state="revoked"] .sb-env-state, .sb-env[data-state="mismatch"] .sb-env-state, .sb-env[data-state="port-in-use"] .sb-env-state { color: var(--warn-ink); }
 .sb-env-note { overflow-wrap: anywhere; }
 .env-group { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+/* Labs, Ask from where it asked: a permission card waits in a tab that is not in front (state/askPulse.ts). A calm, slow breath
+   in the info tint; still under reduced motion. */
+.sb-ask { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--r-round); color: var(--info-ink); background: var(--info-wash); animation: sb-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
+.sb-ask-pin { min-width: 10px; width: 10px; height: 10px; padding: 0; background: var(--info); animation: sb-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
+@keyframes sb-ask-breathe { 50% { opacity: .45 } }
+:root[data-motion="reduced"] .sb-ask, :root[data-motion="reduced"] .sb-ask-pin { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-ask, :root:not([data-motion="full"]) .sb-ask-pin { animation: none; } }

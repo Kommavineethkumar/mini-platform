@@ -2,7 +2,7 @@
 // Labs, Ask from where it asked, second step (core/askAnchor.ts): the page script that finds what asked (the control just used, or
 // the one embedded frame from the asking origin) and outlines it, run here in a real DOM; and the pure rules around it.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ASK_ATTR, anchorLine, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, tidyName } from "./askAnchor";
+import { ASK_ATTR, anchorLine, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
 
 const run = (script: string): any => (0, eval)(script);
 const at = (el: Element, b: { x: number; y: number; w: number; h: number }) => {
@@ -81,6 +81,55 @@ describe("locateScript, in the page", () => {
     expect(run(locateScript("chrome://settings", "r1", { gesture: true, draw: true })).kind).toBe("none");
     expect(normaliseOrigin("https://Meet.Example.com:443/x")).toBe("https://meet.example.com");
     expect(normaliseOrigin("file:///etc")).toBe("");
+  });
+});
+
+describe("the mark on the page's own button, round thirteen", () => {
+  const join = () => {
+    const b = at(document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "Join with camera" })), { x: 100, y: 200, w: 120, h: 32 });
+    (b as HTMLButtonElement).focus();
+    return b;
+  };
+
+  it("is measured again where it is now, for the card that comes back, without looking for anything new", () => {
+    const b = join();
+    const found = readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })))!;
+    at(b, { x: 300, y: 50, w: 120, h: 32 });
+    const again = readMeasured(run(measureScript("r1")), found);
+    expect(again).toMatchObject({ kind: "element", name: "Join with camera", box: { x: 300, y: 50 } });
+    expect(run(measureScript("r2"))).toEqual({ kind: "none" });
+    expect(document.querySelectorAll(`[${ASK_ATTR}]`).length).toBe(1);
+  });
+
+  it("goes when the page navigates, a same-document move included", () => {
+    join();
+    const found = readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })))!;
+    history.pushState({}, "", "/room/next");
+    expect(readMeasured(run(measureScript("r1")), found)).toBeNull();
+    history.replaceState({}, "", "/room");
+    document.querySelectorAll(`[${ASK_ATTR}]`).forEach((n) => n.remove());
+    join();
+    run(locateScript("https://meet.example.com", "r2", { gesture: true, draw: true }));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(document.querySelector(`[${ASK_ATTR}]`)).toBeNull();
+    join();
+    run(locateScript("https://meet.example.com", "r3", { gesture: true, draw: true }));
+    window.dispatchEvent(new Event("popstate"));
+    expect(document.querySelector(`[${ASK_ATTR}]`)).toBeNull();
+  });
+
+  it("goes when the element leaves the page", () => {
+    const b = join();
+    const found = readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })))!;
+    b.remove();
+    expect(readMeasured(run(measureScript("r1")), found)).toBeNull();
+  });
+
+  it("readMeasured takes only a kept answer", () => {
+    const found = { kind: "frame" as const, box: { x: 0, y: 0, w: 10, h: 10 }, name: "", vw: 100, vh: 100 };
+    expect(readMeasured({ kind: "element", box: { x: 1, y: 1, w: 5, h: 5 }, vw: 100, vh: 100 }, found)).toBeNull();
+    expect(readMeasured({ kind: "kept", box: { x: 1, y: 1, w: 5, h: 5 }, vw: 100, vh: 100 }, found)).toMatchObject({ kind: "frame", box: { x: 1 } });
+    expect(readMeasured(null, found)).toBeNull();
   });
 });
 

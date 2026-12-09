@@ -46,3 +46,12 @@
 .pub-scopes .pub-card[aria-checked="true"] { border-color: var(--pub-card-line-on); background: var(--sel); }
 .pub-scopes .pub-card[aria-disabled="true"] { opacity: var(--op-disabled); }
 .pub-list { display: flex; flex-direction: column; gap: var(--sp-05); }
+
+/* "Change it by pointing" opened this app's settings for a part (AppSettings.tsx lightAppSetting): the section or row lights up the
+   way a Settings row found by search does (settingsUi.css .set-flash). */
+.app-set-flash { border-radius: var(--r-sm); animation: app-set-flash 1.8s var(--ease) 1; }
+/* style-ok: the ring settingsUi.css .set-flash draws, copied so both read the same */
+@keyframes app-set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .app-set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); } }
+:root[data-motion="reduced"] .app-set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
+@media (forced-colors: active) { .app-set-flash { outline: 2px solid Highlight; } }

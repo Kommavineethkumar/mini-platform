@@ -56,9 +56,22 @@ export interface Place {
 
 const has = (e: SbEntry, id: string) => !!e.actions?.some((a) => a.id === id);
 
-/** A pinned tab that keeps a place, as the Browser says; never a placeholder or a private row. */
+/**
+ * An app's pinned item that keeps a place (Notes publishes each pinned note this way, round thirteen): an `item` row with
+ * `unpin` and at least one of the place actions. Items have no "away": the place is the item itself, and the spot in it is
+ * the app's (a heading anchor in Notes, apps/notes/src/place.ts).
+ */
+const placeItem = (e: SbEntry) => e.kind === "item" && has(e, PLACE_REMOVE_ACTION) && (has(e, PLACE_SPOT_ACTION) || has(e, PLACE_KEEP_ACTION) || has(e, PLACE_MOVED_ACTION));
+
+/** A pinned tab (or an app's pinned item) that keeps a place, as its app says; never a placeholder or a private row. */
 export function placeOf(e: SbEntry): Place | null {
-  if (e.kind !== "tab" || !e.pinned || e.redacted || e.private) return null;
+  if (e.redacted || e.private) return null;
+  if (placeItem(e)) {
+    const moved = has(e, PLACE_MOVED_ACTION);
+    const spot = has(e, PLACE_SPOT_ACTION);
+    return { entry: e, name: e.title, away: false, spot, moved, open: spot ? PLACE_SPOT_ACTION : null, removable: true };
+  }
+  if (e.kind !== "tab" || !e.pinned) return null;
   const a = placeAway(e);
   const moved = has(e, PLACE_MOVED_ACTION);
   const spot = has(e, PLACE_SPOT_ACTION);
@@ -70,7 +83,7 @@ export function placeOf(e: SbEntry): Place | null {
   };
 }
 
-/** Every place among the entries, in the order they come (the favourites' order). */
+/** Every place among the entries, in the order they come (the favourites' order, then each app's items). */
 export const placesOf = (entries: readonly SbEntry[]): Place[] => entries.map(placeOf).filter((p): p is Place => !!p);
 
 /** The short word beside a place in the list. */

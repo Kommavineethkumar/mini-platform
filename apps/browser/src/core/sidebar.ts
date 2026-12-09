@@ -8,6 +8,7 @@ import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
 import { atPlace, hasSpot, isAway, isMoved, placeName, type Spot } from "./place";
+import { ASKING_BADGE } from "./askPulse";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
 export interface SidebarEntry {
@@ -27,7 +28,7 @@ export interface SidebarEntry {
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; badge?: string };
   thumbnail?: string;
   order?: number;
   actions?: SidebarAction[];
@@ -57,7 +58,12 @@ export interface EntryEnv {
   thumbs?: Readonly<Record<string, string>>;
   /** Engines, site rules and where each tab runs, for "Reopen in Chromium" and "Always open … in …". */
   engines?: EngineMenuCtx;
-  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean }>;
+  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }>;
+  /**
+   * Labs, Ask from where it asked: tab id -> "news.example is asking to use your camera" for a tab whose permission card waits for
+   * the person (core/askPulse.ts). The holder's owner entry says it for a page held in another view.
+   */
+  asking?: Readonly<Record<string, string>>;
   /** Whether the engine of this tab can open its web inspector; an engine that says it cannot hides "Inspect page". */
   inspect?: (tabId: string) => boolean;
   /**
@@ -161,6 +167,12 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   // Hidden only once the mute is applied: a pending or failed mute still plays, and saying otherwise would mislead.
   if ((owner?.audible ?? env.audible?.has(t.id)) && !(t.muted && !mute)) state.audible = true;
   if (t.agent) state.agent = true;
+  // A permission card waits on this tab: the badge says so and the subtitle starts with who asks for what (CONTRACT § 3.4).
+  const asking = owner ? owner.asking : env.asking?.[t.id];
+  if (asking) {
+    state.badge = ASKING_BADGE;
+    e.subtitle = cut(e.subtitle ? `${asking} · ${e.subtitle}` : asking, 200);
+  }
   if (Object.keys(state).length) e.state = state;
   return e;
 }

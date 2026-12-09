@@ -295,3 +295,25 @@ describe("copying a tab's link from the sidebar", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 });
+
+describe("Labs, Ask from where it asked: a waiting permission card on the tab's row", () => {
+  it("publishes the asking badge and the sentence while a card waits for the person, and nothing with the switch off", async () => {
+    const L = await import("./live");
+    await open("a"); await open("b");
+    L.prompts.value = [];
+    L.queuePrompt({ kind: "permission", requestId: "q1", wvId: "w", tabId: "a", at: Date.now(), origin: "https://a.example", permission: "camera" } as any);
+    expect(B.currentEntries().find((e) => e.id === "a")?.state?.badge).toBeUndefined();
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    try {
+      const a = B.currentEntries().find((e) => e.id === "a")!;
+      expect(a.state?.badge).toBe("asking");
+      expect(a.subtitle).toBe("a.example is asking to use your camera");
+      expect(B.currentEntries().find((e) => e.id === "b")?.state?.badge).toBeUndefined();
+      L.settlePrompt("q1");
+      expect(B.currentEntries().find((e) => e.id === "a")?.state?.badge).toBeUndefined();
+    } finally {
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+      L.prompts.value = [];
+    }
+  });
+});

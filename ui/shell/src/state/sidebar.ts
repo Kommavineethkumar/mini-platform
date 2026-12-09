@@ -13,6 +13,7 @@ import { visibleInterval } from "./visibleInterval";
 import { labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
 import { PREVIEW } from "./packPreview";
+import { startAskPulse } from "./askPulse";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -241,6 +242,8 @@ const soon = (ms = 120) => { clearTimeout(timer); timer = setTimeout(() => void 
 export function wireSidebar() {
   if (wired) return;
   wired = true;
+  // Labs, Ask from where it asked: a permission card waiting in a background tab is announced once (state/askPulse.ts).
+  startAskPulse(entries);
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "sidebar.changed") {
       const ws = typeof ev.workspace === "string" ? ev.workspace : undefined;

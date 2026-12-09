@@ -13,7 +13,7 @@
 // so it can go through the same undoable path as a full restore.
 import { CORE } from "./layout";
 import { normalizeWeights } from "./savedLayouts";
-import { cluesFromQuery, recallChoices, recallSig, type NotItMarks, type RecallClues, type RecallEntry, type RecallRecord, type RecallView } from "./layoutRecall";
+import { clueKey, cluesFromQuery, recallChoices, recallSig, type NotItMarks, type RecallClues, type RecallEntry, type RecallRecord, type RecallView } from "./layoutRecall";
 
 type AppName = (appId: string, recorded: string) => string;
 const keepName: AppName = (_a, r) => r;
@@ -91,6 +91,79 @@ const FILLER = new Set([
   "me", "you", "we", "used", "using", "working", "while", "early", "late", "show", "find",
 ]);
 
+// ------------------------------------------------------------------ how sure, in words (round thirteen)
+
+/**
+ * Words that say how sure the person is of a clue, as typed words (`clueWords` splits "I'm" into "i", "m"). Longer
+ * phrases are read first, so "not sure" is a maybe and never "sure". `back` phrases are said after the clue ("Browser for
+ * sure"), the rest before it ("definitely Browser", "I think yesterday"). These words are never clues themselves.
+ */
+const HOW_SURE: readonly { words: readonly string[]; level: "sure" | "maybe"; back?: true }[] = [
+  { words: ["i", "m", "not", "sure"], level: "maybe" },
+  { words: ["im", "not", "sure"], level: "maybe" },
+  { words: ["not", "sure"], level: "maybe" },
+  { words: ["i", "m", "sure"], level: "sure" },
+  { words: ["im", "sure"], level: "sure" },
+  { words: ["i", "am", "sure"], level: "sure" },
+  { words: ["pretty", "sure"], level: "sure" },
+  { words: ["for", "sure"], level: "sure", back: true },
+  { words: ["for", "certain"], level: "sure", back: true },
+  { words: ["i", "think"], level: "maybe" },
+  { words: ["i", "guess"], level: "maybe" },
+  { words: ["sort", "of"], level: "maybe" },
+  { words: ["kind", "of"], level: "maybe" },
+  { words: ["definitely"], level: "sure" },
+  { words: ["certainly"], level: "sure" },
+  { words: ["surely"], level: "sure" },
+  { words: ["absolutely"], level: "sure" },
+  { words: ["sure"], level: "sure" },
+  { words: ["maybe"], level: "maybe" },
+  { words: ["probably"], level: "maybe" },
+  { words: ["perhaps"], level: "maybe" },
+  { words: ["possibly"], level: "maybe" },
+  { words: ["unsure"], level: "maybe" },
+  { words: ["think"], level: "maybe" },
+  { words: ["guess"], level: "maybe" },
+  { words: ["sorta"], level: "maybe" },
+  { words: ["kinda"], level: "maybe" },
+];
+
+/** A how-sure phrase that was typed: its level, where it stood among the words left, and which way it points. */
+export interface SureMark { level: "sure" | "maybe"; at: number; back: boolean }
+
+/**
+ * Take the how-sure phrases out of typed words. `words` is what is left, to be read as clues; each mark's `at` is the index
+ * in `words` of the word that came right after it (`words.length` when it ended the query).
+ */
+export function readSureness(typed: readonly string[]): { words: string[]; marks: SureMark[] } {
+  const words: string[] = [];
+  const marks: SureMark[] = [];
+  for (let k = 0; k < typed.length;) {
+    const p = HOW_SURE.find((x) => x.words.every((w, j) => typed[k + j] === w));
+    if (p) { marks.push({ level: p.level, at: words.length, back: !!p.back }); k += p.words.length; continue; }
+    words.push(typed[k]!);
+    k++;
+  }
+  return { words, marks };
+}
+
+/**
+ * Which clue each how-sure mark speaks of: the clue that follows it (for "for sure", the one before it), else the nearest
+ * one the other way. `spots` places each clue's words by index; a clue of several words has several spots. A later mark
+ * on the same clue wins. Returns the level per clue key, only for clues a mark reached.
+ */
+export function assignSureness(marks: readonly SureMark[], spots: readonly { at: number; key: string }[]): Map<string, "sure" | "maybe"> {
+  const out = new Map<string, "sure" | "maybe">();
+  if (!spots.length) return out;
+  for (const m of marks) {
+    const after = spots.filter((s) => s.at >= m.at).sort((a, b) => a.at - b.at)[0];
+    const before = spots.filter((s) => s.at < m.at).sort((a, b) => b.at - a.at)[0];
+    const hit = m.back ? (before ?? after) : (after ?? before);
+    if (hit) out.set(hit.key, m.level);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ loose time words
 
 /** The time a clue names: a window of days and/or a band of local hours ([from, to) hours, `to` may pass 24). */
@@ -152,9 +225,11 @@ const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * ago, the other day, recently, this month, last month, a part of the day, and a clock time ("around 3", "3pm").
  * Several are read together ("tuesday afternoon"). Returns the time (or none) and the words left over.
  */
-export function readTime(words: readonly string[], now: number): { time?: TimeSpec; rest: string[] } {
+export function readTime(words: readonly string[], now: number): { time?: TimeSpec; rest: string[]; restAt: number[] } {
   const today = startOfDay(now);
   const rest: string[] = [];
+  /** Where each word of `rest` stood in `words`: every other word was read as time. */
+  const restAt: number[] = [];
   const windows: { from: number; to: number; label: string; week?: boolean }[] = [];
   const weekdays: { wd: number; label: string }[] = [];
   let hours: { h: [number, number]; label: string; clock: boolean } | undefined;
@@ -207,6 +282,7 @@ export function readTime(words: readonly string[], now: number): { time?: TimeSp
       continue;
     }
     rest.push(w);
+    restAt.push(k);
   }
   // Weekdays: inside a week that was said ("tuesday last week"), else the most recent one before today.
   const week = windows.find((x) => x.week);
@@ -216,7 +292,7 @@ export function readTime(words: readonly string[], now: number): { time?: TimeSp
     else s = addDays(today, -(((new Date(today).getDay() - d.wd + 7) % 7) || 7));
     windows.push({ from: s, to: addDays(s, 1), label: d.label });
   }
-  if (!windows.length && !hours) return { rest };
+  if (!windows.length && !hours) return { rest, restAt };
   // Every window must hold: their overlap, or the narrowest one when they do not overlap.
   let from: number | undefined, to: number | undefined;
   if (windows.length) {
@@ -226,7 +302,7 @@ export function readTime(words: readonly string[], now: number): { time?: TimeSp
   }
   const dayLabels = windows.filter((x) => !(week && x === week && weekdays.length)).map((x) => x.label);
   const label = [...new Set([...dayLabels, ...(hours ? [hours.label] : [])])].join(" ");
-  return { time: { label, ...(from !== undefined && to !== undefined ? { from, to } : {}), ...(hours ? { hours: hours.h } : {}) }, rest };
+  return { time: { label, ...(from !== undefined && to !== undefined ? { from, to } : {}), ...(hours ? { hours: hours.h } : {}) }, rest, restAt };
 }
 
 /** Is local hour `h` inside the band [a, b) (b may pass 24, as night does)? */
@@ -344,6 +420,15 @@ export interface FuzzyRecallHit {
   /** The moment of the entry that fits the time clue best (when it started standing, without one). */
   at: number;
   notIt: number;
+  /**
+   * Round thirteen, how sure in words: true when the query said how sure ("definitely Browser", "maybe yesterday"). The
+   * clues typed as sure (all of which this layout fits: one that misses a sure clue is left out), and the other clues it
+   * fits or missed, for the same line a pressed chip gives (`clueLine`).
+   */
+  howSure: boolean;
+  sure: string[];
+  maybeFits: string[];
+  maybeMisses: string[];
 }
 
 /** A result needs more than half its clues to fit (before "Not it" marks) to show: two of three, or one with a typo. */
@@ -363,35 +448,50 @@ export const clueWords = (query: string) => query.toLowerCase().split(/[^a-z0-9:
  */
 export function fuzzyRecall(r: RecallRecord, query: string, now: number, o: { limit?: number; appName?: AppName; notIt?: NotItMarks; locale?: string } = {}): FuzzyRecallHit[] {
   const appName = o.appName ?? keepName;
-  const { time, rest } = readTime(clueWords(query), now);
-  const candidates = rest.filter((w) => !FILLER.has(w) && !/^\d+$/.test(w));
+  const { words: all, marks } = readSureness(clueWords(query));
+  const { time, rest, restAt } = readTime(all, now);
+  const candidates = rest.map((w, j) => ({ w, at: restAt[j]! })).filter((x) => !FILLER.has(x.w) && !/^\d+$/.test(x.w));
   const facets = r.entries.map((e) => facetsOf(e, appName));
   // Words that fit something somewhere; the rest are noise. Remember how the best fit names it, for "no X".
-  const tokens: { w: string; anywhere: string }[] = [];
-  for (const w of candidates) {
+  const tokens: { w: string; at: number; anywhere: string; sure: boolean }[] = [];
+  for (const { w, at: pos } of candidates) {
     let best = 0, phrase = "";
     for (const fs of facets) { const b = bestFacet(w, fs); if (b.score > best) { best = b.score; phrase = b.f!.phrase; } }
-    if (best > 0) tokens.push({ w, anywhere: phrase });
+    if (best > 0) tokens.push({ w, at: pos, anywhere: phrase, sure: false });
   }
   if (!tokens.length && !time) return [];
+  // How sure, in words: each mark reaches the name word or the time beside it.
+  const timeAt = all.map((_, i) => i).filter((i) => !restAt.includes(i));
+  const levels = assignSureness(marks, [...tokens.map((t, i) => ({ at: t.at, key: `w${i}` })), ...(time ? timeAt.map((i) => ({ at: i, key: "time" })) : [])]);
+  tokens.forEach((t, i) => { t.sure = levels.get(`w${i}`) === "sure"; });
+  const timeSure = levels.get("time") === "sure";
+  const howSure = levels.size > 0;
 
   const best = new Map<string, FuzzyRecallHit>();
   for (let k = r.entries.length - 1; k >= 0; k--) {
     const e = r.entries[k]!;
-    let sum = 0;
+    let sum = 0, out = false;
     const named: { phrase: string; pane?: number }[] = [];
     const misses: string[] = [];
+    const sure: string[] = [], maybeFits: string[] = [];
+    const once = (xs: string[], x: string) => { if (!xs.includes(x)) xs.push(x); };
     for (const t of tokens) {
       const b = bestFacet(t.w, facets[k]!);
+      // A name typed as sure has to fit: a layout without it leaves the list, as with a sure chip.
+      if (t.sure && !(b.score > 0)) { out = true; break; }
       sum += b.score;
-      if (b.score > 0 && b.f) { if (!named.some((n) => n.phrase === b.f!.phrase)) named.push({ phrase: b.f.phrase, pane: b.f.pane }); }
-      else if (!misses.includes(`no ${bare(t.anywhere)}`)) misses.push(`no ${bare(t.anywhere)}`);
+      if (b.score > 0 && b.f) { if (!named.some((n) => n.phrase === b.f!.phrase)) named.push({ phrase: b.f.phrase, pane: b.f.pane }); once(t.sure ? sure : maybeFits, b.f.phrase); }
+      else once(misses, `no ${bare(t.anywhere)}`);
     }
+    if (out) continue;
     let at = e.at, weight = tokens.length;
     if (time) {
       const tf = timeFit(e, time);
+      // A time typed as sure needs the layout inside it, not a day or an hour off.
+      if (timeSure && tf.fit < 1) continue;
       sum += tf.fit; weight += 1; at = tf.at;
       if (tf.fit < 1) misses.push(tf.fit > 0 ? `close to ${time.label}` : `not ${time.label}`);
+      else once(timeSure ? sure : maybeFits, time.label);
     }
     const raw = sum / weight;
     if (raw < FUZZY_MIN) continue;
@@ -402,7 +502,7 @@ export function fuzzyRecall(r: RecallRecord, query: string, now: number, o: { li
     const ordered = [...named].sort((a, b) => (a.pane ?? 99) - (b.pane ?? 99));
     const reason = title([and(ordered.slice(0, 3).map((n) => n.phrase)), describeWhen(at, now, o.locale)].filter(Boolean).join(", "));
     const panes = [...new Set(named.flatMap((n) => (n.pane === undefined ? [] : [n.pane])))].sort((a, b) => a - b);
-    best.set(e.sig, { entry: e, score, reason, misses, panes, at, notIt: marks });
+    best.set(e.sig, { entry: e, score, reason, misses, panes, at, notIt: marks, howSure, sure, maybeFits: maybeFits.filter((x) => !sure.includes(x)), maybeMisses: misses });
   }
   return [...best.values()].sort((a, b) => b.score - a.score || b.at - a.at).slice(0, o.limit ?? 5);
 }
@@ -413,19 +513,27 @@ export function fuzzyRecall(r: RecallRecord, query: string, now: number, o: { li
  * never picks an app that starts with it.
  */
 export function fuzzyCluesFromQuery(query: string, r: RecallRecord, now: number, appName: AppName = keepName): RecallClues {
-  const { apps: _a, room: _r, ...base } = cluesFromQuery(query, r, now, appName);
-  const { rest } = readTime(clueWords(query), now);
-  const words = rest.filter((w) => !FILLER.has(w));
+  // Round thirteen: how-sure words ("definitely", "I think") come out first and mark the clue beside them, as S would.
+  const { words: all, marks } = readSureness(clueWords(query));
+  const { apps: _a, room: _r, ...base } = cluesFromQuery(all.join(" "), r, now, appName);
+  const { rest, restAt } = readTime(all, now);
+  const words = rest.map((w, j) => ({ w, at: restAt[j]! })).filter((x) => !FILLER.has(x.w));
   const choices = recallChoices(r, appName);
   const apps: string[] = [];
+  const spots: { at: number; key: string }[] = [];
   for (const a of choices.apps) {
     const tail = appTail(a.id);
     const names = [...wordsOf(a.name), tail];
     const kinds = KINDS.filter((k) => k.apps.includes(tail)).flatMap((k) => k.words);
-    if (words.some((w) => names.some((n) => wordFit(w, n) > 0) || kinds.some((x) => wordFit(w, x) >= 0.8))) apps.push(a.id);
+    const hits = words.filter(({ w }) => names.some((n) => wordFit(w, n) > 0) || kinds.some((x) => wordFit(w, x) >= 0.8));
+    if (hits.length) { apps.push(a.id); for (const x of hits) spots.push({ at: x.at, key: clueKey.app(a.id) }); }
   }
-  const room = choices.rooms.find((rm) => words.some((w) => wordsOf(rm).some((x) => wordFit(w, x) > 0)));
-  return { ...base, apps, ...(room ? { room } : {}) };
+  const roomHit = (rm: string) => words.filter(({ w }) => wordsOf(rm).some((x) => wordFit(w, x) > 0));
+  const room = choices.rooms.find((rm) => roomHit(rm).length > 0);
+  if (room) for (const x of roomHit(room)) spots.push({ at: x.at, key: clueKey.room });
+  if (base.when) all.forEach((_, i) => { if (!restAt.includes(i)) spots.push({ at: i, key: clueKey.when }); });
+  const sure = [...assignSureness(marks, spots)].filter(([, l]) => l === "sure").map(([key]) => key);
+  return { ...base, apps, ...(room ? { room } : {}), ...(sure.length ? { sure } : {}) };
 }
 
 // ------------------------------------------------------------------ partial restore

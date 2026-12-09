@@ -21,7 +21,7 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { stainForHost } from "./stain";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
-import { resultsStop, tagResults, walledHistory } from "./customs-results";
+import { movedWords, resultsStop, tagReply, tagResults, walledHistory } from "./customs-results";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -1256,14 +1256,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       customsBorder(stop, stop.roomName ? `a note in ${stop.roomName}` : "a note in another room");
     }
   }
-  // Customs (labs): the wall on tool results. A result this chat got in another Room (a page, a file, any action's output)
-  // reaches the model only as a customs note; the run records one stop per Room, which only the person can let across.
+  // Customs (labs): the wall on tool results and replies. A result this chat got in another Room (a page, a file, any
+  // action's output), or a reply the assistant made there, reaches the model only as a customs note; the run records one stop per Room, which only the person can let across.
   // No Room (the lab off): nothing is held back.
   const runRoom = roomOfContext(run.context);
   const walled = (history: readonly ModelMessage[]) => walledHistory(history, runRoom?.id).messages;
   if (runRoom && !isSub) {
     for (const w of walledHistory(conv.history, runRoom.id).rooms) {
-      customsBorder(resultsStop(conv.id, w), `${w.count === 1 ? "a tool result" : `${w.count} tool results`} from ${w.roomName ?? "another room"}`);
+      customsBorder(resultsStop(conv.id, w), `${w.count === 1 && !w.replies ? "a tool result" : movedWords({ results: w.count, replies: w.replies ?? 0 })} from ${w.roomName ?? "another room"}`);
     }
   }
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
@@ -3025,7 +3025,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (turn.text) blocks.push({ type: "text", text: turn.text });
       uses = signal?.aborted || steered ? [] : turn.toolUses;
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
-      if (turn.text || uses.length) conv.history.push({ role: "assistant", content: blocks });
+      // Customs (labs): the turn's words and reasoning are kept with the Room the run is in, like its tool results.
+      if (turn.text || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });
       // The history and every intent are durable before a tool can be dispatched.
       await saveConv();
       if (execution) await execution.boundary({ text: turn.text, stopReason: turn.stopReason }, uses.map((u) => ({

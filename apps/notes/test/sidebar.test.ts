@@ -4,11 +4,11 @@ import { Note, sidebarEntries } from "../src/core";
 const n = (id: string, text: string, over: Partial<Note> = {}): Note => ({ id, text, pinned: false, createdAt: 1, updatedAt: 1, ...over });
 
 describe("sidebar entries", () => {
-  it("publishes pinned notes as items, newest first, with an Unpin action", () => {
+  it("publishes pinned notes as items, newest first, with Unpin and Remember this spot", () => {
     const e = sidebarEntries([n("a", "Groceries\noat milk", { pinned: true, updatedAt: 5 }), n("b", "Ideas"), n("c", "# Launch\n- portal", { pinned: true, updatedAt: 9 })]);
     expect(e.map((x) => [x.id, x.kind, x.title, x.subtitle])).toEqual([["c", "item", "Launch", "- portal"], ["a", "item", "Groceries", "oat milk"]]);
     expect(e[0]!.lastActiveAt).toBe(9);
-    expect(e[0]!.actions).toEqual([{ id: "unpin", label: "Unpin" }]);
+    expect(e[0]!.actions).toEqual([{ id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }]);
     expect(sidebarEntries([n("x", "only text", { pinned: true })])[0]).not.toHaveProperty("subtitle");
   });
 });

@@ -362,6 +362,17 @@ impl Chromium {
         self.agent_call(&t, &b, &session, &frame, "anchor", &[o]).await
     }
 
+    /// `marks` (Gathered highlights on the live page): find and draw the person's marks, focus one, or clear them; run by
+    /// the page agent in the top document's isolated world, which also looks in same-origin frames.
+    pub async fn marks_op(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+        let o = autoplan::parse_marks(args)?;
+        let (t, b) = self.owned(id, app)?;
+        let frames = self.collect_frames(&t, &b).await?;
+        let m = self.main_of(&t, &frames)?;
+        let (session, frame) = (m.session.clone(), m.id.clone());
+        self.agent_call(&t, &b, &session, &frame, "marks", &[o]).await
+    }
+
     pub async fn overlay(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
         let mut o = autoplan::parse_overlay(args)?;
         let (t, b) = self.owned(id, app)?;

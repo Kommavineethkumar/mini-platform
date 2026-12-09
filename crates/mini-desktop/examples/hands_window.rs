@@ -22,6 +22,9 @@ const APP: &str = "dev.test.hands";
 const TITLE: &str = "Mini hands check";
 /// Where the page sits in the window (CSS pixels of the window's content).
 const PAGE: (f64, f64, f64, f64) = (40.0, 40.0, 900.0, 600.0);
+/// A row through the page's heading, and through the words inside the same-origin frame, where marks are checked.
+const MARK_ROW_PAGE: u32 = 34;
+const MARK_ROW_FRAME: u32 = 430;
 /// Where the agent's cursor points on the page.
 const CURSOR: (f64, f64) = (300.0, 200.0);
 
@@ -33,6 +36,7 @@ fn page_html(other: &str) -> String {
 <button id="b" style="position:absolute;left:260px;top:180px;width:120px;height:40px">Checkout</button>
 <img id="pic" src="{other}/pic.svg" style="position:absolute;left:520px;top:120px;width:160px;height:120px">
 <iframe src="{other}/frame.html" style="position:absolute;left:520px;top:300px;width:300px;height:160px;border:1px solid #ccc"></iframe>
+<iframe id="same" srcdoc="<body style='margin:0;background:#fff'><p style='margin:0;padding:120px 0 0 8px;font:15px sans-serif'>Words inside the frame</p><img src='{other}/pic.svg' style='position:absolute;left:20px;top:20px;width:120px;height:80px'><img src='{other}/pic.svg' style='position:absolute;left:180px;top:40px;width:120px;height:80px'></body>" style="position:absolute;left:40px;top:300px;width:240px;height:160px;border:1px solid #ccc"></iframe>
 </div>
 <script>
   window.__clicks = 0;
@@ -273,6 +277,30 @@ async fn save_capture(
     )
 }
 
+/// One pixel of a saved picture, read with ImageMagick: (r, g, b).
+fn pixel(file: &str, x: u32, y: u32) -> Option<(u8, u8, u8)> {
+    let out = std::process::Command::new("convert")
+        .args([
+            file,
+            "-crop",
+            &format!("1x1+{x}+{y}"),
+            "-depth",
+            "8",
+            "txt:-",
+        ])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let hex = text.lines().last()?.split('#').nth(1)?.get(0..6)?;
+    let c = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some((c(0)?, c(2)?, c(4)?))
+}
+
+/// X-ray's outline colour (#e8590c), give or take.
+fn orange((r, g, b): (u8, u8, u8)) -> bool {
+    r > 200 && (60..140).contains(&g) && b < 70
+}
+
 /// A real pointer press at a point of the page, through the X server (xdotool), as a person's hand would.
 fn press_at(x: f64, y: f64) -> Result<Value, String> {
     let find = std::process::Command::new("xdotool")
@@ -460,10 +488,27 @@ async fn drive(ready: Ready, out: PathBuf) {
         call(&ready, "overlay", json!({"id": id, "xray": true})).await
     );
     tokio::time::sleep(Duration::from_millis(400)).await;
-    step!(
+    let shot = step!(
         "xray drawn",
         save_capture(&ready, &id, &out, "3-xray.png").await
     );
+    // Inside the same-origin frame (page 40,300, 1px border): the first picture's outline starts at 61,321, and the second
+    // runs past the frame's right edge (inner 41..281), so its outline is clipped there and nothing is drawn beyond.
+    if let Some(file) = shot.as_ref().and_then(|v| v["file"].as_str()) {
+        let left = pixel(file, 61, 360);
+        let clipped = pixel(file, 280, 400);
+        let beyond = pixel(file, 290, 400);
+        check!(
+            "xray outlines a picture inside a same-origin frame",
+            left.is_some_and(orange),
+            format!("{left:?}")
+        );
+        check!(
+            "xray clips it to the frame",
+            clipped.is_some_and(orange) && beyond.is_some_and(|p| !orange(p)),
+            format!("{clipped:?} {beyond:?}")
+        );
+    }
     step!(
         "overlay clear",
         call(&ready, "overlay", json!({"id": id, "clear": true})).await
@@ -472,6 +517,62 @@ async fn drive(ready: Ready, out: PathBuf) {
     step!(
         "cleared",
         save_capture(&ready, &id, &out, "4-cleared.png").await
+    );
+
+    // Gathered highlights on the live page: the person's marks found as text (the page's own and a same-origin frame's) and
+    // drawn by the page layer; a passage that isn't there is said so.
+    let found = step!(
+        "marks",
+        call(
+            &ready,
+            "marks",
+            json!({"id": id, "set": [
+                {"key": "h", "text": "a  NATIVE page", "color": "yellow"},
+                {"key": "f", "text": "words inside the frame", "color": "green"},
+                {"key": "x", "text": "not on this page", "color": "pink"}
+            ]})
+        )
+        .await
+    );
+    check!(
+        "marks finds the page's text and the frame's, not what isn't there",
+        found
+            .as_ref()
+            .is_some_and(|v| v["found"] == json!([true, true, false])),
+        format!("{found:?}")
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let shot = step!(
+        "marks drawn",
+        save_capture(&ready, &id, &out, "3b-marks.png").await
+    );
+    if let Some(file) = shot.as_ref().and_then(|v| v["file"].as_str()) {
+        let row = |y: u32, xs: std::ops::Range<u32>| {
+            xs.step_by(2)
+                .filter_map(|x| pixel(file, x, y))
+                .collect::<Vec<_>>()
+        };
+        let tinted =
+            |px: &[(u8, u8, u8)], hue: fn((u8, u8, u8)) -> bool| px.iter().any(|p| hue(*p));
+        let page_row = row(MARK_ROW_PAGE, 18..150);
+        let frame_row = row(MARK_ROW_FRAME, 50..200);
+        check!(
+            "the mark on the page's heading is yellow",
+            tinted(&page_row, |(r, g, b)| r > 200 && g > 190 && b < 190),
+            format!("{:?}", &page_row[..page_row.len().min(6)])
+        );
+        check!(
+            "the mark inside the frame is green",
+            tinted(&frame_row, |(r, g, b)| g > 200
+                && r < 215
+                && b < 215
+                && g as i32 - r as i32 > 20),
+            format!("{:?}", &frame_row[..frame_row.len().min(6)])
+        );
+    }
+    step!(
+        "marks cleared",
+        call(&ready, "marks", json!({"id": id, "clear": true})).await
     );
 
     // X-ray, hold to see: armed, a real Option (Alt) hold shows the outlines and the release takes them away.
@@ -504,34 +605,77 @@ async fn drive(ready: Ready, out: PathBuf) {
 
         // Ask from where it asked, the engine anchor: armed, a real press on the Checkout button is what the engine names
         // for a request from the page's own origin, outlined in its own layer; the other origin's request is its frame.
-        step!("anchor arm", call(&ready, "anchor", json!({"id": id, "arm": true})).await);
+        step!(
+            "anchor arm",
+            call(&ready, "anchor", json!({"id": id, "arm": true})).await
+        );
         let _ = press_at(320.0, 200.0);
         tokio::time::sleep(Duration::from_millis(300)).await;
         let own = ready.host_url.trim_end_matches('/').to_string();
         let other = own.replace("127.0.0.1", "localhost");
         step!(
             "anchor: the pressed control",
-            call(&ready, "anchor", json!({"id": id, "origin": own, "pressedWithin": 1500, "draw": true, "key": "r1"})).await.and_then(|v| {
-                if v["kind"] == "element" && v["name"] == "Checkout" { Ok(v) } else { Err(format!("named {v}")) }
+            call(
+                &ready,
+                "anchor",
+                json!({"id": id, "origin": own, "pressedWithin": 1500, "draw": true, "key": "r1"})
+            )
+            .await
+            .and_then(|v| {
+                if v["kind"] == "element" && v["name"] == "Checkout" {
+                    Ok(v)
+                } else {
+                    Err(format!("named {v}"))
+                }
             })
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
-        step!("anchor outline", save_capture(&ready, &id, &out, "7-anchor.png").await);
+        step!(
+            "anchor outline",
+            save_capture(&ready, &id, &out, "7-anchor.png").await
+        );
         step!(
             "anchor: an old request names no control",
-            call(&ready, "anchor", json!({"id": id, "origin": own, "pressedWithin": 0})).await.and_then(|v| {
-                if v["kind"] == "none" && v["armed"] == true { Ok(v) } else { Err(format!("named {v}")) }
+            call(
+                &ready,
+                "anchor",
+                json!({"id": id, "origin": own, "pressedWithin": 0})
+            )
+            .await
+            .and_then(|v| {
+                if v["kind"] == "none" && v["armed"] == true {
+                    Ok(v)
+                } else {
+                    Err(format!("named {v}"))
+                }
             })
         );
         step!(
             "anchor: the other origin's frame",
-            call(&ready, "anchor", json!({"id": id, "origin": other})).await.and_then(|v| {
-                if v["kind"] == "frame" { Ok(v) } else { Err(format!("found {v}")) }
-            })
+            call(&ready, "anchor", json!({"id": id, "origin": other}))
+                .await
+                .and_then(|v| {
+                    if v["kind"] == "frame" {
+                        Ok(v)
+                    } else {
+                        Err(format!("found {v}"))
+                    }
+                })
         );
-        step!("anchor clear", call(&ready, "anchor", json!({"id": id, "clear": true, "key": "r1"})).await);
+        step!(
+            "anchor clear",
+            call(
+                &ready,
+                "anchor",
+                json!({"id": id, "clear": true, "key": "r1"})
+            )
+            .await
+        );
         tokio::time::sleep(Duration::from_millis(200)).await;
-        step!("anchor cleared", save_capture(&ready, &id, &out, "8-anchor-cleared.png").await);
+        step!(
+            "anchor cleared",
+            save_capture(&ready, &id, &out, "8-anchor-cleared.png").await
+        );
     }
 
     println!("HANDS pictures in {}", out.display());

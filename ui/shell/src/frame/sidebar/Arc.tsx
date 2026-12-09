@@ -9,6 +9,7 @@ import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
+import { askingOf } from "../../state/askPulse";
 import { PlacesSection } from "./Places";
 import "./places.css";
 
@@ -105,15 +106,19 @@ export async function backToPlace(e: SbEntry): Promise<void> {
 }
 
 export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
-  const badge = e.state?.badge;
+  // Labs, Ask from where it asked: a pinned tab whose permission card waits away from view shows the calm mark, not the word.
+  const ask = askingOf(e);
+  const badge = ask ? undefined : e.state?.badge;
+  const waits = ask && !e.selected ? ask : null;
   const mark = useRef<HTMLSpanElement>(null);
   useBump(mark, badge); // a count that changes pops once (kit bump.ts)
   // Rides on Gravity's switch (queue row 12 is "Gravity, with Pins as places").
   const away = labGravity.value ? placeAway(e) : null;
   const tile = (
-    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={away ? `${e.title}, away from ${away.place}` : e.title} title={away ? `${e.title}\nAway from ${away.place}` : e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
+    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={`${away ? `${e.title}, away from ${away.place}` : e.title}${waits ? `, ${waits}` : ""}`} title={away ? `${e.title}\nAway from ${away.place}` : e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
       <EntryIcon e={e} size={22} />
       {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num">{badge}</span>}
+      {waits && <span class="sb-badge sb-ask-pin" aria-hidden="true" />}
     </button>
   );
   if (!away) return tile;

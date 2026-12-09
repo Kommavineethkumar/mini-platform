@@ -116,7 +116,9 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
     if (h) {
       const level = h[1]!.length;
       const kids = inline(h[2]!, c);
-      out.push(level === 1 ? <h1>{kids}</h1> : level === 2 ? <h2>{kids}</h2> : level === 3 ? <h3>{kids}</h3> : level === 4 ? <h4>{kids}</h4> : level === 5 ? <h5>{kids}</h5> : <h6>{kids}</h6>);
+      // The note line it came from, so a place kept at this heading (place.ts) can be scrolled back to in the preview.
+      const n = lines[i]!.n;
+      out.push(level === 1 ? <h1 data-line={n}>{kids}</h1> : level === 2 ? <h2 data-line={n}>{kids}</h2> : level === 3 ? <h3 data-line={n}>{kids}</h3> : level === 4 ? <h4 data-line={n}>{kids}</h4> : level === 5 ? <h5 data-line={n}>{kids}</h5> : <h6 data-line={n}>{kids}</h6>);
       i++; continue;
     }
 

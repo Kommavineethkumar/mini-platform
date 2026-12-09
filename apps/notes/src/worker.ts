@@ -3,6 +3,7 @@
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
 import { KEY_PREFIX, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words } from "./core";
+import { placeStateOf, spotKey } from "./place";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 const MANY_BATCH = 16;
@@ -324,11 +325,20 @@ const IN_TRASH = "That note is in Trash. Restore it to change it.";
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
 
+/** Drop a note's kept spot (place.ts). Never fails the action: a stale spot is only ever read to say "moved". */
+async function forgetSpot(ctx: WorkerCtx, id: string) {
+  try { await ctx.cap("storage.kv", "delete", { key: spotKey(id) }); } catch (e) { ctx.log("spot not removed", String((e as Error)?.message ?? e)); }
+}
+
 /** Keep Mini's sidebar showing the pinned notes. Never fails the action: the sidebar is a view, not the data. */
 async function publishPinned(ctx: WorkerCtx) {
   try {
     const pinned = (await indexedLive(ctx, "pinnedOnly", SIDEBAR_LIMIT, false)) ?? (await newestLive(ctx, SIDEBAR_LIMIT, true));
-    await ctx.cap("shell.sidebar", "set", { entries: sidebarEntries(pinned.notes) });
+    const shown = pinned.notes.filter((n) => n.pinned);
+    // Pins as places: each pinned note's kept spot (place.ts), read only to say whether it is still in the note.
+    let spots = new Map<string, unknown>();
+    try { spots = await readMany(ctx, shown.map((n) => spotKey(n.id))); } catch (e) { ctx.log("spots not read", String((e as Error)?.message ?? e)); }
+    await ctx.cap("shell.sidebar", "set", { entries: sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id)))) });
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
 
@@ -372,6 +382,8 @@ export default defineWorker<NotesActions>({
       if (next.text !== cur.text) await revs.keep(ctx, cur, next.text, input.expectedWorkspace);
       next.updatedAt = Date.now();
       await kv.set(ctx, next, input.expectedWorkspace);
+      // A pin is a place: unpinning ends it, so the kept spot goes with it.
+      if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
       if (next.pinned || cur.pinned) await publishPinned(ctx);
     }
     return { note: view(next) };
@@ -432,6 +444,7 @@ export default defineWorker<NotesActions>({
         if (unsupported(e)) throw new Error("Update Mini before permanently deleting a reviewed note.");
         throw e;
       });
+      if (result?.swapped === true) await forgetSpot(ctx, id);
       return { deleted: result?.swapped === true };
     }
     if (input.permanent !== true) {
@@ -445,6 +458,7 @@ export default defineWorker<NotesActions>({
     await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: KEY_PREFIX + id, expectedWorkspace: input.expectedWorkspace });
     try { await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: REV_PREFIX + id, expectedWorkspace: input.expectedWorkspace }); }
     catch (e) { ctx.log("revisions not removed", String((e as Error)?.message ?? e)); }
+    await forgetSpot(ctx, id);
     ctx.log("deleted", id);
     if (cur.pinned && !isTrashed(cur)) await publishPinned(ctx);
     return { deleted: true };
