@@ -165,8 +165,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "copycall",
     name: "Copy as call",
-    sentence: "Hold Option in the command bar to see the command line behind each action, ready to copy.",
-    where: "Command bar (⌘K), holding Option",
+    sentence: "Hold Option in the command bar or over an app's top-bar actions to see the command line behind each one, ready to copy.",
+    where: "Command bar (⌘K) and top-bar actions, holding Option",
     switch: { kind: "core", key: "labs.copycall" },
   },
   {
