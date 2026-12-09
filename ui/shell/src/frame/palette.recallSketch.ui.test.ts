@@ -94,7 +94,8 @@ describe("Half-remembered: sketch where it was", () => {
     expect(cell(1).getAttribute("aria-label")).toMatch(/^In the middle: Notes, maybe/);
     expect(chip("rsk-kind", "A PDF").getAttribute("aria-pressed")).toBe("true");
     expect(results()[0]).toBe("Open again: Reader, q3-report.pdf");
-    expect(root.querySelector(".rsk .rcl-opt .why")?.textContent).toMatch(/^Left of Notes, Today/);
+    // Two hours ago is yesterday when this runs just after midnight; the relation is what is being checked.
+    expect(root.querySelector(".rsk .rcl-opt .why")?.textContent).toMatch(/^Left of Notes, (Today|Yesterday)/);
     // Nothing has changed yet.
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.term"]);
     await key(must(root.querySelector(".rsk .rcl-list"), "list"), "Enter");

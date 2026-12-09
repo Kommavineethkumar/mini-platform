@@ -111,6 +111,8 @@ export function liftTabs(keys: readonly string[], now: number = Date.now()): () 
   gravityWeights.value = next;
   for (const k of keys) cue(k);
   return () => {
+    // Switched off since the press: the lab writes nothing more, so the weights stay as they are.
+    if (!labGravity.peek()) return 0;
     const cur = parseWeights(readJson(WEIGHTS_KEY));
     const out: Record<string, Weight> = { ...cur };
     let n = 0;
