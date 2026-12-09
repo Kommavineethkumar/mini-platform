@@ -1,0 +1,219 @@
+// Labs · Stream companions: named bots that read what you jot down and reply right under an entry, unasked, only when they have
+// something worth saying (core/stream/companions.ts). This wraps the Stream view: the rail gets a Companions section (each one's
+// face, name and what it is doing now, Manage, and Add a companion), each entry its companions' replies, and the composer's
+// post wakes them. Replies are read from the Agent's own storage, where the worker keeps them (core/stream/wake.ts).
+import { BotAvatar, Button, useFieldId } from "@mini/kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { repliesByNote, type StreamReply } from "../../core/stream/companions";
+import { timeLabel } from "../../core/stream/days";
+import type { StreamEntry } from "../../core/stream/entries";
+import { streamOn } from "../../core/stream/gate";
+import { Markdown } from "../markdown";
+import { addCompanion, addWords, checkCompanion, companionKv, loadCompanions, loadReplies, manageCompanion, registerSweep, wakeCompanions, type CompanionMini, type CompanionView } from "./companionData";
+import { StreamView, type StreamViewMini } from "./Stream";
+
+export type StreamCompanionsMini = StreamViewMini & CompanionMini;
+
+/** How often companions and replies are read again: quickly while one is at work or an entry was just posted, slowly otherwise. */
+export const COMPANIONS_FAST_MS = 4_000;
+export const COMPANIONS_SLOW_MS = 30_000;
+/** After a post, replies are looked for quickly this long (the companions read one after another). */
+const AFTER_POST_MS = 3 * 60_000;
+/** A reply longer than this many characters, or lines, starts folded. */
+export const FOLD_CHARS = 320;
+export const FOLD_LINES = 4;
+
+/** Whether a reply's text starts folded. */
+export const foldable = (text: string): boolean => text.length > FOLD_CHARS || text.split("\n").filter((l) => l.trim()).length > FOLD_LINES;
+
+const busy = (c: CompanionView) => c.state === "Reading" || c.state === "Thinking" || c.state === "Writing";
+
+function useCompanions(mini: StreamCompanionsMini, on: boolean, o: { fastMs: number; slowMs: number }) {
+  const kv = useMemo(() => companionKv(mini), [mini]);
+  const [companions, setCompanions] = useState<CompanionView[] | null>(null);
+  const [replies, setReplies] = useState<StreamReply[]>([]);
+  const [wokeAt, setWokeAt] = useState(0);
+  const alive = useRef(true);
+  const reading = useRef(false);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  const refresh = useCallback(async () => {
+    if (reading.current) return;
+    reading.current = true;
+    try {
+      const [cs, rs] = await Promise.all([loadCompanions(kv).catch(() => null), loadReplies(kv).catch(() => null)]);
+      if (!alive.current) return;
+      if (cs) setCompanions(cs);
+      else setCompanions((prev) => prev ?? []);
+      if (rs) setReplies(rs);
+    } finally {
+      reading.current = false;
+    }
+  }, [kv]);
+
+  // Turned on (or opened): read, keep the sweep's schedule as it should be, and look once for what came while away.
+  const swept = useRef(false);
+  useEffect(() => {
+    if (!on) return;
+    void refresh();
+    void registerSweep(mini).catch(() => undefined);
+  }, [on, mini, refresh]);
+  useEffect(() => {
+    if (!on || swept.current || !companions?.length) return;
+    swept.current = true;
+    wakeCompanions(mini);
+  }, [on, mini, companions]);
+
+  const fast = !!companions?.some(busy) || (wokeAt > 0 && Date.now() - wokeAt < AFTER_POST_MS);
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => void refresh(), fast ? o.fastMs : o.slowMs);
+    return () => clearInterval(t);
+  }, [on, fast, refresh, o.fastMs, o.slowMs]);
+
+  const posted = useCallback((e: StreamEntry | null) => {
+    if (!companions?.length) return;
+    wakeCompanions(mini, e ?? undefined);
+    setWokeAt(Date.now());
+  }, [mini, companions]);
+
+  const add = useCallback(async (name: string, focus: string, onWaiting: () => void) => {
+    const r = await addCompanion(mini, name, focus, { onWaiting });
+    if (r.kind === "ok") await refresh();
+    return r;
+  }, [mini, refresh]);
+
+  return { companions, replies, posted, add };
+}
+
+/** The Stream view with its companions. Off (and silent) while the lab is off. */
+export function StreamWithCompanions({ mini, now, fastMs = COMPANIONS_FAST_MS, slowMs = COMPANIONS_SLOW_MS }: { mini: StreamCompanionsMini; now?: () => number; fastMs?: number; slowMs?: number }) {
+  const [on, setOn] = useState(() => streamOn(mini.settings));
+  useEffect(() => mini.on("settings", (s) => setOn(streamOn(s as Record<string, unknown>))), [mini]);
+  const { companions, replies, posted, add } = useCompanions(mini, on, { fastMs, slowMs });
+  const byNote = useMemo(() => repliesByNote(replies), [replies]);
+  const faces = useMemo(() => new Map((companions ?? []).map((c) => [c.id, c])), [companions]);
+  const renderReplies = useCallback((e: StreamEntry) => {
+    const list = byNote.get(e.id);
+    if (!list?.length) return null;
+    return <Replies list={list} faces={faces} />;
+  }, [byNote, faces]);
+  return (
+    <StreamView mini={mini} now={now} onPosted={posted} renderReplies={renderReplies}
+      railExtra={<CompanionsRail mini={mini} companions={companions} onAdd={add} />} />
+  );
+}
+
+/**
+ * A companion's face: its picture, or the look the Agent draws it with (its glyph, or its generated face). A reply whose
+ * companion is gone keeps the companion's initial. Beside the name, so it is decoration to a screen reader.
+ */
+function Face({ id, name, c, state = "idle" }: { id: string; name: string; c?: CompanionView; state?: CompanionView["avatar"] }) {
+  const look = c?.look;
+  const glyph = look?.glyph || (c ? undefined : name.trim().charAt(0).toUpperCase() || undefined);
+  return <BotAvatar seed={look?.seed || id} {...(look?.hue !== undefined ? { hue: look.hue } : {})} {...(glyph ? { glyph } : {})} {...(c?.src ? { src: c.src } : {})} state={state} size="sm" />;
+}
+
+function Replies({ list, faces }: { list: StreamReply[]; faces: Map<string, CompanionView> }) {
+  return (
+    <ul class="st-reply-list" aria-label={list.length === 1 ? "1 reply" : `${list.length} replies`}>
+      {list.map((r) => <li key={`${r.botId}:${r.noteId}`}><Reply r={r} c={faces.get(r.botId)} /></li>)}
+    </ul>
+  );
+}
+
+function Reply({ r, c }: { r: StreamReply; c?: CompanionView }) {
+  const id = useFieldId("st-reply");
+  const long = foldable(r.text);
+  const [open, setOpen] = useState(false);
+  const name = c?.name ?? r.botName;
+  return (
+    <article class="st-reply" aria-labelledby={`${id}-who`}>
+      <Face id={r.botId} name={name} c={c} />
+      <div class="st-reply-main">
+        <div class="st-reply-head">
+          <span class="st-reply-who" id={`${id}-who`}>{name}</span>
+          <time class="st-time" dateTime={new Date(r.at).toISOString()}>{timeLabel(r.at)}</time>
+        </div>
+        <p class="st-reply-summary">{r.summary}</p>
+        {r.text && (
+          <div class="st-reply-text" id={`${id}-text`} data-folded={long && !open ? "true" : undefined}>
+            <Markdown text={r.text} />
+          </div>
+        )}
+        {r.text && long && (
+          <button type="button" class="st-reply-more" aria-expanded={open} aria-controls={`${id}-text`} onClick={() => setOpen(!open)}>
+            {open ? "Show less" : "Show more"}
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function CompanionsRail({ mini, companions, onAdd }: { mini: CompanionMini; companions: CompanionView[] | null; onAdd: (name: string, focus: string, onWaiting: () => void) => Promise<{ kind: string }> }) {
+  const headId = useFieldId("st-comp");
+  const [adding, setAdding] = useState(false);
+  return (
+    <section class="st-companions" aria-labelledby={headId}>
+      <h2 class="cap st-rail-head" id={headId}>Companions</h2>
+      {companions === null ? null : companions.length === 0 && !adding ? (
+        <p class="st-rail-hint">A companion reads what you write and replies under an entry when it has something worth saying.</p>
+      ) : (
+        <ul class="st-comp-list">
+          {companions.map((c) => (
+            <li key={c.id} class="st-comp">
+              <Face id={c.id} name={c.name} c={c} state={c.avatar} />
+              <div class="st-comp-main">
+                <span class="st-comp-name">{c.name}</span>
+                <span class="st-comp-state" data-state={c.state}>{c.state}</span>
+              </div>
+              <Button size="sm" kind="ghost" label={`Manage ${c.name}`} onClick={() => manageCompanion(mini, c.id)}>Manage</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding ? <AddForm onAdd={onAdd} onDone={() => setAdding(false)} /> : (
+        <Button size="sm" kind="ghost" icon="plus" class="st-comp-add" onClick={() => setAdding(true)}>Add a companion</Button>
+      )}
+    </section>
+  );
+}
+
+function AddForm({ onAdd, onDone }: { onAdd: (name: string, focus: string, onWaiting: () => void) => Promise<{ kind: string }>; onDone: () => void }) {
+  const id = useFieldId("st-add");
+  const [name, setName] = useState("");
+  const [focus, setFocus] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { nameRef.current?.focus(); }, []);
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    if (saving) return;
+    const bad = checkCompanion(name, focus);
+    if (bad) {
+      setNote(bad);
+      return;
+    }
+    setSaving(true);
+    setNote(null);
+    const r = await onAdd(name, focus, () => setNote(addWords("waiting")));
+    setSaving(false);
+    if (r.kind === "ok") onDone();
+    else setNote(addWords(r.kind as "missing" | "denied" | "failed"));
+  };
+  return (
+    <form class="st-comp-form" onSubmit={submit} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onDone(); } }}>
+      <label class="lbl" for={`${id}-name`}>Name</label>
+      <input ref={nameRef} id={`${id}-name`} class="inp" value={name} maxLength={80} autoComplete="off" onInput={(e) => setName(e.currentTarget.value)} />
+      <label class="lbl" for={`${id}-focus`}>Focus (optional)</label>
+      <input id={`${id}-focus`} class="inp" value={focus} maxLength={80} placeholder="Pushes back on plans" autoComplete="off" aria-describedby={`${id}-note`} onInput={(e) => setFocus(e.currentTarget.value)} />
+      <p id={`${id}-note`} class="st-rail-hint" role="status" aria-live="polite">{note ?? "It only reads your notes. Change it any time in Bot Studio."}</p>
+      <div class="st-comp-form-row">
+        <Button type="submit" size="sm" kind="primary" disabled={saving || !name.trim()}>{saving ? "Adding" : "Add"}</Button>
+        <Button size="sm" kind="ghost" onClick={onDone}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
