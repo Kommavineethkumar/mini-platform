@@ -124,6 +124,8 @@ describe("nothing declared before the scales has changed", () => {
     const changed = new Set(["--mat-thin: rgba(250,250,252,.8)", "--mat-regular: rgba(250,250,252,.88)", "--mat-chrome: rgba(250,250,252,.92)",
       "--mat-thin: rgba(20,20,23,.72)", "--mat-regular: rgba(20,20,23,.88)", "--mat-chrome: rgba(20,20,23,.92)",
       // The agent's light ink was 4.18-4.33:1 on its own wash (K-4; contrastMatrix.test.ts measures ink on the fills).
+      // The dialog's top edge also clears the corner under macOS's window buttons (--traffic-clear, 0px off macOS).
+      "--dlg-top: calc(12 * var(--dvh))", "--dlg-top: max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh)))",
       "--agent-ink: #a84d09",
       // The ok and danger light inks were 4.39-4.47:1 on their own wash over the Night and Pearl field surfaces.
       "--ok-ink: #146c37", "--danger-ink: #b4232a"]);

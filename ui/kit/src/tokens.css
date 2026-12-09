@@ -791,6 +791,24 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root:not([data-motion="full"]) .mini-switch, :root:not([data-motion="full"]) .mini-switch > span, :root:not([data-motion="full"]) .mini-seg .thumb, :root:not([data-motion="full"]) .mini-tabs .bar { transition: none !important; }
   :root:not([data-motion="full"]) .mini-sheet, :root:not([data-motion="full"]) .mini-dialog { animation-name: mini-fade !important; }
 }
+/* Reduced motion keeps what the motion doc allows (docs/design/design-system/motion.md §2: fades and colour changes) and drops
+   the movement: a control's press and release, a card's lift, a toast's slide, a slider thumb's grow and the fill of a
+   progress line change without travelling. Both forms, as above; "off" is cut to 1 ms for all of it by motion.css.
+   kitMotion.test.ts reads this file and fails for any transition that moves something and has no entry here. */
+:root[data-motion="reduced"] :is(.btn, .ib, [role="tab"], [role="switch"], .card, .mk-swap-ib, .mk-effort-model, .mk-metric-pill) { transition-property: background-color, border-color, box-shadow, color, filter; transition-duration: var(--dur-fast); }
+:root[data-motion="reduced"] :is(.mini-toasts > .mini-toast, .mini-bot-art) { transition-property: opacity; }
+:root[data-motion="reduced"] .mini-toast.leaving { transition-property: opacity !important; }
+:root[data-motion="reduced"] .mini-range::-webkit-slider-thumb { transition-property: box-shadow; }
+:root[data-motion="reduced"] .mk-rewind-tick { transition-property: background-color; }
+:root[data-motion="reduced"] :is(.mini-pline > i, .mk-metric-bar > span) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.btn, .ib, [role="tab"], [role="switch"], .card, .mk-swap-ib, .mk-effort-model, .mk-metric-pill) { transition-property: background-color, border-color, box-shadow, color, filter; transition-duration: var(--dur-fast); }
+  :root:not([data-motion="full"]) :is(.mini-toasts > .mini-toast, .mini-bot-art) { transition-property: opacity; }
+  :root:not([data-motion="full"]) .mini-toast.leaving { transition-property: opacity !important; }
+  :root:not([data-motion="full"]) .mini-range::-webkit-slider-thumb { transition-property: box-shadow; }
+  :root:not([data-motion="full"]) .mk-rewind-tick { transition-property: background-color; }
+  :root:not([data-motion="full"]) :is(.mini-pline > i, .mk-metric-bar > span) { transition: none; }
+}
 /* A sheet's own scrim (Sheet `scrim`): under the sheet, over the page it belongs to. */
 .mini-sheet-scrim { position: absolute; inset: 0; z-index: 29; background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
 
