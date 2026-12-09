@@ -52,7 +52,7 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  controllers.splice(0).forEach((c) => c.dispose());
+  for (const c of controllers.splice(0)) c.dispose();
 });
 
 async function setup(settings: Record<string, unknown>, waits: { id: string; at: number; note: string }[] = []) {

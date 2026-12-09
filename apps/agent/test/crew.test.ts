@@ -185,9 +185,9 @@ describe("the loop honours the person's limit", () => {
       script: [[tool("f", "delegate_parallel", three), done("tool_use")], child, child, child, [text("Stopped."), done()]],
     });
     const r = await runTurn(p, { text: "Count three", signal: ctl.signal, options: opts({ fanoutConcurrency: 1 }) });
-    const step = r.run.steps.find((s) => s.virtualKind === "fanout")!;
+    const step = r.run.steps.find((s) => s.virtualKind === "fanout");
     expect(started).toBe(1);
-    expect(step.children!.every((c) => c.status === "stopped" && !!c.endedAt)).toBe(true);
-    expect(step.children![2].summary).toBe("Stopped before it started.");
+    expect(step?.children?.map((c) => c.status === "stopped" && !!c.endedAt)).toEqual([true, true, true]);
+    expect(step?.children?.[2].summary).toBe("Stopped before it started.");
   });
 });
