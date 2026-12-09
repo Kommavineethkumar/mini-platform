@@ -27,16 +27,18 @@ it("passes the original workspace through the Focus manifest into the real worke
     const ctx: WorkerCtx = {
       actor: { kind: "user" }, context: { workspace }, settings: {}, log() {},
       invoke: async () => { throw new Error("Unexpected worker call"); },
-      async cap(cap, op, args: any): Promise<any> {
-        if (cap === "schedule") { scheduled(args); return {}; }
-        if (cap === "notify") return {};
+      async cap<T>(cap: string, op: string, input?: unknown): Promise<T> {
+        const args = input as { key: string; expectedWorkspace?: string; expected: { value: unknown }; replacement: { value: unknown } };
+        const reply = (v: unknown) => v as T;
+        if (cap === "schedule") { scheduled(input); return reply({}); }
+        if (cap === "notify") return reply({});
         if (cap !== "storage.kv") throw new Error("Unexpected worker capability");
-        const key = workspace + "/" + args.key;
-        if (op === "get") return { value: values.get(key) };
+        const key = `${workspace}/${args.key}`;
+        if (op === "get") return reply({ value: values.get(key) });
         if (op === "compareExchange") {
           const swapped = args.expectedWorkspace === workspace && JSON.stringify(values.get(key)) === JSON.stringify(args.expected.value);
           if (swapped) values.set(key, args.replacement.value);
-          return { swapped };
+          return reply({ swapped });
         }
         throw new Error("Unexpected storage operation");
       },
