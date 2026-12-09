@@ -612,6 +612,19 @@ CASES.leaf = async (page, width) => {
     });
     for (const f of flat) problems.push(f);
   }
+  // ── Pencil ── A small control held by the keyboard reads apart from one under the pointer (the mock draws one ring for both; here the
+  // keyboard's is doubled), and both read apart from the control at rest.
+  {
+    const ring = await page.evaluate(() => {
+      const el = document.querySelector('.leaf-head .leaf-ib'); if (!el) return { none: true };
+      const shadow = () => getComputedStyle(el, '::after').boxShadow;
+      const rest = shadow(); el.focus({ focusVisible: true }); const focus = shadow(); el.blur();
+      return { rest, focus, doubled: (focus.match(/inset/g) ?? []).length };
+    });
+    if (ring.none) problems.push('no small control in a pane head');
+    else if (ring.focus === ring.rest || ring.focus === 'none') problems.push(`a pane head's control shows no ring under the keyboard: ${ring.focus}`);
+    else if (ring.doubled < 3) problems.push(`the keyboard's ring is not doubled (${ring.doubled} inset layers): ${ring.focus}`);
+  }
   const cover = await boxOf(page, '.leaf-cover');
   if (narrow) {
     if (!cover || !near(cover.width, 44) || !near(cover.height, 44)) problems.push(`the strip button is ${cover ? `${cover.width}x${cover.height}` : 'missing'}, not 44x44`);

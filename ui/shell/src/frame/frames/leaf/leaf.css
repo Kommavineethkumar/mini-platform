@@ -216,6 +216,11 @@
   border-radius: var(--leaf-blob); box-shadow: inset 0 0 0 var(--bw-md) var(--leaf-mark);
 }
 :root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x):focus-visible { outline: none; }
+/* The mock draws hover and focus alike, one ring. A control held by the keyboard needs to read apart from one the pointer is over, so its
+   mark is doubled: ring, a gap of the ground, ring. */
+:root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x):focus-visible:not(:disabled)::after {
+  box-shadow: inset 0 0 0 var(--bw-md) var(--leaf-mark), inset 0 0 0 calc(var(--bw-md) + var(--bw)) var(--ground), inset 0 0 0 calc(var(--bw-md) + var(--bw) * 2) var(--leaf-mark);
+}
 :root[data-frame="leaf"] .leaf-status {
   display: inline-flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-15); border: 0; background: none;
   color: var(--muted); font: inherit; font-size: calc(13px * var(--text-scale, 1)); cursor: pointer;
