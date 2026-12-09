@@ -124,6 +124,8 @@
 :root[data-frame="dial"] .dl-add::after { border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-add:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="dial"] .dl-add:is(:hover, :focus-visible)::after { background: var(--field); }
+/* A hit box takes its drawn circle's radius, so the keyboard ring goes round the circle and not a square about it. */
+:root[data-frame="dial"] :is(.dl-add, .dl-x) { border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-sec ul { margin: 0; padding: 0; list-style: none; }
 :root[data-frame="dial"] .dl-sec li { display: flex; align-items: center; border-radius: var(--dl-row-r); }
 :root[data-frame="dial"] .dl-sec li:is(:hover, :focus-within) { background: var(--field); }

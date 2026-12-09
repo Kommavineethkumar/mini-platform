@@ -56,8 +56,8 @@
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib)::after { border-radius: 9px; background: none; transition: background .2s; }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--ink); }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"])::after { background: var(--field); }
-:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible { outline: none; }
-:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible::after { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -2px; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):focus-visible { outline: none; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):focus-visible::after { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -2px; }
 :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-ib[aria-pressed="true"]) { color: var(--ink); }
 :root[data-frame="lamp"] .lamp-rb[data-open]::before { content: ""; position: absolute; left: calc(3px + var(--lamp-rb-in)); top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: var(--r-round); background: var(--x-dim); }
 /* The rail's marks, at the drawn square's top right: working (the mock's breathing light), else needs attention (an island that

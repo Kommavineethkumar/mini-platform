@@ -48,6 +48,9 @@
 /* macOS's window buttons sit in the wall's top-left corner: the apps start below them. */
 :root[data-frame="wall"] .wall[data-traffic] { padding-top: var(--traffic-h); }
 :root[data-frame="wall"] .wall :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* A hit box takes its drawn shape's radius, so the keyboard ring goes round the circle or pill and not a square about it. */
+:root[data-frame="wall"] :is(.wall-add, .wall-x, .wall-bell, .wall-ib) { border-radius: var(--r-round); }
+:root[data-frame="wall"] .wall-key { border-radius: var(--r-pill); }
 /* each place draws a shape at its own size, ahead of the hover and state rules that turn and fill it */
 :root[data-frame="wall"] .wall-hit .wall-sh { flex: none; width: 18px; height: 18px; }
 :root[data-frame="wall"] .wall-ttl .wall-sh { flex: none; width: 20px; height: 20px; fill: var(--sys-accent); stroke: var(--sys-accent); }

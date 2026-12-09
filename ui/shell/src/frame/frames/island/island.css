@@ -91,6 +91,8 @@
 :root[data-frame="island"] .is-tools { grid-area: tools; display: flex; justify-self: end; }
 :root[data-frame="island"] .is-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color .15s; }
 :root[data-frame="island"] .is-ib::after { border-radius: var(--r-round); transition: background .15s; }
+/* A hit box takes its drawn circle's radius, so the keyboard ring goes round the circle and not a square about it. */
+:root[data-frame="island"] :is(.is-ib, .is-add, .is-x) { border-radius: var(--r-round); }
 :root[data-frame="island"] .is-ib:hover:not(:disabled), :root[data-frame="island"] .is-ib[aria-pressed="true"] { color: var(--ink); }
 :root[data-frame="island"] .is-ib:hover:not(:disabled)::after, :root[data-frame="island"] .is-ib[aria-pressed="true"]::after { background: var(--is-fill); }
 
