@@ -34,3 +34,5 @@ export const labA11yPreview = signal(false);
 export const labSeasons = signal(false);
 
 export const labGlance = signal(false);
+
+export const labGlide = signal(false);

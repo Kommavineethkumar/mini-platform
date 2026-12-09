@@ -70,6 +70,7 @@ import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 import { shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
+import { Glide } from "./Glide";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -332,6 +333,7 @@ export function Frame() {
       {/* The layout editor (frame/layoutEdit/): outside every region, so overrides never reach it. */}
       <LayoutEditHost />
       <HyperMap />
+      <Glide />
       <Overlays />
     </div>
   );

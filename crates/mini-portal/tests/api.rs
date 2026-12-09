@@ -892,6 +892,45 @@ fn reviewed_template_mutations_reject_stale_administrators() {
 }
 
 #[test]
+#[ignore = "requires offline Portal JS test dependencies"]
+fn rendered_catalog_reconciles_two_admin_template_conflict() {
+    let p = start();
+    let w = world(&p);
+    let (second, _) = p.join(&w.op, &w.org, "other-admin@acme.test", "admin", &[]);
+    let (member, _) = p.join(&w.op, &w.org, "new-member@acme.test", "member", &[&w.eng]);
+    for app in ["dev.fixture.notes", "dev.fixture.archive"] {
+        p.ok(p.upload(&w.op, &package(app, "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    }
+    let created = p.ok(p.post(&format!("/orgs/{}/templates", w.org), &w.op, json!({
+        "name": "Fixture onboarding", "items": [{"packageId": "dev.fixture.notes"}, {"packageId": "dev.fixture.archive"}]
+    })));
+    let id = created["template"]["id"].as_str().unwrap();
+    let status = std::process::Command::new("bun")
+        .args(["run", "test", "src/template-conflict-live.test.tsx", "--maxWorkers=1", "--testTimeout=15000"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/portal"))
+        .env("MINI_P342_BASE", &p.base)
+        .env("MINI_P342_ORG", &w.org)
+        .env("MINI_P342_TEMPLATE", id)
+        .env("MINI_P342_FIRST", &w.op)
+        .env("MINI_P342_SECOND", &second)
+        .status().expect("run offline rendered Catalog test");
+    assert!(status.success(), "rendered Catalog conflict check failed");
+    let all = p.ok(p.get(&format!("/orgs/{}/templates", w.org), &member));
+    let saved = all["templates"].as_array().unwrap().iter().find(|row| row["id"] == id).unwrap();
+    assert_eq!(saved["items"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["items"][0]["packageId"], "dev.fixture.notes");
+    assert_eq!(saved["items"][0]["required"], true);
+    let eff = p.ok(p.get(&format!("/orgs/{}/templates/effective?workspace={}", w.org, w.eng), &member));
+    let apps = eff["items"].as_array().unwrap();
+    assert!(apps.iter().any(|app| app["packageId"] == "dev.fixture.notes" && app["required"] == true));
+    assert!(!apps.iter().any(|app| app["packageId"] == "dev.fixture.archive"));
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &w.op));
+    let events = audit["audit"].as_array().unwrap();
+    assert_eq!(events.iter().filter(|row| row["action"] == "template.update").count(), 2);
+    assert_eq!(events.iter().filter(|row| row["action"] == "template.delete").count(), 0);
+}
+
+#[test]
 fn scan_blocks_unsafe_zip_and_duplicate_versions_conflict() {
     let p = start();
     let (dev, _) = p.register("dev@x.test", "Dev", None);
