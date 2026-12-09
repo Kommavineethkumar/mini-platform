@@ -22,8 +22,11 @@ const DAY = 86_400_000;
 const NOTES = "dev.mini.notes";
 const BROWSER = "dev.mini.browser";
 
-// A small site: a thread of three pages that open each other in new tabs, and a page whose text changes when told to.
+// A small site: a thread of three pages that open each other in new tabs, and two pages whose text changes when told to.
+// Every page is fetched afresh on each visit (`no-cache`) and may be kept; only /sealed asks that no copy be kept
+// (`no-store`), which Look again honours (engine op docCache), so it never has a reading to count changes from.
 let ledger = 1;
+let sealed = 1;
 const shell = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body style="margin:0;font:16px system-ui">${body}</body></html>`;
 const opens = (title, next) => shell(title, `<a href="${next}" target="_blank" style="position:fixed;inset:0;display:block;padding:40px">${title}: open the next page in a new tab</a>`);
 const para = (n) => `<p>Paragraph ${n}. The harbour keeps a ledger of every tide, and the keeper reads it aloud each evening so that nobody forgets how the water moved.</p>`;
@@ -33,9 +36,10 @@ const site = createServer((req, res) => {
     : path === "/two" ? opens("Harbour two", "/three")
     : path === "/three" ? shell("Harbour three", "<h1>Harbour three</h1><p>The end of the thread.</p>")
     : path === "/ledger" ? shell("Tide ledger", `<article><h1>Tide ledger</h1>${[1, 2, 3, 4, 5, 6].map(para).join("")}${ledger > 1 ? "<p>A new entry: the spring tide came in two hours early and the keeper wrote it down twice to be sure of it.</p><p>A second new entry: the ferry now leaves from the north quay until the end of the month.</p>" : ""}${ledger > 2 ? "<p>A third new entry: the harbour light was relit on the east pier after a week of dark evenings on the water.</p>" : ""}</article>`)
+    : path === "/sealed" ? shell("Sealed quay book", `<article><h1>Sealed quay book</h1>${[1, 2, 3, 4, 5, 6].map(para).join("")}${sealed > 1 ? "<p>A new entry: the spring tide came in two hours early and the keeper wrote it down twice to be sure of it.</p><p>A second new entry: the ferry now leaves from the north quay until the end of the month.</p>" : ""}</article>`)
     : path === "/plain" ? shell("Plain page", "<h1>Plain page</h1><p>Nothing here changes.</p>")
     : null;
-  res.writeHead(html ? 200 : 404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+  res.writeHead(html ? 200 : 404, { "content-type": "text/html; charset=utf-8", "cache-control": path === "/sealed" ? "no-store" : "no-cache" });
   res.end(html ?? "not found");
 });
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
@@ -323,6 +327,18 @@ try {
       await typeAddress("tide");
       assert.ok(await page.locator(".bb-sug [role=option]").count() >= 1, "the suggestions are open");
       assert.equal(await bandNotes.count(), 0, "nothing unseen, no count");
+      await page.keyboard.press("Escape");
+    });
+    await check("lookagain on: a page whose site asked that no copy be kept (no-store) changes and wears no count", async () => {
+      await goTo(`${SITE}/sealed`);
+      await goTo(`${SITE}/plain`);
+      sealed = 2;
+      await goTo(`${SITE}/sealed`);
+      await goTo(`${SITE}/plain`);
+      await typeAddress("sealed");
+      assert.ok(await page.locator(".bb-sug [role=option]").count() >= 1, "the suggestions are open");
+      // A count here means the host answered nothing for docCache: a binary older than the op, not the one under test.
+      assert.equal(await bandNotes.count(), 0, "nothing was kept, so nothing is counted");
       await page.keyboard.press("Escape");
     });
     await check("lookagain off: the same page's row is plain, over a reload too", async () => {
