@@ -1,0 +1,85 @@
+// Settings › MCP servers › Agent IDs (Labs, `labs.agentids`). Mini signs each agent a short-lived Workload
+// Authorization Grant for the MCP servers set to use them; this group is where the person names the issuer address,
+// copies the two documents to publish there, and sees which agent got an ID for which server.
+import { useEffect, useState } from "preact/hooks";
+import { Button, ErrorNote, Field, textPx } from "@mini/kit";
+import { api } from "../../api/client";
+import { eventTaps } from "../../state/store";
+import { useAction, useLoad } from "../common/hooks";
+import { Setting, SettingGroup } from "./SettingsUi";
+import { byAgent, docText, issuerProblem, liveGrants, nextStep, type AgentIdsStatus } from "./agentIdsModel";
+import "./agentIds.css";
+
+export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (msg: string) => void }) {
+  const st = useLoad(() => api.agentIds(), []);
+  const act = useAction();
+  const [draft, setDraft] = useState<string | undefined>();
+  const [now, setNow] = useState(() => Date.now());
+  const data: AgentIdsStatus | undefined = st.data;
+  // A new ID was signed somewhere in Mini: show it at once.
+  useEffect(() => {
+    const tap = (ev: { type: string }) => { if (ev.type === "wag.issued") void st.reload(); };
+    eventTaps.add(tap);
+    return () => { eventTaps.delete(tap); };
+  }, []);
+  const live = liveGrants(data?.recent ?? [], now);
+  // Tick only while an ID is alive, so a quiet page costs nothing.
+  useEffect(() => {
+    if (!live.length) return;
+    const t = setTimeout(() => setNow(Date.now()), 1000);
+    return () => clearTimeout(t);
+  }, [now, live.length]);
+  if (!data?.enabled) return null;
+  const value = draft ?? data.issuer ?? "";
+  const problem = issuerProblem(value);
+  const step = nextStep(data, wagServers);
+  const save = async () => {
+    if (problem) return;
+    const r = await act.run(() => api.setAgentIdsIssuer(value.trim() || null));
+    if (r) { setDraft(undefined); toast(value.trim() ? "Issuer address saved" : "Issuer address removed"); void st.reload(); }
+  };
+  const copy = async (what: string, text: string) => {
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { /* blocked */ }
+  };
+  const agents = byAgent(data.recent);
+  return (
+    <SettingGroup id="agent-ids" title="Agent IDs" sub={`Each agent signs in with its own ID that Mini signs and that lasts ${data.ttlSeconds} seconds, instead of a shared key.`}>
+      {step && <div class="muted" role="note" style={{ fontSize: textPx(12.5), padding: "var(--sp-1) 0" }}>Next: {step}</div>}
+      <Setting id="agent-ids-issuer" title="Issuer address" sub="Where you publish Mini's public keys for the servers' sign-in services to read."
+        help="A server's sign-in service trusts this address once. Mini can't serve it from this Mac, so publish the two documents below there, on any https site you control."
+        control={<Button size="sm" disabled={act.busy || !!problem || value.trim() === (data.issuer ?? "")} onClick={save}>Save</Button>} />
+      <Field label="Issuer address" value={value} onInput={setDraft} placeholder="https://ids.example.com/mini" mono error={problem} />
+      {data.discovery !== undefined && data.discoveryUrl && (
+        <Setting id="agent-ids-discovery" title="Discovery document" sub={<span class="mono">{data.discoveryUrl}</span>}
+          control={<Button size="sm" icon="copy" onClick={() => void copy("Discovery document", docText(data.discovery))}>Copy</Button>} />
+      )}
+      {data.jwks !== undefined && (
+        <Setting id="agent-ids-keys" title="Public keys" sub={data.jwksUrl ? <span class="mono">{data.jwksUrl}</span> : "Publish these next to the discovery document."}
+          help="Only the public half. The private key stays on this Mac."
+          control={<Button size="sm" icon="copy" onClick={() => void copy("Public keys", docText(data.jwks))}>Copy</Button>} />
+      )}
+      <Setting id="agent-ids-live" title="Alive now" sub={live.length ? "Each badge is one agent's ID. It fades as it runs out, and nobody can use it after." : "No ID is alive. An agent gets one the moment it calls a server set to Agent IDs."} />
+      {live.length > 0 && (
+        <ul class="agent-id-badges" aria-label="Agent IDs alive now">
+          {live.map(({ grant, left, seconds }) => (
+            <li key={grant.jti} class="agent-id-badge" style={{ "--left": String(left) }} aria-label={`${grant.nickname || grant.agentId} for ${grant.server}, ${seconds} seconds left`}>
+              <span class="ring" aria-hidden="true" />
+              <span class="who">{grant.nickname || grant.agentId}</span>
+              <span class="where muted">{grant.server}{grant.scope ? ` · ${grant.scope}` : ""}</span>
+              <span class="left mono">{seconds}s</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Setting id="agent-ids-recent" title="Recent IDs" sub={agents.length ? `${data.recent.length} given to ${agents.length} ${agents.length === 1 ? "agent" : "agents"}` : "None yet. They show here when an agent uses a server set to Agent IDs."} />
+      {agents.length > 0 && (
+        <ul aria-label="Agents that got an ID" style={{ margin: 0, padding: "0 0 var(--sp-2) var(--sp-4)", fontSize: textPx(12.5) }}>
+          {agents.map((a) => (
+            <li key={a.sub}><b>{a.name}</b> <span class="muted">· {a.count} for {a.servers.join(", ")} · last {new Date(a.last).toLocaleString()}</span><span class="mono muted" style={{ display: "block", fontSize: textPx(11) }}>{a.sub}</span></li>
+          ))}
+        </ul>
+      )}
+      <ErrorNote error={act.error ?? st.error} />
+    </SettingGroup>
+  );
+}

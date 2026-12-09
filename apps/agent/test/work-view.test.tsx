@@ -216,6 +216,37 @@ describe("the Work page's held report", () => {
     expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited, { run: "run_1", hash: "x" });
   });
 
+  it("does not put an earlier posting refusal under a newer report", async () => {
+    const initial = task();
+    const { root, workAct, recover } = page(initial, "Original report");
+    let fail!: (reason: Error) => void;
+    workAct.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const box = root.querySelector("textarea")!;
+    await act(() => {
+      box.value = "My private edits";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { button(root, "Post report")!.click(); });
+    const next = task({ work: { ...initial.work!, held: { run: "run_2", hash: "y" } } });
+    recover(next, "Replacement report");
+    expect(button(root, "Review current report")?.disabled).toBe(true);
+    await act(async () => { fail(new Error("Could not post the original report")); });
+    await vi.waitFor(() => expect(button(root, "Review current report")?.disabled).toBe(false));
+    expect(root.textContent).not.toContain("Could not post the original report");
+    expect([...root.querySelectorAll("textarea")].map(node => node.value)).toEqual(["Replacement report", "My private edits"]);
+    expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "My private edits", { run: "run_1", hash: "x" });
+    await act(() => { button(root, "Review current report")!.click(); });
+    await act(() => { button(root, "Post report")!.click(); });
+    expect(workAct).toHaveBeenLastCalledWith("post", "t1", "Replacement report", { run: "run_2", hash: "y" });
+  });
+
+  it("shows a posting refusal when the reviewed report is still current", async () => {
+    const { root, workAct } = page(task(), "Original report");
+    workAct.mockRejectedValueOnce(new Error("Could not post this report"));
+    await act(() => { button(root, "Post report")!.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not post this report"));
+  });
+
   it("offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)", () => {
     const { root } = page(task());
     expect(root.querySelector("textarea")).toBeNull();

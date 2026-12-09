@@ -29,4 +29,13 @@ export const labTape = signal(false);
 export const labWipe = signal(false);
 export const labLeash = signal(false);
 export const labBackdrop = signal(false);
+/** Accessibility that previews (labs.a11ypreview). */
+export const labA11yPreview = signal(false);
+
+export const labSeasons = signal(false);
+
+export const labGlance = signal(false);
+
 export const labGlide = signal(false);
+export const labAgentIds = signal(false);
+export const labReel = signal(false);

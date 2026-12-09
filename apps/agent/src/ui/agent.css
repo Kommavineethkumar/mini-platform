@@ -1247,3 +1247,20 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-vouch { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .stain-note { color: var(--warn-ink); }
 .stain-note.clean { color: var(--ok-ink); }
+/* Labs: Pinch to shorten (labsZoom): the region adds no box of its own, and the length control rides at the top of the thread. */
+.ag-zoom { display: contents; }
+.ag-zoom-bar { position: sticky; top: 0; z-index: 2; /* style-ok: above the thread's messages only, like .bs-tabs */ display: flex; justify-content: center; padding: var(--sp-1) 0; }
+.ag-zoom-bar .zoom-control { background: var(--pop); border-radius: var(--r-md); box-shadow: var(--pop-shadow); }
+.msg-agent .zoom-text { margin: 0; line-height: 1.6; }
+/* Shades, round two: a question's choices on the line, the crew out on a split, and how the run ended. */
+.ag-shade-choices { display: inline-flex; gap: var(--sp-05); flex-wrap: wrap; }
+.ag-shade-now.ended { background: var(--wash); color: var(--ink); padding: var(--sp-1) var(--sp-15); }
+.ag-shade-now.done.limit { color: var(--ink2); }
+.ag-shade-dots { display: inline-flex; gap: var(--sp-05); }
+.ag-shade-dots i { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--c); opacity: .35; }
+.ag-shade-dots i.working { opacity: 1; animation: ag-shade-beat 1.2s ease-in-out infinite; }
+.ag-shade-dots i.returned { opacity: 1; }
+.ag-shade-dots i.failed { opacity: 1; background: var(--danger, var(--c)); }
+.ag-shade-dots i.stopped { opacity: .2; }
+@keyframes ag-shade-beat { 50% { transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) { .ag-shade-dots i.working { animation: none; } }

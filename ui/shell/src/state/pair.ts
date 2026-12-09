@@ -49,15 +49,17 @@ effect(() => {
 });
 
 const nameOf = (i: ViewItem) => appById.value.get(i.appId)?.manifest.name ?? i.appId;
-const paneView = (appId: string) => appById.value.get(appId)?.manifest.views.find((v) => withPane(v.slots ?? ["pane"]).includes("pane"));
+const paneViews = (appId: string) => appById.value.get(appId)?.manifest.views.filter((v) => withPane(v.slots ?? ["pane"]).includes("pane")) ?? [];
+const paneView = (appId: string, prefer?: string) => { const vs = paneViews(appId); return vs.find((v) => v.id === prefer) ?? vs[0]; };
 /** An enabled app that can show a view in a column. */
 export const canPair = (appId: string): boolean => !!appById.value.get(appId)?.enabled && !!paneView(appId);
 
 /**
  * The view of `appId` a pair should use: the focused one, else a column on screen, a hidden column, the dock, the
- * sidebar panel (in that order, so an open view is moved rather than duplicated), else a new view of the app.
+ * sidebar panel (in that order, so an open view is moved rather than duplicated), else a new view of the app: `prefer` when it
+ * can be a column, else its first view that can.
  */
-export function paneItemFor(appId: string, params?: unknown): ViewItem | null {
+export function paneItemFor(appId: string, params?: unknown, prefer?: string): ViewItem | null {
   if (!canPair(appId)) return null;
   const l = layout.value;
   const f = focused.value;
@@ -66,7 +68,7 @@ export function paneItemFor(appId: string, params?: unknown): ViewItem | null {
   const rank = (i: ViewItem) => (i.id === f?.id ? 0 : i.slot === "pane" ? (shown.has(i.id) ? 1 : 2) : i.slot === "dock" ? 3 : 4);
   const found = [...mine].sort((a, b) => rank(a) - rank(b))[0];
   if (found) return params === undefined ? found : { ...found, params };
-  const view = paneView(appId);
+  const view = paneView(appId, prefer);
   return view ? { id: newItemId(), appId, viewId: view.id, slot: "pane", ...(params !== undefined ? { params } : {}) } : null;
 }
 
@@ -130,6 +132,59 @@ export function tapPair(appId: string): boolean {
   if (other.appId !== appId) return false;
   replaceLayout(soloLayout(l, other, front), [], other.id);
   announce(`${nameOf(other)} fills the window.`);
+  return true;
+}
+
+/**
+ * A tap on a tab's row in the sidebar while a pair is remembered (the design post's gesture: tap the tab in front to go back to one
+ * pane). In the split, the tab the focused member shows gives that member the whole window ("handled": nothing else to do). In one
+ * pane, a tab of the member out of sight brings that member back to the front ("shown": the tab is still to be activated there).
+ * Null leaves the tap to today's activate.
+ */
+export function tapPairTab(e: { appId: string; ownerInstance?: string; state?: { active?: boolean }; redacted?: boolean }): "handled" | "shown" | null {
+  const p = live();
+  if (!p || e.redacted || !e.ownerInstance) return null;
+  const { front, other } = p;
+  const l = layout.value;
+  if (p.shape === "split") {
+    if (!e.state?.active || e.ownerInstance !== front.id || focused.value?.id !== front.id || e.appId !== front.appId) return null;
+    replaceLayout(soloLayout(l, front, other), [], front.id);
+    announce(`${nameOf(front)} fills the window. Restore Pair split brings ${nameOf(other)} back.`);
+    return "handled";
+  }
+  if (e.ownerInstance !== other.id || e.appId !== other.appId) return null;
+  replaceLayout(soloLayout(l, other, front), [], other.id);
+  announce(`${nameOf(other)} fills the window.`);
+  return "shown";
+}
+
+/** The other apps an app's menu offers to open beside it: pairable apps with a view open now, those on screen first, at most six. */
+export function pairChoices(appId: string): { appId: string; name: string }[] {
+  if (!canPair(appId)) return [];
+  const l = layout.value;
+  const shown = new Set(columnSlots(l, l.mode).map((c) => c?.appId));
+  const ids = [...new Set(l.items.map((i) => i.appId))].filter((id) => id !== appId && id !== "core" && canPair(id));
+  ids.sort((a, b) => Number(shown.has(b)) - Number(shown.has(a)));
+  return ids.slice(0, 6).map((id) => ({ appId: id, name: appById.value.get(id)?.manifest.name ?? id }));
+}
+
+/** What the menu of a pair member's icon offers instead of the tap: "fill" in the split, "restore" in one pane. */
+export function pairMenuFor(appId: string): "fill" | "restore" | null {
+  const p = live();
+  if (!p || (p.left.appId !== appId && p.right.appId !== appId)) return null;
+  return p.shape === "split" ? "fill" : "restore";
+}
+
+/** "Fill the window" from a pair member's menu: that member alone, the other kept right behind it. */
+export function fillWithPair(appId: string): boolean {
+  const p = live();
+  if (p?.shape !== "split") return false;
+  // With both members of one app (two Browser tabs), the focused one is meant.
+  const front = p.front.appId === appId ? p.front : p.other.appId === appId ? p.other : null;
+  if (!front) return false;
+  const other = front === p.left ? p.right : p.left;
+  replaceLayout(soloLayout(layout.value, front, other), [], front.id);
+  announce(`${nameOf(front)} fills the window. Restore Pair split brings ${nameOf(other)} back.`);
   return true;
 }
 

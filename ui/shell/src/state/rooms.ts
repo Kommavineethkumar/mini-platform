@@ -382,6 +382,14 @@ export function moveRoom(s: RoomsState, id: string, to: number, now: number): Ro
 }
 /** Back to recency order. */
 export const unpinRoom = (s: RoomsState, id: string, now: number): RoomsState => editRoom(s, id, (r) => { const { order: _o, ...rest } = r; return { ...rest, pinned: false, updatedAt: now }; });
+/** Seasons: exactly these rooms placed at the top of the list, in this order; every other room goes back to recency order. Unknown ids are skipped. */
+export function placeExactly(rs: RoomsState, ids: readonly string[], now: number): RoomsState {
+  const want = ids.filter((id, i) => ids.indexOf(id) === i && rs.rooms.some((r) => r.id === id));
+  let s = rs;
+  for (const r of rs.rooms) if (r.pinned && !want.includes(r.id)) s = unpinRoom(s, r.id, now);
+  want.forEach((id, i) => { s = moveRoom(s, id, i, now); });
+  return s;
+}
 
 /** Delete a room. Returns the new state, the room and its index, for an Undo. Its tabs stay open: rooms never own tabs. */
 export function deleteRoom(s: RoomsState, id: string): { state: RoomsState; removed: Room | null; index: number } {

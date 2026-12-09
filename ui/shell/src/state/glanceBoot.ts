@@ -4,7 +4,7 @@
 import { computed, effect, signal } from "@preact/signals";
 import { api } from "../api/client";
 import { routeEnv } from "../frame/voice/routeEnv";
-import { audienceContext, lockedNow, presenting } from "./audience";
+import { audienceContext, lockedNow } from "./audience";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
 import { buildGlance, type GlanceAudience, type GlanceTarget } from "./glanceModel";
 import { createGlancePublisher, performGlanceAct, type GlanceEnv } from "./glanceWire";
@@ -40,7 +40,7 @@ export const glanceWidgets = computed(() => placed.value.widgets.map((w) => {
   return { ...w, text: chip?.text ?? "" };
 }));
 
-export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : presenting.value ? "presenting" : dnd.value ? "dnd" : "open"));
+export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : audienceContext.value.presenting ? "presenting" : dnd.value ? "dnd" : "open"));
 
 export const glanceNow = computed(() => {
   const prefs = menubarPrefs.value;

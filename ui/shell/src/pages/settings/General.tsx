@@ -11,7 +11,8 @@ import { useCoreSettings } from "./core";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { Background } from "./Background";
 import { QuicklinksEditor } from "./Quicklinks";
-import { labMoving } from "../../state/labSignals";
+import { labMoving, labSeasons } from "../../state/labSignals";
+import { seasonWhyNow } from "../../state/seasonsStore";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
 
 export function General(props: PageProps) {
@@ -55,6 +56,10 @@ export function General(props: PageProps) {
           {labMoving.value && (
             <Setting id="move-in" title="Move in from another browser" sub="Bring bookmarks from a file your old browser exported, one labelled box at a time, with an undo."
               control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
+          )}
+          {labSeasons.value && (
+            <Setting id="seasons" title="Seasons" sub={`${seasonWhyNow.value.title}. Name a few seasons of your week, each with its room, start page, quiet and schedule.`}
+              control={<Button onClick={() => props.navigate("seasons")}>Edit seasons</Button>} />
           )}
           <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button kind="primary" onClick={() => props.navigate("onboarding")}>Replay</Button>} />
         </SettingGroup>

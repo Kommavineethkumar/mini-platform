@@ -1987,6 +1987,10 @@
       "reason": "Ask the Agent about the page you are reading."
     },
     {
+      "id": "condense",
+      "reason": "Shorten an article in Reader when you pinch it (Labs). Only the shortening reaches your model, and only when you ask."
+    },
+    {
       "id": "storage.kv",
       "reason": "Keep tabs, history, bookmarks and settings"
     },
@@ -2095,6 +2099,20 @@
       "type": "boolean",
       "title": "Labs: Gathered highlights",
       "description": "Mark passages while reading an article in Reader, and see them gathered beside it to copy, share, send to Notes or jump back to. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsZoom",
+      "type": "boolean",
+      "title": "Labs: Pinch to shorten",
+      "description": "Pinch an article in Reader to shorten it, pinch again for one line, spread to read it all. Your highlights stay word for word. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDownloads",
+      "type": "boolean",
+      "title": "Labs: Downloads land",
+      "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

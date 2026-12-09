@@ -263,3 +263,20 @@ it("ignores a late disk comparison after switching away and returning to the sam
   await act(async () => btn("Compare versions").click());
   expect(root.querySelector('[aria-label="Disk version"] pre')?.textContent).toBe("different disk version");
 });
+
+it("keeps Quick Open on the new workspace when a previous index arrives late", async () => {
+  const old = deferred<unknown[]>();
+  mocks.list.mockImplementationOnce(() => old.promise);
+  const open = () => click('[aria-label^="Quick open"]');
+  await open();
+  await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(1));
+  mocks.list.mockImplementation(async () => [{ name: "current.txt", kind: "file" }]);
+  await emit("context", { workspace: "ws-b" });
+  await open();
+  const results = () => [...root.querySelectorAll('[role="listbox"] [role="option"]')].map(row => row.textContent);
+  await vi.waitFor(() => expect(results()).toEqual(["current.txt"]));
+  await act(async () => { old.resolve([{ name: "abandoned.txt", kind: "file" }, { name: "old-only", kind: "dir" }]); });
+  await flush();
+  expect(results()).toEqual(["current.txt"]);
+  expect(mocks.list.mock.calls.some(([path]) => String(path).endsWith("old-only"))).toBe(false);
+});

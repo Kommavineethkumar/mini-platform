@@ -40,16 +40,30 @@ export interface TalkMark {
   on: string;
   /** The app under it, when it is over an app's frame. */
   app?: string;
-  /** A region's picture, when the app under it could share one. */
+  /**
+   * A picture of what the mark is on, when the app under it could share one: a region's area, or for a pin a small area around
+   * the point it was dropped on (so "this" can be seen, not only named).
+   */
   picture?: TalkPicture;
+  /** A pin's place in its picture, as fractions of the picture's width and height (0 is the left or top edge). */
+  spot?: { x: number; y: number };
   /** Why a region has no picture ("Notes can't share a picture of that area"). */
   note?: string;
 }
+
+/**
+ * The Agent view on screen that the marked words should go to (an Agent pane beside the page, often put there by Pair) instead of
+ * opening the Agent's side panel. Only the Agent's `panel` view: if it is gone by the time the words are sent, the same open falls
+ * back to the side panel, exactly as without it.
+ */
+export interface TalkAgentTarget { instance: string; view: "panel" }
 
 export interface TalkMarksMessage {
   /** When listening started, epoch ms, as the shell saw it. */
   since: number;
   marks: TalkMark[];
+  /** Where the words with these marks go, when an Agent pane is on screen to take them. */
+  to?: TalkAgentTarget;
 }
 
 /** What Voice heard while listening: the words so far (cumulative, as the browser's recognition reports them) and when. */
@@ -75,7 +89,7 @@ export function checkTalkPicture(v: unknown): TalkPicture | null {
 /** One mark, or null when anything in it is malformed. */
 function parseMark(v: unknown): TalkMark | null {
   if (!isObj(v)) return null;
-  const { n, kind, at, ms, box, on, app, picture, note } = v;
+  const { n, kind, at, ms, box, on, app, picture, spot, note } = v;
   if (!fin(n, 1, TALK_LIMITS.marks) || !Number.isInteger(n) || (kind !== "pin" && kind !== "region")) return null;
   if (!fin(at, 0, 1e15) || !fin(ms, 0, 1e9) || !isObj(box) || typeof on !== "string") return null;
   const c = TALK_LIMITS.coord;
@@ -84,10 +98,20 @@ function parseMark(v: unknown): TalkMark | null {
   if (note !== undefined && typeof note !== "string") return null;
   const pic = picture === undefined ? undefined : checkTalkPicture(picture);
   if (pic === null) return null;
+  if (spot !== undefined && (!isObj(spot) || !fin(spot.x, 0, 1) || !fin(spot.y, 0, 1))) return null;
+  // A spot only means something on a pin's own picture.
+  const where = pic && kind === "pin" && isObj(spot) ? { spot: { x: spot.x as number, y: spot.y as number } } : {};
   return {
     n, kind, at, ms, box: { x: box.x, y: box.y, w: box.w, h: box.h }, on: oneLine(on, TALK_LIMITS.on) || "Mini",
-    ...(app ? { app } : {}), ...(pic && kind === "region" ? { picture: pic } : {}), ...(note ? { note: oneLine(note, TALK_LIMITS.note) } : {}),
+    ...(app ? { app } : {}), ...(pic ? { picture: pic } : {}), ...where, ...(note ? { note: oneLine(note, TALK_LIMITS.note) } : {}),
   };
+}
+
+const INSTANCE = /^[\x21-\x7e]{1,128}$/;
+/** The Agent view to send to, as untrusted input: a printable instance id and the `panel` view only. */
+export function checkTalkTarget(v: unknown): TalkAgentTarget | null {
+  if (!isObj(v) || typeof v.instance !== "string" || !INSTANCE.test(v.instance) || v.view !== "panel") return null;
+  return { instance: v.instance, view: "panel" };
 }
 
 /**
@@ -109,10 +133,12 @@ export function parseTalkMarks(v: unknown): TalkMarksMessage | null {
   const kept = marks.map((m) => {
     if (!m.picture) return m;
     if (++pictures <= TALK_LIMITS.pictures) return m;
-    const { picture: _drop, ...rest } = m;
+    const { picture: _drop, spot: _s, ...rest } = m;
     return { ...rest, note: "picture left out: too many pictures in one message" };
   });
-  return { since: v.since, marks: kept };
+  // A malformed target is dropped, not the marks: the words then go to the side panel as they always did.
+  const to = v.to === undefined ? null : checkTalkTarget(v.to);
+  return { since: v.since, marks: kept, ...(to ? { to } : {}) };
 }
 
 /**
@@ -149,10 +175,17 @@ export function placeMarks(text: string, samples: readonly HeardSample[], marks:
 
 const seconds = (ms: number) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
 
-/** One line of the "Marks:" list: number, what it is, what it is on, when, and the picture (or why there is none). */
+const pct = (f: number) => `${Math.round(Math.min(1, Math.max(0, f)) * 100)}%`;
+
+/**
+ * One line of the "Marks:" list: number, what it is, what it is on, when, and the picture (or, for a region, why there is none). A pin
+ * with a picture says where in it the pin is, so the Agent can see what was pointed at.
+ */
 export function markLine(m: TalkMark): string {
   const what = m.kind === "pin" ? "pin on" : "area on";
-  const pic = m.kind === "region" ? (m.picture ? `, picture attached as "Mark ${m.n}"` : `, no picture${m.note ? `: ${m.note}` : ""}`) : "";
+  let pic = "";
+  if (m.kind === "region") pic = m.picture ? `, picture attached as "Mark ${m.n}"` : `, no picture${m.note ? `: ${m.note}` : ""}`;
+  else if (m.picture) pic = `, picture attached as "Mark ${m.n}"${m.spot ? ` with the pin ${pct(m.spot.x)} across and ${pct(m.spot.y)} down` : ""}`;
   return `[${m.n}] ${what} ${m.on}, ${seconds(m.ms)} into the sentence${pic}`;
 }
 

@@ -877,6 +877,9 @@ importers:
 
   ui/kit:
     dependencies:
+      '@mini/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
       '@preact/signals':
         specifier: ^2.5.0
         version: 2.11.4(preact@10.29.8)

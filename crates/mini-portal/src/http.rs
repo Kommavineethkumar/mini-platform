@@ -542,6 +542,8 @@ pub fn router(state: PortalState) -> Router {
             get(list_templates).post(create_template),
         )
         .route("/orgs/{org}/templates/effective", get(effective_template))
+        .route("/orgs/{org}/templates/operations/{operation}", get(read_template_creation).post(write_template_creation))
+        .route("/orgs/{org}/templates/operations/{operation}/close", post(close_template_creation))
         .route(
             "/templates/{id}",
             put(update_template).delete(delete_template),
@@ -2568,6 +2570,32 @@ async fn create_template(
         b.items
     )
     .map(|t| json!({"template": t})))
+}
+
+async fn read_template_creation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| admin::read_template_creation(tx, u, &org, &operation))
+}
+
+async fn write_template_creation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<admin::TemplateCreationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::write_template_creation(tx, u, &org, &operation, input))
+}
+
+async fn close_template_creation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<admin::TemplateCreationCloseIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::close_template_creation(tx, u, &org, &operation, input))
 }
 
 async fn update_template(

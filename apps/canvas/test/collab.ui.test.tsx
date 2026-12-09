@@ -1505,6 +1505,32 @@ describe("Canvas chat", () => {
     expect(chat.posts).toHaveLength(1);
   });
 
+  it("discards a saved literal without clearing a newer draft with an identical-looking selected mention", async () => {
+    const chat = chatNet();
+    const asha = await teammate("Asha Rao", "member", "usr_asha");
+    asha.setPresence({ cursor: { x: 1, y: 1 } });
+    mocks.messages = chat.api("usr_me");
+    const device = fakeKv();
+    mocks.kv = device;
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await typeIn("Look @Asha Rao ");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await typeIn("Look @as");
+    await vi.waitFor(() => expect(host.querySelector('[role="option"]')?.textContent).toBe("Asha Rao"));
+    await press("Enter");
+    expect(composer()?.value).toBe("Look @Asha Rao ");
+    expect(host.textContent).toContain("Draft has unsaved changes");
+    await click(button("Discard saved draft"));
+    await vi.waitFor(() => expect(button("Discard saved draft")).toBeNull());
+    expect(composer()?.value).toBe("Look @Asha Rao ");
+    expect(chat.posts).toHaveLength(0);
+    await press("Enter");
+    await vi.waitFor(() => expect(chat.messages.map(row => row.body)).toEqual(["Look @{user:usr_asha}"]));
+  });
+
   it("does not replace a newer saved draft after an older send is refused", async () => {
     const chat = chatNet();
     mocks.messages = chat.api("usr_me");

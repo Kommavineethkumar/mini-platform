@@ -844,6 +844,148 @@ fn org_required_listing_and_effective_template() {
 }
 
 #[test]
+fn template_creation_receipt_survives_restart_without_recreating() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let w = world(&p);
+    let (second, second_id) = p.join(&w.op, &w.org, "receipt-admin@acme.test", "admin", &[]);
+    let (member, _) = p.join(&w.op, &w.org, "receipt-member@acme.test", "member", &[&w.eng]);
+    let actor = p.ok(p.get("/me", &w.op))["user"]["id"].clone();
+    let base = format!("/orgs/{}/templates", w.org);
+    let first = format!("{base}/operations/template-operation-first");
+    let neighbor = format!("{base}/operations/template-operation-other");
+    p.ok(p.upload(&w.op, &package("dev.fixture.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    let body = json!({
+        "expectedActorId": actor, "expectedOrgId": w.org, "scopeKind": "workspace", "scopeId": w.eng,
+        "name": "Fixture defaults", "items": [{"packageId": "dev.fixture.notes", "required": true}]
+    });
+    assert_eq!(p.ok(p.get(&first, &w.op))["state"], "not_recorded");
+    assert_eq!(p.get(&first, &member).0, 403);
+    assert_eq!(p.post(&first, &second, body.clone()).0, 403);
+    let response = p.agent.post(&format!("{}{first}", p.base))
+        .header("Authorization", &format!("Bearer {}", w.op)).send_json(&body).unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    drop(response);
+    let mut other = body.clone();
+    other["expectedActorId"] = json!(second_id);
+    other["items"][0]["required"] = json!(false);
+    let other = p.ok(p.post(&neighbor, &second, other));
+    assert_eq!(other["state"], "recorded");
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let receipt = p.ok(p.get(&first, &w.op));
+    assert_eq!(receipt["state"], "recorded");
+    assert_eq!(receipt["scopeId"], w.eng);
+    assert_ne!(receipt["templateId"], other["templateId"]);
+    assert!(receipt.get("template").is_none());
+    assert_eq!(p.ok(p.get(&first, &second))["state"], "not_recorded");
+    assert_eq!(p.ok(p.post(&first, &w.op, body.clone())), receipt);
+    let mut wrong = body.clone();
+    wrong["items"][0]["required"] = json!(false);
+    assert_eq!(p.post(&first, &w.op, wrong).0, 409);
+    let mut wrong_scope = body.clone();
+    wrong_scope["scopeId"] = json!(w.support);
+    assert_eq!(p.post(&first, &w.op, wrong_scope).0, 409);
+    let id = receipt["templateId"].as_str().unwrap();
+    let endpoint = format!("/templates/{id}");
+    p.ok(p.put(&endpoint, &second, json!({"name": "Changed defaults"})));
+    assert_eq!(p.ok(p.get(&first, &w.op))["state"], "changed");
+    assert_eq!(p.ok(p.post(&first, &w.op, body.clone()))["state"], "changed");
+    p.ok(p.call("DELETE", &endpoint, Some(&second), None));
+    assert_eq!(p.ok(p.get(&first, &w.op))["state"], "removed");
+    assert_eq!(p.ok(p.post(&first, &w.op, body))["state"], "removed");
+    assert_eq!(p.ok(p.get(&neighbor, &second)), other);
+    let all = p.ok(p.get(&base, &second));
+    assert_eq!(all["templates"].as_array().unwrap().iter().filter(|t| t["name"] == "Fixture defaults").count(), 1);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &second));
+    // world() creates the built-in org template in addition to the two deliberate writes.
+    assert_eq!(audit["audit"].as_array().unwrap().iter().filter(|a| a["action"] == "template.create").count(), 3);
+}
+
+#[test]
+fn closing_absent_template_creation_fences_late_posts_and_leaves_saved_templates() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let w = world(&p);
+    let (other, other_id) = p.join(&w.op, &w.org, "close-other@acme.test", "admin", &[]);
+    let actor = p.ok(p.get("/me", &w.op))["user"]["id"].clone();
+    let list = format!("/orgs/{}/templates", w.org);
+    let absent = format!("{list}/operations/template-operation-absent");
+    let saved = format!("{list}/operations/template-operation-saved");
+    let close = format!("{absent}/close");
+    let close_body = json!({ "expectedActorId": actor, "expectedOrgId": w.org });
+    let body = json!({
+        "expectedActorId": actor, "expectedOrgId": w.org, "scopeKind": "workspace", "scopeId": w.eng,
+        "name": "Fixture defaults", "items": []
+    });
+    let saved_receipt = p.ok(p.post(&saved, &w.op, body.clone()));
+    assert_eq!(saved_receipt["state"], "recorded");
+    assert_eq!(p.ok(p.post(&format!("{saved}/close"), &w.op, close_body.clone())), saved_receipt);
+    assert_eq!(p.post(&close, &other, close_body.clone()).0, 403);
+    assert_eq!(p.ok(p.get(&absent, &w.op))["state"], "not_recorded");
+    let response = p.agent.post(&format!("{}{close}", p.base))
+        .header("Authorization", &format!("Bearer {}", w.op)).send_json(&close_body).unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    drop(response);
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let closed = p.ok(p.get(&absent, &w.op));
+    assert_eq!(closed["state"], "closed");
+    assert!(closed.get("templateId").is_none());
+    assert_eq!(p.ok(p.get(&absent, &other))["state"], "not_recorded");
+    assert_eq!(p.ok(p.post(&close, &w.op, close_body)), closed);
+    assert_eq!(p.ok(p.post(&absent, &w.op, body.clone())), closed);
+    assert_eq!(p.ok(p.get(&saved, &w.op)), saved_receipt);
+    let mut other_body = body.clone();
+    other_body["expectedActorId"] = json!(other_id);
+    let other_receipt = p.ok(p.post(&absent, &other, other_body));
+    assert_eq!(other_receipt["state"], "recorded", "another actor's own creation is independent");
+    let fresh = format!("{list}/operations/template-operation-fresh");
+    let fresh_receipt = p.ok(p.post(&fresh, &w.op, body));
+    assert_eq!(fresh_receipt["state"], "recorded");
+    assert_ne!(fresh_receipt["templateId"], saved_receipt["templateId"]);
+    let all = p.ok(p.get(&list, &other));
+    let names = all["templates"].as_array().unwrap();
+    assert_eq!(names.iter().filter(|t| t["name"] == "Fixture defaults").count(), 3);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().iter().filter(|a| a["action"] == "template.create").count(), 4);
+}
+
+#[test]
+#[ignore = "requires offline Portal JS test dependencies"]
+fn rendered_catalog_recovers_lost_template_create_and_close() {
+    let p = start();
+    let w = world(&p);
+    let (neighbor, _) = p.join(&w.op, &w.org, "template-neighbor@acme.test", "admin", &[]);
+    let actor = p.ok(p.get("/me", &w.op))["user"]["id"].as_str().unwrap().to_string();
+    p.ok(p.upload(&w.op, &package("dev.fixture.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    let status = std::process::Command::new("bun")
+        .args(["run", "test", "src/template-creation-live.test.tsx", "--maxWorkers=1", "--testTimeout=20000"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/portal"))
+        .env("MINI_P347_BASE", &p.base)
+        .env("MINI_P347_ORG", &w.org)
+        .env("MINI_P347_ENGINEERING", &w.eng)
+        .env("MINI_P347_SUPPORT", &w.support)
+        .env("MINI_P347_ACTOR", actor)
+        .env("MINI_P347_FIRST", &w.op)
+        .env("MINI_P347_SECOND", &neighbor)
+        .status().expect("start rendered Catalog fixture");
+    assert!(status.success(), "rendered Catalog recovery over the real disposable Portal");
+    let data = p.ok(p.get(&format!("/orgs/{}/templates", w.org), &neighbor));
+    let list = data["templates"].as_array().unwrap();
+    let in_workspace = |workspace: &str| list.iter().filter(|t| t["scopeId"] == workspace).count();
+    assert_eq!(in_workspace(&w.eng), 2, "one reviewed template and the separate same-name neighbor");
+    assert_eq!(in_workspace(&w.support), 1, "only the deliberate fresh save after closing");
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &neighbor));
+    let actions = audit["audit"].as_array().unwrap();
+    assert_eq!(actions.iter().filter(|a| a["action"] == "template.create").count(), 4, "default and three deliberate creates");
+    assert_eq!(actions.iter().filter(|a| a["action"] == "template.delete").count(), 0);
+    assert_eq!(actions.iter().filter(|a| a["action"] == "template.update").count(), 0);
+}
+
+#[test]
 fn reviewed_template_mutations_reject_stale_administrators() {
     let p = start();
     let w = world(&p);

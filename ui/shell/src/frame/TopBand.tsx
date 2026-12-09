@@ -21,6 +21,8 @@ import { strip as topbarStrip } from "../state/topbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
 import { lockedNow, presenting, setPresenting } from "../state/audience";
+import { labGlance } from "../state/labSignals";
+import { GlanceChip } from "./GlanceSafe";
 import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
 import { DND_DURATIONS } from "../state/proactiveModel";
 import "./intents.css";
@@ -35,6 +37,7 @@ import { useRelayStatus } from "../pages/relay/useRelayStatus";
 import { navigate } from "../state/store";
 import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
+import { SeasonChip } from "./SeasonChip";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -96,10 +99,13 @@ function ActiveChips() {
   const dndOn = dnd.value;
   const until = dndEnds.value;
   const hm = until ? new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-  if (!presentingOn && !dndOn) return null;
+  // Glance-safe (Labs) draws its own audience chip, which says "Sharing" while Presenting is on, so the Presenting chip steps aside.
+  const glance = labGlance.value;
+  if (!glance && !presentingOn && !dndOn) return null;
   return (
     <>
-      {presentingOn && (
+      {glance && <GlanceChip />}
+      {presentingOn && !glance && (
         <button type="button" class="tb-chip tb-pres-chip nodrag" aria-pressed="true" title="Presenting: private details are hidden. Press to show them again." aria-label="Stop presenting: show private details again" onClick={() => setPresenting(false)}>
           <Icon name="eyeoff" size={12} />Presenting
         </button>
@@ -257,6 +263,7 @@ export function TopBand() {
         </span>
       )}
       <StatusItems />
+      <SeasonChip />
       <ActiveChips />
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
         {([1, 2, 3] as const).map((m) => (
