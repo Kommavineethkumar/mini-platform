@@ -70,6 +70,29 @@ describe("Inspect", () => {
     expect(writes).toEqual([[{ op: "update", id: R, patch: { w: 240 } }]]);
   });
 
+  it("does not apply a cancelled or composing geometry edit", async () => {
+    const { el, writes } = mount();
+    const w = input(el, "Width in pixels");
+    const press = (key: string, extra: KeyboardEventInit = {}) =>
+      w.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+    w.focus();
+    await typeIn(w, "240");
+    await act(() => { press("Escape"); w.blur(); });
+    expect(w.value).toBe("100");
+    expect(writes).toEqual([]);
+    await typeIn(w, "260");
+    await act(() => {
+      press("Escape", { isComposing: true });
+      press("Enter", { isComposing: true });
+      press("Enter", { repeat: true });
+    });
+    expect(w.value).toBe("260");
+    expect(writes).toEqual([]);
+    await key(w, "Enter");
+    await blur(w);
+    expect(writes).toEqual([[{ op: "update", id: R, patch: { w: 260 } }]]);
+  });
+
   it("says why a value cannot be written and writes nothing", async () => {
     const { el, writes } = mount();
     const h = input(el, "Height in pixels") as HTMLInputElement;

@@ -16,6 +16,7 @@ let seq = 0;
 
 /** Ask for Glide (the palette's "Glide between apps"): opens with the next view chosen and stays until you land. */
 export function requestGlide(step = 1, held = false): void {
+  if (!labGlide.peek()) return; // nothing is queued with the lab off: a later switch-on must not replay it
   glideRequest.value = { seq: ++seq, held, step };
 }
 

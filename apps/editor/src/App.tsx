@@ -70,6 +70,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
 type Pos = { line?: number; column?: number };
 type Mode = "edit" | "preview" | "diff";
+class ReviewLeft extends Error {}
 type CheckpointDiff = { path: string } & ({ loading: true } | { error: string } | { none: true } | { rows: DiffRow[]; note?: string; label: string });
 
 /** host.fs times as milliseconds, whichever unit the host reports. */
@@ -121,6 +122,7 @@ export function App() {
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const reviews = useRef(new Reviews());
+  const reviewChoice = useRef(0);
   /** Pins as places (place.ts): the files pinned in this workspace, for the toolbar's Pin button. */
   const [pins, setPins] = useState<ReadonlySet<string>>(new Set());
   const pinsRef = useRef(pins); pinsRef.current = pins;
@@ -711,7 +713,7 @@ export function App() {
     if (p?.review !== undefined) {
       const seq = contextSeq.current;
       void showReview(p.review).catch((e) => {
-        if (live(seq)) setError(`Review not shown: ${explain(e)}`);
+        if (live(seq) && !(e instanceof ReviewLeft)) setError(`Review not shown: ${explain(e)}`);
       });
       return;
     }
@@ -732,8 +734,10 @@ export function App() {
     const project = mini.context?.project;
     const wrong = wrongProject(r, { workspace: wsRef.current, project });
     if (wrong) throw new Error(wrong);
+    const choice = ++reviewChoice.current;
     await LazyReviewPanel.preload();
     if (!live(seq) || project !== mini.context?.project) throw new Error("The workspace or project changed before this review opened.");
+    if (reviewChoice.current !== choice) throw new ReviewLeft("You left that review before it opened.");
     const { duplicate } = reviews.current.add(r);
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
     void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
@@ -1144,7 +1148,7 @@ export function App() {
         )}
 
         {error && <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>}
-        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => setReview(null)} /></div>}
+        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => { reviewChoice.current++; setReview(null); }} /></div>}
         {tab?.sourceUrl && <Banner class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>}
         {tab?.external && (
           <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"

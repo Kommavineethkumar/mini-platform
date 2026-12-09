@@ -145,7 +145,7 @@ async function act(t: NextThing): Promise<boolean> {
       const r = bundleLayout(before, a.layout, bundleEnv());
       if (r.layout === before) { toast("Nothing it would open can open here.", { icon: "warn" }); return false; }
       replaceLayout(r.layout, [], r.focus);
-      toast(`${t.title}. The panes you had are parked, not closed.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+      toast(`${t.title}. The panes you had are parked, not closed.`, { private: true, icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
       return true;
     }
     case "stone": return reopenStone(a.stoneId);

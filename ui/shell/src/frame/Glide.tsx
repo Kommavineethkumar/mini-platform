@@ -18,7 +18,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, SPRINGS, reducedMotion, springAnimator, useOverlayHold, type SpringAnimator } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
-import { CORE, type ViewItem } from "../state/layout";
+import { CORE, findItem, type ViewItem } from "../state/layout";
 import { labGlide } from "../state/labSignals";
 import { focusView, focusedId, islandEntries, itemTitle, layout, replaceLayout } from "../state/store";
 import { shortcutOs } from "../state/shortcuts";
@@ -155,16 +155,36 @@ export function Glide() {
   const move = (step: number) => { const s = live.current; if (s) select(stepIndex(s.sel, step, s.items.length)); };
   const toggleOverview = () => { const s = live.current; if (s) select(s.sel, { overview: !s.overview }); };
 
+  // A view closed while the canvas is up: it leaves the canvas, and the choice stays on the same view when that is still
+  // there. With fewer than two views left there is nothing to glide between.
+  const dropClosed = () => {
+    const s = live.current;
+    if (s?.phase !== "choose") return;
+    const l = layout.peek();
+    const items = s.items.flatMap((it) => { const cur = findItem(l, it.id); return cur && cur.slot === "pane" ? [cur] : []; });
+    if (items.length === s.items.length) return;
+    if (items.length < 2) { announce("The other views closed, so there is nothing to glide to.", { key: "glide" }); cancel(); return; }
+    const chosen = s.items[s.sel]?.id;
+    const kept = items.findIndex((it) => it.id === chosen);
+    const next: Session = { ...s, items, sel: kept >= 0 ? kept : Math.min(s.sel, items.length - 1) };
+    update(next);
+    anim.current?.to(camVec(choiceCamera(next)));
+    const it = next.items[next.sel];
+    if (it && kept < 0) announce(sayItem(it, next.sel, next.items.length), { key: "glide", coalesceMs: 120 });
+  };
+
   const land = (i?: number) => {
     const s = live.current;
     if (!s || s.phase !== "choose") return;
     const sel = i ?? s.sel;
-    const it = s.items[sel];
+    // The chosen view as it stands now: the session's list is a snapshot, so views may have closed or focus moved since.
+    const it = findItem(layout.peek(), s.items[sel]?.id);
     if (!it) { cancel(); return; }
     const next: Session = { ...s, sel, phase: "landing", overview: false };
     update(next);
-    // The layout changes now, so the chosen view is the one under the cards as they clear.
-    if (sel !== 0) {
+    // The layout changes now, so the chosen view is the one under the cards as they clear. Compared by id: the view in
+    // front when Glide opened may no longer be the one focused.
+    if (it.id !== focusedId.peek()) {
       const l = frontLayout(layout.peek(), focusedId.peek(), it.id);
       if (l) replaceLayout(l, [], it.id); else focusView(it.id);
     }
@@ -229,11 +249,15 @@ export function Glide() {
   }, [session]);
 
   // The palette's request.
+  // Taken whether or not the lab is on, so a request made with it off cannot be replayed by a later mount.
   useEffect(() => glideRequest.subscribe((r) => {
-    if (!r || !labGlide.peek()) return;
+    if (!r) return;
     glideRequest.value = null;
-    start(r.held, r.step);
+    if (labGlide.peek()) start(r.held, r.step);
   }), []);
+
+  // Views that close while the canvas is up.
+  useEffect(() => layout.subscribe(dropClosed), []);
 
   // Keys: the chord opens it (from anywhere the shell has the keyboard); while it is up, it owns the keyboard.
   useEffect(() => {
@@ -244,12 +268,15 @@ export function Glide() {
         if (!isGlideChord(e) || e.isComposing || e.defaultPrevented) return;
         if (document.querySelector('[aria-modal="true"]')) return; // a dialog or the palette has the keyboard
         e.preventDefault(); e.stopPropagation();
-        start(true, e.shiftKey ? -1 : 1);
+        if (!e.repeat) start(true, e.shiftKey ? -1 : 1); // a held Tab never opens it again behind a landing
         return;
       }
       if (s.phase !== "choose") { if (e.key !== "Control") { e.preventDefault(); e.stopPropagation(); } return; }
+      // Control was let go without the window hearing it (focus went elsewhere and came back): land, do not stay open.
+      if (s.held && !e.ctrlKey && e.key !== "Control") { e.preventDefault(); e.stopPropagation(); land(); return; }
       let handled = true;
-      if (e.key === "Tab") move(e.shiftKey ? -1 : 1);
+      // A held Tab moves one view per press, not a spin through every card; the arrows keep repeating to travel further.
+      if (e.key === "Tab") { if (!e.repeat) move(e.shiftKey ? -1 : 1); }
       else if (e.key === "ArrowDown" || e.key === "ArrowRight") move(1);
       else if (e.key === "ArrowUp" || e.key === "ArrowLeft") move(-1);
       else if (e.key === "Home") select(0);

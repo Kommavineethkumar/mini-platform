@@ -156,7 +156,7 @@ function PassDialog() {
     const r = recordPass({ pane: d.pane, mode, holder: who, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy, params: d.params }, now);
     if (!r.ok) { setMsg(r.message); return; }
     close();
-    toast(`${MODE_WORDS[mode].verb} ${r.pass.pane.title} to ${who.name}. Nothing was sent: this is a preview.`, { icon: "users", action: "What crossed", onAction: () => { crossedOpen.value = true; } });
+    toast(`${MODE_WORDS[mode].verb} ${r.pass.pane.title} to ${who.name}. Nothing was sent: this is a preview.`, { icon: "users", private: true, action: "What crossed", onAction: () => { crossedOpen.value = true; } });
   };
 
   /**
@@ -306,7 +306,7 @@ function CrossedPanel() {
   const end = (p: PanePass) => {
     const r = endLend(p.id);
     paperNow.value = Date.now();
-    toast(r.changed ? `Ended the lend of ${p.pane.title} to ${p.holder.name}.` : r.message, { icon: r.changed ? "check" : "info" });
+    toast(r.changed ? `Ended the lend of ${p.pane.title} to ${p.holder.name}.` : r.message, { private: true, icon: r.changed ? "check" : "info" });
   };
 
   return (
@@ -351,6 +351,7 @@ function CrossedPanel() {
  * "Lent to" strip. Each is drawn only where the record says so; nothing here moves a pane but the person's press.
  */
 export function LentBand({ item }: { item: ViewItem }) {
+  if (!labPaper.value) return null;
   const passId = borrowed.value.get(item.id) ?? askedHere.value.get(item.id);
   if (!passId) return <LentToStrip item={item} />;
   const p = paper.value.passes.find((x) => x.id === passId);
@@ -401,7 +402,7 @@ function LentToStrip({ item }: { item: ViewItem }) {
   const end = () => {
     const r = endLend(passId);
     if (r.changed) reconcilePaper();
-    toast(r.changed ? `Ended the lend of ${p.pane.title} to ${p.holder.name}.` : r.message, { icon: r.changed ? "check" : "info" });
+    toast(r.changed ? `Ended the lend of ${p.pane.title} to ${p.holder.name}.` : r.message, { private: true, icon: r.changed ? "check" : "info" });
   };
   return (
     <div class="pp-strip" role="note" data-pp-strip="" aria-label={`Lent to ${p.holder.name}`}>

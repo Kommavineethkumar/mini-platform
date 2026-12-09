@@ -145,12 +145,13 @@ export function OnboardingPage(props: PageProps) {
 
   /** Quick start: connect a model if one is found, then the full starter pack on the last screen. Personal only. */
   const quickStart = async () => {
+    clearPending(); // a sentence kept earlier (then Back) is not what this path asked for
     try { await applyWorkspaceName(name); } catch { /* keeps the default name; Settings can rename it */ }
     const connected = await autoConnectModel(setQuickNote);
     if (connected) props.toast(`Connected ${connected}. The agent is ready.`);
     setStart("me"); setExpress(true); setPicked(undefined); go("done", 1);
   };
-  const begin = () => { setExpress(false); go(nextStep(start, "welcome", false), 1); };
+  const begin = () => { clearPending(); setExpress(false); go(nextStep(start, "welcome", false), 1); };
   /** Fifteen seconds: That's it keeps the sentence for the last step, which installs the starter pack and then applies it. */
   const keepFifteen = (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => {
     savePending(answers, undone, startedAt);

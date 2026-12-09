@@ -217,7 +217,7 @@ async function perform(e: Effect): Promise<void> {
 }
 
 /** One sidebar command from the shell. Returns what the shell gets back in `commandResult`. */
-export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true }> {
+export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[] }> {
   // Another Browser view may have changed the tab list since this one looked.
   await refreshTabs().catch(() => {});
   let plan;
@@ -230,7 +230,7 @@ export async function handleSidebarCommand(name: string, args: unknown): Promise
   for (const e of plan.effects) await perform(e);
   // The tab list changed on disk: publish without waiting for the effect's debounce so the sidebar answers at once.
   schedulePublish(0);
-  return { ok: true };
+  return { ok: true, ...plan.result };
 }
 
 export function registerSidebarCommands() {

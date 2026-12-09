@@ -94,6 +94,8 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   const [errs, setErrs] = useState<ReturnType<typeof validateConnect>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ConnectFailure | undefined>();
+  /** How many times the person stopped a join that was still waiting; a stop is neither a success nor an error. */
+  const [stopped, setStopped] = useState(0);
   const attempt = useRef<{ id: number; pending?: boolean; abort?: AbortController }>({ id: 0 });
   const abandon = () => {
     const { abort, id } = attempt.current;
@@ -159,6 +161,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   const cancel = () => {
     abandon();
     setBusy(false);
+    setStopped((n) => n + 1);
     if (f.mode === "recover") {
       setF((x) => ({ ...x, recoveryCode: "" }));
       setFailure({ message:"Stopped waiting. The reset may still have completed. Choose Sign in and try your new password before requesting another code." });
@@ -184,7 +187,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     el?.focus();
     if (focusReq.field === "password") el?.select();
   }, [focusReq]);
-  return { f, set, errs, go, busy, cancel, root, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
+  return { f, set, errs, go, busy, stopped, cancel, root, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
 }
 
 /** Visible progress while the portal is checked: a spinner and Cancel at once, and a longer-wait line after a few seconds. */

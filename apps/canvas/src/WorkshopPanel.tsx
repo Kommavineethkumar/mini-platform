@@ -301,9 +301,9 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
       return false;
     } finally { editing.current = false; setSaving(false); }
   };
-  const add = async () => {
-    if (p.readOnly || ideaProblem(text)) return;
-    const draft = { id: newId(), text: text.trim(), at: Date.now() };
+  const add = async (currentText: string) => {
+    if (p.readOnly || ideaProblem(currentText)) return;
+    const draft = { id: newId(), text: currentText.trim(), at: Date.now() };
     if (await save(store => changeDrafts(store, storageKey, workspace, current => {
       if (current.length >= LIMITS.ideasEach) throw new Error(`You already have ${LIMITS.ideasEach} ideas.`);
       return [...current, draft];
@@ -338,9 +338,13 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
           ))}
         </ul>
         {kv && (
-          <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (!full) void add(); }}>
+          <form class="wk-form" onSubmit={(e) => {
+            e.preventDefault();
+            const field = e.currentTarget.elements.namedItem("idea");
+            if (!full && field instanceof HTMLTextAreaElement) void add(field.value);
+          }}>
             <label class="wk-field"><span>Add an idea</span>
-              <textarea class="inp" rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
+              <textarea class="inp" name="idea" rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
                 aria-invalid={textProblem ? "true" : undefined} onInput={(e) => setText(e.currentTarget.value)} />
             </label>
             <Button type="submit" size="sm" disabled={full || saving || !!ideaProblem(text)}>Add idea</Button>
