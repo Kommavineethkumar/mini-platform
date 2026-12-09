@@ -615,6 +615,44 @@ describe("organisation board", () => {
     expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("Shared with members of Engineering · Mini 1.4"));
   });
 
+  it("shares the settled title and notes choice once before the dialog repaints", async () => {
+    must(tasks[0], "fixture task").notes = "PRIVATE-FIXTURE-NOTE";
+    await mount();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const base = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (a: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST" && path.endsWith("/snapshots")) await gate;
+      return base(a, method, path, body);
+    });
+    await act(async () => { button("Share snapshot", host).click(); });
+    const dialog = must(document.querySelector('[role="dialog"]'));
+    const title = must(dialog.querySelector<HTMLInputElement>('input[type="text"]'));
+    const notes = must(dialog.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    const share = button("Share snapshot", dialog);
+    try {
+      await act(async () => {
+        title.value = "Reviewed project view";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+        notes.checked = false;
+        notes.dispatchEvent(new Event("change", { bubbles: true }));
+        share.click();
+        share.click();
+        button("Cancel", dialog).click();
+      });
+      const writes = sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/snapshots"));
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.[3]).toMatchObject({ title: "Reviewed project view", share: { workspaceId: "ws_1", projectId: "prj_1" } });
+      expect(JSON.stringify(writes[0]?.[3])).not.toContain("PRIVATE-FIXTURE-NOTE");
+      expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+      expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => { release(); });
+    }
+    await flush();
+    expect(sdk.mini.ui.toast).toHaveBeenCalledTimes(1);
+  });
+
   it("shows which task holds a secret when the portal refuses the snapshot", async () => {
     refuse = Object.assign(new Error("invalid input"), { code: "invalid_input", detail: { reason: "secret_detected", paths: ["body.tasks[0].notes"] } });
     await mount();

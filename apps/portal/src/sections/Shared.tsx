@@ -1,6 +1,6 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, Tabs, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -23,11 +23,18 @@ export function Shared() {
   const s = useSession();
   const [tab, setTab] = useState<Tab>(isTab(s.nav.params.tab) ? s.nav.params.tab : "snapshots");
   useEffect(() => { if (isTab(s.nav.params.tab)) setTab(s.nav.params.tab); }, [s.nav.params.tab]);
+  const consumed = useRef<typeof s.nav.params>();
+  const params = s.nav.params;
+  const takeSnapshotLaunch = useCallback(() => {
+    if (!params.snapshot || consumed.current === params) return;
+    consumed.current = params;
+    return params.snapshot;
+  }, [params]);
   return (
     <Page>
       <PageHead title="Shared and skills" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
       <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} />
-      {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
+      {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
     </Page>
   );
 }
@@ -48,7 +55,7 @@ function Partners({ initial }: { initial?: string }) {
 const PAGE = 50;
 type KindFilter = "" | (typeof SNAPSHOT_KINDS)[number];
 
-function Snapshots() {
+function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
   const s = useSession();
   const [kind, setKind] = useState<KindFilter>("");
   const [where, setWhere] = useState("");
@@ -65,23 +72,27 @@ function Snapshots() {
         {whereOptions.length > 1 && <Select label="" width={200} value={where} options={whereOptions} onChange={setWhere} />}
         <Checkbox checked={mine} onChange={setMine} label="Only mine" />
       </div>
-      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} />
+      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} takeLaunch={takeLaunch} />
     </div>
   );
 }
 
-function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string; mine: boolean }) {
+function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; where: string; mine: boolean; takeLaunch: () => string | undefined }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [older, setOlder] = useState<SnapshotMeta[]>([]);
   const [end, setEnd] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(s.nav.params.snapshot ?? null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef<object>();
   const deletion = useRef<AbortController>();
   const mounted = useRef(false);
   const closeDeleteReview = () => { deletion.current?.abort(); deletion.current = undefined; };
   const openSnapshot = (id: string | null) => { closeDeleteReview(); setOpenId(id); };
+  useLayoutEffect(() => {
+    const launched = takeLaunch();
+    if (launched) openSnapshot(launched);
+  }, [takeLaunch]);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
