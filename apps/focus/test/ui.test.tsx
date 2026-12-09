@@ -399,9 +399,9 @@ it("preserves the custom preset if another view changed the saved list", async (
 
 it("saves the current Focus preset fields before the controls repaint", async () => {
   await mount();
-  const name = host.querySelector<HTMLInputElement>('.custom input[placeholder]')!;
-  const minutes = host.querySelector<HTMLInputElement>('.custom input[type="number"]')!;
-  const save = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+  const name = host.querySelector<HTMLInputElement>('.custom input[placeholder]') as HTMLInputElement;
+  const minutes = host.querySelector<HTMLInputElement>('.custom input[type="number"]') as HTMLInputElement;
+  const save = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save") as HTMLButtonElement;
   const fill = (el: HTMLInputElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
   await act(() => { fill(name, "Old draft"); fill(minutes, "25"); });
   await act(() => { fill(name, "Design review"); fill(minutes, "55"); save.click(); save.click(); });

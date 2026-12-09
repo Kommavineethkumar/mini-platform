@@ -88,7 +88,7 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(rows[0]?.textContent).toContain("Review brief");
     expect(rows[1]?.textContent).toContain("Review full");
     const key = (key: string) => area.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-    await act(() => { key("ArrowDown"); key("Enter"); rows[0]!.click(); });
+    await act(() => { key("ArrowDown"); key("Enter"); rows[0]?.click(); });
     expect(area.value).toBe("Thoughts @Review full ");
     expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
     expect(el.textContent).not.toContain("Thoughts @Review full");

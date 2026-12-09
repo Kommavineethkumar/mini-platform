@@ -16,9 +16,9 @@ it("saves the finished organisation template once and keeps it on refusal", asyn
   document.body.append(root);
   await act(() => { render(<SaveTemplateDialog api={{ saveTemplate } as never}
     board={{ workspaceId: "fixture-ws", projectId: "fixture-p" } as never} onClose={onClose} />, root); });
-  const name = document.querySelector<HTMLInputElement>("#tpl-name")!;
-  const desc = document.querySelector<HTMLInputElement>("#tpl-desc")!;
-  const button = (label: string) => [...document.querySelectorAll("button")].find(b => b.textContent === label)!;
+  const name = document.querySelector<HTMLInputElement>("#tpl-name") as HTMLInputElement;
+  const desc = document.querySelector<HTMLInputElement>("#tpl-desc") as HTMLInputElement;
+  const button = (label: string) => [...document.querySelectorAll("button")].find(b => b.textContent === label) as HTMLButtonElement;
   const type = (el: HTMLInputElement, value: string) => {
     el.value = value;
     el.dispatchEvent(new Event("input", { bubbles: true }));
