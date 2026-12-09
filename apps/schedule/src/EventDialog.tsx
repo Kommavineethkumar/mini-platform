@@ -118,7 +118,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
   };
   const remove = (which: "one" | "all") => {
-    if (onDelete) void submit("delete", () => onDelete(which));
+    if (reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";

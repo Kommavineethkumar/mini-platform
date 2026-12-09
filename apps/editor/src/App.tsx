@@ -19,6 +19,7 @@ import { wrapLinesOn } from "./settings";
 import { type FileSpot, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 import { DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
+import { FileRefs, placeSeams, seamTarget } from "./seams";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -136,6 +137,8 @@ export function App() {
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
   const activeRef = useRef<string | null>(null);
   const modeRef = useRef<Mode>("edit"); modeRef.current = mode;
+  /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
+  const fileRefs = useRef(new FileRefs());
   const indexed = useRef(false);
   const saves = useRef(new Map<string, Promise<boolean>>());
   const wsRef = useRef(mini.context.workspace);
@@ -689,6 +692,10 @@ export function App() {
 
   /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */
   const openParams = (params: unknown) => {
+    // Living seams (labs): "Go to where it came from" hands back the place a copy here was lifted from, `{ fileRef, line? }`.
+    const back = seamTarget(params, fileRefs.current);
+    if (back === "gone") { mini.ui.toast("The Editor no longer knows which file that came from. Open it from the files."); return; }
+    if (back) { void openFile(back.path, { line: back.line, column: back.column }).catch(() => {}); return; }
     const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
     if (p?.review !== undefined) {
@@ -943,6 +950,17 @@ export function App() {
     return () => { offDup(); offDiscard(); };
   }, [dupActs]);
 
+  // Living seams (labs): a copy or drag from here names the file in front by a session id (never its path) and, while its
+  // text shows, the line and column the selection starts at, so the seam's ledger can bring the person back to it.
+  useEffect(() => placeSeams(() => {
+    const path = activeRef.current;
+    if (!path) return null;
+    const v = view.current, tab = tabsRef.current.find((t) => t.path === path);
+    if (!v || tab?.kind !== "text" || modeRef.current !== "edit") return { path };
+    const from = v.state.selection.main.from, l = v.state.doc.lineAt(from);
+    return { path, line: l.number, column: from - l.from + 1 };
+  }, fileRefs.current), []);
+
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
     // A draft (a selection handed over from another app) needs no folder, so it opens at once; a path opens after the tree loads.
@@ -983,6 +1001,7 @@ export function App() {
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       setPins(new Set()); publishSeq.current++; // the pins of the workspace being left are its own
+      fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
       void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });
     // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.

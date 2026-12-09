@@ -22,7 +22,8 @@ import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, t
 import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
-import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey, isShowCallsKey } from "./palette/callToggle";
+import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey } from "./palette/callToggle";
+import { callsToggled, hideCalls, toggleCalls, useCallsShown } from "./callView";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
 import { galleryList } from "../pages/themes/themesModel";
 import { wipeToTarget } from "../state/themeWipe";
@@ -319,8 +320,6 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [values, setValues] = useState<FormValues>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const root = useRef<HTMLDivElement>(null);
-  // "Copy as call": calls turned on with "Show calls" (or its chord) stay on until this palette session ends.
-  const [callsPinned, setCallsPinned] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const firstField = useRef<HTMLElement | null>(null);
 
@@ -337,7 +336,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       setSel(0);
       setEditingSnippet(false);
       setClue(false);
-      setCallsPinned(false);
+      hideCalls();
       closeFloatingPalette();
       return;
     }
@@ -369,7 +368,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     setSel(0);
     setEditingSnippet(false);
     setClue(false);
-    setCallsPinned(false);
+    hideCalls();
     // Half-remembered (labs.recall) in the floating palette: the switch, the record and "Not it" are read afresh each time
     // it is shown, since this window stays alive while hidden and the main window is the one that records.
     void refreshRecallForFloating();
@@ -639,44 +638,23 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return ctx ? barPreview(curCommand, ctx) : null;
   }, [curCommand, anchoredTo, place, wW, wH, lay]);
 
-  // "Copy as call" (labs.copycall): each action row shows its `mini call` line with Copy while ⌥ is held (on a Mac only:
-  // elsewhere a lone Alt can open the native menu bar, so it is not listened for), or after "Show calls" or its chord
-  // (palette/callToggle.ts) until the palette closes. Off: no listener, nothing shown.
+  // "Copy as call" (labs.copycall): each action row shows its `mini call` line with Copy while the calls are shown: ⌥ held (on a
+  // Mac only: elsewhere a lone Alt can open the native menu bar, so it is not listened for), or the show-calls toggle, which
+  // "Show calls" or its chord (palette/callToggle.ts) turns on until the chord again or Escape. The toggle and the listeners
+  // are shared with the top bar's actions and the widgets' buttons (callView.tsx), so one chord shows calls everywhere in
+  // this window. The floating palette's window forgets it each time it is shown. Off: no listener, nothing shown.
   const callOn = labCopyCall.value;
   const plat = platformKind();
   const holdOn = callOn && holdShowsCalls(plat);
-  const [altHeld, setAltHeld] = useState(false);
-  const altRef = useRef(false);
+  const callsShown = useCallsShown();
+  const callsPinned = callOn && callsToggled.value;
+  const toggleSaid = useRef(callsPinned);
   useEffect(() => {
-    if (!holdOn) { altRef.current = false; setAltHeld(false); return; }
-    const sync = (e: KeyboardEvent) => {
-      const held = e.key === "Alt" ? e.type === "keydown" : e.altKey;
-      if (held !== altRef.current) { altRef.current = held; setAltHeld(held); }
-    };
-    const drop = () => { altRef.current = false; setAltHeld(false); };
-    window.addEventListener("keydown", sync, true);
-    window.addEventListener("keyup", sync, true);
-    window.addEventListener("blur", drop);
-    return () => { window.removeEventListener("keydown", sync, true); window.removeEventListener("keyup", sync, true); window.removeEventListener("blur", drop); drop(); };
-  }, [holdOn]);
-  useEffect(() => { if (!callOn) setCallsPinned(false); }, [callOn]);
-  const toggleCalls = () => {
-    const next = !callsPinned;
-    setCallsPinned(next);
-    setSaid(next ? "Showing each action's call line until the palette closes." : "Call lines hidden.");
-  };
-  // The chord works from anywhere in the palette (the search field or a row's form), read before the fields see it.
-  useEffect(() => {
-    if (!callOn) return;
-    const onDown = (e: KeyboardEvent) => {
-      if (!isShowCallsKey(e, plat) || !root.current?.contains(e.target as Node)) return;
-      e.preventDefault(); e.stopPropagation();
-      if (!locked) toggleCalls();
-    };
-    window.addEventListener("keydown", onDown, true);
-    return () => window.removeEventListener("keydown", onDown, true);
-  });
-  const showCalls = callOn && !locked && (callsPinned || (holdOn && altHeld));
+    if (toggleSaid.current === callsPinned) return;
+    toggleSaid.current = callsPinned;
+    setSaid(callsPinned ? "Showing each action's call line until you press the chord again or Escape." : "Call lines hidden.");
+  }, [callsPinned]);
+  const showCalls = callOn && !locked && callsShown;
   /** The row's `mini call` line, its input as placeholders from the action's schema (never the form's values). */
   const callOf = (it: PaletteItem | undefined): string | null => (it?.kind === "action" ? callLine(it.data as ActionInfo, schemaToFields((it.data as ActionInfo).input)) : null);
   const copyCall = (it: PaletteItem | undefined) => {
@@ -1342,7 +1320,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           {callOn && !locked && !showCalls && holdOn && <span><Kbd>⌥</Kbd> hold for calls</span>}
           {callOn && !locked && (
             <button type="button" class="pal-call-toggle" tabIndex={-1} aria-pressed={callsPinned} aria-keyshortcuts={ariaShowCalls(plat)}
-              onMouseDown={(e) => e.preventDefault()} onClick={() => { toggleCalls(); input.current?.focus(); }}>
+              onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!locked) toggleCalls(); input.current?.focus(); }}>
               <Kbd>{formatShortcut(SHOW_CALLS_KEY)}</Kbd> {callsPinned ? "hide calls" : "show calls"}
             </button>
           )}

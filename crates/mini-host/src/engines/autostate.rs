@@ -326,6 +326,12 @@ impl PageAuto {
         self.sites.lock().unwrap().result(true)
     }
 
+    /// The current document's origin and the hosts it and the other origins it reached have (X-ray, "Stored about you").
+    pub fn sites_hosts(&self) -> (Option<String>, Vec<String>) {
+        let s = self.sites.lock().unwrap();
+        (s.result(true)["top"].as_str().map(str::to_string), s.hosts())
+    }
+
     // ---- prompts
     pub fn add_prompt(&self, kind: PromptKind, session: &str, extra: Value) -> String {
         let mut st = self.st.lock().unwrap();

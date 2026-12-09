@@ -544,11 +544,16 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, reading position and reading preferences on this device"
+      "reason": "Remember your recent PDFs, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
     },
     {
       "id": "portal.api",
       "reason": "Share a PDF you choose for review in a Portal project, and open teammates' review links with their comments (optional: reading PDFs works without it)"
+    },
+    {
+      "id": "shell.sidebar",
+      "reason": "Show the PDFs you pin in Mini's sidebar",
+      "privacy": "private"
     }
   ]
 }

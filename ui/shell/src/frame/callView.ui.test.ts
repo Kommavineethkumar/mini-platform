@@ -2,6 +2,8 @@
 // "Copy as call" on controls outside the palette (labs.copycall, callView.tsx): with the lab on and ⌥ held, a top-bar action
 // button shows its `mini call` line in a chip with Copy, the "More actions" menu writes the line under each item, ⌥C copies the
 // focused control's line, and ⌥ with a click copies instead of running. A control with no real action shows nothing.
+// Holding Option counts on a Mac only; everywhere, the show-calls chord (Ctrl+Shift+. off a Mac) turns on a toggle shared with
+// the palette until the chord again or Escape, and on Windows and Linux a lone Alt is never listened for.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -10,9 +12,14 @@ import { labCopyCall } from "../state/labSignals";
 import { storedSettings } from "../state/topbarActions";
 import { api } from "../api/client";
 import { TopbarActions } from "./TopbarActions";
-import { callHeld, topbarCallLine } from "./callView";
+import { callHeld, callsToggled, isControlCopyKey, topbarCallLine } from "./callView";
 import { controlCallLine } from "./palette/call";
 import { schemaToFields } from "../state/schema";
+
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("../api/client", async (orig) => {
@@ -40,6 +47,11 @@ const enter = async (id: string) => { act(() => { btn(id).dispatchEvent(new Mous
 const leave = async (id: string) => { act(() => { btn(id).dispatchEvent(new MouseEvent("mouseleave")); }); await flush(); };
 const chip = () => document.querySelector<HTMLElement>("[data-testid='call-chip']");
 const chipLine = () => chip()?.querySelector(".call-chip-line")?.textContent ?? null;
+/** Make the page report a platform (call view reads it through the kit's platformKind on each key). */
+const setPlatform = (platform: string) => { Object.defineProperty(navigator, "platform", { configurable: true, get: () => platform }); };
+const showCalls = async (mac = false) => { act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: ">", code: "Period", shiftKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })); }); await flush(); };
+const key = (el: Element, init: KeyboardEventInit) => { const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }); act(() => { el.dispatchEvent(e); }); return e; };
+const hint = () => document.querySelector("[data-testid='call-chip-hint']");
 const copyKey = (el: Element) => { const e = new KeyboardEvent("keydown", { key: "ç", code: "KeyC", altKey: true, bubbles: true, cancelable: true }); act(() => { el.dispatchEvent(e); }); return e; };
 
 beforeEach(() => {
@@ -51,6 +63,7 @@ beforeEach(() => {
   layout.value = { mode: 1, items: [{ id: "view", appId: "app", viewId: "main", slot: "pane" }] } as never;
   focusedId.value = "view";
   labCopyCall.value = false;
+  setPlatform("MacIntel"); // the held-Option tests; the off-a-Mac ones set their own
   root = document.createElement("div"); document.body.appendChild(root);
 });
 afterEach(async () => {
@@ -58,6 +71,8 @@ afterEach(async () => {
   act(() => render(null, root)); root.remove();
   labCopyCall.value = false;
   apps.value = []; layout.value = { mode: 1, items: [] } as never; focusedId.value = null; storedSettings.value = {};
+  callsToggled.value = false; callHeld.value = false;
+  delete (navigator as unknown as Record<string, unknown>).platform;
   vi.unstubAllGlobals(); vi.clearAllMocks();
 });
 
@@ -187,5 +202,128 @@ describe("More actions menu, lab on", () => {
     act(() => { items()[0]!.click(); }); await flush();
     expect(api.invoke).toHaveBeenCalledWith({ action: "app.new.v1", input: {} });
     expect(writeText).not.toHaveBeenCalled();
+  });
+});
+
+describe("off a Mac: no lone Alt, the show-calls chord instead", () => {
+  beforeEach(() => { labCopyCall.value = true; });
+
+  for (const platform of ["Win32", "Linux x86_64"]) {
+    it(`${platform}: a held Alt shows nothing and Alt with a click runs the action`, async () => {
+      setPlatform(platform);
+      act(() => render(h(TopbarActions, {}), root)); await flush();
+      await enter("tag");
+      await alt(true);
+      expect(callHeld.value).toBe(false);
+      expect(chip()).toBeNull();
+      act(() => { btn("new").dispatchEvent(new MouseEvent("click", { altKey: true, bubbles: true })); }); await flush();
+      expect(api.invoke).toHaveBeenCalledWith({ action: "app.new.v1", input: {} });
+      expect(writeText).not.toHaveBeenCalled();
+      // Alt+C can pick a native menu by its letter there, so it copies nothing.
+      act(() => { btn("new").focus(); }); await flush();
+      expect(copyKey(btn("new")).defaultPrevented).toBe(false);
+    });
+  }
+
+  it("Ctrl+Shift+. shows the chip under the hovered button until pressed again, and says how to stop", async () => {
+    setPlatform("Win32");
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    await enter("tag");
+    expect(chip()).toBeNull();
+    await showCalls();
+    expect(callsToggled.value).toBe(true);
+    expect(chipLine()).toBe(`mini call app.tag.v1 '{"tag":"red","note":"<note>"}'`);
+    expect(hint()?.textContent).toBe("A press copies this line. Esc stops showing calls.");
+    // The pointer can travel to the chip's Copy.
+    await leave("tag");
+    expect(chipLine()).toContain("app.tag.v1");
+    await showCalls();
+    expect(callsToggled.value).toBe(false);
+    expect(chip()).toBeNull();
+  });
+
+  it("while shown, a press copies instead of running, and Ctrl+C copies the focused button's line", async () => {
+    setPlatform("Linux x86_64");
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    await showCalls();
+    act(() => { btn("tag").click(); }); await flush();
+    expect(writeText).toHaveBeenLastCalledWith(`mini call app.tag.v1 '{"tag":"red","note":"<note>"}'`);
+    expect(api.invoke).not.toHaveBeenCalled();
+    act(() => { btn("new").focus(); }); await flush();
+    expect(chipLine()).toBe("mini call app.new.v1");
+    expect(key(btn("new"), { key: "c", code: "KeyC", ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(writeText).toHaveBeenLastCalledWith("mini call app.new.v1");
+    // A button with no line is pressed as usual, and Ctrl+C there is left alone.
+    writeText.mockClear();
+    act(() => { btn("gone").focus(); }); await flush();
+    expect(key(btn("gone"), { key: "c", code: "KeyC", ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("Escape turns it off, and a plain Ctrl+C is left alone once it is off", async () => {
+    setPlatform("Linux x86_64");
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    act(() => { btn("new").focus(); }); await flush();
+    await showCalls();
+    expect(chipLine()).toBe("mini call app.new.v1");
+    key(btn("new"), { key: "Escape" }); await flush();
+    expect(callsToggled.value).toBe(false);
+    expect(chip()).toBeNull();
+    expect(key(btn("new"), { key: "c", code: "KeyC", ctrlKey: true }).defaultPrevented).toBe(false);
+    act(() => { btn("new").click(); }); await flush();
+    expect(api.invoke).toHaveBeenCalledWith({ action: "app.new.v1", input: {} });
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("the More actions menu writes the lines while shown, and a click copies", async () => {
+    setPlatform("Win32");
+    winW.value = 700;
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    await showCalls();
+    act(() => { btn("more").click(); }); await flush();
+    const subs = [...document.querySelectorAll('[role="menu"] .call-sub')].map((x) => x.textContent);
+    expect(subs).toEqual(["mini call app.new.v1", `mini call app.tag.v1 '{"tag":"red","note":"<note>"}'`]);
+    act(() => { must(document.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]'), "menu item").click(); }); await flush();
+    expect(writeText).toHaveBeenLastCalledWith("mini call app.new.v1");
+    expect(api.invoke).not.toHaveBeenCalled();
+  });
+
+  it("does nothing with the lab off, and the lab going off turns the toggle off", async () => {
+    setPlatform("Linux x86_64");
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    await showCalls();
+    expect(callsToggled.value).toBe(true);
+    act(() => { labCopyCall.value = false; }); await flush();
+    expect(callsToggled.value).toBe(false);
+    await showCalls();
+    expect(callsToggled.value).toBe(false);
+    await enter("new");
+    expect(chip()).toBeNull();
+  });
+});
+
+describe("on a Mac the toggle and Option work together", () => {
+  beforeEach(() => { labCopyCall.value = true; });
+
+  it("⇧⌘. keeps the chip after Option is let go, without the hint while Option is held", async () => {
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    await enter("new");
+    await alt(true);
+    expect(chipLine()).toBe("mini call app.new.v1");
+    expect(hint()).toBeNull();
+    await showCalls(true);
+    await alt(false);
+    expect(chipLine()).toBe("mini call app.new.v1");
+    expect(hint()).not.toBeNull();
+  });
+
+  it("the copy key: ⌥C always, ⌘C only while shown and nothing is selected", () => {
+    const c = (o: KeyboardEventInit) => new KeyboardEvent("keydown", { key: "c", code: "KeyC", ...o });
+    expect(isControlCopyKey(c({ altKey: true, key: "ç" }))).toBe(true);
+    expect(isControlCopyKey(c({ metaKey: true }))).toBe(false);
+    callsToggled.value = true;
+    expect(isControlCopyKey(c({ metaKey: true }))).toBe(true);
+    labCopyCall.value = false;
+    expect(isControlCopyKey(c({ altKey: true, key: "ç" }))).toBe(false);
   });
 });

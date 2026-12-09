@@ -6,7 +6,8 @@ import { act } from "preact/test-utils";
 
 const origins = vi.fn();
 const overlay = vi.fn();
-vi.mock("../webview", () => ({ wv: { origins, overlay } }));
+const stored = vi.fn();
+vi.mock("../webview", () => ({ wv: { origins, overlay, stored } }));
 const { XraySection, XRAY_FIRST } = await import("./XraySection");
 
 let root: HTMLElement;
@@ -15,7 +16,7 @@ const show = async () => { await act(async () => { render(h(XraySection, { wvId:
 const rows = () => [...root.querySelectorAll(".xray-list li")].map((li) => li.textContent);
 const o = (origin: string, count: number, kinds = ["script"]) => ({ origin, count, failed: 0, kinds });
 
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); });
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("X-ray in site information", () => {
@@ -71,5 +72,32 @@ describe("X-ray in site information", () => {
     await show();
     await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page")!.click(); }); await settle();
     expect(root.textContent).toContain("can't show outlines");
+  });
+
+  it("says what this device keeps for the page's sites, as counts per site, the page's own first", async () => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://px.ads.test", 3)] });
+    stored.mockResolvedValue({
+      top: "https://www.news.test",
+      cookies: { count: 5, session: 1, longestDays: 400, otherDomains: 0, domains: [
+        { domain: "www.news.test", count: 1, session: 1, longestDays: 0, own: true },
+        { domain: "news.test", count: 1, session: 0, longestDays: 30, own: true },
+        { domain: "ads.test", count: 3, session: 0, longestDays: 400, own: false },
+      ] },
+      local: { keys: 4, bytes: 3 * 1024 * 1024 + 300 * 1024 },
+      session: null,
+    });
+    await show();
+    expect(stored).toHaveBeenCalledWith("wv_1");
+    const part = root.querySelector(".xray-stored")?.textContent ?? "";
+    expect(part).toContain("5 cookies, the longest lasts about 13 months");
+    expect(part).toContain("3.3 MB in this site's storage (4 entries)");
+    expect([...root.querySelectorAll(".xray-cookies li")].map((li) => li.textContent)).toEqual(["news.test (this site) · lasts 30 days2", "ads.test · lasts about 13 months3"]);
+  });
+
+  it("says so when the engine can't tell what is kept", async () => {
+    origins.mockResolvedValue({ top: "https://a.test", other: 0, since: 1, complete: true, origins: [] });
+    stored.mockRejectedValue({ code: "unsupported" });
+    await show();
+    expect(root.querySelector(".xray-stored")?.textContent).toContain("This page's engine can't show this.");
   });
 });

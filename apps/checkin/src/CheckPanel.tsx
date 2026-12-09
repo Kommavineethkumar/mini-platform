@@ -6,6 +6,8 @@ import { Button, ErrorNote, Field, Pill, Select } from "@mini/kit";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
 
+import type { RunResult } from "./projectcheck-service";
+
 interface When { rule: string; next: string | null }
 interface Listed { check: ProjectCheck; when: When; runs: CheckRun[]; seen: Record<string, { count: number; names: string[] | null }> }
 interface Preview { check: ProjectCheck; gathered: GatheredInputs; digest: Digest; audience: Member[]; scopeHash: string; when: When; definitions: Record<string, string> }
@@ -20,6 +22,24 @@ const PAUSED: Record<string, string> = { owner: "Paused by you", owner_access_lo
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 const call = <T,>(action: string, input: unknown) => mini.call(action, input) as Promise<T>;
 
+function runMessage(result: RunResult | undefined): string {
+  if (result?.unknown) return "This check no longer exists.";
+  if (result?.duplicate) return "This week already has a run. No new run was started.";
+  const run = result?.run;
+  switch (run?.status) {
+    case "published": if (run.publication?.updateId) return "Published to the project."; break;
+    case "awaiting_approval": return "Digest ready. Waiting for approval before publishing.";
+    case "held_scope": return "Not published: the audience changed and needs approval.";
+    case "blocked_access": return "Not published: project access was lost.";
+    case "publishing": return "Publication is not confirmed yet.";
+    case "failed": return "The check failed. See the run for details.";
+    case "running": return "The check is still running.";
+    case "missed": return "The scheduled window passed without a run.";
+    case "skipped_paused": return "The check was skipped while paused.";
+  }
+  return "Could not confirm the check outcome.";
+}
+
 function Items({ label, items }: { label: string; items: { id: string; title: string; detail: string }[] }) {
   return <div class="stack"><h4>{label} <span class="muted">({items.length})</span></h4>{items.length ? <ul>{items.map(i => <li key={i.id}>{i.title} <span class="muted">· {i.detail}</span></li>)}</ul> : <p class="muted">None.</p>}</div>;
 }
@@ -33,7 +53,9 @@ export function CheckPanel({ ctx }: { ctx: Context }) {
 }
 
 function ScopedCheckPanel({ project }: { project: string }) {
-  const [list, setList] = useState<Listed[]>([]), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
+  const [schedules, setSchedules] = useState<{ state: "loading" } | { state: "ready"; checks: Listed[] } | { state: "error"; message: string }>({ state: "loading" });
+  const readingSchedules = useRef(false);
+  const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
   const [weekday, setWeekday] = useState("1"), [time, setTime] = useState("09:00"), [tz, setTz] = useState(zone()), [review, setReview] = useState<{ preview: Preview; revision: number; input: { weekday: number; time: string; timeZone: string } } | null>(null);
   const edits = useRef(0);
   const invalidateReview = () => { edits.current++; setReview(null); };
@@ -44,16 +66,19 @@ function ScopedCheckPanel({ project }: { project: string }) {
     return () => { active.current = false; };
   }, []);
   const reload = useCallback(async () => {
-    if (!active.current) return;
+    if (!active.current || readingSchedules.current) return;
+    readingSchedules.current = true;
+    setSchedules({ state: "loading" });
     try {
       const { checks } = await call<{ checks: Listed[] }>("checkin.check.list.v1", {});
-      if (active.current) { setList(checks); setError(null); }
-    } catch (e) { if (active.current) setError(explain(e)); }
+      if (active.current) setSchedules({ state: "ready", checks });
+    } catch (e) { if (active.current) setSchedules({ state: "error", message: explain(e) }); }
+    finally { readingSchedules.current = false; }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
   const inFlight = useRef(false);
   const run = async (fn: () => Promise<unknown>, done?: string) => {
-    if (!active.current || inFlight.current) return;
+    if (!active.current || inFlight.current || readingSchedules.current || schedules.state !== "ready") return;
     inFlight.current = true;
     setBusy(true); setError(null); setNotice("");
     try {
@@ -67,7 +92,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
   };
   const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
-  const mine = list.filter(l => l.check.scope.project === project.split("/").pop());
+  const mine = schedules.state === "ready" ? schedules.checks.filter(l => l.check.scope.project === project.split("/").pop()) : [];
   return <section class="stack" aria-label="Recurring project check">
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
     {mine.map(({ check: c, when, runs, seen }) => <article class="entry stack" key={c.id} aria-label={c.title}>
@@ -76,7 +101,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <p class="muted">Owner: {c.owner.name}. Publishes to the project's updates for {c.scope.audience.length} members ({c.scope.audience.map(m => m.name).join(", ")}). {c.approval ? "" : "The first digest waits for your approval."}</p>
       <div class="actions">
         <Button disabled={busy} onClick={() => void run(() => call("checkin.check.pause.v1", { checkId: c.id, paused: c.status === "active" }), c.status === "active" ? "Check paused." : "Check resumed.")}>{c.status === "active" ? "Pause" : "Resume"}</Button>
-        <Button disabled={busy} onClick={() => void run(async () => { const r = await call<{ duplicate?: boolean }>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" }); return r?.duplicate ? "This week has already run; nothing was run again." : "Ran this week's check."; })}>Run this week now</Button>
+        <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" })))}>Run this week now</Button>
         <Button disabled={busy} onClick={() => void run(() => call("checkin.check.remove.v1", { checkId: c.id }), "Check removed.")}>Remove</Button>
       </div>
       <h3>Runs</h3>{!runs.length && <p class="muted">No runs yet.</p>}
@@ -103,11 +128,13 @@ function ScopedCheckPanel({ project }: { project: string }) {
             return "Could not confirm publication for this run.";
           })}>Approve and publish</Button>
         </div> : null}
-        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(() => call("checkin.check.run.v1", { checkId: c.id, trigger: "retry" }), "Retried.")}>Retry</Button> : null}
+        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry" })))}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
       </details>; })}
     </article>)}
-    {!mine.length && <div class="composer stack" aria-label="New recurring check">
+    {schedules.state === "loading" && <p role="status">Checking recurring schedules…</p>}
+    {schedules.state === "error" && <><ErrorNote error={schedules.message} /><Button onClick={() => void reload()}>Retry loading checks</Button></>}
+    {schedules.state === "ready" && !mine.length && <div class="composer stack" aria-label="New recurring check">
       <h3>Weekly test and review check</h3>
       <p class="muted">Once a week, gathers this project's overdue test tasks and stale reviews into a digest for you. It is published only as a project update inside Mini, and the first one waits for your approval.</p>
       <Select label="Day" value={weekday} onChange={v => { setWeekday(v); invalidateReview(); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
