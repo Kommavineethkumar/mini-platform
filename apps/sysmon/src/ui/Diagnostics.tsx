@@ -1,14 +1,15 @@
 // The full Diagnostics page: tiles, live charts (processor and memory by part of Mini), disk by folder with the two actions for
 // caches Mini can rebuild, a process table, health numbers, and "Copy diagnostics". Everything here is about Mini only.
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
-import { Banner, EmptyPanel } from "@mini/kit";
+import { Banner, EmptyPanel, Segmented } from "@mini/kit";
 import type { Live } from "../live";
 import { Bars, type BarRow } from "./Bars";
 import { Legend, LineChart } from "./LineChart";
+import { PondSection, type PondView } from "./Pond";
 import { Spark } from "./Spark";
 import { useLive } from "./useLive";
 
@@ -75,8 +76,21 @@ function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean,
   }));
 }
 
-export function Diagnostics({ live, actions, appVersion }: { live: Live; actions: Actions; appVersion: string }) {
+/** `pond`: System Monitor as a pond (Labs, `labsPond`) is on, so the page opens on the pond with List and Numbers beside it. */
+export function Diagnostics({ live, actions, appVersion, pond = false }: { live: Live; actions: Actions; appVersion: string; pond?: boolean }) {
   useLive(live);
+  const [view, setView] = useState<PondView>("pond");
+  const shown: PondView = pond ? view : "numbers";
+  // "Show all numbers" from a creature: Numbers, with that part's row in the Processes table focused.
+  const [focusGroup, setFocusGroup] = useState<string | null>(null);
+  useEffect(() => {
+    if (shown !== "numbers" || !focusGroup) return;
+    const row = [...document.querySelectorAll<HTMLElement>("tr[data-group]")].find((r) => r.dataset.group === focusGroup);
+    const head = row?.querySelector<HTMLElement>("th");
+    head?.focus();
+    head?.scrollIntoView?.({ block: "center" });
+    setFocusGroup(null);
+  }, [shown, focusGroup]);
   const snap = live.snap;
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -139,6 +153,7 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
           <p class="muted">Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : ""}. Up for {duration(snap.uptimeMs)}.</p>
         </div>
         <div class="row-gap">
+          {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Pond" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           <button type="button" class="btn" onClick={() => void live.tick()} disabled={live.busy}>Refresh</button>
           <button type="button" class="btn primary" onClick={() => void copy()}>Copy diagnostics</button>
         </div>
@@ -153,6 +168,9 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
         </section>
       )}
 
+      {shown !== "numbers" ? (
+        <PondSection snap={snap} hist={hist} view={shown} nameOf={nameOf} onNumbers={(id) => { setView("numbers"); setFocusGroup(id); }} />
+      ) : <>
       <div class="tiles">
         <Tile label="Processor" value={pct(snap.totals.cpu)} caption={`of one core · ${plural(snap.host.cores, "core")} in this computer`} spark={cpuSpark} />
         <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={`${plural(snap.totals.processes, "process", "processes")} · of ${bytes(snap.host.totalMemoryBytes)}`} spark={memSpark} />
@@ -197,7 +215,7 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
             <thead><tr><th scope="col">Part of Mini</th><th scope="col">Process</th><th scope="col" class="r">Processor</th><th scope="col" class="r">Memory</th></tr></thead>
             <tbody>
               {snap.groups.flatMap((g) => [
-                <tr class="grp" key={g.id}><th scope="row">{nameOf(g)}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
+                <tr class="grp" key={g.id} data-group={g.id}><th scope="row" tabIndex={-1}>{nameOf(g)}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),
               ])}
             </tbody>
@@ -216,6 +234,7 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
           <dt>Mini</dt><dd class="num">{snap.host.version} · {snap.host.os} {snap.host.arch}</dd>
         </dl>
       </section>
+      </>}
     </main>
   );
 }

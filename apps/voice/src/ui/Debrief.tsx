@@ -116,7 +116,8 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
             </select>
           </label>
 
-          <Button disabled={!d.project} onClick={() => s.showPreview()}>Preview what will be shared</Button> <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
+          {st.projectPending && <p class="muted" role="status">Loading project members…</p>}
+          <Button disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button> <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
         </section>
       )}
 

@@ -111,6 +111,8 @@ export class VoiceController {
   private marks: TalkMark[] = [];
   /** The Agent pane on screen the shell named for this turn's marked words (else they go to the side panel). */
   private marksTo: TalkAgentTarget | undefined;
+  /** Say it, see it (Labs): the shell's command bar takes the words (`voice.sayit`); they are published as heard, never sent. */
+  private sayIt = false;
   /** The line Mini says while the agent works, for presenters that want to show it too. */
   narrationSink: ((line: string) => void) | null = null;
 
@@ -198,6 +200,7 @@ export class VoiceController {
   /** End the session now: stop recording and speaking. */
   end() {
     this.touch();
+    this.sayIt = false; // the bar's hold on the words lasts one session at most
     this.cancelAll();
     this.dispatch({ type: "close" });
   }
@@ -379,6 +382,9 @@ export class VoiceController {
     const now = this.p.now();
     if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { this.dispatch({ type: "ready" }); this.level = 0; return; }
     this.dispatch({ type: "heard", text });
+    // Say it, see it: the command bar shows what the words would do and waits for the person; nothing goes to the Agent from here,
+    // nothing is said aloud, and the island rests in "ready" with the words still published as `heard` for the shell to read.
+    if (this.sayIt) { this.takeMarks(); this.level = 0; this.dispatch({ type: "ready" }); return; }
     this.narrate(text);
     // Talk and point: with marks the words go to the Agent's panel with them (the headless ask takes no pictures); without, as always.
     const to = this.marksTo;
@@ -425,6 +431,12 @@ export class VoiceController {
     this.marksTo = undefined;
     return out;
   }
+
+  // ---------------------------------------------------------------- Say it, see it (Labs)
+  /** The shell's command bar takes (or gives back) the words of the turns that follow (`voice.sayit`, @mini/types/sayIt). */
+  setSayIt(on: boolean) { this.sayIt = on; }
+  /** The bar has the words (for tests and the session view). */
+  get sayItOn() { return this.sayIt; }
 
   private sample(text: string) {
     if (this.samples.length >= MAX_SAMPLES) this.samples.shift();
