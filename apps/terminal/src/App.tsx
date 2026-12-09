@@ -507,6 +507,7 @@ export function App() {
   };
   const changeFind = (patch: Partial<FindState>) => {
     const next = { ...findRef.current, ...patch };
+    findRef.current = next;
     setFind(next);
     runFind(next, 1, "query" in patch);
   };
