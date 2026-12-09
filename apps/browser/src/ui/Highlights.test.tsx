@@ -189,7 +189,7 @@ describe("with the switch on", () => {
       await settle();
     };
     await add(0, "I went"); await add(1, "Our life");
-    const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent === text)!;
+    const button = (text: string) => must([...root.querySelectorAll("button")].find(b => b.textContent === text), `The ${text} button`);
     await act(() => button("Remove all").click());
     if (action === "kept") {
       await act(() => { const stale = button("Remove all"); button("Keep").click(); stale.click(); });
