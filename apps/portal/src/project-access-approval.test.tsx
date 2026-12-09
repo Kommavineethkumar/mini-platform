@@ -32,3 +32,34 @@ it.each(["retain", "switch"] as const)("keeps one reviewed project access action
     root.remove();
   }
 });
+it.each(["removed", "renamed", "unchanged"] as const)("checks a %s request after the approval list refreshes", async change => {
+  fx.account = "reviewer"; fx.confirm.mockReset(); fx.decide.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  let resolve!: (approve: boolean) => void;
+  const decision = new Promise<boolean>(done => { resolve = done; });
+  fx.confirm.mockReturnValueOnce(decision).mockResolvedValueOnce(true);
+  const neighbour = { ...row, id: "other" };
+  const refreshed = change === "removed" ? [neighbour] : [{ ...row, projectName: change === "renamed" ? "Renamed fixture" : row.projectName }, neighbour];
+  const show = (list: typeof row[]) => render(<ProjectAccessRows list={list} onDecided={() => {}} />, root);
+  const approve = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Approve")!.click();
+  try {
+    await act(() => show([row, neighbour]));
+    await act(approve);
+    const signal = fx.confirm.mock.calls[0]?.[0]?.signal as AbortSignal;
+    await act(() => show(refreshed));
+    await act(async () => { resolve(true); await decision; });
+    if (change === "unchanged") {
+      expect(signal.aborted).toBe(false);
+      expect(fx.decide).toHaveBeenCalledExactlyOnceWith("project", "ticket", "approve");
+    } else {
+      expect(signal.aborted).toBe(true);
+      expect(fx.decide).not.toHaveBeenCalled();
+      await act(approve);
+      expect(fx.decide).toHaveBeenCalledExactlyOnceWith("project", refreshed[0]!.id, "approve");
+    }
+  } finally {
+    resolve(false);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
