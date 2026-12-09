@@ -567,6 +567,25 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     expect(root.querySelector(".ask-choice")).toBeNull();
   });
 
+  it("locks a question reply before paint and allows an explicit retry after refusal", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices })} c={c} />, root));
+    const tuesday = need(root.querySelector<HTMLButtonElement>(".ask-choice"), "Tuesday choice");
+    const cancel = need(btn("Cancel"), "Cancel button");
+    await act(() => { tuesday.click(); cancel.click(); });
+    expect(sent(shell)).toEqual([expect.objectContaining({ requestId: "req_1", decision: "answer", choiceId: "tue" })]);
+    const first = need(sent(shell)[0], "first answer");
+    await act(async () => { reply(shell, first.id, false, "Try again."); await Promise.resolve(); });
+    expect(root.querySelector(".ask-error")?.textContent).toBe("Try again.");
+    await act(() => { tuesday.click(); tuesday.click(); });
+    expect(sent(shell)).toHaveLength(2);
+    const retry = need(sent(shell)[1], "retried answer");
+    expect(retry).toMatchObject({ requestId: "req_1", decision: "answer", choiceId: "tue" });
+    await act(async () => { reply(shell, retry.id, true); await Promise.resolve(); });
+    expect(root.textContent).toContain("Answered. The agent carries on");
+  });
+
   it("a typed answer goes with Send, a choice can carry it; Cancel sends deny; a refusal shows in the card", async () => {
     const shell = shellWindow();
     const { c } = await setup();

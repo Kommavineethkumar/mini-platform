@@ -322,6 +322,43 @@ describe("brief screen", () => {
     expect(b.host.textContent).not.toContain("Kept drafts");
   });
 
+  it("keeps one draft decision pending when recovery buttons and Escape compete", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    for (const { host } of [a, b]) await act(() => { button(host, "Edit Goal").click(); });
+    await type(must(a.host.querySelector("textarea")), "Shared teammate edit.");
+    await type(must(b.host.querySelector("textarea")), "The private review draft.");
+    await act(() => { button(a.host, "Save").click(); });
+    await settle();
+    await act(() => { button(b.host, "Save").click(); });
+    await settle();
+    await act(() => { button(b.host, "Compare…").click(); });
+    const dialog = must(b.host.querySelector<HTMLElement>('[aria-label="Compare draft"]'));
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    ben.holdNextSend(held);
+    const before = portal.log.length;
+    try {
+      await act(() => {
+        button(dialog, "Keep both").click();
+        button(dialog, "Keep theirs").click();
+        dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      await settle();
+      expect(portal.log).toHaveLength(before);
+      expect(b.host.querySelector('[aria-label="Compare draft"]')).toBe(dialog);
+      expect(dialog.textContent).toContain("Yours: The private review draft.");
+    } finally {
+      await act(async () => { release(); await held; });
+      await settle();
+    }
+    expect(portal.log.slice(before).filter(op => op.op === "set")).toHaveLength(1);
+    expect(orderedSections(a.room()).find(section => section.heading === "Goal")?.body)
+      .toBe("Shared teammate edit.\n\n---\n\nThe private review draft.");
+    expect(b.host.querySelector('[aria-label="Compare draft"]')).toBeNull();
+  });
+
   it("keeps a conflict draft when a teammate changes the shared text during comparison", async () => {
     const { ada, ben } = await team();
     const a = await mount(ada);

@@ -612,8 +612,9 @@ pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<O
     Ok(Some(line))
 }
 
-/// `actions.invoke/vouched` `{ request, vouched: { count, of } | null }`: Mini's Agent says how many of a pending stained
-/// request's marked values the person vouched for on its own card (or none, after Undo). Only the app whose agent made the
+/// `actions.invoke/vouched` `{ request, vouched?: { count, of } | null, washed?: { count, of } | null }`: Mini's Agent says
+/// how many of a pending stained request's marked values the person vouched for, and washed, on its own card (null for
+/// none, after Undo; a count left out stays). Only the app whose agent made the
 /// request, while it waits. The request's stain and its card's words change; its flag, its choices and whether it asks
 /// never do. The person's Allow once on it then leaves the vouch record ([`vouched`]).
 pub fn vouch_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResult<Value> {
@@ -627,17 +628,25 @@ pub fn vouch_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRe
         return Err(MiniError::new(ErrorCode::Conflict, "This request is already decided.").with_detail(json!({ "reason": "decided" })));
     }
     let old = r.detail.get("stain").filter(|v| !v.is_null()).cloned().ok_or_else(|| MiniError::invalid("This request has no stain.").with_detail(json!({ "reason": "not_stained" })))?;
+    // Each count given is set (null clears it); one left out stays as it was. A wash pressed on the waiting card changes
+    // `washed`, a vouch `vouched`; the Agent sends both.
+    if args.get("washed").is_none() && args.get("vouched").is_none() {
+        return Err(MiniError::invalid("Give washed or vouched.").with_detail(json!({ "reason": "bad_request" })));
+    }
     let mut next = old.clone();
-    match args.get("vouched") {
-        None | Some(Value::Null) => {
-            if let Value::Object(m) = &mut next {
-                m.remove("vouched");
+    for key in ["washed", "vouched"] {
+        match args.get(key) {
+            None => {}
+            Some(Value::Null) => {
+                if let Value::Object(m) = &mut next {
+                    m.remove(key);
+                }
             }
+            Some(v) => next[key] = v.clone(),
         }
-        Some(v) => next["vouched"] = v.clone(),
     }
     let parse = |v: &Value| mini_contract::Stain::parse(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })));
-    // With a wash count already on it, the parse holds the vouch to the same values, each counted once.
+    // The parse holds the two counts to the same values, each counted once.
     let (old_stain, stain) = (parse(&old)?, parse(&next)?);
     let mut note = None;
     if let Some(mut card) = crate::card::of(&r) {

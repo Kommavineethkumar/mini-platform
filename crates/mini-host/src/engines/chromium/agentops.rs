@@ -349,6 +349,12 @@ impl Chromium {
         Ok(json!({ "entries": rows.iter().map(|(s, e)| net_row(*s, e)).collect::<Vec<_>>(), "next": next, "complete": true }))
     }
 
+    /// `docCache` (Look again): what the top document's own response said about keeping a copy, from the
+    /// `Network.responseReceived` the main frame committed.
+    pub fn doc_cache_op(&self, id: &str, app: &str) -> MiniResult<Value> {
+        Ok(self.tab_of(id, app)?.auto.doc_cache_read())
+    }
+
     /// `origins` (X-ray): the other origins the page's current document sent requests to, as counts.
     pub async fn origins_op(&self, id: &str, app: &str) -> MiniResult<Value> {
         let t = self.tab_of(id, app)?;

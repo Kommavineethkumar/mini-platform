@@ -9,6 +9,11 @@ import { newReply, newThread, type Note, type Reply, type ReplyId, type Thread, 
 import type { BoardBot, TagStatus } from "../src/boardBots";
 import type { BoardBotsView } from "../src/useBoardBots";
 
+const need = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
+
 const T = "t:aaaaaaaaaaaa" as ThreadId;
 const FRAME = "f1:1" as const;
 const ME = { id: "usr_me", name: "Me" };
@@ -76,6 +81,24 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
   });
 
+  it("inserts the keyboard-selected bot without letting an old tag replace it", async () => {
+    const el = mount(view({ bots: [
+      { ...reviewer, title: "Review brief" },
+      { key: "k2", botId: "bot_full", title: "Review full", added: 2 },
+    ] }));
+    const area = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
+    await type(area, "Thoughts @Rev");
+    const rows = el.querySelectorAll<HTMLButtonElement>(".fb-taglist button");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("Review brief");
+    expect(rows[1]?.textContent).toContain("Review full");
+    const key = (key: string) => area.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(() => { key("ArrowDown"); key("Enter"); need(rows[0], "first bot row").click(); });
+    expect(area.value).toBe("Thoughts @Review full ");
+    expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
+    expect(el.textContent).not.toContain("Thoughts @Review full");
+  });
+
   it("asks for my bots when adding one, and removes one", async () => {
     const v = view();
     const el = mount(v);
@@ -85,6 +108,37 @@ describe("Tag a bot on the board, in Comments", () => {
     const remove = must(el.querySelector<HTMLButtonElement>("button[aria-label='Remove Reviewer from this board']"));
     await act(async () => { remove.click(); });
     expect(v.remove).toHaveBeenCalledWith("k1");
+  });
+
+  it("adds the current bot and purpose once, preserving them when the board refuses", async () => {
+    let refuse!: (message: string) => void;
+    const held = new Promise<string>(resolve => { refuse = resolve; });
+    const crit = { id: "bot_crit", title: "Critic" };
+    const add = vi.fn().mockReturnValueOnce(held).mockResolvedValue(null);
+    const el = mount(view({ mine: [{ id: "bot_rev", title: "Reviewer" }, crit], add }));
+    const button = (label: string) => must([...el.querySelectorAll("button")].find(b => b.textContent === label));
+    await act(() => { button("Add a bot").click(); });
+    const form = must(el.querySelector<HTMLFormElement>(".fb-bots-add"));
+    const bot = must(form.querySelector("select"));
+    const purpose = must(form.querySelector("input"));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      bot.value = crit.id;
+      bot.dispatchEvent(new Event("change", { bubbles: true }));
+      purpose.value = "Compare design alternatives";
+      purpose.dispatchEvent(new Event("input", { bubbles: true }));
+      submit(); submit(); button("Cancel").click();
+    });
+    expect(add).toHaveBeenCalledExactlyOnceWith(crit, "Compare design alternatives");
+    expect(el.querySelector(".fb-bots-add")).toBe(form);
+    await act(async () => { refuse("Board refused the addition"); await held; });
+    expect(el.textContent).toContain("Board refused the addition");
+    expect(bot.value).toBe(crit.id);
+    expect(purpose.value).toBe("Compare design alternatives");
+    await act(async () => { submit(); });
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(add).toHaveBeenLastCalledWith(crit, "Compare design alternatives");
+    expect(el.querySelector(".fb-bots-add")).toBeNull();
   });
 
   it("gives each tagged bot its own line, and marks my bot's reply as mine and a teammate's as a bot's", () => {
