@@ -983,6 +983,55 @@ CASES.poster = async (page, width) => {
   if (half?.cut) problems.push(`${half.cut} Tabs row(s) cut through by the More block or the list's end at ${width}px`);
   await page.evaluate(() => { document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()); document.querySelector('.po-run')?.dispatchEvent(new Event('scroll')); });
   if (half?.more && half.shown === 0) problems.push(`Tabs shows no full row, only More, at ${width}px (list ${half.h}px tall)`);
+  // ── Poster: the narrow band's name box is as tall as its content (the name or the Lists button), with no empty strip below it left
+  // from the wide field's tall name box (a min-height in cqi that the band does not need).
+  if (narrow) {
+    const slack = await page.evaluate(() => {
+      const head = document.querySelector('.po-field .po-head');
+      if (!head || head.getClientRects().length === 0) return null;
+      const content = Math.max(...[...head.children].map((c) => c.getBoundingClientRect().height));
+      return Math.round(head.getBoundingClientRect().height - content);
+    });
+    if (slack !== null && slack > 2) problems.push(`Poster narrow band has ${slack}px of empty space under the name at ${width}px`);
+  }
+  // ── Poster: an empty pane slot wears the band's height and an ink band with its tag, so it reads as a pane waiting for an app.
+  const emptyBand = await page.evaluate(() => {
+    const panes = document.querySelector('.panes');
+    if (!panes || panes.getClientRects().length === 0) return null;
+    const slot = document.createElement('div'); slot.className = 'slot-empty'; slot.setAttribute('data-lab-clone', ''); panes.append(slot);
+    const cs = getComputedStyle(slot, '::before'); const band = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--po-band'));
+    const out = { height: parseFloat(cs.height), band, content: cs.content, bg: cs.backgroundColor, text: cs.color };
+    slot.remove();
+    return out;
+  });
+  if (emptyBand && (emptyBand.content === 'none' || Math.abs(emptyBand.height - emptyBand.band) > 1)) problems.push(`Poster empty pane slot has no band (::before ${emptyBand.height}px, content ${emptyBand.content}, band is ${emptyBand.band}px)`);
+  // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
+  if (width >= 900) {
+    const vp = page.viewportSize();
+    for (const tall of [400, 300]) {
+    await page.setViewportSize({ width: 1000, height: tall });
+    await twoFrames(page);
+    const short = await page.evaluate(() => {
+      const run = document.querySelector('.po-run');
+      if (!run || run.getClientRects().length === 0) return null;
+      const proto = run.querySelector('.po-pick');
+      for (let i = 0; proto && i < 14; i++) { const c = proto.parentElement.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.parentElement.parentElement.append(c); }
+      run.dispatchEvent(new Event('scroll'));
+      const box = run.getBoundingClientRect();
+      const limit = box.bottom - (parseFloat(run.style.getPropertyValue('--po-more-h')) || 0);
+      const shown = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= limit + 1; }).length;
+      document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove());
+      run.dispatchEvent(new Event('scroll'));
+      const foot = document.querySelector('.po-foot')?.getBoundingClientRect();
+      const dock = document.querySelector('.po-dock')?.getBoundingClientRect();
+      return { shown, h: Math.round(box.height), overlap: foot && dock ? Math.round(foot.bottom - dock.top) : 0 };
+    });
+    if (short && short.shown < 1) problems.push(`Poster Tabs shows no full row at 1000x${tall} (list ${short.h}px tall)`);
+    if (short && short.overlap > 1) problems.push(`Poster foot overlaps the app blocks by ${short.overlap}px at 1000x${tall}`);
+    }
+    if (vp) await page.setViewportSize(vp);
+    await twoFrames(page);
+  }
   return problems;
 };
 
