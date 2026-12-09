@@ -222,6 +222,11 @@ impl Shared {
         self.announce_errors(page, &errors);
     }
 
+    /// Look again (`docCache`): the page's top document's response said this about keeping it.
+    pub fn doc_response(&self, page: &str, cache_control: Option<String>) {
+        self.registry.with_logs(page, |logs| logs.doc_response(cache_control));
+    }
+
     pub fn net(&self, page: &str, entry: NetEntry) {
         self.registry.with_logs(page, |logs| {
             logs.push_network(entry);
