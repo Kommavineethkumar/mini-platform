@@ -93,7 +93,7 @@ describe("stream view", () => {
 
   it("posts what you write to Notes and adds it to the stream", async () => {
     const { mini, calls } = stub({ labsStream: true }, (action, input) => action === "notes.create.v1"
-      ? { status: "ok", output: { id: "n_4", note: { id: "n_4", text: `${input.text}\n\n> — Source: dev.mini.agent`, pinned: false, createdAt: at(9, 14), updatedAt: at(9, 14) } }, invocation: "i" }
+      ? { status: "ok", output: { id: "n_4", note: { id: "n_4", text: `${input.text}\n\n> — Source: Stream`, pinned: false, createdAt: at(9, 14), updatedAt: at(9, 14) } }, invocation: "i" }
       : list());
     await act(() => { render(<StreamView mini={mini} now={now} />, root); });
     await settle();
@@ -105,7 +105,7 @@ describe("stream view", () => {
     expect(post.disabled).toBe(false);
     await act(() => { post.click(); });
     await settle();
-    expect(calls.find((c) => c.action === "notes.create.v1")?.input).toMatchObject({ text: "New idea #ideas", app: "dev.mini.agent", expectedWorkspace: "ws1" });
+    expect(calls.find((c) => c.action === "notes.create.v1")?.input).toMatchObject({ text: "New idea #ideas", app: "Stream", expectedWorkspace: "ws1" });
     expect([...root.querySelectorAll(".st-text")].at(-1)?.textContent).toBe("New idea #ideas");
     expect(root.querySelectorAll(".st-from")).toHaveLength(1);
     expect(box.value).toBe("");

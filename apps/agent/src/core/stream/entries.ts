@@ -5,7 +5,7 @@ import { linkCards, safeHttpUrl, type LinkCard } from "./links";
 import { tagsOf } from "./tags";
 
 /** What Stream passes as `app` when it posts, so its own notes are told apart from captures sent by other apps. */
-export const STREAM_APP = "dev.mini.agent";
+export const STREAM_APP = "Stream";
 /** The most notes `notes.list.v1` returns in one call (its manifest's limit). */
 export const NOTES_LIST_LIMIT = 500;
 
