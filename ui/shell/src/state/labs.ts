@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal" | "pair" | "gathered";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -163,6 +163,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Drag an app's icon onto another app's icon, or a tab onto another tab, to open the two side by side; tap the one in front to give it the whole window.",
     where: "Sidebar: drag an icon onto another icon",
     switch: { kind: "core", key: "labs.pair" },
+  },
+  {
+    id: "stream",
+    name: "Stream",
+    sentence: "Everything you jot down in Notes shows as one timeline, grouped by day, with your #tags as lists you can filter by.",
+    where: "Agent › Stream",
+    switch: { kind: "app", app: AGENT_APP, key: "labsStream" },
   },
   {
     id: "gathered",

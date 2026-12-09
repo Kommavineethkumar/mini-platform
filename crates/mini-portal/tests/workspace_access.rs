@@ -330,3 +330,33 @@ fn a_requester_can_read_their_withdrawal_receipt_after_portal_restart() {
     let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
     assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+#[ignore = "requires offline Portal JS test dependencies"]
+fn rendered_my_requests_shows_withdrawal_after_disposable_portal_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let c = crew(&p);
+    let old = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let old_id = old["request"]["id"].as_str().unwrap().to_owned();
+    p.ok(p.post(&withdraw(&c.w.eng, &old_id), &c.outsider, json!({})));
+    let current = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let new_id = current["request"]["id"].as_str().unwrap().to_owned();
+    assert_ne!(old_id, new_id);
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let before = overview(&p, &c.w.org, &c.outsider);
+    let status = std::process::Command::new("bun")
+        .args(["run", "test", "src/myrequests-withdrawal-live.test.tsx"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/portal"))
+        .env("MINI_P198_BASE", &p.base)
+        .env("MINI_P198_ORG", &c.w.org)
+        .env("MINI_P198_REQUESTER", &c.outsider)
+        .env("MINI_P198_SECOND", &c.priya)
+        .status().expect("run offline rendered Portal test");
+    assert!(status.success(), "rendered My Requests check failed");
+    assert_eq!(overview(&p, &c.w.org, &c.outsider), before);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
+}
