@@ -74,7 +74,6 @@ export interface EditorCallbacks {
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. */
 export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {}): Extension[] {
   return [
-    ...(opts.wrap ? [EditorView.lineWrapping] : []),
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ openText: "▾", closedText: "▸" }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }),
