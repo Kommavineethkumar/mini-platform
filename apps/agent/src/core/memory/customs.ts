@@ -14,6 +14,7 @@
 // is no Room on the run and nothing here ever fires. Pure; no I/O.
 import type { MemoryItem } from "./types";
 import { MAX_ROOM_NAME, inRoom } from "./rooms";
+import { contentSet } from "./text";
 
 /** A stop at the border, as recorded on a step: the Room the matching note is kept in, and that note's id (never its text). */
 export interface CustomsStop {
@@ -40,8 +41,36 @@ export function stopKey(stop: Pick<CustomsStop, "kind" | "room" | "itemId">): st
   return stop.kind === "results" ? `results:${stop.room}` : stop.itemId;
 }
 
-/** How far ahead (in recall score, 0 to about 1) a note in another Room must rank before the run is stopped for it. */
-export const CUSTOMS_MARGIN = 0.1;
+/**
+ * How much more of the question a note in another Room must hold than the best note this run can read, before the run is
+ * stopped for it. Measured as the share of the question's content words (stop words dropped, stemmed, so casing, plurals
+ * and possessives do not count) that a note contains, 0 to 1, and nothing else: recency, importance and pins rank recall,
+ * but they say nothing about which Room holds the answer, and with them in the score (the first margin, 0.1 of recall
+ * score) a newer or more important note in the other Room stopped a question both Rooms answered alike.
+ *
+ * Why 0.15: most typed questions have two to six content words, so one word is 0.17 to 0.5 of the question, and 0.15 lets
+ * a single extra word decide there (usually the other Room's own name: "Birch quote" against "Atlas quote"). A question of
+ * seven or more words, or pasted text, needs two or more extra words, so a word that happens to match in a long request
+ * does not stop it. Ties and near ties never stop: a question both Rooms answer alike is answered from this Room. The
+ * cases behind this are in apps/agent/test/memory-customs-margin.test.ts; change the value only with that table.
+ */
+export const CUSTOMS_MARGIN = 0.15;
+
+/**
+ * The fewest of the question's content words a note in another Room must hold before the run is stopped for it (all of
+ * them when the question has fewer). One shared word is a coincidence ("Draft a reply to Sam" against "Birch replies
+ * slowly in August"), not an answer kept somewhere else.
+ */
+export const CUSTOMS_MIN_WORDS = 2;
+
+/** How much of a question (its content words, from `contentSet`) a note's searchable text holds. */
+export function wordMatch(question: ReadonlySet<string>, text: string): { words: number; share: number } {
+  if (!question.size) return { words: 0, share: 0 };
+  const have = contentSet(text);
+  let words = 0;
+  for (const w of question) if (have.has(w)) words++;
+  return { words, share: words / question.size };
+}
 
 /** The memory actions whose reads cross the border check: the Agent's own, and only these. */
 export const CUSTOMS_ACTIONS = ["agent.memory.recall.v1", "agent.memory.files.v1"] as const;
@@ -95,16 +124,23 @@ export function cleanStop(raw: unknown): CustomsStop | undefined {
 }
 
 /**
- * The stop for a ranked search over every note the run could reach if there were no wall (`hits`, best first): none
- * unless the best note outside `room` beats every note inside it (shared ones count as inside) by `CUSTOMS_MARGIN`, or
- * nothing inside matched at all. So a question both Rooms answer alike is answered from this Room, quietly.
+ * The stop for a question matched against every note the run could reach if there were no wall (`hits`, each with
+ * `wordMatch`): none unless the note outside `room` that holds most of the question holds at least `CUSTOMS_MIN_WORDS`
+ * of its words and a share at least `CUSTOMS_MARGIN` above the best note inside it (shared notes count as inside; none
+ * inside counts as 0). So a question both Rooms answer alike is answered from this Room, quietly.
  */
-export function stopFor(hits: readonly { item: Pick<MemoryItem, "id" | "room" | "roomName">; score: number }[], room: string | undefined): CustomsStop | undefined {
+export function stopFor(hits: readonly { item: Pick<MemoryItem, "id" | "room" | "roomName">; words: number; share: number }[], room: string | undefined): CustomsStop | undefined {
   if (!room) return undefined;
-  const out = hits.find((h) => !inRoom(h.item, room));
-  if (!out?.item.room) return undefined;
-  const inside = hits.find((h) => inRoom(h.item, room));
-  if (inside && out.score < inside.score + CUSTOMS_MARGIN) return undefined;
+  let out: (typeof hits)[number] | undefined;
+  let inside = 0;
+  for (const h of hits) {
+    if (inRoom(h.item, room)) inside = Math.max(inside, h.share);
+    else if (h.item.room && (!out || h.share > out.share)) out = h;
+  }
+  // Two of the question's words, or every word of a one-word question.
+  if (!out || (out.words < CUSTOMS_MIN_WORDS && out.share < 1)) return undefined;
+  // A hair under the margin, so a share that is exactly the margin ahead (1 of 6 words is 0.1666...) is not lost to rounding.
+  if (out.share - inside < CUSTOMS_MARGIN - 1e-9) return undefined;
   return stopOf(out.item);
 }
 

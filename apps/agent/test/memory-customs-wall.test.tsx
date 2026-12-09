@@ -6,7 +6,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryEngine, customsAsk, customsNote, recall, files as memoryFiles, stopFor, type MemoryContext, type Who } from "../src/core/memory";
+import { MemoryEngine, customsAsk, customsNote, recall, files as memoryFiles, stopFor, wordMatch, type MemoryContext, type Who } from "../src/core/memory";
+import { contentSet } from "../src/core/memory/text";
 import { runTurn } from "../src/core/loop";
 import type { Run, Step } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
@@ -60,15 +61,26 @@ describe("the border check (pure)", () => {
     expect(customsNote({})).toBe("Something matching this is kept in another room. Ask the person to bring it here.");
   });
 
-  it("stops only when the best match is in another Room and clearly ahead of this Room's", () => {
+  it("stops only when a note in another Room holds clearly more of the question than this Room's", () => {
     const a = { id: "a", room: "rm_a" };
     const b = { id: "b", room: "rm_b", roomName: "B" };
     const shared = { id: "s" };
-    expect(stopFor([{ item: b, score: 0.9 }], "rm_a")).toEqual({ room: "rm_b", roomName: "B", itemId: "b" });
-    expect(stopFor([{ item: b, score: 0.9 }, { item: a, score: 0.4 }], "rm_a")).toMatchObject({ itemId: "b" });
-    expect(stopFor([{ item: b, score: 0.9 }, { item: a, score: 0.85 }], "rm_a")).toBeUndefined();
-    expect(stopFor([{ item: b, score: 0.9 }, { item: shared, score: 0.88 }], "rm_a")).toBeUndefined();
-    expect(stopFor([{ item: b, score: 0.9 }], undefined)).toBeUndefined();
+    expect(stopFor([{ item: b, words: 2, share: 1 }], "rm_a")).toEqual({ room: "rm_b", roomName: "B", itemId: "b" });
+    expect(stopFor([{ item: b, words: 3, share: 0.75 }, { item: a, words: 1, share: 0.25 }], "rm_a")).toMatchObject({ itemId: "b" });
+    // Alike, or a hair ahead: answered here.
+    expect(stopFor([{ item: b, words: 3, share: 0.75 }, { item: a, words: 3, share: 0.75 }], "rm_a")).toBeUndefined();
+    expect(stopFor([{ item: b, words: 6, share: 0.6 }, { item: shared, words: 5, share: 0.5 }], "rm_a")).toBeUndefined();
+    // One shared word is a coincidence, unless the question is one word.
+    expect(stopFor([{ item: b, words: 1, share: 0.5 }], "rm_a")).toBeUndefined();
+    expect(stopFor([{ item: b, words: 1, share: 1 }], "rm_a")).toMatchObject({ itemId: "b" });
+    expect(stopFor([{ item: b, words: 2, share: 1 }], undefined)).toBeUndefined();
+  });
+
+  it("matches on the question's words, whatever their case, plural or possessive", () => {
+    const q = contentSet("Birch's SEAT counts?");
+    expect(wordMatch(q, "Birch seat count is 250")).toEqual({ words: 3, share: 1 });
+    expect(wordMatch(q, "Atlas uses Slack")).toEqual({ words: 0, share: 0 });
+    expect(wordMatch(new Set(), "anything")).toEqual({ words: 0, share: 0 });
   });
 
   it("checks only the Agent's own memory reads", () => {

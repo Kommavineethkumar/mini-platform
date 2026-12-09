@@ -23,7 +23,7 @@ import { screen, webRisk } from "./safety";
 import { usableNote } from "./notebook";
 import { findReplaced, relate } from "./slots";
 import { inRoom, roomTag, sameRoom } from "./rooms";
-import { stopFor, stopOf, type CustomsStop } from "./customs";
+import { stopFor, stopOf, wordMatch, type CustomsStop } from "./customs";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
 import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
@@ -552,9 +552,9 @@ export class MemoryEngine {
   }
 
   /**
-   * Customs (labs): the stop at the border for a read in a Room, or none. `query` is ranked over every note the run could
-   * reach if there were no wall (`visible`, Rooms ignored); the run is stopped when the best match is kept in another Room
-   * and clearly beats what its own Room has (`stopFor`). `id` is a read of one note by id. With no Room, never a stop.
+   * Customs (labs): the stop at the border for a read in a Room, or none. `query` is matched against every note the run
+   * could reach if there were no wall (`visible`, Rooms ignored); the run is stopped when a note kept in another Room holds
+   * clearly more of the question's words than anything its own Room has (`stopFor`). `id` is a read of one note by id. With no Room, never a stop.
    * Returns where the note is kept and its id, never its text.
    */
   async across(ctx: MemoryContext, ask: { query?: string; id?: string }): Promise<CustomsStop | undefined> {
@@ -566,8 +566,13 @@ export class MemoryEngine {
       const item = pool.find((i) => i.id === ask.id);
       return item && !inRoom(item, ctx.room) ? stopOf(item) : undefined;
     }
-    if (!ask.query || !contentSet(ask.query).size) return undefined;
-    return stopFor(this.rank(ask.query, pool, {}, 20), ctx.room);
+    const question = contentSet(ask.query ?? "");
+    if (!question.size) return undefined;
+    // On the words alone (`wordMatch`, `CUSTOMS_MARGIN`): recency, importance and pins rank recall, not which Room holds
+    // the answer. A digest stays out while its tasks answer for themselves, as in recall.
+    const hidden = shadowed(pool);
+    const hits = pool.filter((i) => !hidden.has(i.id)).map((item) => ({ item, ...wordMatch(question, searchText(item)) }));
+    return stopFor(hits.filter((h) => h.words > 0), ctx.room);
   }
 
   /**
