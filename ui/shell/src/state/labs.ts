@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "river";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -34,11 +34,12 @@ export const BUILDER_APP = "dev.mini.builder";
 export const CREATIVE_APP = "dev.mini.creative";
 export const PORTAL_APP = "dev.mini.portal";
 export const TERMINAL_APP = "dev.mini.terminal";
+export const SCHEDULE_APP = "dev.mini.schedule";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
 /** The apps that own a lab switch, by the name Mini shows them under. */
-const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal" };
+const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [SCHEDULE_APP]: "Schedule" };
 
 /**
  * The app a lab needs that is not installed here, by name, or null. An app lab keeps its switch in that app's settings,
@@ -555,6 +556,16 @@ export const LABS: readonly Lab[] = [
     sentence: "As you type in Terminal, a grey suggestion completes the command from your own history there or a short built-in list, and a plain line says what it will do, with a warning on destructive commands such as rm -rf or a force push. The right arrow fills it in; nothing runs until you press Enter, and nothing leaves this computer.",
     where: "Terminal, at the prompt",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsCopilot" },
+  },
+  // Apps hub: The day as a river (apps.html, "The day as a river"). Lives entirely in Schedule (river.ts, RiverView.tsx), so the
+  // switch is Schedule's own setting. It reads only Schedule's events and the Team board tasks Schedule already shows, and a
+  // planned block is an Only me event on this device: nobody is invited, told or emailed, and events with guests are never changed.
+  {
+    id: "river",
+    name: "The day as a river",
+    sentence: "Schedule shows a day as one river: events are stones, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo.",
+    where: "Schedule, the River view",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
   },
 ];
 
