@@ -74,9 +74,11 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: pnpm lint:style
 
+      # One package at a time: each vitest run already uses every core, and several at once on a 4-core runner push the
+      # heavier UI tests (thousands of marks, fresh module graphs) past their timeouts.
       - name: JavaScript tests
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: pnpm -r --no-bail test
+        run: pnpm -r --no-bail --workspace-concurrency=1 test
 
       # The UI kit, SDK, shell and apps are embedded in the binary, so they are built before anything Rust.
       - name: Build the UI, SDK and apps
