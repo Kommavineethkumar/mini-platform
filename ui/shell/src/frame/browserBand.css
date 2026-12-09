@@ -45,6 +45,8 @@
 .bb-btn:disabled { opacity: .35; }
 .bb-btn.chip { width: auto; min-width: var(--icon-hit, 26px); gap: 5px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .bb-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); pointer-events: none; }
+.bb-reload-as { position: relative; }
+.bb-dot.reload { background: var(--accent); }
 .bb-dot.busy { animation: bb-pulse 1.2s ease-in-out infinite; }
 @keyframes bb-pulse { 50% { opacity: .35; } }
 :root[data-motion="reduced"] .bb-dot.busy { animation: none; }

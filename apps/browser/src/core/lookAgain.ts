@@ -14,6 +14,10 @@
 // the one figure a short paragraph is about is a real change, shown inline ("€22 → €24"). A page whose text changed (beyond noise) on
 // each of the last CHURN_VISITS visits gets no chip, and its baseline simply follows the latest text.
 
+/** The Reload control's name and tooltip when it looks again (the Browser's own bar, and the shell's band through `toolbar.state.reload`). */
+export const LOOK_AGAIN_LABEL = "Look again: reload and show what changed since you last looked";
+export const LOOK_AGAIN_TITLE = "Look again (⌘R): reload and show what changed. Option-click to only reload.";
+
 /** How long a version is kept after it was last seen. */
 export const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 /** Most pages kept; the least recently seen go first. */

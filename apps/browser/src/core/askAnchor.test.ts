@@ -2,7 +2,7 @@
 // Labs, Ask from where it asked, second step (core/askAnchor.ts): the page script that finds what asked (the control just used, or
 // the one embedded frame from the asking origin) and outlines it, run here in a real DOM; and the pure rules around it.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ASK_ATTR, anchorLine, anchorTip, cardAt, clearScript, locateScript, markLabel, markPermissions, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, tidyName } from "./askAnchor";
+import { ASK_ATTR, anchorLine, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, tidyName } from "./askAnchor";
 
 const run = (script: string): any => (0, eval)(script);
 const at = (el: Element, b: { x: number; y: number; w: number; h: number }) => {
@@ -85,6 +85,15 @@ describe("locateScript, in the page", () => {
 });
 
 describe("the rules", () => {
+  it("engineAnswered: something found, or nothing found on a page that was remembering presses", () => {
+    expect(engineAnswered({ kind: "element", box: { x: 1, y: 1, w: 9, h: 9 }, vw: 9, vh: 9, armed: true })).toBe(true);
+    expect(engineAnswered({ kind: "frame", vw: 9, vh: 9, armed: false })).toBe(true);
+    expect(engineAnswered({ kind: "none", vw: 9, vh: 9, armed: true })).toBe(true);
+    expect(engineAnswered({ kind: "none", vw: 9, vh: 9, armed: false })).toBe(false);
+    expect(engineAnswered(null)).toBe(false);
+    expect(engineAnswered("element")).toBe(false);
+  });
+
   it("readAnchor accepts only a well-formed box on screen, and tidies the name", () => {
     expect(readAnchor(null)).toBeNull();
     expect(readAnchor({ kind: "none", vw: 800, vh: 600 })).toBeNull();

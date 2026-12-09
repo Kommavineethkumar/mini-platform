@@ -6,12 +6,12 @@ import { findBookmark } from "../core/bookmarks";
 
 import { snoozeLabel } from "../core/snooze";
 import { liveTabs } from "../liveTabs";
-import { KV } from "../core/types";
+import { KV, type Tab } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { openAction } from "../agent";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
-import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
+import { acceptEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -60,8 +60,9 @@ import { EngineItems, EngineProgress } from "./EngineControl";
 import { LensPanel } from "./EngineLens";
 import { lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
-import { LookAgainChip, LookAgainPanel, ReloadControl } from "./LookAgain";
-import { reloadOrLookAgain } from "../lookAgainReload";
+import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
+import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
+import { hasKeptReading, lookingAgainFor } from "../lookAgain";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
@@ -74,7 +75,7 @@ import { DownloadLanding } from "./Landing";
 import { askParams, openUrlOf, shareData } from "../core/share";
 import { suggest } from "../core/suggest";
 import { enterPick, resolveCommit } from "../core/omnibox";
-import { popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { sharePageAction, type PageAction } from "../integrations";
 
@@ -567,10 +568,18 @@ export function Main() {
     hasPrivateTabs: tabs.value.tabs.some((t) => t.private),
     hosted: hosted.on, hostedTabs: hosted.tabs,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
+    lookAgain: !!tab && web && hasKeptReading(tab),
   };
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
   useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
   useEffect(() => () => { postShell({ type: "toolbar.state", state: null }); }, []);
+  // Look again from the band: its chip lives in the bar that stepped aside, so what it found ("Nothing changed since 10:00.") is a toast.
+  const looked = hosted.on && tab ? lookingAgainFor(tab) : undefined;
+  useEffect(() => {
+    if (!looked || looked.state === "reading" || !tab) return;
+    quietToast(lookingText(looked, Date.now()));
+    dismissLookAgain(tab.id);
+  }, [looked?.seq, looked?.state]);
   const suggestFor = (text: string) => (text.trim() ? suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id }) : []);
   toolbarRef.current = {
     suggest: (text) => ({ rows: suggestionRows(text, suggestFor(text)) }),
@@ -589,6 +598,8 @@ export function Main() {
       const zoomBy = (to: number | null) => { if (tab && web) void setZoom(tab.id, to ?? 1); };
       switch (id) {
         case "back": case "forward": case "reload": case "stop": if (tab) await control(tab.id, id).catch(toastErr); break;
+        // The band's Reload when it reads Look again: the same as the bar's own button (Option-click there sends plain "reload").
+        case LOOK_AGAIN_ITEM: if (tab) void reloadOrLookAgain(tab.id, (t) => control(t, "reload")).catch(toastErr); break;
         case "site": pop("site", 300); break;
         case "focusPage": focusSurface(info?.wvId); break;
         case "bookmark": await toggleBookmark(); break;
@@ -674,7 +685,7 @@ export function Main() {
       <LookAgainPanel tab={tab} />
 
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
-      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} />}
+      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} />}
 
       <div class={`br-card ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
@@ -695,11 +706,11 @@ export function Main() {
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. */}
           {rd?.state === "ready" && !internal && !settings.value.labsTypeset && <LazyReaderView article={rd.article} prefs={prefs}
-            gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "" } : undefined}
+            gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
             onOpenPage={(u, id) => void openGathered(u, id)}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
           {rd?.state === "ready" && !internal && settings.value.labsTypeset && <LazyTypesetView article={rd.article} prefs={prefs}
-            page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "" } : undefined}
+            page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
             gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
@@ -856,16 +867,19 @@ export function Main() {
     if (outcome === "unavailable") mini.ui.toast("This page can't be popped out here.");
   }
 
-  /** Gathered highlights: open a passage kept on another page, in the tab that already shows it or a new one beside this. */
-  async function openGathered(url: string, id: string) {
+  /**
+   * Gathered highlights: open a passage kept on another page, in the tab that already shows it or a new one beside this. With
+   * no id (where a gathered page came from), the page just opens there, without Reader.
+   */
+  async function openGathered(url: string, id?: string) {
     if (!isWebUrl(url)) return;
     const from = activeTab.value;
-    (await import("../highlights")).requestJump(url, id);
+    if (id) (await import("../highlights")).requestJump(url, id);
     const existing = tabs.value.tabs.find((x) => !x.private && !x.agent && !x.snoozedUntil && sameDoc(x.url, url));
     let tabId: string;
     if (existing) { tabId = existing.id; await activate(existing.id); }
     else tabId = await openTab(url, { after: from?.id });
-    readerJump.value = { tabId, url, started: false, at: Date.now() };
+    if (id) readerJump.value = { tabId, url, started: false, at: Date.now() };
   }
 
   async function openInternal(page: "history" | "bookmarks") {
@@ -873,6 +887,18 @@ export function Main() {
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private);
     if (existing) await activate(existing.id); else await openTab(url, { after: tab?.id });
   }
+}
+
+/**
+ * Gathered highlights: where a tab's page came from, its Kin opener (the tab it was opened from), as `{ from }` for the
+ * highlight store; nothing when it is not known, is not a web page, or either tab is private (the same rule as the sidebar's
+ * `opened` link). Kept with the page's highlights on this device only.
+ */
+function openerOf(t: Tab): { from?: { url: string; title: string } } {
+  if (t.private || !t.parentId || t.parentId === t.id) return {};
+  const o = tabs.value.tabs.find((x) => x.id === t.parentId);
+  if (!o || o.private || !isWebUrl(o.url) || sameDoc(o.url, t.url)) return {};
+  return { from: { url: o.url, title: o.title } };
 }
 
 const sameDoc = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.origin + x.pathname + x.search === y.origin + y.pathname + y.search; } catch { return a === b; } };

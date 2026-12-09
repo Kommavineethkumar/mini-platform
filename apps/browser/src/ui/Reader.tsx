@@ -27,7 +27,7 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
  * the person can mark passages, and they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another
  * page (in Reader, at the passage).
  */
-export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id: string): void; zoom?: ReaderZoom }) {
+export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom }) {
   const scrollEl = useRef<HTMLDivElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);

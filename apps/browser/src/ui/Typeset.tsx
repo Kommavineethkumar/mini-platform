@@ -28,7 +28,7 @@ export interface TypesetProps {
   page?: HighlightPage;
   /** Gathered highlights is on too: the rail (copy, Notes, All reading, the Agent) opens from the page's top corner. */
   gathered?: boolean;
-  onOpenPage?(url: string, id: string): void;
+  onOpenPage?(url: string, id?: string): void;
 }
 
 /** One block's content: its text with your highlights drawn as marks, and its note references in place. */

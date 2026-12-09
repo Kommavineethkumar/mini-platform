@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 const base: ToolbarInput = {
   url: "https://github.com/mini/pull/18", title: "PR 18", isPrivate: false, agentHeld: false, agentDriving: false, web: true, loading: false, engineName: "Built-in", tabCount: 4,
@@ -31,6 +32,18 @@ describe("toolbarState", () => {
     expect(toolbarState(base).hosted).toBeUndefined();
     expect(toolbarState({ ...base, hosted: true, hostedTabs: true })).toMatchObject({ hosted: true, hostedTabs: true });
     expect(parseToolbarState(JSON.parse(JSON.stringify(toolbarState({ ...base, hosted: true }))))).toMatchObject({ hosted: true });
+  });
+  it("says Reload is Look again where the bar's own control would, with its label and dot, and the shell keeps it", () => {
+    const s = toolbarState({ ...base, lookAgain: true });
+    expect(s.reload).toMatchObject({ id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, dot: true });
+    expect(s.reload!.title).toContain("Option-click to only reload");
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("plain Reload otherwise: nothing kept, the switch off, a built-in page, or while loading", () => {
+    expect(toolbarState(base).reload).toBeUndefined();
+    expect(toolbarState({ ...base, lookAgain: false }).reload).toBeUndefined();
+    expect(toolbarState({ ...base, lookAgain: true, web: false }).reload).toBeUndefined();
+    expect(toolbarState({ ...base, lookAgain: true, loading: true }).reload).toBeUndefined();
   });
   it("carries back/forward/loading, the engine badge, the agent and private flags, and the tab count", () => {
     const s = toolbarState({ ...base, canBack: false, loading: true, engineBadge: "Chromium", agentDriving: true, isPrivate: true });

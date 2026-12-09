@@ -44,6 +44,21 @@ export interface ToolbarMenuEntry {
   kind?: "sep" | "title" | "zoom";
 }
 
+/**
+ * What Reload is on this page, when it is not a plain reload (the Browser's Look again, which reloads and then shows what changed).
+ * The band draws it in Reload's place, with `label` as its name and a small dot on the icon when `dot` is set, and a press sends
+ * `toolbar.item {id}` instead of `{id: "reload"}`; Option-click (Alt) still sends `reload`. Absent: plain Reload. A shell that does not
+ * know the field never sends `id`, so an old shell keeps plain Reload; an app that never sets it keeps plain Reload in a new shell.
+ */
+export interface ToolbarReload {
+  /** The `toolbar.item` id the app handles. Never one of the band's own: back, forward, reload, stop. */
+  id: string;
+  label: string;
+  /** The tooltip; the label is used without one. */
+  title?: string;
+  dot?: boolean;
+}
+
 export interface ToolbarState {
   v: 1;
   url: string;
@@ -66,6 +81,8 @@ export interface ToolbarState {
    *  The shell compares this with what it wants and says it again until they agree, so a parked or reloaded view cannot get out of step. */
   hosted?: boolean;
   hostedTabs?: boolean;
+  /** Reload is something more on this page (see ToolbarReload). Shown only while the page is not loading. */
+  reload?: ToolbarReload;
   items: ToolbarItem[];
   menu: ToolbarMenuEntry[];
 }
@@ -104,6 +121,19 @@ function parseItem(raw: unknown): ToolbarItem | null {
   if (r.live === false) it.live = false;
   const sc = str(r.shortcut, 24); if (sc) it.shortcut = sc;
   return it;
+}
+
+const NAV_IDS: readonly string[] = ["back", "forward", "reload", "stop"];
+
+function parseReload(raw: unknown): ToolbarReload | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const id = str(r.id, TOOLBAR_LIMITS.id), label = str(r.label, TOOLBAR_LIMITS.text);
+  if (!id || !ID.test(id) || NAV_IDS.includes(id) || !label?.trim()) return undefined;
+  const out: ToolbarReload = { id, label };
+  const title = str(r.title, TOOLBAR_LIMITS.text); if (title) out.title = title;
+  if (r.dot === true) out.dot = true;
+  return out;
 }
 
 function parseEntry(raw: unknown): ToolbarMenuEntry | null {
@@ -146,6 +176,7 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
   const engine = str(r.engine, 40); if (engine) state.engine = engine;
   if (r.hosted === true) state.hosted = true;
   if (r.hostedTabs === true) state.hostedTabs = true;
+  const reload = parseReload(r.reload); if (reload) state.reload = reload;
   return state;
 }
 

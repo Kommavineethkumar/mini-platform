@@ -788,10 +788,19 @@ export function besideOrder<T>(row: T, rel: { entry: T | null; dir: KinDir }): [
   return rel.dir === "from" ? [rel.entry, row] : [row, rel.entry];
 }
 
-/** The kin mark's words: "Opened from Ring buffers" when the opener is known, else "3 related". */
+/**
+ * The kin mark's words: "Opened from Ring buffers" when the opener is known; else, for a row an Agent run found or a note
+ * that cites another, "Found by Ring buffers" or "Cites Durable queues" when that one is named here; else "3 related".
+ */
 export function kinMarkLabel(list: readonly KinRelative[]): string {
-  const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
-  if (opener) return `Opened from ${opener.private ? "a private tab" : opener.title ?? "a closed tab"}${list.length > 1 ? `, ${list.length} related` : ""}`;
+  const more = list.length > 1 ? `, ${list.length} related` : "";
+  const direct = (rel: KinRel) => list.find((r) => r.dir === "from" && r.rel === rel && (r.depth ?? 1) === 1);
+  const opener = direct("opened");
+  if (opener) return `Opened from ${opener.private ? "a private tab" : opener.title ?? "a closed tab"}${more}`;
+  const finder = direct("found");
+  if (finder && !finder.private && finder.title) return `Found by ${finder.title}${more}`;
+  const cited = direct("cites");
+  if (cited && !cited.private && cited.title) return `Cites ${cited.title}${more}`;
   return `${list.length} related`;
 }
 

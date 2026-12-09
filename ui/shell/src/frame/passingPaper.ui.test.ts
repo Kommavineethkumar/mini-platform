@@ -297,7 +297,7 @@ describe("the owner's strip, asks for it back, and windows", () => {
     expect($('[aria-label="Ask Client Birch for Notes back"]')).toBeNull();
   });
 
-  it("the dialog lists other windows in no room, for a lend only, and lends to one", () => {
+  it("the dialog lists other windows in no room, and lends to one", () => {
     layout.value = { mode: 1, items: [item] };
     localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room: null, at: Date.now() }, win_3: { room: "rm_x", at: Date.now() } }));
     act(() => { peerWindows.value = [{ windowId: "win_2", title: "Notes", views: [], focusedAt: 0 }, { windowId: "win_3", title: "Editor", views: [], focusedAt: 0 }]; labPaper.value = true; });
@@ -309,13 +309,30 @@ describe("the owner's strip, asks for it back, and windows", () => {
     const opt = must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Notes window"));
     const radio = must(opt.querySelector("input"));
     click(byText('[role="tab"]', "Give"));
-    expect(radio.disabled).toBe(true);
-    click(byText('[role="tab"]', "Lend"));
     expect(radio.disabled).toBe(false);
+    click(byText('[role="tab"]', "Lend"));
     click(radio);
     click(byText("button", "Hand across"));
     expect(paper.value.passes[0]).toMatchObject({ mode: "lend", holder: { userId: "win:win_2", name: "Notes window" }, window: { windowId: "win_2" } });
     expect($('[role="dialog"][aria-labelledby="pp-t"]')).toBeNull();
     expect(must(toasts.value.at(-1)).text).toBe("Lent Notes: Venue shortlist to Notes window.");
+  });
+
+  it("gives to a window, says it is on its way in What crossed, and calls it off", () => {
+    layout.value = { mode: 1, items: [item] };
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room: null, at: Date.now() } }));
+    act(() => { peerWindows.value = [{ windowId: "win_2", title: "Notes", views: [], focusedAt: 0 }]; labPaper.value = true; });
+    act(() => { passDialogFor.value = { pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes: Venue shortlist" }, params: item.params }; });
+    click(byText('[role="tab"]', "Give"));
+    click(must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Notes window")?.querySelector("input")));
+    click(byText("button", "Hand across"));
+    expect(paper.value.passes[0]).toMatchObject({ mode: "give", window: { windowId: "win_2", params: { note: "venues" } } });
+    expect(must(toasts.value.at(-1)).text).toBe("Giving Notes: Venue shortlist to Notes window. It leaves here once that window opens it.");
+    act(() => { crossedOpen.value = true; });
+    expect(must($(".pp-log")).textContent).toContain("On its way · Notes window has not opened it yet");
+    click(must($('[aria-label="Call off Notes: Venue shortlist to Notes window"]')));
+    expect(must(paper.value.passes[0]).undoneAt).toBeTypeOf("number");
+    expect(must($(".pp-log")).textContent).toContain("Called off");
+    expect($('[aria-label="Call off Notes: Venue shortlist to Notes window"]')).toBeNull();
   });
 });

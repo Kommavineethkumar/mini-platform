@@ -318,7 +318,7 @@ test('frames lists iframes; unreachable ones are cross-origin', () => {
 
 test('the agent installs once and exposes only the documented API', () => {
   const p0 = page('<p>x</p>'); const { w, api } = p0;
-  assert.deepEqual(Object.keys(p0.raw).sort(), ['focus', 'fill', 'frames', 'metrics', 'overlay', 'resolve', 'rect', 'scriptInput', 'scrollIntoView', 'select', 'setChecked', 'snapshot', 'version', 'watch'].sort());
+  assert.deepEqual(Object.keys(p0.raw).sort(), ['anchor', 'focus', 'fill', 'frames', 'metrics', 'overlay', 'resolve', 'rect', 'scriptInput', 'scrollIntoView', 'select', 'setChecked', 'snapshot', 'version', 'watch'].sort());
   const before = api.snapshot({}).documentId;
   w.eval(SRC); // prefixing it to every call must be harmless
   assert.equal(w.__miniAutomation.snapshot({}).documentId, before);
@@ -501,5 +501,45 @@ test('xray hold: armed, holding Option (Alt) alone shows the outlines until let 
   key('keydown', 'Alt'); await wait(420);
   assert.equal(boxes().length, 0, 'disarmed: holding shows nothing');
   key('keyup', 'Alt');
+  w.happyDOM.abort();
+});
+
+test('anchor: armed, names the control the person just pressed, or the one frame from the asking origin', async () => {
+  const html = `<!doctype html><body><button id="join"><span id="inner">Join with camera</span></button><input id="pw" type="password" value="hunter2" aria-label="Password">
+    <iframe id="v" src="https://video.example/embed"></iframe><iframe id="a" src="https://ads.example/1"></iframe><iframe id="b" src="https://ads.example/2"></iframe></body>`;
+  const { w, doc, api } = page(html);
+  const at = (id, left, top) => { doc.getElementById(id).getBoundingClientRect = () => ({ left, top, right: left + 120, bottom: top + 30, width: 120, height: 30, x: left, y: top }); };
+  at('join', 10, 20); at('pw', 10, 60); at('v', 10, 100); at('a', 200, 100); at('b', 400, 100);
+  // Untrusted events stand in for the person's; the agent ignores untrusted presses, so let these through for the test only.
+  const press = (id) => { const e = new w.PointerEvent('pointerdown', { bubbles: true, composed: true }); Object.defineProperty(e, 'isTrusted', { value: true }); doc.getElementById(id).dispatchEvent(e); };
+  const ask = (a) => api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, ...a });
+  press('inner');
+  assert.equal(ask().kind, 'none', 'unarmed: a press before arming is not remembered');
+  assert.equal(ask().armed, false);
+  assert.deepEqual(api.anchor({ arm: true }), { ok: true, armed: true });
+  const fake = new w.PointerEvent('pointerdown', { bubbles: true }); doc.getElementById('join').dispatchEvent(fake);
+  assert.equal(ask().kind, 'none', 'the page cannot fake a press');
+  press('inner');
+  const r = ask({ draw: true, key: 'req-1' });
+  assert.equal(r.kind, 'element');
+  assert.equal(r.name, 'Join with camera', 'the control around what was pressed, by its accessible name');
+  assert.deepEqual(r.box, { x: 10, y: 20, w: 120, h: 30 });
+  assert.equal(ask({ pressedWithin: 0 }).kind, 'none', 'a request that is not fresh names no control');
+  const rings = () => [...doc.documentElement.children].filter((e) => e.style.zIndex === '2147483647');
+  assert.equal(rings().length, 1, 'outlined in its own layer');
+  assert.equal(api.anchor({ clear: true, key: 'other' }).cleared, 0, 'another key leaves it');
+  assert.equal(api.anchor({ clear: true, key: 'req-1' }).cleared, 1);
+  assert.equal(rings().length, 0);
+  press('pw');
+  const p = ask();
+  assert.equal(p.name, 'Password', 'a password field by its label, never its value');
+  assert.ok(!JSON.stringify(p).includes('hunter2'));
+  assert.equal(ask({ origin: 'https://video.example' }).kind, 'frame', 'another origin: its one visible frame');
+  assert.equal(ask({ origin: 'https://video.example' }).name, '');
+  assert.equal(ask({ origin: 'https://ads.example' }).kind, 'none', 'two frames from one origin: no guess');
+  assert.equal(ask({ origin: 'file:///etc' }).kind, 'none');
+  assert.equal(api.anchor({}).code, 'bad_args');
+  api.anchor({ arm: false });
+  assert.equal(ask().kind, 'none', 'disarmed forgets the press');
   w.happyDOM.abort();
 });

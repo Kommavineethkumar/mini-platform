@@ -70,7 +70,7 @@ const ENGINE_OPS: &[&str] = &[
     "adopt", "syncCookies", "setMuted", "edit", "hitTest", "cancelDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
-    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins",
+    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor",
     "setStorePolicy", "clearStore", "clearStore.check",
 ];
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
@@ -1950,6 +1950,7 @@ impl WebviewRouter {
                     "console" => cr.console_op(&id, &app, &args).await?,
                     "network" => cr.network_op(&id, &app, &args).await?,
                     "origins" => cr.origins_op(&id, &app).await?,
+                    "anchor" => cr.anchor_op(&id, &app, &args).await?,
                     "overlay" => cr.overlay(&id, &app, &args).await?,
                     "watch" => cr.watch_op(&id, &app, &args).await?,
                     "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => cr.answer(&id, &app, &op, &args).await?,

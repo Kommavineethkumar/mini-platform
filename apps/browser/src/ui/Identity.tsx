@@ -75,27 +75,56 @@ export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab
 export function AddProfileDialog({ onClose, onMade }: { onClose: () => void; onMade?: (key: string) => void }) {
   useOcclusion(true, "profile");
   const account = mini.context?.account;
+  return <AddProfileReview key={account} account={account} onClose={onClose} onMade={onMade} />;
+}
+
+function AddProfileReview({ account, onClose, onMade }: { account?: string; onClose: () => void; onMade?: (key: string) => void }) {
   const [choices, setChoices] = useState<ProjectChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const live = useRef(false);
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const current = () => live.current && mini.context?.account === account;
   useEffect(() => {
-    if (!account) { setChoices([]); return; }
-    let live = true;
-    projectChoices(mini.portal, account).then((c) => { if (live) setChoices(c); }, (e) => { if (live) { setChoices([]); setError((e as Error).message); } });
-    return () => { live = false; };
+    if (!account) return;
+    projectChoices(mini.portal, account).then((c) => {
+      if (current()) setChoices(c);
+    }, (e) => {
+      if (current()) { setChoices([]); setError(e instanceof Error ? e.message : String(e)); }
+    });
   }, [account]);
   const open = (choices ?? []).filter((c) => !profiles.value.some((p) => p.projectId === c.projectId));
+  const close = () => { if (!pending.current) onClose(); };
   const make = async (c: ProjectChoice) => {
-    try { const p = await ensureProfile({ id: c.projectId, name: c.projectName, orgName: c.orgName }); onMade?.(p.key); onClose(); quietToast(`${p.name} has its own profile now.`); }
-    catch (e) { setError((e as Error).message); }
+    if (!current() || pending.current || profiles.value.some(p => p.projectId === c.projectId)) return;
+    pending.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const p = await ensureProfile({ id: c.projectId, name: c.projectName, orgName: c.orgName });
+      if (!current()) return;
+      onMade?.(p.key);
+      onClose();
+      quietToast(`${p.name} has its own profile now.`);
+    } catch (e) {
+      if (current()) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      pending.current = false;
+      if (live.current) setBusy(false);
+    }
   };
   return (
-    <Dialog title="Add a project profile" sub="A project profile keeps its own sign-ins, site data and history, apart from your personal profile." width={460} onClose={onClose}
-      footer={<Button onClick={onClose}>Close</Button>}>
+    <Dialog title="Add a project profile" sub="A project profile keeps its own sign-ins, site data and history, apart from your personal profile." width={460} onClose={close}
+      footer={<Button disabled={busy} onClick={close}>Close</Button>}>
       {!account && <p class="muted">Sign in to a Portal to make profiles for its projects.</p>}
       {account && choices === null && <p class="muted">Loading your projects…</p>}
-      {choices && account && !open.length && !error && <p class="muted">Every project you belong to already has a profile here.</p>}
+      {choices && account && !open.length && !error && !busy && <p class="muted">Every project you belong to already has a profile here.</p>}
       {error && <p class="err" role="alert">{error}</p>}
-      <div role="list">{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>
+      <div role="list">{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button disabled={busy} size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>
     </Dialog>
   );
 }
@@ -154,24 +183,43 @@ export function LinkAskDialog({ ask, url, onClose }: { ask: { projectId: string;
 
 /** "Clear this project profile": says exactly what goes and what stays before anything is deleted. */
 export function ClearProfileDialog({ profileKey, onClose }: { profileKey: string; onClose: () => void }) {
+  return <ClearProfileReview key={profileKey} profileKey={profileKey} onClose={onClose} />;
+}
+
+function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClose: () => void }) {
   useOcclusion(true, "profile-clear");
   const l = labelOf({ kind: "project", key: profileKey }, profiles.value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [remove, setRemove] = useState(false);
+  const remove = useRef<HTMLInputElement>(null);
+  const live = useRef(false);
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const close = () => { if (!pending.current) onClose(); };
   const go = async () => {
+    if (!live.current || pending.current || l.missing) return;
+    pending.current = true;
     setBusy(true); setError(null);
     try {
-      const r = await clearProfile(profileKey, { remove });
+      const r = await clearProfile(profileKey, { remove: remove.current?.checked === true });
+      if (!live.current) return;
       quietToast(`${l.label} was cleared${r.closed ? `; ${r.closed} ${r.closed === 1 ? "tab" : "tabs"} closed` : ""}.`);
       onClose();
-    } catch (e) { setError((e as Error).message); setBusy(false); }
+    } catch (e) {
+      if (live.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      pending.current = false;
+      if (live.current) setBusy(false);
+    }
   };
   return (
-    <Dialog title={`Clear ${l.label}?`} width={460} onClose={onClose}
+    <Dialog title={`Clear ${l.label}?`} width={460} onClose={close}
       sub="Its tabs close, and its sign-ins, cookies, site data, remembered permissions and history are deleted. Your personal profile, the agent's and other projects are not touched."
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" disabled={busy} onClick={() => void go()}>Clear profile</Button></>}>
-      <label class="id-row"><input type="checkbox" checked={remove} onChange={(e) => setRemove((e.currentTarget as HTMLInputElement).checked)} /> Also remove the profile from this computer</label>
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="danger" disabled={busy || l.missing} onClick={() => void go()}>Clear profile</Button></>}>
+      <label class="id-row"><input ref={remove} type="checkbox" disabled={busy} /> Also remove the profile from this computer</label>
       {error && <p class="err" role="alert">{error}</p>}
     </Dialog>
   );
