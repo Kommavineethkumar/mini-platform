@@ -12,6 +12,8 @@ import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { accountStatus, connectBody, connectDoneText, connectLabel, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
+import type { InvitePreview } from "../../state/door";
 
 export function Accounts(props: PageProps) {
   const tree = useContexts();
@@ -186,7 +188,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
 }
 
 /** Visible progress while the portal is checked: a spinner and Cancel at once, and a longer-wait line after a few seconds. */
-function ConnectProgress({ onCancel }: { onCancel: () => void }) {
+export function ConnectProgress({ onCancel }: { onCancel: () => void }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(t); }, []);
   return (
@@ -197,8 +199,9 @@ function ConnectProgress({ onCancel }: { onCancel: () => void }) {
   );
 }
 
-export function ConnectFields({ c }: { c: ReturnType<typeof useConnect> }) {
-  const { f, set, errs, go } = c;
+export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect>; /** What Enter does instead of joining at once (the door, when its lab is on). */ onSubmit?: () => void }) {
+  const { f, set, errs } = c;
+  const go = onSubmit ?? c.go;
   const inv = parseInvite(f.invite);
   return (
     <div ref={c.root} style={{ display: "contents" }}>
@@ -222,11 +225,37 @@ export function ConnectFields({ c }: { c: ReturnType<typeof useConnect> }) {
 }
 
 export function ConnectDialog({ onClose, onDone, initial }: { onClose: () => void; onDone: (message: string, res?: unknown) => void; initial?: Partial<ConnectForm> }) {
-  const c = useConnect(initial, onDone);
+  // The door (Labs, `labs.door`): a join that went through the door ends in its lobby; Done there, or closing, finishes as before.
+  const gateRef = useRef<ReturnType<typeof useDoorGate> | undefined>();
+  const [lobby, setLobby] = useState<{ message: string; res: unknown } | undefined>();
+  const c = useConnect(initial, (message, res) => { if (gateRef.current?.throughDoor()) setLobby({ message, res }); else onDone(message, res); });
+  const gate = useDoorGate(c);
+  gateRef.current = gate;
+  if (lobby && gate.stage === "door") {
+    const finish = () => onDone(lobby.message, lobby.res);
+    return (
+      <Dialog title={`${gate.model.org} · lobby`} width={720} onClose={finish} footer={<Button kind="primary" onClick={finish}>Done</Button>}>
+        <DoorLobby preview={gate.preview} portalUrl={gate.portalUrl} res={lobby.res} />
+      </Dialog>
+    );
+  }
+  if (gate.showing) {
+    return (
+      <Dialog title={gate.stage === "door" ? `Invitation · ${gate.model.org}` : "Invitation"} width={760} onClose={c.busy ? () => {} : onClose}
+        footer={<DoorButtons gate={gate} c={c} />}>
+        {gate.stage === "door" ? <DoorPanel m={gate.model} /> : <div role="status" class="muted">Reading the invite…</div>}
+        {c.busy && <ConnectProgress onCancel={c.cancel} />}
+      </Dialog>
+    );
+  }
   return (
     <Dialog title="Connect a portal" sub="A portal is where your organisation's workspaces and apps live." width={500} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={c.busy}>Cancel</Button><Button kind="primary" onClick={c.go} disabled={c.busy}>{connectLabel(c.f.mode, c.busy)}</Button></>}>
-      <ConnectFields c={c} />
+      footer={<><Button onClick={onClose} disabled={c.busy}>Cancel</Button><Button kind="primary" onClick={doorApplies(c.f) ? () => void gate.ask() : c.go} disabled={c.busy}>{doorApplies(c.f) && !c.busy ? DOOR_CONTINUE : connectLabel(c.f.mode, c.busy)}</Button></>}>
+      <ConnectFields c={c} onSubmit={doorApplies(c.f) ? () => void gate.ask() : undefined} />
     </Dialog>
   );
+}
+
+function DoorLobby({ preview, portalUrl, res }: { preview?: InvitePreview; portalUrl: string; res: unknown }) {
+  return <LobbyPanel l={useLobby(preview, portalUrl, res)} />;
 }

@@ -409,6 +409,30 @@ pub struct RenewIn {
     pub host: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeclineReportIn {
+    pub host: String,
+    pub run: String,
+    pub report_hash: String,
+}
+
+/// New clients use a separate route: an older Portal must not treat an exact decline as an unguarded one.
+pub fn decline_report(tx: &mut dyn Tx, user: &User, id: &str, input: DeclineReportIn) -> MiniResult<Value> {
+    transition(tx, user, id, WorkIn {
+        from: WaitingOwner,
+        to: Failed,
+        host: input.host,
+        wait: None,
+        code: Some(WorkError::Declined),
+        _error: None,
+        report: None,
+        run: Some(input.run),
+        report_hash: Some(input.report_hash),
+        defer_until: None,
+    })
+}
+
 fn valid_host(host: &str) -> MiniResult<&str> {
     let host = host.trim();
     if host.is_empty() || host.len() > MAX_HOST || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')) {
@@ -499,8 +523,10 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     }
     let wait = (input.to == WaitingOwner).then(|| input.wait.unwrap_or(WorkWait::Start));
     let named = held_of(&input)?;
-    // A report waits under the run that wrote it, and is let go (done) only by naming it: a declined or replaced one never is.
+    // A report waits under the run that wrote it. A decision that names a report applies only to that revision.
     let releasing = cur.wait == Some(WorkWait::Result) && input.to == Done;
+    let exact_decline = input.from == WaitingOwner && input.to == Failed && input.code == Some(WorkError::Declined) && named.is_some();
+    let decides_held = releasing || exact_decline;
     if releasing && named.is_none() {
         return Err(MiniError::invalid("A waiting report is let go by naming its run and reportHash."));
     }
@@ -526,7 +552,7 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         WorkFence::StaleBefore(now - RECLAIM_AFTER_MS)
     } else if matches!(input.from, Claimed | Running) {
         WorkFence::Host(host)
-    } else if let (true, Some(n)) = (releasing, named.as_ref()) {
+    } else if let (true, Some(n)) = (decides_held, named.as_ref()) {
         WorkFence::Held(n)
     } else if input.from == Queued {
         // deferred work is not claimed before its time, by any host
@@ -553,7 +579,7 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         let fresh = find_task(tx, &t.id)?;
         let why = if reclaim {
             "Another host holds this work, and its claim is not stale yet."
-        } else if releasing {
+        } else if decides_held {
             "That is not the report waiting here: it was turned down, or another run's report replaced it."
         } else if input.from == Queued && fresh.work.as_ref().and_then(|w| w.deferred_until).is_some_and(|t| t > now) {
             "This work is deferred: no host takes it before its time."

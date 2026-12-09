@@ -212,3 +212,151 @@ fn the_requester_never_learns_who_decided_their_workspace_request() {
     assert!(mine.get("decidedBy").is_none(), "{mine}");
     assert!(!mine.to_string().contains("priya"), "{mine}");
 }
+
+#[test]
+fn competing_managers_and_requester_leave_one_workspace_access_outcome() {
+    let p = start();
+    let c = crew(&p);
+    let requested = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let id = requested["request"]["id"].as_str().unwrap();
+    for manager in [&c.priya, &c.w.op] {
+        assert_eq!(overview(&p, &c.w.org, manager)["toDecide"][0]["id"], id);
+    }
+
+    let decision_path = decide(&c.w.eng, id);
+    let withdrawal_path = withdraw(&c.w.eng, id);
+    let gate = std::sync::Barrier::new(3);
+    let mutate = |path: &str, token: &str, body: Value| {
+        gate.wait();
+        p.post(path, token, body).0
+    };
+    let (approve, deny, withdrawn) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| mutate(&decision_path, &c.priya, json!({"decision": "approve"})));
+        let d = scope.spawn(|| mutate(&decision_path, &c.w.op, json!({"decision": "deny"})));
+        let w = scope.spawn(|| mutate(&withdrawal_path, &c.outsider, json!({})));
+        (a.join().unwrap(), d.join().unwrap(), w.join().unwrap())
+    });
+    let statuses = [approve, deny, withdrawn];
+    assert_eq!(statuses.into_iter().filter(|&status| status == 200).count(), 1, "{statuses:?}");
+    assert!(statuses.into_iter().all(|status| matches!(status, 200 | 404 | 409)), "{statuses:?}");
+
+    // Look up state independently, without using any response body from the writes.
+    let seen = overview(&p, &c.w.org, &c.outsider);
+    let row = seen["mine"].as_array().unwrap().iter().find(|r| r["id"] == id);
+    if withdrawn == 200 {
+        assert!(row.is_none(), "legacy withdrawal leaves no requester receipt");
+    } else {
+        let row = row.unwrap();
+        assert_eq!(row["status"], if approve == 200 { "approved" } else { "denied" });
+        assert!(row.get("decidedBy").is_none());
+    }
+    let workspace = p.get(&format!("/workspaces/{}", c.w.eng), &c.outsider).0;
+    assert_eq!(workspace, if approve == 200 { 200 } else { 404 });
+    for manager in [&c.priya, &c.w.op] {
+        assert!(overview(&p, &c.w.org, manager)["toDecide"].as_array().unwrap().is_empty());
+    }
+    let count = |suffix: &str| {
+        let v = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.{suffix}&limit=10", c.w.org), &c.w.op));
+        v["audit"].as_array().unwrap().iter().filter(|r| r["detail"]["requestId"] == id).count()
+    };
+    assert_eq!(count("decide") + count("withdraw"), 1);
+}
+
+#[test]
+fn requester_reads_the_exact_workspace_request_without_replaying_a_decision() {
+    let p = start();
+    let c = crew(&p);
+    let request = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let id = request["request"]["id"].as_str().unwrap();
+    let path = format!("{}/{id}", ask(&c.w.eng));
+    assert_eq!(p.ok(p.get(&path, &c.outsider))["request"]["status"], "pending");
+
+    p.ok(p.post(&decide(&c.w.eng, id), &c.priya, json!({"decision": "deny"})));
+    let again = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    assert_ne!(again["request"]["id"], id);
+    let read = p.ok(p.get(&path, &c.outsider));
+    assert_eq!(read["request"]["id"], id);
+    assert_eq!(read["request"]["status"], "denied");
+    assert!(read["request"].get("decidedBy").is_none());
+    assert!(read["request"].get("requester").is_none());
+    assert_eq!(p.get(&path, &c.priya).0, 404);
+    assert_eq!(p.get(&format!("{}/{id}", ask(&c.w.support)), &c.outsider).0, 404);
+
+    let duplicate = p.ok(p.get(&path, &c.outsider));
+    assert_eq!(duplicate, read);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.decide&limit=10", c.w.org), &c.w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
+
+    let newer = again["request"]["id"].as_str().unwrap();
+    p.ok(p.post(&withdraw(&c.w.eng, newer), &c.outsider, json!({})));
+    assert_eq!(p.ok(p.get(&format!("{}/{newer}", ask(&c.w.eng)), &c.outsider))["request"]["status"], "withdrawn");
+    assert_eq!(p.ok(p.get(&path, &c.outsider)), read);
+}
+
+#[test]
+fn a_requester_can_read_their_withdrawal_receipt_after_portal_restart() {
+    let data = tempfile::tempdir().unwrap();
+    let p = start_at(data.path(), false, vec![]);
+    let c = crew(&p);
+    let requested = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let id = requested["request"]["id"].as_str().unwrap();
+    assert_eq!(p.post(&withdraw(&c.w.eng, id), &c.outsider, json!({})).0, 200);
+    let again = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    assert_ne!(again["request"]["id"], id);
+    drop(p);
+
+    let p = start_at(data.path(), false, vec![]);
+    let path = format!("{}/{id}", ask(&c.w.eng));
+    let receipt = p.ok(p.get(&path, &c.outsider));
+    assert_eq!(receipt["request"]["id"], id);
+    assert_eq!(receipt["request"]["workspaceId"], c.w.eng);
+    assert_eq!(receipt["request"]["status"], "withdrawn");
+    assert!(receipt["request"]["decidedAt"].as_i64().is_some());
+    assert_eq!(p.ok(p.get(&path, &c.outsider)), receipt);
+    assert_eq!(p.get(&path, &c.priya).0, 404);
+    assert_eq!(p.get(&format!("{}/{id}", ask(&c.w.support)), &c.outsider).0, 404);
+    let listed = overview(&p, &c.w.org, &c.outsider);
+    let mine = listed["mine"].as_array().unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0]["id"], again["request"]["id"]);
+    assert_eq!(mine[0]["status"], "pending");
+    let history = listed["recentWithdrawals"].as_array().expect("requester withdrawal history");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0]["id"], id);
+    assert_eq!(history[0]["status"], "withdrawn");
+    assert_eq!(history[0]["workspaceName"], "Engineering");
+    assert!(history[0].get("decidedBy").is_none());
+    assert!(overview(&p, &c.w.org, &c.priya)["recentWithdrawals"].as_array().unwrap().is_empty());
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+#[ignore = "requires offline Portal JS test dependencies"]
+fn rendered_my_requests_shows_withdrawal_after_disposable_portal_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let c = crew(&p);
+    let old = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let old_id = old["request"]["id"].as_str().unwrap().to_owned();
+    p.ok(p.post(&withdraw(&c.w.eng, &old_id), &c.outsider, json!({})));
+    let current = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let new_id = current["request"]["id"].as_str().unwrap().to_owned();
+    assert_ne!(old_id, new_id);
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let before = overview(&p, &c.w.org, &c.outsider);
+    let status = std::process::Command::new("bun")
+        .args(["run", "test", "src/myrequests-withdrawal-live.test.tsx"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/portal"))
+        .env("MINI_P198_BASE", &p.base)
+        .env("MINI_P198_ORG", &c.w.org)
+        .env("MINI_P198_REQUESTER", &c.outsider)
+        .env("MINI_P198_SECOND", &c.priya)
+        .status().expect("run offline rendered Portal test");
+    assert!(status.success(), "rendered My Requests check failed");
+    assert_eq!(overview(&p, &c.w.org, &c.outsider), before);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
+}

@@ -13,6 +13,8 @@ import { announce } from "./announce";
 import { PREVIEW } from "./packPreview";
 import { openOnStage } from "./stageMode";
 import { appSlotsOf, arrangeOptions, viewForSlot, type ArrangeOption, type ArrangeTarget } from "./launcherArrange";
+import { labPair } from "./labSignals";
+import { tapPair } from "./pair";
 
 const PIN_KEY = "mini.sidebar.pinnedApps";
 const RECENT_KEY = "mini.apps.recent";
@@ -39,9 +41,13 @@ const CATEGORY_ICON: Record<string, string> = { browser: "globe", agent: "agent"
 /** The icon an app gets before its own icon.svg loads (or when it has none). */
 export const categoryIcon = (a: ShellApp) => CATEGORY_ICON[a.manifest.category ?? ""] ?? "box";
 
-/** Bring an app's view to the front if it is open, otherwise open it. From the launcher strip this attaches the stage. */
+/**
+ * Bring an app's view to the front if it is open, otherwise open it. From the launcher strip this attaches the stage.
+ * With the Pair lab on and a Pair split on screen, a pair member's icon goes to and from one pane (state/pair.ts).
+ */
 export function openApp(app: ShellApp) {
   openOnStage(() => {
+    if (labPair.value && tapPair(app.id)) return;
     const it = layout.value.items.find((i) => i.appId === app.id && i.slot !== "sidebar-panel") ?? layout.value.items.find((i) => i.appId === app.id);
     if (it && appById.value.get(app.id)?.enabled) focusView(it.id);
     else openView({ appId: app.id });

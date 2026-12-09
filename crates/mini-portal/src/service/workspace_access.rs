@@ -67,14 +67,13 @@ pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
         }
     }
     let name_of = |id: &str| workspaces.iter().find(|w| w.id == id).map(|w| w.name.clone());
-    let mine_json: Vec<Value> = mine
-        .iter()
-        .map(|r| {
-            let mut v = request_json(r);
-            v["workspaceName"] = json!(name_of(&r.workspace_id));
-            v
-        })
-        .collect();
+    let named = |r: &WorkspaceAccessRequest| {
+        let mut v = request_json(r);
+        v["workspaceName"] = json!(name_of(&r.workspace_id));
+        v
+    };
+    let mine_json: Vec<Value> = mine.iter().map(named).collect();
+    let withdrawals: Vec<Value> = tx.recent_access_withdrawals(&org.id, &user.id)?.iter().map(named).collect();
     let mut to_decide = Vec::new();
     for r in tx.access_requests_pending_for_org(&org.id)? {
         let Some(w) = workspaces.iter().find(|w| w.id == r.workspace_id) else { continue };
@@ -87,7 +86,7 @@ pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
         v["requester"] = json!({"userId": who.id, "name": who.name, "email": who.email});
         to_decide.push(v);
     }
-    Ok(json!({"available": available, "mine": mine_json, "toDecide": to_decide}))
+    Ok(json!({"available": available, "mine": mine_json, "toDecide": to_decide, "recentWithdrawals": withdrawals}))
 }
 
 /// `POST /workspaces/{ws}/access-requests`: the caller asks to join. Asking again while one is pending answers with it.
@@ -177,6 +176,20 @@ pub fn decide(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: DecisionI
     Ok(json!({"request": request_json(&done)}))
 }
 
+/// Read the requester's exact retained request, independently of the paged overview.
+pub fn read_own_request(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
+    let w = super::orgs::find_ws(tx, ws)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(w.org_id.clone()))?;
+    let retained = match tx.access_request_by_id(id)? {
+        Some(request) => Some(request),
+        None => tx.access_withdrawal_receipt(id)?,
+    };
+    let r = retained
+        .filter(|r| r.org_id == w.org_id && r.workspace_id == w.id && r.user_id == user.id)
+        .ok_or_else(|| MiniError::not_found("Access request not found."))?;
+    Ok(json!({"request": request_json(&r)}))
+}
+
 /// `POST /workspaces/{ws}/access-requests/{id}/withdraw`: the requester takes back their own pending request. Anyone
 /// else's request answers `404`, as if it were not there (workspace admins deny instead); a decided one is `409`.
 pub fn withdraw(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
@@ -189,7 +202,7 @@ pub fn withdraw(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<
     if r.status != "pending" {
         return Err(conflict(format!("This request was already {}.", r.status)));
     }
-    if !tx.access_request_withdraw(&r.id, &user.id)? {
+    if !tx.access_request_withdraw(&r.id, &user.id, now_ms())? {
         return Err(conflict("This request was already decided."));
     }
     audit(tx, Some(&w.org_id), Some(user), "workspace.access_request.withdraw", "workspace", &w.id,

@@ -1,9 +1,11 @@
 // The approval card's model (TRUST-SPEC.md 5.2 to 5.6) and the ledger's sentences (6.2).
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  alwaysLimits, bindOf, cardFor, cardFromLegacy, commandRisk, displayedRisk, expiryFor, kindOf, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
-  offersFor, riskForKind, safeText, sentenceFor, spokenCells, statusOf, visibleControls, type ActionKind,
+  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, statusOf, visibleControls, type ActionKind, type ApprovalCard,
+  type Offer, type OfferOpts,
 } from "./trustModel";
 
 const RISKS: Risk[] = ["low", "medium", "high"];
@@ -268,6 +270,158 @@ describe("the card", () => {
   });
 });
 
+describe("the shared offers cases (sdk/js/contract/trust-offers.cases.json)", () => {
+  // The Rust host's offers_for runs the same file (TRUST-HOST.md Part 2), so the shell and the host give the same buttons.
+  const doc = JSON.parse(readFileSync(new URL("../../../../sdk/js/contract/trust-offers.cases.json", import.meta.url), "utf8")) as {
+    cases: { kind: ActionKind; risk: Risk; opts: OfferOpts; offers: Offer[] }[];
+  };
+
+  it("gives exactly the listed offers for every case", () => {
+    expect(doc.cases.length).toBeGreaterThan(400);
+    for (const c of doc.cases) expect({ kind: c.kind, risk: c.risk, opts: c.opts, offers: offersFor(c.kind, c.risk, c.opts) }).toEqual(c);
+  });
+
+  it("covers stained, with and without a bound site, for every kind and risk", () => {
+    const kinds = [...new Set(doc.cases.map((c) => c.kind))];
+    for (const k of kinds) for (const r of RISKS) {
+      const stained = doc.cases.filter((c) => c.kind === k && c.risk === r && c.opts.flags?.includes("stained"));
+      expect(stained.map((c) => c.opts.bound ?? null)).toEqual([null, "northwind.example"]);
+    }
+  });
+});
+
+describe("stain (TRUST-HOST.md Part 2)", () => {
+  it("leaves only Once and Deny, like injection", () => {
+    for (const k of NINE) for (const r of RISKS) {
+      expect(ids(k, r, { flags: ["stained"] }).filter((x) => x !== "once" && x !== "deny")).toEqual([]);
+      expect(offersFor(k, r, { flags: ["stained"] })).toEqual(offersFor(k, r, { flags: ["injection"] }));
+    }
+  });
+
+  it("reads detail.stain only in the shape the host accepts", () => {
+    expect(stainOf(req({ detail: { stain: { from: ["docs.example"], to: "mail.example" } } }))).toEqual({ from: ["docs.example"], to: "mail.example" });
+    expect(stainOf(req({ detail: { stain: { from: [] } } }))).toBeUndefined();
+    expect(stainOf(req({ detail: { stain: { from: ["Docs.Example"] } } }))).toBeUndefined();
+    expect(stainOf(req({ detail: { stain: { from: Array.from({ length: 9 }, (_, i) => `s${i}.example`) } } }))).toBeUndefined();
+    expect(stainOf(req({ detail: { stain: { from: ["a.example"], to: "not a host" } } }))).toEqual({ from: ["a.example"] });
+  });
+
+  it("names where the text came from and where it would go", () => {
+    expect(stainNote({ from: ["docs.example"], to: "mail.example" })).toBe("Has text from docs.example that would be sent to mail.example");
+    expect(stainNote({ from: ["a.example", "b.example"] })).toBe("Has text from a.example, b.example that would be sent to another site");
+  });
+
+  it("narrows a shell-built card to once, with once primary", () => {
+    const c = cardFor(req({ action: "editor.write.v1", task: "t1", detail: { where: "~/p", input: { path: "~/p/a.md" }, stain: { from: ["docs.example"], to: "mail.example" } } }));
+    expect(c.flags).toContain("stained");
+    expect(c.stain).toEqual({ from: ["docs.example"], to: "mail.example" });
+    expect(c.offers.map((o) => [o.id, !!o.primary])).toEqual([["deny", false], ["once", true]]);
+  });
+});
+
+describe("the host's card (TRUST-HOST.md Part 2, spec 5.2)", () => {
+  const DAY = 86_400_000;
+  // What card.rs sends for a medium-risk email to one outside address, in a task, with the recipient bound.
+  const sendCard: ApprovalCard = {
+    v: 1, kind: "send", risk: "medium", riskClass: "send_publish", title: "Send an email to accounts@northwind.example",
+    because: { text: "Because you asked: \"send Northwind the over-budget note.\"", by: "you" },
+    who: { kind: "agent", name: "Agent" },
+    what: { text: "Send 1 email, 86 words", source: "mini" },
+    where: { text: "Mail · accounts@northwind.example", sub: "Outside Halden Studio", source: "mini" },
+    cost: { text: "Free", source: "mini" },
+    undo: { text: "Can't be undone", sub: "It leaves your Mac", state: "no", source: "mini" },
+    preview: { kind: "text", text: "Subject: Over budget\n\nHi, the Q3 print run is over budget by £240." },
+    offers: [
+      { id: "deny", decision: "deny", label: "Don't allow" },
+      { id: "once", decision: "allow_once", label: "Allow once", primary: true },
+      { id: "task", decision: "allow_task_where", label: "Allow for this task, accounts@northwind.example only", bound: "accounts@northwind.example" },
+    ],
+    flags: ["outside_org"], routedTo: "user", expiresAt: 600_000,
+  };
+  // What card.rs sends for a low-risk file write in a project folder.
+  const writeCard: ApprovalCard = {
+    v: 1, kind: "edit", risk: "low", riskClass: "write_local", title: "Edit 3 lines in budget.test.js",
+    who: { kind: "agent", name: "Agent" },
+    what: { text: "Edit 3 lines in budget.test.js", source: "mini" },
+    where: { text: "Files · ~/Projects/mini-docs", source: "mini" },
+    cost: { text: "Free", source: "mini" },
+    undo: { text: "Rewind restores it", state: "undoable", source: "mini" },
+    preview: { kind: "diff", text: "-a\n+b" },
+    offers: [
+      { id: "deny", decision: "deny", label: "Don't allow" },
+      { id: "once", decision: "allow_once", label: "Allow once" },
+      { id: "task", decision: "allow_task", label: "Allow for this task", primary: true },
+      { id: "always", decision: "allow_always", label: "Always for this…", defaultExpiryMs: 90 * DAY, maxExpiryMs: 90 * DAY },
+    ],
+    flags: [], routedTo: "user", expiresAt: 600_000,
+  };
+
+  it("shows a send card as the host built it", () => {
+    const r = req({ action: "mail.send.v1", task: "t1", risk: "medium", detail: { card: sendCard, input: { to: ["accounts@northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" } } });
+    expect(cardFor(r)).toEqual(sendCard);
+  });
+
+  it("shows a files write card as the host built it", () => {
+    const r = req({ action: "files.write.v1", task: "t1", detail: { card: writeCard, where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } });
+    expect(cardFor(r)).toEqual(writeCard);
+  });
+
+  it("only narrows: a raised request risk, a stain, a bare task yes on a bound cell, an Always past the risk's longest", () => {
+    const high = cardFor(req({ risk: "high", detail: { card: writeCard } }));
+    expect(high.risk).toBe("high");
+    expect(high.offers.map((o) => [o.id, !!o.primary])).toEqual([["deny", false], ["once", true]]);
+    const stained = cardFor(req({ detail: { card: writeCard, stain: { from: ["docs.example"] } } }));
+    expect(stained.flags).toContain("stained");
+    expect(stained.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    const flagged = cardFor(req({ detail: { card: { ...writeCard, flags: ["stained"] } } }));
+    expect(flagged.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    const bare = cardFor(req({ risk: "medium", detail: { card: { ...sendCard, offers: [...sendCard.offers.slice(0, 2), { id: "task", decision: "allow_task", label: "Allow for this task" }] } } }));
+    expect(bare.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    const long = cardFor(req({ detail: { card: { ...writeCard, risk: "medium", offers: [...writeCard.offers.slice(0, 2), { ...writeCard.offers[3] }] } } }));
+    expect(long.offers.find((o) => o.id === "always")).toMatchObject({ maxExpiryMs: 30 * DAY, defaultExpiryMs: 30 * DAY });
+    const odd = cardFor(req({ detail: { card: { ...writeCard, offers: [{ id: "deny", decision: "allow_always", label: "Don't allow", primary: true }, writeCard.offers[1]] } } }));
+    expect(odd.offers.map((o) => [o.id, o.decision, !!o.primary])).toEqual([["deny", "deny", false], ["once", "allow_once", true]]);
+  });
+
+  it("falls back on a row with no card, or a card of a shape it does not know", () => {
+    expect(cardFor(req({ action: "mail.send.v1", detail: { input: { to: "a@b.example" } } })).where.text).toBe("Mail · a@b.example");
+    expect(cardFor(req({ action: "weather.forecast.v1", detail: { card: { ...writeCard, v: 2 } } })).kind).toBe("other");
+    expect(cardFor(req({ action: "weather.forecast.v1", detail: { card: { ...writeCard, risk: "extreme" } } })).kind).toBe("other");
+  });
+});
+
+describe("the Where chip (spec 5.9)", () => {
+  it("offers the exact folder and its parents, never the root or home", () => {
+    expect(placeChoices("~/Projects/mini-docs/src", false)).toEqual(["~/Projects/mini-docs/src", "~/Projects/mini-docs", "~/Projects"]);
+    expect(placeChoices("/Users/v/Projects/a", false)).toEqual(["/Users/v/Projects/a", "/Users/v/Projects", "/Users/v"]);
+    expect(placeChoices("~/a/b/c/d/e/f", false)).toHaveLength(4);
+    expect(placeChoices("~/p/../q", false)).toEqual(["~/p/../q"]);
+    expect(placeChoices("~", false)).toEqual(["~"]);
+  });
+
+  it("offers the exact site and parent domains with a dot, never a bare top-level name", () => {
+    expect(placeChoices("mail.northwind.example", true)).toEqual(["mail.northwind.example", "northwind.example"]);
+    expect(placeChoices("northwind.example", true)).toEqual(["northwind.example"]);
+    expect(placeChoices("shop.example.co.uk", true)).toEqual(["shop.example.co.uk", "example.co.uk"]);
+    expect(placeChoices("10.0.0.1", true)).toEqual(["10.0.0.1"]);
+    expect(placeChoices("*", true)).toEqual([]);
+    expect(placeChoices("*.example", true)).toEqual(["*.example"]);
+  });
+
+  it("reads whether the place is a site the way the host does", () => {
+    expect(placeIsSite(req({ detail: { where: "a.example", whereKind: "site" } }))).toBe(true);
+    expect(placeIsSite(req({ detail: { where: "~/p", whereKind: "path" } }))).toBe(false);
+    expect(placeIsSite(req({ detail: { where: "a.example" } }))).toBe(true);
+    expect(placeIsSite(req({ detail: { where: "/tmp/x" } }))).toBe(false);
+  });
+
+  it("sends a parent as whereValue, and the exact place as where: site", () => {
+    const o = offersFor("edit", "low", {}).find((x) => x.id === "always")!;
+    expect(alwaysLimits(o, 30 * 86_400_000, true, "~/Projects")).toEqual({ expiresInMs: 30 * 86_400_000, whereValue: "~/Projects" });
+    expect(alwaysLimits(o, 30 * 86_400_000, true)).toEqual({ expiresInMs: 30 * 86_400_000, where: "site" });
+  });
+});
+
 describe("copy helpers", () => {
   it("keeps the end of a path or address", () => {
     const s = middleEllipsis("~/Projects/very/long/folder/name/that/goes/on/budget.test.js", 40);
@@ -313,6 +467,17 @@ describe("the ledger's lines (spec 6.2)", () => {
     expect(lineFromHost(host({ kind: "bogus" as never }), 0).kind).toBe("other");
   });
 
+  it("reads a harness line with the agent's own name (TRUST-HOST.md Part 3)", () => {
+    const l = lineFromHost(host({
+      id: "harness:ag1:1", ref: { store: "harness", id: "ag1:1" }, source: "harness", who: { kind: "harness", name: "Claude Code", harness: "claude" },
+      action: "editor.write.v1", where: "~/Projects/mini-docs", whereLabel: "~/Projects/mini-docs", scope: { kind: "session", label: "This conversation" },
+      expiresAt: null, endsWith: "session", revocable: "end-session",
+    }), 0);
+    expect(l).toMatchObject({ source: "harness", who: { kind: "harness", name: "Claude Code", harness: "claude" }, expiresAt: null, status: "active", revocable: "end-session" });
+    expect(l.sentence).toBe("Let Claude Code edit (editor.write) in ~/Projects/mini-docs");
+    expect(lineFromHost(host({ who: { kind: "harness", name: "" } }), 0).sentence).toBe("Let the agent do anything in Notes");
+  });
+
   it("takes a rule's own end when the host sends one", () => {
     expect(lineFromRule(rule({ expiresAt: 50 }), 0).expiresAt).toBe(50);
   });
@@ -324,5 +489,106 @@ describe("the ledger's lines (spec 6.2)", () => {
     expect(statusOf(2 * day, 0)).toBe("expiring");
     expect(statusOf(1, 2)).toBe("expired");
     expect(statusOf(10 * day, 0, 5)).toBe("revoked");
+  });
+});
+
+describe("a refused decision (TRUST-HOST.md Decide, Part 2)", () => {
+  const refusal = (reason: string) => ({ code: "invalid_input", message: "x", detail: { reason } });
+  const card = (kind: ActionKind, risk: Risk, o: OfferOpts = {}): ApprovalCard => ({ ...cardFromLegacy(req({ risk })), kind, risk, offers: offersFor(kind, risk, { bound: "~/Projects", ...o }) });
+
+  it("knows the host's reasons and nothing else", () => {
+    expect(decideRefusal(refusal("blocked"))?.keep).toEqual(["deny"]);
+    expect(decideRefusal(refusal("stained"))?.keep).toEqual(["deny", "once"]);
+    expect(decideRefusal(refusal("lasting_needs_ledger"))?.text).toMatch(/made in Settings/);
+    // The surface refusals (TRUST-HOST "Surfaces"): from the menu bar, island, phone or Dashboard only once or not at all.
+    expect(decideRefusal(refusal("once_only_here"))).toMatchObject({ keep: ["deny", "once"], text: "From here this can be allowed once or not at all. A longer yes is made in Mini's main window." });
+    expect(decideRefusal(refusal("needs_full_card"))).toMatchObject({ keep: ["deny"], text: "Open this in Mini to see what it does before you allow it." });
+    expect(decideRefusal(refusal("toString"))).toBeUndefined();
+    expect(decideRefusal(refusal("something_new"))).toBeUndefined();
+    expect(decideRefusal(new Error("x"))).toBeUndefined();
+    expect(decideRefusal(null)).toBeUndefined();
+  });
+
+  it("leaves only Don't allow on a blocked card, with nothing primary", () => {
+    const c = narrowForRefusal(card("edit", "low"), decideRefusal(refusal("blocked")));
+    expect(c.offers.map((o) => o.id)).toEqual(["deny"]);
+    expect(c.offers.some((o) => o.primary)).toBe(false);
+  });
+
+  it("leaves Allow once and Don't allow on a stained request, Allow once primary", () => {
+    const before = card("edit", "low");
+    expect(before.offers.map((o) => o.id)).toEqual(["deny", "once", "task", "always"]);
+    const c = narrowForRefusal(before, decideRefusal(refusal("stained")));
+    expect(c.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    expect(c.offers.find((o) => o.primary)?.id).toBe("once");
+  });
+
+  it("drops only Always when a lasting yes is made in the ledger", () => {
+    const c = narrowForRefusal(card("edit", "low"), decideRefusal(refusal("lasting_needs_ledger")));
+    expect(c.offers.map((o) => o.id)).toEqual(["deny", "once", "task"]);
+    expect(c.offers.find((o) => o.primary)?.id).toBe("task");
+  });
+
+  it("drops the task yes when the host won't give one, and keeps every offer for a wrong place", () => {
+    for (const r of ["task_yes_not_offered", "task_yes_needs_place", "no_place_to_bind"]) {
+      expect(narrowForRefusal(card("edit", "low"), decideRefusal(refusal(r))).offers.map((o) => o.id)).not.toContain("task");
+    }
+    expect(narrowForRefusal(card("edit", "low"), decideRefusal(refusal("where_not_a_parent"))).offers.map((o) => o.id)).toEqual(["deny", "once", "task", "always"]);
+  });
+
+  it("never narrows away Don't allow, and changes nothing without a refusal", () => {
+    const c = card("edit", "low");
+    expect(narrowForRefusal(c, undefined)).toBe(c);
+    const noDeny = { ...c, offers: c.offers.filter((o) => o.id !== "deny") };
+    expect(narrowForRefusal(noDeny, decideRefusal(refusal("stained"))).offers.map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+});
+
+describe("guests (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)", () => {
+  const guest = { kind: "external" as const, agentId: "ag_1", name: "Claude Code" };
+
+  it("asks to connect with Connect and Don't connect only, and says a guest lists apps until each pane is allowed", () => {
+    const c = cardFor(req({ kind: "agent_connect", actor: guest, summary: "Claude Code wants to connect to Mini", risk: "medium", task: "t1" }));
+    expect(c.kind).toBe("connect");
+    expect(c.what.text).toBe("Connect Claude Code as a guest");
+    expect(c.where.text).toBe("Mini · lists apps only until you allow each pane");
+    expect(c.undo.text).toBe("Revoke any time");
+    expect(c.offers.map((o) => [o.id, o.label])).toEqual([["deny", "Don't connect"], ["once", "Connect"]]);
+  });
+
+  it("builds a guest's card over MCP: what it would do in which pane, and the pane scope an Always makes", () => {
+    const c = cardFor(req({ actor: guest, via: "mcp", task: "mcp_s1", action: "notes.update.v1", summary: "Update a note", detail: { appName: "Notes", sessionStartedAt: 1000 } }));
+    expect(c.kind).toBe("guest");
+    expect(c.what.text).toBe("Let Claude Code edit in Notes");
+    expect(c.guest).toEqual({ agentId: "ag_1", pane: "Notes", pattern: "notes.*", verb: "edit", session: "mcp_s1", sessionStartedAt: 1000 });
+    expect(guestBadge(c)).toBe("Guest · Claude Code · via MCP");
+    expect(guestWaiting(c)).toBe("Claude Code is waiting");
+    const read = cardFor(req({ actor: guest, via: "mcp", action: "notes.list.v1", detail: { appName: "Notes" } }));
+    expect(read.what.text).toBe("Let Claude Code read in Notes");
+  });
+
+  it("gives Mini's own agent no Guest badge and no waiting line", () => {
+    const c = cardFor(req({ action: "notes.update.v1" }));
+    expect(guestBadge(c)).toBeUndefined();
+    expect(guestWaiting(c)).toBeUndefined();
+    expect(c.guest).toBeUndefined();
+  });
+
+  it("never offers a guest a lasting yes at high risk", () => {
+    expect(offersFor("guest", "high").map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+
+  it("says a pane scope and a connection in one sentence each", () => {
+    expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "guest", action: "notes.*", whereLabel: "Anywhere" })).toBe("Let Claude Code edit in Notes");
+    expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "connect", action: "connect", whereLabel: "Mini" })).toBe("Let Claude Code connect as a guest");
+    // a guest's single action keeps the usual words
+    expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "guest", action: "notes.create.v1", whereLabel: "Anywhere" })).toBe("Let Claude Code work (notes.create)");
+  });
+
+  it("counts down the wait in minutes and seconds, then hours", () => {
+    expect(waitLeft(300_000, 0)).toBe("5:00 left");
+    expect(waitLeft(65_000, 0)).toBe("1:05 left");
+    expect(waitLeft(2 * 3_600_000 + 5 * 60_000, 0)).toBe("2 h 5 min left");
+    expect(waitLeft(0, 1)).toBe("Ended");
   });
 });

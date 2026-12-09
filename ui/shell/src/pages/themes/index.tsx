@@ -1,15 +1,14 @@
 // Themes: every theme pack as a whole window, in a row, scaled down. Mini (no pack) comes first, then the packs that ship with Mini,
 // the installed ones and the person's own. The tabs under the row are the keyboard's way to the same thing as a click on a
-// neighbour; Use writes through `choosePack`, the light/dark segment through the shell's existing setting, and nothing else.
+// neighbour; Use writes through `choosePack` (swept in by the Theme wipe lab when it is on), the light/dark segment through the shell's existing setting, and nothing else.
 import { useOverlayHold } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { choosePack } from "../../state/packLayout";
 import { NO_PACK_PREVIEW } from "../../state/packPreview";
 import { focusOrigin, releaseFocus, returnFocus } from "../../frame/focusReturn";
-import { closeView, layout, resolvedTheme, setTheme } from "../../state/store";
+import { closeView, layout, resolvedTheme } from "../../state/store";
+import { switchPack, switchTheme } from "../../state/themeWipeShell";
 import { installedPacks, isUserPack, BUILTIN_PACKS, themePackPref, userPacks } from "../../state/themePack";
 import type { PageProps } from "../common/shell";
-import { liveLayout } from "../settings/packSetters";
 import { FramePreview, useWindowSize } from "./FramePreview";
 import { belowFor, galleryList, scaleFor, stepIndex, usedIndex } from "./themesModel";
 import "./themes.css";
@@ -52,7 +51,7 @@ export function ThemesPage({ toast }: PageProps) {
     if (isUsed) return;
     // Focus moves to the tab before Use is disabled, so it is not lost to the page.
     focusTab(at);
-    if (!choosePack(cur.id, liveLayout)) toast?.(`Mini could not use ${cur.name}`);
+    if (!switchPack(cur.id)) toast?.(`Mini could not use ${cur.name}`);
   };
   const done = () => {
     const item = layout.value.items.find((i) => i.appId === "core" && i.viewId === "themes");
@@ -104,8 +103,8 @@ export function ThemesPage({ toast }: PageProps) {
       <header class="th-top">
         <h1>Themes</h1>
         <fieldset class="th-seg" aria-label="Light or dark">
-          <button type="button" aria-pressed={mode === "light"} onClick={() => setTheme("light")}>Light</button>
-          <button type="button" aria-pressed={mode === "dark"} onClick={() => setTheme("dark")}>Dark</button>
+          <button type="button" aria-pressed={mode === "light"} onClick={() => switchTheme("light")}>Light</button>
+          <button type="button" aria-pressed={mode === "dark"} onClick={() => switchTheme("dark")}>Dark</button>
         </fieldset>
         <button type="button" class="th-txt" onClick={done}>Done</button>
       </header>

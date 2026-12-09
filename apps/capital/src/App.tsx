@@ -6,6 +6,7 @@ import { BackupView } from "./BackupView";
 import { categories, closeHourFromParams, weeklyAnalytics, type Row } from "./core";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
+import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { TodayView } from "./TodayView";
 
 const inShell = () => typeof window !== "undefined" && window.parent !== window;
@@ -28,6 +29,10 @@ export function App() {
   const workspace = useRef(mini.context?.workspace);
   const shell = inShell();
   const weekly = useMemo(() => (tab === "7-Day Patterns" && loaded ? weeklyAnalytics(hours, today()) : undefined), [hours, loaded, tab]);
+  // Capital in plain sentences (Labs): Capital's own `labsCapitalWords` setting, followed live. Worked out here from the hours
+  // already loaded; it only reads, and it lives on the Patterns page alone, never in the private widgets.
+  const [words, setWords] = useState(() => { try { return capitalWordsOn(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(hours, today())) : null), [words, weekly, hours]);
   const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
   async function refresh() {
     try {
@@ -50,6 +55,8 @@ export function App() {
     const openCloseOut = (params: unknown) => { const id = closeHourFromParams(params); if (id) { setTab("Today"); setCloseHourId({ id }); } };
     openCloseOut(mini.view?.params);
     const offParams = mini.on("command", ({ name, args }) => { if (name === "view.params") openCloseOut(args); });
+    let offSettings = () => {};
+    try { offSettings = mini.on("settings", (settings) => setWords(capitalWordsOn(settings))); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {
       if (workspace.current !== mini.context?.workspace) { setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(WORKSPACE_CHANGED); }
     });
@@ -57,7 +64,7 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyK") { e.preventDefault(); setTab("Today"); setTimeout(() => document.getElementById("intention")?.focus(), 0); }
     };
     window.addEventListener("keydown", handler);
-    return () => { off(); offParams(); window.removeEventListener("keydown", handler); };
+    return () => { off(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => { setTitle(tab); }, [tab]);
 
@@ -68,7 +75,7 @@ export function App() {
     <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
     {error && <p role="alert" class="error">{error}</p>}
     {tab === "Today" && <TodayView closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
-    {tab === "7-Day Patterns" && weekly && <PatternsView weekly={weekly} />}
+    {tab === "7-Day Patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} />}
     {tab === "Backlog" && <BacklogView backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent Queue" && <AgentQueueView tasks={tasks} act={act} onError={setError} />}
     {tab === "History & Backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}

@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
 import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
 import { PINS_KEY, PREFS_KEY } from "../src/model";
-import { snapshot as fixtureSnapshot } from "./fixtures";
+import { REMOTE as REMOTE_APP, snapshot as fixtureSnapshot } from "./fixtures";
 
 const snapshot = (...args: Parameters<typeof fixtureSnapshot>) => ({ ...fixtureSnapshot(...args), contextBoundActions: true });
 
@@ -277,7 +277,11 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(btn("1 Need You")).toBeTruthy();
     expect(host.textContent).toContain("Needs You");
     expect(host.textContent).toContain("high risk");
-    await click(btn("Approve Once"));
+    // Inside Mini as on a phone: Don't allow and Allow once, nothing that lasts (TRUST-SPEC.md 5.11, S7).
+    const card = host.querySelector(".deck .req")!;
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
+    expect(card.querySelector(".req-cells")?.textContent).toContain("Can't be undone");
+    await click(btn("Allow once"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq1", decision: "allow_once" }]);
     expect(host.textContent).not.toContain("Agent wants to empty the trash");
   });
@@ -441,7 +445,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await mountDesktop();
     expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("strip");
     expect(host.querySelector(".deck")).toBeNull();
-    await click(byLabel("Approve: Send 2 emails"));
+    await click(byLabel("Allow once: Send 2 emails"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq2", decision: "allow_once" }]);
     await click(byLabel("Open control deck"));
     expect(m.mini.ui.openView).toHaveBeenCalledWith({ view: "main", slot: "window" });
@@ -461,7 +465,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(acts("invoke_action")).toEqual([]);
     if (missingRemote) {
       expect(host.textContent).toContain("Delete 3 notes");
-      await click(btn("Deny"));
+      await click(btn("Don't allow"));
       expect(m.state.calls.some((c) => c.method === "POST" && c.path === "/api/v1/requests/rq9/decide" && (c.body as any).decision === "deny")).toBe(true);
     }
     expect(byLabel("Pair a phone")).toBeTruthy();
@@ -614,6 +618,76 @@ describe("phone remote over a relay pairing link", () => {
     await act(async () => { FakeES.all[1]!.open(); });
     expect(host.querySelector(".conn-pill")?.textContent).toContain("Live");
     expect(host.querySelector(".conn-via")?.textContent).toBe("Relay");
+  });
+
+  describe("approvals on the phone (TRUST-SPEC.md 5.11)", () => {
+    const sendReq = { id: "rq7", kind: "action", appId: "dev.mini.notes", action: "mail.send.v1", summary: "Send the report", risk: "medium" as const, actor: { kind: "agent" as const }, createdAt: Date.now(), expiresAt: Date.now() + 120_000,
+      card: { title: "Send the report to ada@studio.example", risk: "high" as const, kind: "send", what: { text: "Send 1 email", source: "mini" as const }, where: { text: "ada@studio.example", source: "mini" as const }, cost: { text: "Free", source: "mini" as const }, undo: { text: "Can't be undone", source: "mini" as const, state: "no" } } };
+    let authenticate: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      authenticate = vi.fn(async () => true);
+      (globalThis as { miniCompanion?: unknown }).miniCompanion = { authenticate };
+    });
+    afterEach(() => { delete (globalThis as { miniCompanion?: unknown }).miniCompanion; });
+
+    async function phoneWith(snap: RemoteSnapshot) {
+      const env = linkEnv("");
+      env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
+      env.setSnap(snap);
+      await act(async () => { await mount(host, { linkEnv: env.env as never }); });
+      await flush();
+      await click(btn("Needs You"));
+      return env;
+    }
+    const decided = (env: ReturnType<typeof linkEnv>) => env.requests.filter((r) => r.url.endsWith("/command") && r.body.op === "decide_request").map((r) => r.body.decision);
+    const cardButtons = () => [...host.querySelectorAll(".m-body .req button")].map((b) => b.textContent?.trim());
+
+    it("offers Allow once and Don't allow only, with the host's four cells stacked", async () => {
+      await phoneWith(snapshot({ requests: [sendReq] }));
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+      expect(host.textContent).not.toMatch(/Allow for this task|Always|Allow Task|Allow Always/);
+      const cells = [...host.querySelectorAll(".m-body .req-cells dt")].map((d) => d.textContent);
+      expect(cells).toEqual(["What", "Where", "Cost", "Undo"]);
+      expect(host.querySelector(".m-body .req-cells")?.textContent).toContain("ada@studio.example");
+      expect(host.querySelector(".m-body .req")?.textContent).toContain("high risk");
+    });
+
+    it("asks for Face ID or a fingerprint on Allow once, and never on Don't allow", async () => {
+      const env = await phoneWith(snapshot({ requests: [sendReq, { ...sendReq, id: "rq8" }] }));
+      await click(host.querySelectorAll<HTMLButtonElement>(".m-body .req")[0]!.querySelector("button")!); // Don't allow
+      expect(authenticate).not.toHaveBeenCalled();
+      expect(decided(env)).toEqual(["deny"]);
+
+      authenticate.mockResolvedValueOnce(false);
+      await click(btn("Allow once"));
+      expect(authenticate).toHaveBeenCalledTimes(1);
+      expect(authenticate.mock.calls[0]![0]).toContain("Send the report to ada@studio.example");
+      expect(decided(env)).toEqual(["deny"]);
+      expect(host.textContent).toContain("Nothing was allowed. It still needs you.");
+
+      await click(btn("Allow once"));
+      expect(authenticate).toHaveBeenCalledTimes(2);
+      expect(decided(env)).toEqual(["deny", "allow_once"]);
+    });
+
+    it("with details off says only that something needs you, and Review asks first", async () => {
+      const remote = { ...REMOTE_APP, settingsValues: { ...REMOTE_APP.settingsValues, requestDetails: false } };
+      const base = snapshot({ requests: [sendReq] });
+      await phoneWith({ ...base, apps: base.apps.map((a) => (a.id === "dev.mini.remote" ? remote : a)) });
+      expect(host.querySelector(".m-body .req")?.textContent).toContain("Something needs you in Mini");
+      expect(host.textContent).not.toContain("ada@studio.example");
+      expect(cardButtons()).toEqual(["Review"]);
+      await click(btn("Review"));
+      expect(authenticate).toHaveBeenCalledTimes(1);
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+      expect(host.textContent).toContain("ada@studio.example");
+    });
+
+    it("offers only Don't allow on a blocked card", async () => {
+      await phoneWith(snapshot({ requests: [{ ...sendReq, card: { ...sendReq.card, blocked: "Mini won't let anything spend without a stated amount." } }] }));
+      expect(cardButtons()).toEqual(["Don't allow"]);
+      expect(host.textContent).toContain("without a stated amount");
+    });
   });
 
   it("reuses a saved token, and shows the Pair Remote card when there is none or it was revoked", async () => {

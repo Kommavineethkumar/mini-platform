@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { checkEntryKin } from "@mini/types";
 import { buildEntries, CommandError, diffEntries, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ENTRIES } from "./sidebar";
 import { emptyTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
@@ -291,6 +292,20 @@ describe("kin: the opener as `from` (CONTRACT § 3.4, ROOMS-SPEC.md 3.8)", () =>
     expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")!.from).toBeUndefined();
     s = open(emptyTabs(), "c", { parentId: "c" });
     expect(buildEntries(s, { now: 1 })[0]!.from).toBeUndefined();
+  });
+
+  it("what it publishes is what the host keeps: every entry passes the shared kin check unchanged", () => {
+    // A chain a -> b -> c, a private tab opened from c, and a tab opened from the private one: the host's check
+    // (checkEntryKin, run by crates/mini-host on the same cases) must keep each from exactly as sent.
+    let s = open(open(open(emptyTabs(), "a"), "b", { parentId: "a" }), "c", { parentId: "b" });
+    s = open(open(s, "p", { parentId: "c", private: true }), "d", { parentId: "p" });
+    const entries = buildEntries(s, { now: 1 });
+    for (const e of JSON.parse(JSON.stringify(entries)) as typeof entries) {
+      const kept = checkEntryKin(e);
+      expect(kept.ok).toBe(true);
+      expect(kept.ok && kept.from).toEqual(e.from ?? undefined);
+    }
+    expect(entries.map((e) => [e.id, e.from?.[0]?.id ?? null])).toEqual([["a", null], ["b", "a"], ["c", "b"], ["p", null], ["d", null]]);
   });
 
   it("the link reaches the host with the entry, and the headless wake-up keeps it", () => {

@@ -5,6 +5,8 @@ import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IMarker } from "@xterm/xterm";
+import { copilotView, type CopilotView } from "./copilot";
+import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { isSecretPrompt } from "./history";
 import { shortcutFor, type Shortcut } from "./keys";
 import { LineTracker } from "./linetrack";
@@ -38,6 +40,8 @@ export interface LiveHooks {
   onFindResults?(index: number, count: number, id: string): void;
   /** Open the command history picker. */
   onHistory?(): void;
+  /** Labs, Co-pilot terminal: the person's own command history in Terminal, newest first (suggestions only; never sent anywhere). */
+  copilotHistory?(): readonly string[];
   /** A line was typed and submitted at this session's prompt (never from a full-screen program or an echo-off prompt). */
   onCommand?(line: string, id: string): void;
   /** Any other app shortcut pressed inside the terminal (tabs, splits, prompt jumps, ...). */
@@ -268,6 +272,9 @@ export class LiveSession {
   private prompts: IMarker[] = [];
   cwd: string;
   readonly scheduleFit: ReturnType<typeof debounce>;
+  /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
+  private copilot: CopilotView | null = null;
+  private copilotUi: CopilotOverlay;
 
   constructor(host: HTMLElement, private o: LiveOptions) {
     this.settings = o.settings;
@@ -290,6 +297,7 @@ export class LiveSession {
     this.term.unicode.activeVersion = "11";
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
     this.term.open(this.el);
+    this.copilotUi = new CopilotOverlay(this.el);
     this.shellIntegration();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
@@ -299,6 +307,10 @@ export class LiveSession {
     this.offs.push(() => input.dispose(), () => binary.dispose());
     const sel = this.term.onSelectionChange(() => o.hooks.onSelection(this.term.getSelection()));
     this.offs.push(() => sel.dispose());
+    // The co-pilot follows the screen: the shell's echo (a parsed write), the cursor, scrolling and resizing.
+    const cp = () => this.refreshCopilot();
+    const cpOffs = [this.term.onWriteParsed(cp), this.term.onCursorMove(cp), this.term.onScroll(cp), this.term.onResize(cp)];
+    this.offs.push(() => cpOffs.forEach((d) => d.dispose()));
     this.scheduleFit = debounce(() => this.safeFit(), 60, 250);
     this.el.addEventListener("contextmenu", this.ctx);
     this.el.addEventListener("paste", this.onPaste, true);
@@ -488,8 +500,62 @@ export class LiveSession {
   /** Clear the screen and the scrollback, keeping the current prompt line. */
   clear(): void { this.term.clear(); this.search?.clearDecorations(); }
 
+  // ---- Labs: Co-pilot terminal (copilot.ts). Only reads the screen and the keys already typed; it never sends anything itself.
+
+  /** What the co-pilot shows for this pane now, or null. */
+  get copilotState(): CopilotView | null { return this.copilot; }
+
+  /** Work out the view again from the screen and the followed line, and draw it. */
+  refreshCopilot(): void {
+    const v = this.computeCopilot();
+    this.copilot = v;
+    this.copilotUi.render(v, v ? this.cellGeometry() : null);
+  }
+
+  /** The text → would fill in now, checked against the screen at this moment; null when there is no ghost. */
+  private copilotGhost(): string | null {
+    const v = this.computeCopilot();
+    return v?.ghost ? v.ghost : null;
+  }
+
+  private computeCopilot(): CopilotView | null {
+    if (!this.settings.labsCopilot || !this.visible || this.disposed || this.ended || this.offline || this.ahead || !this.conn) return null;
+    const typed = this.tracker.current;
+    if (!typed?.trim()) return null; // nothing typed (or not followable): no need to read the screen, even during a flood of output
+    const buf = this.term.buffer.active;
+    // Not inside a full-screen program, and not while scrolled back.
+    if (buf.type === "alternate" || buf.viewportY !== buf.baseY) return null;
+    const row = buf.getLine(buf.baseY + buf.cursorY);
+    if (!row) return null;
+    const x = Math.min(buf.cursorX, this.term.cols);
+    const before = row.translateToString(false, 0, x);
+    // Never at an echo-off prompt ("Password:"): what is typed there is not a command.
+    if (isSecretPrompt(before.slice(0, Math.max(0, before.length - typed.length)))) return null;
+    const after = row.translateToString(false, x);
+    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x });
+  }
+
+  private cellGeometry(): CellGeometry | null {
+    const screen = this.el.querySelector<HTMLElement>(".xterm-screen");
+    if (!screen) return null;
+    const a = screen.getBoundingClientRect(), b = this.el.getBoundingClientRect();
+    const buf = this.term.buffer.active;
+    const opts = this.term.options;
+    return {
+      left: a.left - b.left, top: a.top - b.top,
+      cellW: this.term.cols ? a.width / this.term.cols : 0, cellH: this.term.rows ? a.height / this.term.rows : 0,
+      cursorX: buf.cursorX, cursorY: buf.cursorY, rows: this.term.rows,
+      fontFamily: String(opts.fontFamily ?? "monospace"), fontSize: Number(opts.fontSize ?? 13),
+    };
+  }
+
   /** Something the person typed: held until the first socket opens, dropped while disconnected, otherwise sent now. */
   private input(data: string | Uint8Array): void {
+    // Co-pilot: → with a ghost showing fills in the suggestion (as if typed; never Enter). Without one, → is the shell's.
+    if (typeof data === "string" && (data === "\x1b[C" || data === "\x1bOC")) {
+      const ghost = this.copilotGhost();
+      if (ghost) data = ghost;
+    }
     const q = this.ahead;
     if (q) {
       if (!q.frames) return;
@@ -534,7 +600,7 @@ export class LiveSession {
       this.reconnector = new Reconnector({
         open: recover.open,
         exists: recover.exists,
-        lost: () => { this.cancelSettling(); this.offline = true; this.showNotice("Reconnecting…"); },
+        lost: () => { this.cancelSettling(); this.offline = true; this.copilotUi?.clear(); this.showNotice("Reconnecting…"); },
         attach: (link) => this.reattach(link),
         gone: () => this.finish(null, "This session ended while disconnected."),
       });
@@ -603,6 +669,7 @@ export class LiveSession {
     this.reconnector?.stop();
     this.showNotice(null);
     this.offline = false;
+    this.copilotUi?.clear();
     if (this.ended) return;
     this.ended = true; this.exitCode = code;
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
@@ -634,12 +701,13 @@ export class LiveSession {
     this.visible = true;
     this.el.classList.remove("hidden");
     if (!was) { this.renderer.resume(); this.el.dataset.renderer = this.renderer.kind; }
-    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); if (focus) this.term.focus(); });
+    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); if (focus) this.term.focus(); });
   }
   get shown(): boolean { return this.visible; }
   hide(): void {
     if (!this.visible && this.el.classList.contains("hidden")) return;
     this.visible = false;
+    this.refreshCopilot();
     this.scheduleFit.cancel();
     this.el.classList.add("hidden");
     this.renderer.suspend();
@@ -660,6 +728,7 @@ export class LiveSession {
       if (k === "fontFamily" || k === "fontSize" || k === "lineHeight" || k === "letterSpacing") metrics = true;
     }
     this.settings = s;
+    this.refreshCopilot();
     if (!this.o.scheme && s.scheme !== this.scheme) this.setScheme(s.scheme);
     this.renderer.prefer(s.renderer);
     if (metrics) { this.renderer.refresh(); this.scheduleFit(); }
@@ -712,6 +781,7 @@ export class LiveSession {
     this.el.removeEventListener("mouseup", this.onMouseUp);
     this.el.removeEventListener("mousedown", this.onDown);
     this.scheduleFit.cancel();
+    this.copilotUi?.clear();
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
     this.cancelSettling();

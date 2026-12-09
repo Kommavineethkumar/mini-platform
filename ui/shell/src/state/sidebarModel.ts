@@ -14,7 +14,7 @@
 
 import type { KinLink as PublishedKin } from "@mini/types";
 
-export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites";
+export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites" | "journal" | "tape";
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
   { id: "thread", label: "Classic (Thread + Lens)", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap" },
   { id: "rooms", label: "Rooms", hint: "Your pane arrangements as tiny screens; one click puts a whole room back" },
@@ -24,7 +24,12 @@ export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
   { id: "zero", label: "Tab Zero", hint: "Open and snoozed items in an inbox" },
   { id: "sites", label: "Sites", hint: "Browse tabs by site" },
 ];
-export const isLayout = (v: unknown): v is SidebarLayout => LAYOUTS.some((layout) => layout.id === v);
+/** Layouts behind a Labs switch: listed in the sidebar menu only while their lab is on (frame/Sidebar.tsx). */
+export const LAB_LAYOUTS: { id: SidebarLayout; label: string; hint: string; lab: "journal" | "tape" }[] = [
+  { id: "journal", label: "Journal", hint: "A diary of your day you can act on; drafts dissolve at midnight", lab: "journal" },
+  { id: "tape", label: "Tape", hint: "Your desk as a film: layout and addresses, never what was in the panes", lab: "tape" },
+];
+export const isLayout = (v: unknown): v is SidebarLayout => LAYOUTS.some((layout) => layout.id === v) || LAB_LAYOUTS.some((layout) => layout.id === v);
 
 export type EntryKind = "tab" | "task" | "session" | "chat" | "run" | "item";
 export interface SbEntry {
@@ -427,3 +432,213 @@ export function buildInbox(entries: readonly SbEntry[], now: number) {
   return { open: present(entries, now), later: entries.filter((e) => isSnoozed(e, now)).sort((a, b) => eTime(a) - eTime(b)) };
 }
 const eTime = (e: SbEntry) => e.snoozedUntil ?? 0;
+
+// ---------------------------------------------------------------- Gravity (lab: labs.gravity)
+//
+// Design hub queue row 12 (docs/design/mini-vision/sidebar.html#gravity): every tab has a weight from how often it is visited and
+// how long it stays focused, and the weight fades while the tab is left alone. First step: the weight and a Tabs-lens sort by it.
+// Second step: in that sort, light tabs left alone for days sink into the Later tray (nothing is closed; opening one floats it
+// back), a tab you keep returning to floats up, and pinned rows keep their slot. Pure functions; the recorder is gravity.ts.
+//
+//   visit  focus that holds for `visitDebounceMs` counts once (flicking through tabs counts nothing);
+//   dwell  time focused adds `1` per `dwellUnitMs`, counted up to `dwellCapMs` per visit (a tab left on screen overnight is one visit);
+//   decay  the weight halves every `halfLifeMs` (2 days), computed from the time it was last changed, so nothing runs in the background.
+//
+// Only tabs carry weight: never a pinned tab (pins have no gravity), a private row (`private`, or its app's declaration) or a
+// redacted placeholder.
+
+export const GRAVITY = {
+  halfLifeMs: 2 * 24 * HOUR,
+  visitDebounceMs: 2_000,
+  dwellCapMs: 15 * 60_000,
+  dwellUnitMs: 5 * 60_000,
+  /** What one counted visit adds; a full 15-minute visit adds `visit + 3`. */
+  visit: 1,
+  /** At most this many weights are kept on a device (the heaviest). */
+  maxKeys: 200,
+  /** A weight that has faded below this is forgotten. */
+  floor: 0.01,
+  /** In the weight sort, a row that would fold into "Earlier today" stays on the list from this weight up. */
+  lift: 0.5,
+  /** In the weight sort, a tab lighter than this and left alone for `sinkAfterMs` sinks into Later (it is not closed). */
+  sink: 0.5,
+  sinkAfterMs: 3 * 24 * HOUR,
+  /** Floating back: this many counted visits to one tab within `floatWindowMs` add `floatBoost` once, with a brief cue. */
+  floatVisits: 3,
+  floatWindowMs: 10 * 60_000,
+  floatBoost: 2,
+} as const;
+
+/** A tab's weight as of `at` (ms). */
+export interface Weight { w: number; at: number }
+/** Weights by `keyOf`. */
+export type Weights = Readonly<Record<string, Weight>>;
+
+/** The weight `w` has faded to by `now`. */
+export function decayed(w: Weight | undefined, now: number): number {
+  if (!w) return 0;
+  const dt = Math.max(0, now - w.at);
+  return w.w * 2 ** (-dt / GRAVITY.halfLifeMs);
+}
+
+/** `amount` more weight for `key`, the older weight faded to `now` first. */
+export function addWeight(weights: Weights, key: string, amount: number, now: number): Weights {
+  if (!(amount > 0)) return weights;
+  return { ...weights, [key]: { w: decayed(weights[key], now) + amount, at: now } };
+}
+
+/** Can this row carry weight: a tab, not pinned, not a placeholder, not private (the row's own mark wins over its app's). */
+export function gravityEligible(e: SbEntry, appPrivate = false): boolean {
+  return e.kind === "tab" && !e.pinned && !e.redacted && !(e.private ?? appPrivate);
+}
+
+/** The visit being timed: which tab, since when, how much of its dwell was credited, and whether the visit itself was. */
+export interface GravityTrack { key: string | null; since: number; credited: number; counted: boolean }
+export const GRAVITY_IDLE: GravityTrack = { key: null, since: 0, credited: 0, counted: false };
+
+/** What one step did: the weights and the visit being timed after it, and the tab whose visit was counted in it, if any. */
+export interface GravityStepResult { weights: Weights; track: GravityTrack; visited: string | null }
+
+function credit(weights: Weights, t: GravityTrack, now: number): GravityStepResult {
+  const none = { weights, track: t, visited: null };
+  if (!t.key) return none;
+  const held = Math.max(0, Math.min(now - t.since, GRAVITY.dwellCapMs));
+  if (held < GRAVITY.visitDebounceMs) return none;
+  const amount = (t.counted ? 0 : GRAVITY.visit) + (held - t.credited) / GRAVITY.dwellUnitMs;
+  if (amount <= 0) return none;
+  return { weights: addWeight(weights, t.key, amount, now), track: { ...t, credited: held, counted: true }, visited: t.counted ? null : t.key };
+}
+
+/**
+ * One look at what is focused (`focus`: the eligible tab's key, or null when none is or the window is hidden). Credits the visit
+ * being timed up to `now`, then starts timing `focus` if it changed. Call it on every change and on a slow clock.
+ */
+export function gravityStep(weights: Weights, track: GravityTrack, focus: string | null, now: number): GravityStepResult {
+  const r = credit(weights, track, now);
+  if (focus === r.track.key) return r;
+  return { weights: r.weights, track: focus ? { key: focus, since: now, credited: 0, counted: false } : GRAVITY_IDLE, visited: r.visited };
+}
+
+/** Counted visits per tab within the last `floatWindowMs` (kept in memory for the session only). */
+export type Returns = Readonly<Record<string, readonly number[]>>;
+
+/**
+ * Note a counted visit to `key`. The `floatVisits`-th visit within `floatWindowMs` floats the tab (`floated`) and starts its count
+ * again, so it floats once per burst of returns. Visits older than the window are forgotten for every tab.
+ */
+export function noteVisit(returns: Returns, key: string, now: number): { returns: Returns; floated: boolean } {
+  const out: Record<string, readonly number[]> = {};
+  for (const [k, ts] of Object.entries(returns)) {
+    const recent = ts.filter((t) => now - t < GRAVITY.floatWindowMs && t <= now);
+    if (recent.length) out[k] = recent;
+  }
+  const mine = [...(out[key] ?? []), now];
+  if (mine.length >= GRAVITY.floatVisits) { delete out[key]; return { returns: out, floated: true }; }
+  out[key] = mine;
+  return { returns: out, floated: false };
+}
+
+/** Drop `keys` (rows that are private now). */
+export function forgetWeights(weights: Weights, keys: Iterable<string>): Weights {
+  let out: Record<string, Weight> | null = null;
+  for (const k of keys) if (weights[k]) { out ??= { ...weights }; delete out[k]; }
+  return out ?? weights;
+}
+
+/** Forget faded weights and keep the heaviest `maxKeys`. */
+export function pruneWeights(weights: Weights, now: number, max: number = GRAVITY.maxKeys): Weights {
+  const kept = Object.entries(weights)
+    .map(([k, w]) => ({ k, w, d: decayed(w, now) }))
+    .filter((x) => x.d >= GRAVITY.floor)
+    .sort((a, b) => b.d - a.d)
+    .slice(0, max);
+  if (kept.length === Object.keys(weights).length) return weights;
+  return Object.fromEntries(kept.map((x) => [x.k, x.w]));
+}
+
+/** Stored form: `{ v: 1, w: { key: [weight, at] } }`. Anything malformed reads as empty or is skipped. */
+export function parseWeights(raw: unknown): Weights {
+  const out: Record<string, Weight> = {};
+  if (!raw || typeof raw !== "object" || (raw as { v?: unknown }).v !== 1) return out;
+  const w = (raw as { w?: unknown }).w;
+  if (!w || typeof w !== "object" || Array.isArray(w)) return out;
+  for (const [k, v] of Object.entries(w)) {
+    if (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number" && Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[0] > 0) out[k] = { w: v[0], at: v[1] };
+  }
+  return out;
+}
+export function serializeWeights(weights: Weights): { v: 1; w: Record<string, [number, number]> } {
+  const w: Record<string, [number, number]> = {};
+  for (const [k, x] of Object.entries(weights)) w[k] = [Math.round(x.w * 1000) / 1000, x.at];
+  return { v: 1, w };
+}
+
+/** The weight cue: 0 none, 1 light, 2 medium, 3 heavy. */
+export function weightLevel(w: number): 0 | 1 | 2 | 3 {
+  return w < GRAVITY.lift ? 0 : w < 2 ? 1 : w < 5 ? 2 : 3;
+}
+export const WEIGHT_WORD = ["", "light", "medium", "heavy"] as const;
+
+export type TabsSort = "recent" | "weight";
+export const TABS_SORTS: { id: TabsSort; label: string; hint: string }[] = [
+  { id: "recent", label: "Recent", hint: "Newest first" },
+  { id: "weight", label: "By weight", hint: "Tabs you visit and stay on first" },
+];
+export const isTabsSort = (v: unknown): v is TabsSort => TABS_SORTS.some((s) => s.id === v);
+
+/** When a row was last visited: the later of its last credited weight and its own time; a row with neither counts as now. */
+export function lastVisitOf(e: SbEntry, w: Weight | undefined, now: number): number {
+  const own = timeOf(e);
+  if (own === undefined && !w) return now;
+  return Math.max(w?.at ?? 0, own ?? 0);
+}
+
+/**
+ * Does this row sink into Later in the weight sort: a tab (never pinned, a placeholder, focused or active), lighter than `sink`,
+ * last visited `sinkAfterMs` ago or more. A private tab can sink too: only its own time is read, nothing is recorded for it.
+ */
+export function sinks(e: SbEntry, weight: number, lastVisit: number, now: number): boolean {
+  return e.kind === "tab" && !e.pinned && !e.redacted && !e.selected && !e.state?.active
+    && weight < GRAVITY.sink && now - lastVisit >= GRAVITY.sinkAfterMs;
+}
+
+/** Whole days since `lastVisit`, at least 1 (for "3 d ago" on a sunk row). */
+export const daysSince = (lastVisit: number, now: number) => Math.max(1, Math.floor((now - lastVisit) / (24 * HOUR)));
+
+/**
+ * The Tabs lens by weight: heaviest first; equal weights keep the lens's own order (the focused app's rows first, then newest
+ * first). A row that would fold into "Earlier today" stays on the list once it weighs `lift` or more; the light ones still fold.
+ * Pinned rows keep their slot (they carry no weight, so they would otherwise all drop to the end).
+ * With `lastVisit`, rows that `sinks` leave the list and the fold for `sunk` (heaviest, then most recently visited, first), except
+ * the ones `keep` holds (a tab on screen in a pane is never sunk).
+ */
+export function weighLens<R extends { entry: SbEntry }>(
+  m: { rows: R[]; earlier: { label: string; rows: R[] } | null },
+  weightOf: (e: SbEntry) => number,
+  now: number,
+  opts: { lastVisit?: (e: SbEntry) => number; keep?: (e: SbEntry) => boolean } = {},
+): { rows: R[]; earlier: { label: string; rows: R[] } | null; sunk: R[] } {
+  const { lastVisit, keep } = opts;
+  const sunkRows = lastVisit
+    ? [...m.rows, ...(m.earlier?.rows ?? [])].filter((r) => sinks(r.entry, weightOf(r.entry), lastVisit(r.entry), now) && !keep?.(r.entry))
+    : [];
+  const sunkSet = new Set(sunkRows);
+  const sunk = sunkRows
+    .map((r, i) => ({ r, i, w: weightOf(r.entry), t: lastVisit?.(r.entry) ?? 0 }))
+    .sort((a, b) => b.w - a.w || b.t - a.t || a.i - b.i)
+    .map((x) => x.r);
+  const old = (m.earlier?.rows ?? []).filter((r) => !sunkSet.has(r));
+  const lifted = old.filter((r) => weightOf(r.entry) >= GRAVITY.lift);
+  const rest = old.filter((r) => !lifted.includes(r));
+  const base = [...m.rows.filter((r) => !sunkSet.has(r)), ...lifted];
+  const moving = base
+    .map((r, i) => ({ r, i, w: weightOf(r.entry) }))
+    .filter((x) => !x.r.entry.pinned)
+    .sort((a, b) => b.w - a.w || a.i - b.i)
+    .map((x) => x.r);
+  let next = 0;
+  const rows = base.map((r) => (r.entry.pinned ? r : moving[next++]));
+  if (!rest.length) return { rows, earlier: null, sunk };
+  const earliest = Math.min(...rest.map((r) => timeOf(r.entry) ?? now));
+  return { rows, earlier: { label: earliest < startOfDay(now) ? "Earlier" : "Earlier today", rows: rest }, sunk };
+}

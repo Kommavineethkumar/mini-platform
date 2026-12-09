@@ -91,7 +91,7 @@ export interface CaptureDeps {
 const CANT = "This app can't share a picture of that area yet.";
 
 /** The area was dragged: find the frame under it, ask it for the picture, and open the panel on it. Whatever goes wrong is a plain toast and nothing is left open. */
-export async function captureArea(r: Box, d: CaptureDeps = realDeps): Promise<boolean> {
+export async function captureArea(r: Box, d: CaptureDeps = captureDeps): Promise<boolean> {
   const frames = d.frames();
   const hit = frameUnder(r, frames.map((f) => ({ id: f.id, box: f.box })));
   const frame = hit && frames.find((f) => f.id === hit.id);
@@ -109,7 +109,8 @@ export async function captureArea(r: Box, d: CaptureDeps = realDeps): Promise<bo
   return true;
 }
 
-const realDeps: CaptureDeps = {
+/** The real frames and capture call (Talk and point asks pictures of the frames the same way). */
+export const captureDeps: CaptureDeps = {
   frames: () => [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].flatMap((el) => {
     const id = el.dataset.item ?? "";
     const ctx = frameById(id);

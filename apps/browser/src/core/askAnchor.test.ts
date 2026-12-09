@@ -1,0 +1,143 @@
+// @vitest-environment happy-dom
+// Labs, Ask from where it asked, second step (core/askAnchor.ts): the page script that finds what asked (the control just used, or
+// the one embedded frame from the asking origin) and outlines it, run here in a real DOM; and the pure rules around it.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ASK_ATTR, anchorLine, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, tidyName } from "./askAnchor";
+
+const run = (script: string): any => (0, eval)(script);
+const at = (el: Element, b: { x: number; y: number; w: number; h: number }) => {
+  (el as any).getBoundingClientRect = () => ({ left: b.x, top: b.y, width: b.w, height: b.h, right: b.x + b.w, bottom: b.y + b.h, x: b.x, y: b.y });
+  return el;
+};
+/** An iframe whose src attribute reads `src` (happy-dom would try to load a real one and log that it can't). */
+const iframe = (src: string) => { const f = document.createElement("iframe"); const own = f.getAttribute.bind(f); f.getAttribute = (n: string) => (n === "src" ? src : own(n)); return f; };
+const setActivation = (v: { isActive: boolean } | undefined) => Object.defineProperty(navigator, "userActivation", { value: v, configurable: true });
+
+beforeEach(() => {
+  (window as any).happyDOM.setURL("https://meet.example.com/room");
+  document.body.innerHTML = "";
+  setActivation(undefined);
+});
+afterEach(() => { document.querySelectorAll(`[${ASK_ATTR}]`).forEach((n) => n.remove()); });
+
+describe("locateScript, in the page", () => {
+  it("names the focused button the person just used, outlines it, and the outline goes with clearScript", () => {
+    const b = at(document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "  Join   with camera " })), { x: 100, y: 200, w: 120, h: 32 });
+    (b as HTMLButtonElement).focus();
+    const r = run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true }));
+    expect(r).toMatchObject({ kind: "element", name: "Join with camera", box: { x: 100, y: 200, w: 120, h: 32 } });
+    const host = document.querySelector(`[${ASK_ATTR}]`)!;
+    expect(host.getAttribute(ASK_ATTR)).toBe("r1");
+    expect(host.getAttribute("aria-hidden")).toBe("true");
+    expect((host as HTMLElement).style.pointerEvents).toBe("none");
+    // Another request's clear leaves it; its own removes it.
+    expect(run(clearScript("r2"))).toBe(0);
+    expect(run(clearScript("r1"))).toBe(1);
+    expect(document.querySelector(`[${ASK_ATTR}]`)).toBeNull();
+  });
+
+  it("a control's own text never includes what was typed into a field", () => {
+    const pw = at(document.body.appendChild(Object.assign(document.createElement("input"), { type: "password", value: "hunter2" })), { x: 10, y: 10, w: 100, h: 20 });
+    (pw as HTMLInputElement).focus();
+    const r = run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: false }));
+    expect(r.kind).toBe("element");
+    expect(r.name).toBe("");
+    expect(document.querySelector(`[${ASK_ATTR}]`)).toBeNull(); // draw: false
+  });
+
+  it("names nothing for a request that is not fresh, with no recent gesture, or with nothing focused", () => {
+    const b = at(document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "Join" })), { x: 1, y: 1, w: 50, h: 20 });
+    (b as HTMLButtonElement).focus();
+    expect(run(locateScript("https://meet.example.com", "r1", { gesture: false, draw: true })).kind).toBe("none");
+    setActivation({ isActive: false });
+    expect(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })).kind).toBe("none");
+    setActivation({ isActive: true });
+    expect(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })).kind).toBe("element");
+    (b as HTMLButtonElement).blur();
+    expect(run(locateScript("https://meet.example.com", "r2", { gesture: true, draw: true })).kind).toBe("none");
+    // Nothing is left outlined by the requests that found nothing (and each run clears earlier outlines).
+    expect(document.querySelectorAll(`[${ASK_ATTR}]`)).toHaveLength(0);
+  });
+
+  it("an off-screen control is not pointed at", () => {
+    const b = at(document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "Join" })), { x: 10, y: 5000, w: 50, h: 20 });
+    (b as HTMLButtonElement).focus();
+    expect(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })).kind).toBe("none");
+  });
+
+  it("another origin asked: points at the one frame that loads from it, even for an old request; two such frames are ambiguous", () => {
+    const f = at(document.body.appendChild(iframe("https://ads.example.net/slot")), { x: 600, y: 40, w: 300, h: 250 });
+    at(document.body.appendChild(iframe("https://maps.example.org/")), { x: 0, y: 40, w: 300, h: 250 });
+    const b = at(document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "Join" })), { x: 1, y: 1, w: 50, h: 20 });
+    (b as HTMLButtonElement).focus(); // a focused control of the page is not what another origin's request came from
+    const r = run(locateScript("https://ads.example.net/", "r1", { gesture: false, draw: true }));
+    expect(r).toMatchObject({ kind: "frame", name: "", box: { x: 600, y: 40 } });
+    expect(f.isConnected).toBe(true);
+    at(document.body.appendChild(iframe("https://ads.example.net/other")), { x: 0, y: 400, w: 300, h: 250 });
+    expect(run(locateScript("https://ads.example.net", "r2", { gesture: true, draw: true })).kind).toBe("none");
+  });
+
+  it("an origin that is not a web origin finds nothing", () => {
+    expect(run(locateScript("chrome://settings", "r1", { gesture: true, draw: true })).kind).toBe("none");
+    expect(normaliseOrigin("https://Meet.Example.com:443/x")).toBe("https://meet.example.com");
+    expect(normaliseOrigin("file:///etc")).toBe("");
+  });
+});
+
+describe("the rules", () => {
+  it("engineAnswered: something found, or nothing found on a page that was remembering presses", () => {
+    expect(engineAnswered({ kind: "element", box: { x: 1, y: 1, w: 9, h: 9 }, vw: 9, vh: 9, armed: true })).toBe(true);
+    expect(engineAnswered({ kind: "frame", vw: 9, vh: 9, armed: false })).toBe(true);
+    expect(engineAnswered({ kind: "none", vw: 9, vh: 9, armed: true })).toBe(true);
+    expect(engineAnswered({ kind: "none", vw: 9, vh: 9, armed: false })).toBe(false);
+    expect(engineAnswered(null)).toBe(false);
+    expect(engineAnswered("element")).toBe(false);
+  });
+
+  it("readAnchor accepts only a well-formed box on screen, and tidies the name", () => {
+    expect(readAnchor(null)).toBeNull();
+    expect(readAnchor({ kind: "none", vw: 800, vh: 600 })).toBeNull();
+    expect(readAnchor({ kind: "element", box: { x: 1, y: 1, w: 0, h: 10 }, vw: 800, vh: 600 })).toBeNull();
+    expect(readAnchor({ kind: "element", box: { x: 900, y: 1, w: 10, h: 10 }, vw: 800, vh: 600 })).toBeNull();
+    expect(readAnchor({ kind: "element", box: { x: "1", y: 1, w: 10, h: 10 }, vw: 800, vh: 600 })).toBeNull();
+    expect(readAnchor({ kind: "frame", box: { x: 1, y: 1, w: 10, h: 10 }, name: "ignored", vw: 800, vh: 600 })).toEqual({ kind: "frame", box: { x: 1, y: 1, w: 10, h: 10 }, name: "", vw: 800, vh: 600 });
+    expect(readAnchor({ kind: "element", box: { x: 1, y: 1, w: 10, h: 10 }, name: "Join‮ now", vw: 800, vh: 600 })?.name).toBe("Join now");
+  });
+
+  it("tidyName folds space and control characters and cuts on a word", () => {
+    expect(tidyName("a\n\tb")).toBe("a b");
+    expect(tidyName("Join the design review with your camera and microphone switched on right now please", 40)).toBe("Join the design review with your…");
+  });
+
+  it("the pointer sits above the middle of what asked, scaled to the page area and kept inside it", () => {
+    const a = { kind: "element" as const, box: { x: 100, y: 10, w: 100, h: 20 }, name: "", vw: 1000, vh: 600 };
+    expect(anchorTip(a, { left: 50, width: 1000 })).toBe(200);
+    expect(anchorTip(a, { left: 50, width: 500 })).toBe(125); // zoomed out to half
+    expect(anchorTip({ ...a, box: { x: -40, y: 10, w: 50, h: 20 } }, { left: 0, width: 1000 })).toBe(16);
+    expect(anchorTip({ ...a, box: { x: 990, y: 10, w: 10, h: 20 } }, { left: 0, width: 1000 })).toBe(984);
+    expect(anchorTip(a, { left: 0, width: 0 })).toBeNull();
+  });
+
+  it("the card starts so its pointer can reach the tip, staying inside the frame", () => {
+    expect(cardAt(200, 1000, 440)).toEqual({ left: 172, tip: 28 });
+    expect(cardAt(20, 1000, 440)).toEqual({ left: 12, tip: 14 });
+    expect(cardAt(950, 1000, 440)).toEqual({ left: 548, tip: 402 });
+    expect(cardAt(100, 300, 440)).toEqual({ left: 12, tip: 88 }); // narrower than the card
+  });
+
+  it("the card's line says what was used, by whom, or that the frame is outlined", () => {
+    const a = { kind: "element" as const, box: { x: 1, y: 1, w: 1, h: 1 }, name: "Join with camera", vw: 10, vh: 10 };
+    expect(anchorLine(a, "you")).toBe("Asked right after you used “Join with camera”, outlined on the page.");
+    expect(anchorLine({ ...a, name: "" }, "the agent")).toBe("Asked right after the agent used the control outlined on the page.");
+    expect(anchorLine({ ...a, kind: "frame" }, "you")).toBe("The frame is outlined on the page.");
+  });
+
+  it("the address mark lists each allowed permission once, at most three, in words", () => {
+    expect(markPermissions(["camera+microphone", "camera", "geolocation", "notifications"])).toEqual(["camera", "microphone", "geolocation"]);
+    expect(markLabel(["camera", "microphone"])).toBe("Camera and microphone allowed for this task. Site information");
+    expect(markLabel(["geolocation"])).toBe("Location allowed for this task. Site information");
+    expect(permissionIcon("camera")).toBe("eye");
+    expect(permissionIcon("something-new")).toBe("shield");
+    expect(permissionsOfKey("camera+microphone")).toEqual(["camera", "microphone"]);
+  });
+});

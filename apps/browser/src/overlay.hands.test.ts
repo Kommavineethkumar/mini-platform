@@ -2,7 +2,7 @@
 // the Browser also remembers where the cursor pointed, and forgets it whenever the engine's layer goes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
-import { DEFAULT_SETTINGS, type Settings } from "./core/types";
+import { DEFAULT_SETTINGS, type Settings, type Tab } from "./core/types";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const overlay = vi.fn(async (_id: string, _a: unknown) => ({}));
@@ -66,5 +66,106 @@ describe("with the switch on", () => {
     await O.pointAt("wv1", { cursor: { x: 10, y: 10 } });
     await O.setFrame("wv1", "person");
     expect(H.handsTracks.value.wv1?.cursor).toEqual({ x: 10, y: 10 });
+  });
+});
+
+// Native pages: the engine draws Visible hands in place (CONTRACT § 3.1.1 `trail`, `grab`, `hint`, `overlayGrab`).
+describe("on a page the engine draws in place (a native page)", () => {
+  const agentTab = (extra: Record<string, unknown> = {}) => ({ id: "ag", url: "https://a.example/", title: "A", group: null, pinned: false, private: false, agent: true, control: "agent", lastActive: 1, ...extra }) as unknown as Tab;
+  const grab = vi.fn(async (_tab: unknown) => true);
+  beforeEach(() => {
+    O.setEngineHandsCheck((id) => id === "wv1");
+    grab.mockClear(); grab.mockResolvedValue(true);
+    H.setGrabHandler(grab as unknown as Parameters<typeof H.setGrabHandler>[0]);
+    document.documentElement.removeAttribute("data-motion");
+  });
+  afterEach(() => { O.setEngineHandsCheck(() => false); document.documentElement.removeAttribute("data-motion"); });
+  const lastArgs = () => overlay.mock.calls.at(-1)?.[1];
+
+  it("sends nothing new with the switch off", async () => {
+    await O.pointAt("wv1", { ref: "e2", label: "Click: Checkout", cursor: { x: 140, y: 220 }, box });
+    expect(lastArgs()).toEqual({ frame: "agent", cursor: { x: 140, y: 220 }, highlight: "e2", label: "Click: Checkout" });
+    await O.actionDone("wv1");
+    expect(overlay).toHaveBeenCalledTimes(1);
+    expect(await O.onEngineGrab("wv1", agentTab())).toBe(false);
+    expect(grab).not.toHaveBeenCalled();
+  });
+
+  describe("with the switch on", () => {
+    beforeEach(() => { settings.value = { ...DEFAULT_SETTINGS, labsHands: true }; });
+
+    it("sends the trail with each step and keeps the press target down while the agent acts", async () => {
+      await O.pointAt("wv1", { cursor: { x: 10, y: 10 } });
+      expect(lastArgs()).toEqual({ frame: "agent", cursor: { x: 10, y: 10 }, trail: [], grab: false });
+      await O.pointAt("wv1", { cursor: { x: 140, y: 220 }, box });
+      expect(lastArgs()).toMatchObject({ cursor: { x: 140, y: 220 }, trail: [{ x: 10, y: 10 }], grab: false });
+    });
+
+    it("puts the press target up after an action, and down before the next one", async () => {
+      await O.pointAt("wv1", { cursor: { x: 10, y: 10 } });
+      await O.actionDone("wv1");
+      expect(lastArgs()).toEqual({ grab: true });
+      overlay.mockClear();
+      await O.actionDone("wv1");
+      expect(overlay).not.toHaveBeenCalled();
+      await O.holdGrab("wv1");
+      expect(lastArgs()).toEqual({ grab: false });
+      overlay.mockClear();
+      await O.holdGrab("wv1");
+      expect(overlay).not.toHaveBeenCalled();
+    });
+
+    it("offers no press target with no cursor on the page, or while the person holds it", async () => {
+      await O.actionDone("wv1");
+      expect(overlay).not.toHaveBeenCalled();
+      await O.pointAt("wv1", { cursor: { x: 10, y: 10 } });
+      await O.setFrame("wv1", "person");
+      expect(lastArgs()).toEqual({ frame: "person", trail: [], grab: false });
+      overlay.mockClear();
+      await O.actionDone("wv1");
+      expect(overlay).not.toHaveBeenCalled();
+    });
+
+    it("draws no trail when motion is reduced", async () => {
+      document.documentElement.setAttribute("data-motion", "reduced");
+      await O.pointAt("wv1", { cursor: { x: 10, y: 10 } });
+      await O.pointAt("wv1", { cursor: { x: 140, y: 220 } });
+      expect(lastArgs()).toMatchObject({ trail: [] });
+    });
+
+    it("a press on the cursor grabs, and the hint sits by the cursor for a moment", async () => {
+      vi.useFakeTimers();
+      await O.pointAt("wv1", { cursor: { x: 10, y: 10 } });
+      await O.actionDone("wv1");
+      expect(await O.onEngineGrab("wv1", agentTab())).toBe(true);
+      expect(grab).toHaveBeenCalledTimes(1);
+      expect(lastArgs()).toEqual({ hint: "Paused. Resume or take over" });
+      await vi.advanceTimersByTimeAsync(4_001);
+      expect(lastArgs()).toEqual({ hint: null });
+    });
+
+    it("drops the hint when the agent has the page again", async () => {
+      await O.pointAt("wv1", { cursor: { x: 10, y: 10 } });
+      await O.onEngineGrab("wv1", agentTab());
+      await O.setFrame("wv1", "agent");
+      expect(lastArgs()).toEqual({ frame: "agent", hint: null });
+    });
+
+    it("a press the grab refuses draws no hint", async () => {
+      grab.mockResolvedValue(false);
+      await O.pointAt("wv1", { cursor: { x: 10, y: 10 } });
+      overlay.mockClear();
+      expect(await O.onEngineGrab("wv1", agentTab({ control: "person", paused: true }))).toBe(false);
+      expect(overlay).not.toHaveBeenCalled();
+    });
+
+    it("leaves pages the Browser paints itself to its own layer", async () => {
+      await O.pointAt("wv2", { ref: "e2", label: "Click: Checkout", cursor: { x: 140, y: 220 }, box });
+      expect(lastArgs()).toEqual({ frame: "agent", cursor: { x: 140, y: 220 }, highlight: "e2", label: "Click: Checkout" });
+      await O.actionDone("wv2");
+      expect(overlay).toHaveBeenCalledTimes(1);
+      expect(await O.onEngineGrab("wv2", agentTab())).toBe(false);
+      O.forgetOverlay("wv2");
+    });
   });
 });

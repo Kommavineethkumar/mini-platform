@@ -10,6 +10,8 @@ describe("bridge message validation", () => {
   it("accepts a forwarded shell shortcut only by its reserved name", () => {
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+K" })).toEqual({ type: "shell.key", combo: "Mod+K" });
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+W" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.hyper", code: "KeyS" })).toEqual({ type: "shell.hyper", code: "KeyS" });
+    expect(ok({ mini: 1, type: "shell.hyper", code: "<b>" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.key" })).toBeNull();
   });
   it("accepts only the frame we created", () => {

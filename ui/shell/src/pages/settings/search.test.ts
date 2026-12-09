@@ -35,6 +35,9 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "reduce transparency")[0]).toMatchObject({ value: "appearance", row: "transparency" });
     expect(searchSettings(SECTIONS, "increase contrast")[0]).toMatchObject({ value: "appearance", row: "contrast" });
     expect(searchSettings(SECTIONS, "high contrast")[0]).toMatchObject({ value: "appearance", row: "contrast" });
+    expect(searchSettings(SECTIONS, "bigger targets")[0]).toMatchObject({ value: "appearance", row: "targets" });
+    expect(searchSettings(SECTIONS, "greyscale")[0]).toMatchObject({ value: "appearance", row: "color-filter" });
+    expect(searchSettings(SECTIONS, "colour blindness")[0]).toMatchObject({ value: "appearance", row: "color-vision" });
     expect(searchSettings(SECTIONS, "auto rules")[0]).toMatchObject({ value: "appearance", row: "auto-rules" });
     expect(searchSettings(SECTIONS, "dark at night")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
     expect(searchSettings(SECTIONS, "sundown")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
@@ -66,10 +69,10 @@ describe("searchSettings", () => {
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
+  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background"], shortcuts: ["Shortcuts"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About"], agent: ["AgentAccess", "TrustLedger"],
   models: ["Models"], agents: ["Agents"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
-  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup"],
+  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance"],
 };
 const BUILT: Record<string, string[]> = {
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
@@ -96,11 +99,13 @@ describe("the row index matches the section files", () => {
 const ROW_ALIASES: Record<string, string[]> = {
   voice: ["voice-install", "voice-wake", "voice-after"],
   // The Liquid Glass rows exist only once Liquid Glass is picked, so their words lead to the Look row that picks it.
-  appearance: ["glass-wallpaper", "glass-style", "glass-clarity", "glass-tint", "glass-tint-strength", "glass-motion", "glass-reflection", "glass-rim", "glass-sheen", "glass-bloom", "glass-angle", "glass-follow"],
+  appearance: ["glass-wallpaper", "glass-style", "glass-clarity", "glass-fog", "glass-contrast", "glass-tint", "glass-tint-strength", "glass-motion", "glass-reflection", "glass-rim", "glass-sheen", "glass-bloom", "glass-angle", "glass-follow"],
   engine: [],
   diagnostics: [],
   agents: [],
   about: [],
+  // The Hyper rows exist only with the Hyper key lab on; the lab's own row (hyper-lab) stands in for them while it is off.
+  shortcuts: ["hyper-lab"],
 };
 
 describe("stepIndex", () => {

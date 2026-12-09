@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -16,6 +16,7 @@ import { Problems } from "./Problems";
 import { ReadinessCard } from "./Readiness";
 import { DraftBar, type Ask } from "./DraftBar";
 import { readiness } from "../core/readiness";
+import { setupTalkOn } from "../core/setupTalk";
 import type { FsApi, FsState } from "./Ship";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -29,6 +30,7 @@ const loadCompose = () => import("./Compose");
 const loadCodeEditor = () => import("./CodeEditor");
 const loadPreviewPane = () => import("./PreviewPane");
 const loadShip = () => import("./Ship");
+const loadSetupTalk = () => import("./SetupTalk");
 /** Builder has no installed state to read; a project in the Builder is always a draft. */
 const DRAFT_STATUS = "Draft";
 
@@ -92,6 +94,10 @@ export interface Host {
   workshop?: WorkshopStore;
   /** Lazy loader for the workshop store so initial boot doesn't block on or bundle Workshop. */
   loadWorkshop?: () => Promise<WorkshopStore>;
+  /** Builder's own settings (its Labs switches), as they are now. Absent outside Mini, where every lab is off. */
+  settings?: () => Record<string, unknown> | null | undefined;
+  /** Called whenever Builder's settings change. */
+  onSettings?: (f: (s: Record<string, unknown>) => void) => void;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -102,6 +108,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
+  const [firstLook, setFirstLook] = useState(() => { try { return host.settings?.()?.labsFirstLook === true; } catch { return false; } });
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
     error: host.store.persistenceError,
@@ -115,6 +122,12 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   // ⌘S: keep the draft now (not after the pause in typing) and rebuild the preview now. `saved` is the draft that was kept.
   const [saves, setSaves] = useState(0);
   const [saved, setSaved] = useState<Draft | null>(null);
+  // Labs: Set up by talking. Off unless the Builder setting `labsSetupTalk` is on.
+  const [talkLab, setTalkLab] = useState(() => { try { return setupTalkOn(host.settings?.()); } catch { return false; } });
+  const [talking, setTalking] = useState(false);
+  const [talked, setTalked] = useState(false);
+  // One listener for Builder's Labs switches (Set up by talking, First look): a host may keep only the last one it was given.
+  useEffect(() => { host.onSettings?.((s) => { const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true); }); }, []);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
   useEffect(() => {
@@ -185,8 +198,9 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
   const composeMod = useLazy(loadCompose, showCompose);
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
-  const previewMod = useLazy(loadPreviewPane, showPreview);
+  const previewMod = useLazy(loadPreviewPane, showPreview || (talkLab && talking));
   const shipMod = useLazy(loadShip, showShip);
+  const talkMod = useLazy(loadSetupTalk, talkLab && talking);
 
   // Validation, readiness and the manifest each rebuild the manifest and scaffold. A burst of typing runs them twice (its first key
   // and once after it), not per key. A fix, or another project or blueprint, is checked at once so no stale fix is offered.
@@ -217,6 +231,11 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     update(next);
     setFile(next.surfaces.includes("main") ? "view" : "worker");
     return true;
+  };
+  const createTalked = async (next: Draft, base: Draft): Promise<boolean> => {
+    const ok = await applyDrafted(next, base);
+    if (ok) { setTalking(false); setTalked(true); setPane("compose"); }
+    return ok;
   };
   const pick = async (id: string) => {
     if (id === draft.blueprint) return;
@@ -284,7 +303,19 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           </div>
         </header>
         <div class="bd-body">
-          <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted} />
+          {talkLab && talking
+            ? (talkMod
+              ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
+                  preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
+              : <p class="muted pad" role="status">Loading…</p>)
+            : <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted}
+                extra={talkLab ? <button type="button" class="btn" onClick={() => { setTalked(false); setTalking(true); }}>Set up by talking</button> : undefined} />}
+          {talked && pane === "compose" && !talking && (
+            <Banner class="note" tone="info" role="note" title="Set up in the conversation"
+              action={<Button size="sm" onClick={() => setTalked(false)}>Looks right</Button>}>
+              The blueprint, the name, where it shows up and what it may use come from what you said. Check them here and change anything before you publish.
+            </Banner>
+          )}
           {!storage.durable && (
             <p class="strip" role="status">
               {storage.error
@@ -297,7 +328,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore
-              ? <workshopMod.Workshop store={workshopStore} />
+              ? <workshopMod.Workshop store={workshopStore} firstLook={firstLook} />
               : <p class="muted pad" role="status">Loading workshop…</p>
           )}
 
@@ -377,7 +408,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           {showShip && (
             <div class="panel">
               {shipMod
-                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} />
+                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} set={firstLook ? update : undefined} />
                 : <p class="muted pad" role="status">Loading export…</p>}
             </div>
           )}

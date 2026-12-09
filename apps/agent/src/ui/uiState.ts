@@ -222,6 +222,12 @@ export interface BotPicture { src: string }
 export type StartedRun = Pick<RunSummary, "id" | "conversationId" | "title" | "status" | "startedAt" | "endedAt"> & { beatAt?: number };
 
 export interface UiState {
+  /**
+   * Replay (labs): a step row asked to open the scrubber at its turn (the chat's undo record itself is kept on the chat,
+   * `Conversation.replayUndo`). `step` is the world view's step id; `rewind` puts focus on the scrubber's Rewind button.
+   * The chat view takes it and clears it; nothing changes until the person presses Rewind there.
+   */
+  replayFocus?: { convId: string; turn: number; step?: string; rewind?: boolean; n: number };
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
@@ -252,6 +258,8 @@ export interface UiState {
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
   prefill?: { text: string; n: number };
+  /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there. */
+  takeBack?: { text: string; n: number };
   /** Which new chat is shown: it changes when New leaves a new chat that already started for an empty one, so that
    *  one's composer is a fresh one (keyed by it) and nothing typed in the started one carries over. */
   newChatKey: number;
@@ -287,6 +295,30 @@ export interface UiState {
   /** A run reached its token budget and waits for the person. */
   budgetAsk?: BudgetQuestion;
   memory: MemorySheetState;
+  /**
+   * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
+   * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not.
+   */
+  customs?: Record<string, { state: "bringing" | "brought" | "failed"; text?: string }>;
+  /**
+   * Customs (labs), the crossing: the customs note the person opened from a stop's "Ask in … instead", one at a time.
+   * `text` starts as only their own question and is theirs to edit; `copied` once their press put it on the clipboard for
+   * the other Room (the shell has no call to switch Rooms), `failed` when the copy did not work. Nothing comes back.
+   */
+  customsCrossing?: CustomsCrossing;
+  /**
+   * Stain (labs): the person's washes and vouches, by run (a sub-agent's under its lead run). Each ends a day after the press
+   * and is kept on this device across a reload (`stainKept`, ui/stainKept.ts); they change what the Agent's request card
+   * says, never the call or what the host asks (core/stain-wash.ts).
+   */
+  stainWashes?: Record<string, import("../core/stain-wash").WashRecord>;
+  stainKept?: import("./stainKept").StainKeptEntry[];
+  /**
+   * Stain (labs): what feeds the wash beyond the run (ui/stainKnown.ts): the person's own address and their team workspace's
+   * members, read from their own portal (memory only), and the addresses they allowed a clean send to, kept on this device.
+   */
+  stainPeople?: import("./stainKnown").StainPeople & { at: number };
+  stainSent?: import("./stainKnown").StainSentEntry[];
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
@@ -381,4 +413,21 @@ export function usageLast7Days(runs: readonly RunSummary[], now: number): { days
     totals.output += r.tokens.outputTokens;
   }
   return { days, totals };
+}
+
+/** The customs note being written for another Room (Customs, labs; see `UiState.customsCrossing`). */
+export interface CustomsCrossing {
+  runId: string;
+  stepId: string;
+  /** The other Room: where the question is to be asked. */
+  room: string;
+  roomName?: string;
+  text: string;
+  /** `asking`: Mini's card is up; `asked`: Mini took it to that Room, as an unsent draft; `copied`: copied for the person to paste. */
+  state: "editing" | "asking" | "asked" | "copied" | "failed";
+  error?: string;
+  /** Mini cannot take it across (lab off, an older shell, or it refused or failed): the note offers copying only. */
+  noAsk?: boolean;
+  /** The person cancelled Mini's card: nothing moved. */
+  declined?: boolean;
 }

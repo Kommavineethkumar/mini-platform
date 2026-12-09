@@ -33,6 +33,10 @@ export interface FailureDiffLine {
   checked?: boolean;
   /** The line's result after "Try it on a copy". */
   result?: "pass" | "fail";
+  /** The "+" line that goes with this "−" line in one change: drawn under it, inside the same tick. */
+  then?: string;
+  /** A few words on the result ("Agent tasks would use the provider default."), drawn under the line. */
+  note?: ComponentChildren;
 }
 
 /** Pre-mended: a fix Mini has already staged. */
@@ -42,6 +46,9 @@ export interface FailureFix {
   diff?: readonly (string | FailureDiffLine)[];
   /** Given, every diff line gets a tick so the person can cut the fix down before it runs. */
   onToggleLine?: (index: number, checked: boolean) => void;
+  /** A line about the fix that changes as the person works with it (a try on a copy, the time left to undo), drawn after the
+   *  diff as a polite status, so a tick or a result is said once without repeating the card's alert. */
+  status?: ComponentChildren;
 }
 
 /** The words of the card's own labels, for translation. */
@@ -71,8 +78,9 @@ export interface FailureCardProps {
   title: ComponentChildren;
   /** ① What happened and why, in plain words (no error codes; those go in `details`). */
   happened: ComponentChildren;
-  /** ② What is safe: what was not changed or lost. */
-  safe: ComponentChildren;
+  /** ② What is safe: what was not changed or lost. Leave it out when nothing can be said truthfully; the card then numbers
+   *  its facts 1, 2 (data-step keeps naming the part: 1 happened, 2 safe, 3 the thing to do). */
+  safe?: ComponentChildren;
   /** ③ The one thing to do. Replaced by the staged fix when `staged` is set. */
   todo?: ComponentChildren;
   /** Pre-mended: the fix is already staged. */
@@ -133,9 +141,11 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
     box.current?.querySelector<HTMLButtonElement>(".mini-fail-more")?.focus();
   };
 
+  // The shown number counts the facts drawn, so a card with no "What is safe" reads 1, 2; data-step names the part.
+  let shown = 0;
   const step = (n: 1 | 2 | 3, label: string, body: ComponentChildren) => (
     <div class="mini-fail-fact" data-step={n}>
-      <dt class="cap"><span class="mini-fail-n" aria-hidden="true">{n}</span>{label}</dt>
+      <dt class="cap"><span class="mini-fail-n" aria-hidden="true">{++shown}</span>{label}</dt>
       <dd>{body}</dd>
     </div>
   );
@@ -148,10 +158,12 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
   const diff = staged?.diff?.length ? (
     <ul class="mini-fail-diff" aria-label={L.diff}>
       {staged.diff.map((d, i) => {
-        const line = typeof d === "string" ? { text: d } : d;
-        const code = <code>{line.text}</code>;
+        const line: FailureDiffLine = typeof d === "string" ? { text: d } : d;
+        const code = line.then
+          ? <span class="mini-fail-pair"><code data-sign={sign(line.text)}>{line.text}</code><code data-sign={sign(line.then)}>{line.then}</code>{given(line.note) && <span class="mini-fail-note">{line.note}</span>}</span>
+          : given(line.note) ? <span class="mini-fail-pair"><code>{line.text}</code><span class="mini-fail-note">{line.note}</span></span> : <code>{line.text}</code>;
         return (
-          <li key={i} data-sign={sign(line.text)} data-result={line.result}>
+          <li key={i} data-sign={line.then ? "change" : sign(line.text)} data-result={line.result} data-off={toggle && line.checked === false ? "true" : undefined}>
             {toggle ? <Checkbox checked={line.checked ?? true} onChange={v => toggle(i, v)} label={code} /> : code}
             {line.result && (
               <span class="mini-fail-result">
@@ -164,6 +176,8 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
       })}
     </ul>
   ) : undefined;
+
+  const status = given(staged?.status) ? <p class="mini-fail-status" role="status">{staged?.status}</p> : undefined;
 
   const hasActs = action || secondary || given(actions) || undo || hasDetails;
 
@@ -181,11 +195,12 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
         </div>
         <dl class="mini-fail-facts">
           {step(1, L.happened, happened)}
-          {step(2, L.safe, safe)}
+          {given(safe) && step(2, L.safe, safe)}
           {staged ? step(3, L.staged, staged.change) : todo != null && step(3, L.todo, todo)}
         </dl>
       </div>
       {diff}
+      {status}
       {offer != null && (
         <div class="mini-fail-offer">
           <span class="mini-fail-offer-mark" aria-hidden="true"><Icon name="agent" size={14} /></span>

@@ -6,6 +6,7 @@ import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISION
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
+import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
 
 export function Policies() {
@@ -52,6 +53,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   const [publishing, setPublishing] = useState(false);
   const [impact, setImpact] = useState(false);
   const [busy, wrap] = useBusy();
+  const readable = usePolicyReadSwitch();
   useEffect(() => setValues(initial.values), [initial]);
 
   const errors = validate(area, values);
@@ -98,6 +100,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
       </div>
       {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published!.version}. Publish it, or restore the published version to start again.</Note>}
       {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
+      {readable && <PolicyReadsAs area={area} publishedJson={published?.json} published={!!published} values={values} orgName={s.org.name} />}
 
       <div style={{ display: "flex", flexDirection: "column" }}>
         {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable} />)}

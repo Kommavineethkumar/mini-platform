@@ -54,6 +54,12 @@ export function adapt(Page: ComponentType<PageProps>): ComponentType<PageProps> 
   return ShellPage as unknown as ComponentType<PageProps>;
 }
 
+/** Finish onboarding with the panes as they are (Fifteen seconds entered the first room): remember it and close the welcome view. */
+export function leaveOnboardingInPlace() {
+  store.finishOnboarding();
+  const welcome = store.layout.value.items.find((i) => i.appId === "core" && i.viewId === "onboarding");
+  if (welcome) store.closeView(welcome.id);
+}
 /** Finish onboarding: remember it, open the Dashboard (else the first app) and close the welcome view. */
 export function leaveOnboarding() {
   store.finishOnboarding();

@@ -104,6 +104,15 @@ describe("question.answer from an app's thread", () => {
     await flush();
     expect(replies(win)[0]).toMatchObject({ re: "e1", ok: false, error: expect.stringMatching(/already/i) });
   });
+
+  it("passes a refused decision back in the card's plain words, not the host's error text", async () => {
+    pendingRequests.value = [question()];
+    decide.mockRejectedValueOnce(Object.assign(new Error("invalid_input: stained"), { code: "invalid_input", detail: { reason: "stained" } }));
+    const win = frame();
+    say(win, { mini: 1, type: "question.answer", id: "e2", requestId: "req_q", decision: "answer", choiceId: "tue" });
+    await flush();
+    expect(replies(win)[0]).toEqual({ mini: 1, type: "question.answer.result", re: "e2", ok: false, error: "This has text from other sites, so it can only be allowed once." });
+  });
 });
 
 describe("request.review from an app's thread", () => {

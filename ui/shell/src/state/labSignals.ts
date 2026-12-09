@@ -1,0 +1,71 @@
+// The shell-side lab switches as plain signals, with no store or host imports, so page components that apps also
+// import (pages/common/ui.tsx) can read a switch without pulling the shell store into an app's build. labs.ts keeps
+// them in step with core settings.
+import { signal } from "@preact/signals";
+
+/** Shell-side lab switches, followed from core settings. */
+export const labKin = signal(false);
+export const labPoint = signal(false);
+export const labPaper = signal(false);
+export const labCustoms = signal(false);
+export const labTouch = signal(false);
+export const labBar = signal(false);
+export const labPremended = signal(false);
+export const labRecall = signal(false);
+export const labSeams = signal(false);
+export const labGravity = signal(false);
+export const labTide = signal(false);
+export const labTideLine = signal(false);
+export const labCopyCall = signal(false);
+export const labJournal = signal(false);
+export const labCairn = signal(false);
+export const labHyper = signal(false);
+export const labPair = signal(false);
+export const labTalkpoint = signal(false);
+export const labReceipt = signal(false);
+export const labMise = signal(false);
+export const labMoving = signal(false);
+export const labTape = signal(false);
+export const labWipe = signal(false);
+export const labLeash = signal(false);
+export const labBackdrop = signal(false);
+/** Accessibility that previews (labs.a11ypreview). */
+export const labA11yPreview = signal(false);
+
+export const labSeasons = signal(false);
+
+export const labGlance = signal(false);
+
+export const labGlide = signal(false);
+export const labAgentIds = signal(false);
+export const labReel = signal(false);
+/** Quiet hour (labs.quiet): a timed Do Not Disturb that ends with an account of what was held back. */
+export const labQuiet = signal(false);
+
+/** Zoom out to the desk (labs.zoomout). */
+export const labZoomOut = signal(false);
+
+/** Ambient rim (labs.rim): a soft light on the edge of the pane where something is happening. */
+export const labRim = signal(false);
+
+
+/** Rehearsal: the getting-started list that shows each step done on your screen first (labs.rehearse). */
+export const labRehearse = signal(false);
+
+/** Fifteen seconds (labs.fifteen): setup's one-sentence first run. */
+export const labFifteen = signal(false);
+
+/** Intent tiling: say what you are doing and the panes arrange themselves, with a because line (labs.intenttile). */
+export const labIntentTile = signal(false);
+
+/** Kind failures (labs.kind): errors in plain sentences, with the one fix Mini can make itself. */
+export const labKind = signal(false);
+
+/** Patch cables (labs.cables): wire one pane's output to another pane's input, on this device. */
+export const labCables = signal(false);
+
+/** The next thing (labs.nextthing): one suggestion on the start page, with a because line. */
+export const labNextThing = signal(false);
+
+/** The door (labs.door): see an organisation's door, and what it can manage, see and never see, before joining. */
+export const labDoor = signal(false);

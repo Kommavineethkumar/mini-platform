@@ -106,12 +106,12 @@ export function LibraryPage(props: PageProps) {
         </>
       );
     }
-    if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} onRetry={catalog.reload} title="Mini cannot load the library" />;
+    if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
     if (catalog.loading && !catalog.data) return <Loading rows={5} />;
     if (!shown.length) {
       if (tab === "updates") {
         if (catalog.loading) return <Loading />;
-        if (catalog.error) return <ErrorState error={catalog.error} onRetry={catalog.reload} title="Mini couldn’t check for updates" />;
+        if (catalog.error) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini couldn’t check for updates" safe="Your installed apps were not changed." />;
         if (filtersActive) return <Empty icon="search" title="No updates match" sub="Try another search, scope or kind." />;
         if (unchecked.length || !catalog.data?.uncheckedUpdates) return <Empty icon="grid" title="No confirmed updates to show" />;
         return <Empty icon="check" title="Everything is up to date" sub="When an app has a new version, it shows here with any new permissions." />;

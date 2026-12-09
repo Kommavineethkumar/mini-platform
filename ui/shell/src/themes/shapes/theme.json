@@ -9,6 +9,8 @@
       "sidebar": "full"
     },
     "frame": "wall",
+    "backdrop": {"particles": "stars", "density": 0.6, "light": "top-left", "glow": 0.5, "shade": 0.3, "grain": 0.1},
+    "wipe": {"from": "point", "handle": "round"},
     "tokens": {
       "light": {
         "ground": "#fbfaf5",

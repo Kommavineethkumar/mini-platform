@@ -130,3 +130,28 @@ describe("saving a test case", () => {
     expect(document.querySelector('[data-case="case1"]')?.textContent).not.toContain("Passed");
   });
 });
+
+it("claims Run all once and stops the entire batch after the Stop button", async () => {
+  const cases = [{ id: "a", label: "First fixture", event: "fixture.a" }, { id: "b", label: "Second fixture", event: "fixture.b" }];
+  const out = { status: "ok", triggerMatched: true, assertions: { passed: true, checks: [] }, metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 0, outputTokens: 0 } }, proposedMutations: [], stateDiff: { changedKeys: [], before: {}, after: {} }, handoffPreview: [], trace: [] } as unknown as BotTestOutput;
+  let done!: (v: BotTestOutput) => void;
+  const held = new Promise<BotTestOutput>(resolve => { done = resolve; });
+  mocked.runSandbox.mockReturnValue(held);
+  mount(<TestBench c={C} s={S} conv={conv(cases)} />);
+  const all = byText("Run all cases")!;
+  await act(() => { all.click(); all.click(); byLabel("Run test case: Second fixture")!.click(); });
+  try {
+    expect(mocked.runSandbox).toHaveBeenCalledExactlyOnceWith(C, expect.objectContaining({ id: "b1" }), { testCaseId: "a" }, expect.any(AbortSignal));
+    await click(byText("Stop test"));
+    expect(mocked.runSandbox.mock.calls[0]?.[3]?.aborted).toBe(true);
+  } finally {
+    await act(async () => { done(out); await held; });
+  }
+  expect(mocked.runSandbox).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).not.toContain("All 2 test cases passed.");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Test stopped."));
+  mocked.runSandbox.mockResolvedValue(out);
+  await click(byText("Run all cases"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("All 2 test cases passed."));
+  expect(mocked.runSandbox.mock.calls.map((call) => call[2].testCaseId)).toEqual(["a", "a", "b"]);
+});

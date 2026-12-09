@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SHELL_KEYS, isShellKey, shellKeyOf } from "@mini/types/shellKeys";
+import { SHELL_KEYS, hyperCodeOf, isHyperCode, isShellKey, shellKeyOf } from "@mini/types/shellKeys";
 import { installShellKeys } from "../src/shellKeys";
 
 type Key = Partial<KeyboardEvent> & { key: string };
@@ -27,6 +27,9 @@ describe("shellKeyOf", () => {
     expect(shellKeyOf({ key: "k", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, false)).toBe("Mod+K");
     expect(shellKeyOf({ key: "k", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, true)).toBeNull();
     expect(shellKeyOf({ key: "A", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true }, true)).toBe("Mod+Shift+A");
+    // ⇧⌘K is its own combo (the bar for the whole window with labs.bar), so a frame can tell it from ⌘K.
+    expect(shellKeyOf({ key: "K", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true }, true)).toBe("Mod+Shift+K");
+    expect(shellKeyOf({ key: "K", metaKey: false, ctrlKey: true, altKey: false, shiftKey: true }, false)).toBe("Mod+Shift+K");
     expect(shellKeyOf({ key: "a", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, true)).toBeNull();
     expect(shellKeyOf({ key: ",", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, true)).toBe("Mod+,");
     expect(shellKeyOf({ key: "k", metaKey: true, ctrlKey: false, altKey: true, shiftKey: false }, true)).toBeNull();
@@ -39,7 +42,25 @@ describe("shellKeyOf", () => {
   });
 });
 
+describe("hyperCodeOf", () => {
+  const all = { metaKey: true, ctrlKey: true, altKey: true, shiftKey: true };
+  it("names a Hyper chord by its physical key only when all four modifiers are held", () => {
+    expect(hyperCodeOf({ code: "KeyS", ...all })).toBe("KeyS");
+    expect(hyperCodeOf({ code: "Digit1", ...all })).toBe("Digit1");
+    expect(hyperCodeOf({ code: "KeyS", ...all, altKey: false })).toBeNull();
+    expect(hyperCodeOf({ code: "MetaLeft", ...all })).toBeNull();
+    expect(hyperCodeOf({ code: "", ...all })).toBeNull();
+    expect(isHyperCode("Key S")).toBe(false);
+  });
+});
+
 describe("installShellKeys", () => {
+  it("forwards a Hyper chord as shell.hyper with its code and keeps it from the page", () => {
+    const { posts, press } = setup(true);
+    expect(press({ key: "Í", code: "KeyS", metaKey: true, ctrlKey: true, altKey: true, shiftKey: true })).toBe(true);
+    expect(press({ key: "Meta", code: "MetaLeft", metaKey: true, ctrlKey: true, altKey: true, shiftKey: true })).toBe(false);
+    expect(posts).toEqual([{ type: "shell.hyper", payload: { code: "KeyS" } }]);
+  });
   it("forwards a reserved combo by name only and keeps it from the page", () => {
     const { posts, press, stop, handlers } = setup(true);
     expect(press({ key: "k", metaKey: true })).toBe(true);

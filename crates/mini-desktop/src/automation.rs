@@ -805,10 +805,74 @@ fn parse_overlay(args: &Value) -> MiniResult<(String, Value)> {
             o.insert("clear".into(), json!(true));
         }
     }
+    parse_overlay_hands(args, &mut o)?;
     if o.is_empty() {
-        return Err(bad("overlay needs a cursor, highlight, label, frame or clear: true."));
+        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint, xray, xrayHold or clear: true."));
     }
     Ok((id, Value::Object(o)))
+}
+
+/// Most trail marks an overlay draws (Visible hands: the cursor's last three targets).
+pub const OVERLAY_TRAIL_MAX: usize = 3;
+/// Longest overlay `hint` in characters.
+pub const OVERLAY_HINT_MAX: usize = 80;
+
+/// The Visible hands parts of `overlay` (CONTRACT § 3.1.1): `trail` (up to [`OVERLAY_TRAIL_MAX`] earlier targets,
+/// `null` clears), `grab` (whether the cursor takes a press) and `hint` (a short line by the cursor, `null` clears).
+fn parse_overlay_hands(a: &Value, o: &mut Map<String, Value>) -> MiniResult<()> {
+    if let Some(t) = a.get("trail") {
+        match t {
+            Value::Null => {
+                o.insert("trail".into(), json!([]));
+            }
+            Value::Array(items) => {
+                let mut marks = Vec::new();
+                for (i, it) in items.iter().take(OVERLAY_TRAIL_MAX).enumerate() {
+                    let what = format!("trail[{i}]");
+                    let p = parse_point(it, &what)?;
+                    let mut m = json!({ "x": p.x, "y": p.y });
+                    match it.get("box") {
+                        None | Some(Value::Null) => {}
+                        Some(b) => {
+                            let bo = b.as_object().ok_or_else(|| bad(format!("{what}.box must be {{x, y, w, h}}.")))?;
+                            let n = |k: &str| finite(bo.get(k).ok_or_else(|| bad(format!("{what}.box.{k} is required.")))?, &format!("{what}.box.{k}"));
+                            let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
+                            if w > 0.0 && h > 0.0 {
+                                m["box"] = json!({ "x": x, "y": y, "w": w, "h": h });
+                            }
+                        }
+                    }
+                    marks.push(m);
+                }
+                o.insert("trail".into(), Value::Array(marks));
+            }
+            _ => return Err(bad("trail must be a list of {x, y, box?} or null.")),
+        }
+    }
+    if let Some(g) = opt_bool(a, "grab")? {
+        o.insert("grab".into(), json!(g));
+    }
+    if let Some(h) = a.get("hint") {
+        match h {
+            Value::Null => {
+                o.insert("hint".into(), Value::Null);
+            }
+            Value::String(s) => {
+                let s: String = s.chars().filter(|c| !c.is_control()).take(OVERLAY_HINT_MAX).collect();
+                o.insert("hint".into(), json!(s));
+            }
+            _ => return Err(bad("hint must be a string or null.")),
+        }
+    }
+    // X-ray (Labs): outline what the top document loads from other origins, until `xray: false` or `clear`.
+    if let Some(x) = opt_bool(a, "xray")? {
+        o.insert("xray".into(), json!(x));
+    }
+    // X-ray, hold to see: arm (or disarm) holding Option (Alt) on the page to show the outlines while held.
+    if let Some(x) = opt_bool(a, "xrayHold")? {
+        o.insert("xrayHold".into(), json!(x));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------- ops
@@ -832,13 +896,17 @@ pub enum AutoOp {
     /// `watch {id, ms}`: while a wait is pending, the page announces DOM changes (`domChanged` events, at most every
     /// 40 ms) for `ms` (at most 120000); `ms: 0` disarms. The observer exists in the page only while armed.
     Watch { id: String, ms: u64 },
+    /// X-ray: the other origins the page's current document sent requests to, as counts.
+    Origins { id: String },
+    /// Ask from where it asked: `anchor {id, arm | clear | origin, ...}`, run by the page agent (args normalised).
+    Anchor { id: String, args: Value },
     SetStorePolicy { store: Store, policy: CookiePolicy },
 }
 
 /// Names of the ops this module parses.
 pub const AUTO_OPS: &[&str] = &[
     "snapshot", "input", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
-    "watch", "setStorePolicy",
+    "watch", "setStorePolicy", "origins", "anchor",
 ];
 
 impl AutoOp {
@@ -847,6 +915,8 @@ impl AutoOp {
         Some(match op {
             "snapshot" => SnapshotArgs::parse(args).map(AutoOp::Snapshot),
             "frames" => id_of(args).map(|id| AutoOp::Frames { id }),
+            "origins" => id_of(args).map(|id| AutoOp::Origins { id }),
+            "anchor" => (|| Ok(AutoOp::Anchor { id: id_of(args)?, args: mini_host::engines::autoplan::parse_anchor(args)? }))(),
             "input" => InputArgs::parse(args).map(AutoOp::Input),
             "console" => LogArgs::parse(args, true).map(AutoOp::Console),
             "network" => LogArgs::parse(args, false).map(AutoOp::Network),
@@ -888,7 +958,7 @@ impl AutoOp {
     pub fn target_id(&self) -> Option<&str> {
         match self {
             AutoOp::Snapshot(a) => Some(&a.id),
-            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } | AutoOp::Watch { id, .. } => Some(id),
+            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } | AutoOp::Watch { id, .. } | AutoOp::Origins { id } | AutoOp::Anchor { id, .. } => Some(id),
             AutoOp::Input(a) => Some(&a.id),
             AutoOp::Console(a) | AutoOp::Network(a) => Some(&a.id),
             AutoOp::Answer(a) => Some(&a.id),
@@ -1073,6 +1143,12 @@ pub fn image_dimensions_b64(mime: &str, b64: &str) -> Option<(u32, u32)> {
 /// event's name with `:dom` (as secret as it; see `page-hooks.js`).
 pub fn hooks_dom_event() -> String {
     format!("{}:dom", hooks_attach_event())
+}
+
+/// The DOM event the overlay's press target dispatches when the person presses the agent's cursor (Visible hands), and
+/// the page hooks forward as a `{k:"g"}` notice: the attach event's name with `:grab` (as secret as it).
+pub fn hooks_grab_event() -> String {
+    format!("{}:grab", hooks_attach_event())
 }
 
 /// The page-world hook script for one page: the nonce is the secret its messages carry; the attach event is the one
@@ -1442,6 +1518,11 @@ mod tests {
 
     #[test]
     fn watch_takes_a_capped_lease_and_zero_disarms() {
+        assert_eq!(parse("origins", json!({"id": "wv_1"})).unwrap(), AutoOp::Origins { id: "wv_1".into() });
+        assert!(AutoOp::parse("origins", &json!({})).unwrap().is_err());
+        assert_eq!(parse("anchor", json!({"id": "wv_1", "arm": true})).unwrap(), AutoOp::Anchor { id: "wv_1".into(), args: json!({"arm": true}) });
+        assert_eq!(code(parse("anchor", json!({"id": "wv_1"}))), "bad_args");
+        assert!(AutoOp::parse("anchor", &json!({"arm": true})).unwrap().is_err());
         assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 5000})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 5000 });
         assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 0})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 0 });
         assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 10_000_000})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 120_000 });
@@ -1712,6 +1793,22 @@ mod tests {
         assert_eq!(code(parse("overlay", json!({"id": "w", "frame": "robot"}))), "bad_args");
         assert_eq!(code(parse("overlay", json!({"id": "w", "cursor": {"x": 1}}))), "bad_args");
         assert_eq!(code(parse("overlay", json!({"id": "w", "highlight": 5}))), "bad_args");
+        assert_eq!(parse("overlay", json!({"id": "w", "xray": true})).unwrap(), AutoOp::Overlay { id: "w".into(), args: json!({"xray": true}) });
+        assert_eq!(code(parse("overlay", json!({"id": "w", "xray": 1}))), "bad_args");
+        assert_eq!(parse("overlay", json!({"id": "w", "xrayHold": false})).unwrap(), AutoOp::Overlay { id: "w".into(), args: json!({"xrayHold": false}) });
+        // Visible hands: trail (three marks at most), grab and hint; the press event is the host's, never the caller's.
+        let h = parse("overlay", json!({"id": "w", "trail": [{"x": 1, "y": 2, "box": {"x": 0, "y": 0, "w": 9, "h": 4}}, {"x": 3, "y": 4}, {"x": 5, "y": 6}, {"x": 7, "y": 8}], "grab": true, "hint": "Paused", "grabEvent": "x"})).unwrap();
+        let AutoOp::Overlay { args, .. } = h else { panic!("an overlay") };
+        assert_eq!(args["trail"].as_array().unwrap().len(), OVERLAY_TRAIL_MAX);
+        assert_eq!(args["trail"][0]["box"], json!({"x": 0.0, "y": 0.0, "w": 9.0, "h": 4.0}));
+        assert_eq!((args["grab"].clone(), args["hint"].clone()), (json!(true), json!("Paused")));
+        assert!(args.get("grabEvent").is_none());
+        assert_eq!(parse("overlay", json!({"id": "w", "trail": null, "hint": null})).unwrap(), AutoOp::Overlay { id: "w".into(), args: json!({"trail": [], "hint": null}) });
+        assert_eq!(code(parse("overlay", json!({"id": "w", "trail": [{"y": 1}]}))), "bad_args");
+        assert_eq!(code(parse("overlay", json!({"id": "w", "grab": 1}))), "bad_args");
+        assert_eq!(code(parse("overlay", json!({"id": "w", "hint": []}))), "bad_args");
+        assert_eq!(hooks_grab_event(), format!("{}:grab", hooks_attach_event()));
+        assert!(PAGE_HOOKS_JS.contains("ATTACH + ':grab'"), "the hooks listen for the same name");
         assert_eq!(parse("setStorePolicy", json!({"store": "agent", "thirdPartyCookies": "allow"})).unwrap(), AutoOp::SetStorePolicy { store: Store::Agent, policy: CookiePolicy::Allow });
         assert_eq!(code(parse("setStorePolicy", json!({"store": "private", "thirdPartyCookies": "allow"}))), "bad_args");
         assert_eq!(code(parse("setStorePolicy", json!({"store": "personal", "thirdPartyCookies": "maybe"}))), "bad_args");

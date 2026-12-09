@@ -572,11 +572,19 @@ export function App() {
       setSavingToNotes(false);
     }
   };
+  const citationRequest = useRef(0);
   const copyCitation = async () => {
-    if (!model) return;
+    if (!model || s.generation !== session.state.generation || s.page !== session.state.page) return;
     const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
-    try { await navigator.clipboard.writeText(c.text); mini.ui.toast("Citation copied"); } catch { setNotice(c.text); }
+    const request = ++citationRequest.current;
+    const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;
     setPopover("");
+    try {
+      await navigator.clipboard.writeText(c.text);
+      if (current()) mini.ui.toast("Citation copied");
+    } catch {
+      if (current()) setNotice(c.text);
+    }
   };
 
   // ---- keyboard ----------------------------------------------------------------------------------------------

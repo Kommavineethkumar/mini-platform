@@ -2,7 +2,8 @@
 import { useState } from "preact/hooks";
 import { ReviewDialog, useReviewConfirmation } from "../pages/library/InstallFlow";
 import { reviewLines, type ReviewLine } from "../pages/library/logic";
-import { contexts } from "../state/store";
+import { keepCurrentText } from "../pages/common/touchMap";
+import { appById, contexts, toast } from "../state/store";
 import { finishUpdateReview, updateReview } from "../state/updates";
 
 export function UpdateReview() {
@@ -16,9 +17,13 @@ export function UpdateReview() {
   if (!cur) return null;
   const { review } = cur;
   const shown = lines ?? reviewLines(review);
+  // "Keep current" (What it can touch lab): the offer came from Updates and stays there, so say what was left as it was.
+  const keep = () => { toast(keepCurrentText(review.update?.from, review.app.version, true)); close(); };
+  const installed = appById.value.get(cur.appId);
   return (
     <ReviewDialog target={{ source: {}, name: review.app.name, appId: review.app.id, icon: review.app.icon, category: review.app.category, updating: { version: review.update?.from ?? "" } as never }}
       review={review} lines={shown} tree={contexts.value ?? undefined} updating busy={confirmation.busy} error={confirmation.error}
-      onChange={setLines} onConfirm={confirmation.confirm} onCheckUpdates={confirmation.stale ? close : undefined} onClose={close} />
+      onChange={setLines} onConfirm={confirmation.confirm} onCheckUpdates={confirmation.stale ? close : undefined} onClose={close}
+      previous={installed?.manifest.capabilities?.map((c) => c.id)} onKeep={keep} />
   );
 }

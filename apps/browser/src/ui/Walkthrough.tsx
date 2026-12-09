@@ -874,6 +874,8 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   const { presenter } = s;
   const [, setTick] = useState(0);
   const [note, setNote] = useState<string | null>(null);
+  const [guestNotes, setGuestNotes] = useState<Record<string, string>>({});
+  const changingGuests = useRef(new Set<string>());
   const [ending, setEnding] = useState(false);
   const sharing = useRef(false);
   const remembering = useRef(false);
@@ -904,6 +906,21 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     const stop = mini.activeInterval(reconcile, 500);
     return () => { off(); stop(); };
   }, [queuedEnd, presenter, s]);
+
+  async function changeGuest(id: string, change: () => Promise<void>) {
+    if (!isCurrent() || changingGuests.current.has(id)) return;
+    changingGuests.current.add(id);
+    setGuestNotes((previous) => {
+      if (!Object.hasOwn(previous, id)) return previous;
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+    try { await change(); }
+    catch (error) {
+      if (isCurrent()) setGuestNotes((previous) => ({ ...previous, [id]: error instanceof Error ? error.message : "Could not change guest access." }));
+    } finally { changingGuests.current.delete(id); }
+  }
 
   async function share() {
     if (!tab || sharing.current || !isCurrent()) return;
@@ -995,13 +1012,15 @@ function PresenterBar({ s }: { s: PresenterSession }) {
           {waiting.map((p) => (
             <li key={p.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               <span>{p.name} <span class="muted">wants to join</span></span>
-              <Button size="sm" disabled={ending || queuedEnd || endRefused} label={`Invite ${p.name}`} onClick={() => { if (isCurrent()) void presenter.invite([p]).catch((e: Error) => setNote(e.message)); }}>Invite</Button>
+              <Button size="sm" disabled={ending || queuedEnd || endRefused} label={`Invite ${p.name}`} onClick={() => void changeGuest(p.id, () => presenter.invite([p]))}>Invite</Button>
+              {Object.hasOwn(guestNotes, p.id) && <span role="status">{guestNotes[p.id]}</span>}
             </li>
           ))}
           {followers.map((f) => (
             <li key={f.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               <span>{f.name} <span class="muted">{followerText(f)}</span></span>
-              <Button size="sm" label={`Remove ${f.name}`} onClick={() => { if (isCurrent()) void presenter.revoke(f.id).catch((e: Error) => setNote(e.message)); }}>Remove</Button>
+              <Button size="sm" label={`Remove ${f.name}`} onClick={() => void changeGuest(f.id, () => presenter.revoke(f.id))}>Remove</Button>
+              {Object.hasOwn(guestNotes, f.id) && <span role="status">{guestNotes[f.id]}</span>}
             </li>
           ))}
         </ul>
@@ -1027,21 +1046,33 @@ function TeammateBar({ s }: { s: TeammateSession }) {
   const over = phase === "ended" || phase === "revoked";
   const canFollow = state.access === "invited" && !state.ended;
   const [saving, setSaving] = useState(false);
+  const remembering = useRef(false);
   const binding = walkthroughBinding(mini.context, s.room.scope);
   const remember = async () => {
-    if (!binding || !canFollow || !following(follower) || !sameWalkthroughBinding(binding)) return;
+    if (remembering.current || !binding || !canFollow || !following(follower) || !sameWalkthroughBinding(binding)) return;
+    remembering.current = true;
     setSaving(true);
     const current = () => following(follower) && sameWalkthroughBinding(binding) &&
       follower.state().access === "invited" && !follower.state().ended;
-    try {
+    const activeStart = () => {
       const meta = s.room.get("meta");
-      if (!meta || meta.pending || meta.by !== s.invite.presenter || walkthroughProblem("meta", meta.value) !== null
-          || (meta.value as WalkthroughMeta).ended !== undefined) throw new Error("The walkthrough could not be verified.");
-      await walkthroughResumeStore(mini.kv, binding).remember(s.invite, (meta.value as WalkthroughMeta).started, current);
-      if (current()) mini.ui.toast("Walkthrough remembered in this project.");
+      if (!meta || meta.pending || meta.seq <= 0 || meta.by !== s.invite.presenter ||
+          walkthroughProblem("meta", meta.value) !== null) return undefined;
+      const value = meta.value as WalkthroughMeta;
+      return value.ended === undefined ? value.started : undefined;
+    };
+    try {
+      const started = activeStart();
+      if (started === undefined) throw new Error("The walkthrough could not be verified.");
+      const canSave = () => current() && activeStart() === started;
+      await walkthroughResumeStore(mini.kv, binding).remember(s.invite, started, canSave);
+      if (canSave()) mini.ui.toast("Walkthrough remembered in this project.");
     } catch {
       if (current()) mini.ui.toastError("Mini could not remember this walkthrough.");
-    } finally { if (following(follower)) setSaving(false); }
+    } finally {
+      remembering.current = false;
+      if (following(follower)) setSaving(false);
+    }
   };
   return (
     <section aria-label="Live walkthrough">

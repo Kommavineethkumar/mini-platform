@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
 import { EventDialog } from "./EventDialog";
+import { River } from "./RiverView";
 import { WeekGrid } from "./WeekGrid";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
@@ -19,13 +20,18 @@ import {
   DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
+import { nowOnDay, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverTask } from "./river";
 
 type Room = CollabRoom<ScheduleEvent, never>;
-type View = "week" | "day" | "agenda";
+type View = "week" | "day" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
 type Open = { mode: "new"; draft: Draft } | { mode: "edit"; reviewed: Stored; day: string; seq: number };
 
 const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" }, { value: "day", label: "Day" }, { value: "agenda", label: "Agenda" }];
+/** With the River lab on, a fourth view shows one day as a river. */
+const RIVER_VIEWS: { value: View; label: string }[] = [...VIEWS, { value: "river", label: "River" }];
+/** A block just planned in the River, kept so it can be taken back: the room it is in and the version that was written. */
+type Planned = { id: string; private: boolean; seq: number; title: string; when: string };
 const DAY_MS = 1440 * MINUTE;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
@@ -122,6 +128,9 @@ export function App() {
   shownRef.current = shownSources;
   const [shownLoaded, setShownLoaded] = useState(false);
   const [gathered, setGathered] = useState<Gathered | null>(null);
+  // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
+  const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const [planned, setPlanned] = useState<Planned | null>(null);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
   const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
 
@@ -138,6 +147,7 @@ export function App() {
       setRoom(null);
       setPrivateRoom(null);
       setOpen(null);
+      setPlanned(null);
       setError(null);
       setNotice(null);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
@@ -184,6 +194,9 @@ export function App() {
     const off = c?.onScope((s) => { const r = roomRef.current; if (!r || r.status === "closed" || s.key !== r.scope.key) void openRooms(s.kind); });
     return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; privateRef.current?.close(); privateRef.current = null; };
   }, []);
+
+  useEffect(() => { try { return mini.on("settings", (s) => setRiver(riverLab(s))); } catch { return undefined; } }, []);
+  useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
   useEffect(() => mini.activeInterval(() => setNow(Date.now()), 30_000, { resume: "always" }), []);
@@ -253,7 +266,8 @@ export function App() {
     ];
   }, [rs.entries, rs.readOnly, ps.entries, ps.readOnly]);
   const q = query.trim().toLowerCase();
-  const days = useMemo(() => (view === "day" ? [startOfDay(anchor)] : weekDays(anchor, weekStart)), [anchor, view, weekStart]);
+  const oneDay = view === "day" || view === "river";
+  const days = useMemo(() => (oneDay ? [startOfDay(anchor)] : weekDays(anchor, weekStart)), [anchor, oneDay, weekStart]);
   const occurrences = useMemo(() => expandEvents(stored, { start: days[0]!, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
   const shown = useMemo(() => (q ? occurrences.filter((o) => matches(o.value, q)) : occurrences), [occurrences, q]);
   const overlays = useMemo<OverlayItem[]>(
@@ -261,6 +275,10 @@ export function App() {
     [gathered, shownSources, q],
   );
   const next = useMemo(() => upNext(expandEvents(stored, { start: now, end: addDays(startOfDay(now), NEXT_DAYS) }), now, 3), [stored, now]);
+  const tasks = useMemo<RiverTask[]>(
+    () => (view === "river" && shownSources.board ? riverTasks(gathered?.items ?? [], days[0]!) : []),
+    [view, shownSources.board, gathered, days],
+  );
   const known = useMemo(() => {
     const people = new Map<string, Person>();
     for (const p of rs.peers) people.set(p.id, { id: p.id, name: p.name });
@@ -284,7 +302,7 @@ export function App() {
   // A shared schedule this role cannot change still lets the person keep their own events beside it.
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
   const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
-  const step = view === "day" ? 1 : 7;
+  const step = oneDay ? 1 : 7;
   const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
   // The SDK temporarily hides a row while deletion awaits its reply. Keep the reviewed dialog to show any refusal.
   const editing = open?.mode === "edit" && viewingRoom && viewingRoom.capabilities?.canRead !== false
@@ -311,14 +329,24 @@ export function App() {
     const target = occ && roomFor(occ.private);
     const source = occ && stored.find((s) => s.id === occ.eventId && s.private === occ.private);
     if (!occ || !target || !source) return;
+    const reviewed = (occ.private ? ps : rs).entries.find(e => e.id === source.id);
+    if (!reviewed) return;
+    try { reviewedRoom(source, reviewed.seq); }
+    catch (e) { setNotice(explain(e)); return; }
     const series = shiftSeries(source.value, occ.value, to);
     const problem = eventProblem(series);
     if (problem) { setNotice(problem); return; }
-    if (ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0) {
-      setInfo(`This event repeats every ${source.value.repeat === "daily" ? "day" : "weekday"}, so only its time changed.`);
+    const onlyTime = ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0;
+    const indicateTime = () => setInfo(`This event repeats every ${source.value.repeat === "daily" ? "day" : "weekday"}, so only its time changed.`);
+    if (series.start === source.value.start && series.end === source.value.end && series.until === source.value.until) {
+      if (onlyTime) indicateTime();
+      return;
     }
-    if (series.start === source.value.start && series.end === source.value.end && series.until === source.value.until) return;
-    target.update(occ.eventId, series).catch((e) => setNotice(explain(e)));
+    target.update(occ.eventId, series, { ifSeq: reviewed.seq }).then(() => {
+      if (onlyTime && roomFor(occ.private) === target) indicateTime();
+    }, (e) => {
+      if (roomFor(occ.private) === target) setNotice(explain(e));
+    });
   };
 
   const saveNew = async (value: ScheduleEvent, visibility: Visibility) => {
@@ -371,6 +399,59 @@ export function App() {
     catch (e) { setNotice(`Could not open ${OVERLAY_APP[it.source]}: ${explain(e)}`); }
   };
 
+  // ---------------------------------------------------------------- the River: planning a task as an Only me block
+  // A planned block stays on this device: the Only me room, or the schedule itself only when it is a local one. It has
+  // nobody else on it, so nobody is invited or told, and the River never changes an event that is already there.
+  const planWhere = planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly });
+  const riverDay = days[0]!;
+  const cannotPlan = nowOnDay(riverDay, now) === 1440
+    ? "This day has passed, so nothing can be planned on it. Your tasks are listed here to look at."
+    : planWhere === null
+      ? "Your Only me events are not open here, so a task cannot be planned without putting it where others see it."
+      : null;
+  const tasksNote = !shownSources.board
+    ? "Team board tasks are hidden. Turn on Tasks due above to plan them."
+    : gathered === null ? "Looking for Team board tasks…"
+    : gathered.state.board === "missing" ? "Team board is not installed here, so there are no tasks to plan."
+    : gathered.state.board === "unavailable" ? "Team board did not answer, so its tasks cannot be listed right now."
+    : null;
+
+  const planTask = (task: RiverTask, span: Reach) => {
+    setNotice(null); setInfo(null);
+    const target = planWhere ? roomFor(planWhere === "private") : null;
+    if (!planWhere || !target) { setNotice("Your Only me events are not available right now, so nothing was planned."); return; }
+    const value = taskBlock(task, me, riverDay, span);
+    const problem = eventProblem(value);
+    if (problem) { setNotice(problem); return; }
+    const id = crypto.randomUUID();
+    target.update(id, value).then((entry) => {
+      if (roomFor(planWhere === "private") !== target) return;
+      setPlanned({ id, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
+    }, (e) => { if (roomFor(planWhere === "private") === target) setNotice(explain(e)); });
+  };
+
+  /** Take the block just planned back off, unless it was changed since (then it is opened like any other event). */
+  const undoPlanned = async () => {
+    const p = planned;
+    if (!p) return;
+    setNotice(null); setInfo(null);
+    const target = roomFor(p.private);
+    const current = target?.get(p.id);
+    if (!target || !current) { setPlanned(null); setInfo("That block is already gone."); return; }
+    if (current.seq !== p.seq) { setPlanned(null); setNotice("That block changed after you planned it, so it was left as it is. Open it to delete it."); return; }
+    try {
+      await target.remove(p.id, { ifSeq: p.seq });
+      setPlanned(null);
+      setInfo(`Took “${p.title}” back off the river.`);
+    } catch (e) { setNotice(explain(e)); }
+  };
+
+  const openTask = (t: RiverTask) => {
+    setNotice(null);
+    try { mini.ui.openView({ app: t.open.app, view: t.open.view, ...(t.open.params ? { params: t.open.params } : {}) }); }
+    catch (e) { setNotice(`Could not open Team board: ${explain(e)}`); }
+  };
+
   const agenda = days
     .map((d) => {
       const on = overlaysOnDay(overlays, d);
@@ -387,14 +468,14 @@ export function App() {
     <main class="schedule-app">
       <header class="bar">
         <div class="group">
-          <IconButton icon="left" label={view === "day" ? "Previous day" : "Previous week"} onClick={() => setAnchor(addDays(startOfDay(anchor), -step))} />
-          <IconButton icon="right" label={view === "day" ? "Next day" : "Next week"} onClick={() => setAnchor(addDays(startOfDay(anchor), step))} />
+          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => setAnchor(addDays(startOfDay(anchor), -step))} />
+          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => setAnchor(addDays(startOfDay(anchor), step))} />
           <Button size="sm" onClick={() => setAnchor(startOfDay(now))}>Today</Button>
         </div>
         <h1 class="range" aria-live="polite">{rangeTitle(days)}</h1>
         <span class="grow" />
         <Field ariaLabel="Search events" value={query} onInput={setQuery} placeholder="Search" icon="search" width={170} />
-        <Segmented label="View" items={VIEWS} value={view} onChange={setView} />
+        <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={setView} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
         <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", draft: newDraft(now, undefined, defaultVisibility) })}>New event</Button>
@@ -454,7 +535,23 @@ export function App() {
         </section>
       )}
 
-      {view === "agenda" ? (
+      {view === "river" ? (
+        <River
+          day={riverDay}
+          entries={occurrences}
+          tasks={tasks}
+          tasksNote={tasksNote}
+          now={now}
+          hour12={hour12}
+          cannotPlan={cannotPlan}
+          planned={planned ? { title: planned.title, when: planned.when } : null}
+          onOpen={openOccurrence}
+          onOpenTask={openTask}
+          onPlan={planTask}
+          onUndo={() => void undoPlanned()}
+          onDismissPlanned={() => setPlanned(null)}
+        />
+      ) : view === "agenda" ? (
         <section class="agenda" aria-label="Agenda">
           {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week."} />}
           {agenda.map((g) => (

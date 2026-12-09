@@ -23,6 +23,11 @@ export interface Source {
   web?: string[];
   /** The injection guard had flagged the run. */
   flagged?: boolean;
+  /**
+   * Notebook (labs): other tools whose results the run had read when it saved this (action ids, 3 at most): a file it
+   * opened, another app's answer. Provenance only, like `web`; with the lab on, such a note waits for the person.
+   */
+  tools?: string[];
 }
 
 export interface Origin {
@@ -78,6 +83,18 @@ export interface MemoryItem {
   room?: string;
   /** The Room's name when the item was written, for the sheet. */
   roomName?: string;
+  /**
+   * Customs (labs): this note is a copy the person brought across from another Room by pressing "Bring it into this
+   * room" on a customs stop. Where it came from (that Room and its note), and when. The original stays where it was.
+   */
+  brought?: { from: string; fromName?: string; itemId: string; at: number };
+  /**
+   * Notebook (labs): when the person struck this line out. A struck line stays on the page for them to read or restore,
+   * and is never put in front of the agent (whether the lab is on or off).
+   */
+  struck?: number;
+  /** Notebook (labs): when the person kept a line that was waiting for them, so it is used from now on. */
+  cleared?: number;
 }
 
 /** The person, organisation or decision an item is about. */
@@ -123,6 +140,8 @@ export interface Who {
   flagged?: boolean;
   /** Sites the run read. */
   web?: string[];
+  /** Notebook (labs): other tools whose results the run read (see `Source.tools`). */
+  tools?: string[];
   /** Save it as a proposal whatever the settings say, with this as the reason shown (a Dream pass that only proposes). */
   hold?: string;
 }

@@ -11,10 +11,12 @@ import { AppIcon, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/
 import { api } from "../../api/client";
 import { accentFor, accentPref, contrastPref } from "../../state/appearance";
 import { appLooks, effectiveLook } from "../../state/appLooks";
+import { floated, lastVisit, setTabsSort, tabsSort, weightOf } from "../../state/gravity";
+import { labGravity } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
 import { CORE } from "../../state/layout";
 import { appName, entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
-import { keyOf, pileSubtitle, type Pile, type SbEntry } from "../../state/sidebarModel";
+import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
 import { appById, focusView, focused, layout, resolvedTheme } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
@@ -164,6 +166,43 @@ export function ThreadHeader() {
   );
 }
 
+// ---------------------------------------------------------------- Gravity (lab)
+
+/** The Tabs lens's order, shown only with the Gravity lab on: a radio group like the lens control (arrow keys move the choice). */
+function SortControl() {
+  const cur = tabsSort.value;
+  const ref = useRef<HTMLDivElement>(null);
+  const items = TABS_SORTS.map((s) => ({ value: s.id }));
+  const move = (ev: KeyboardEvent) => {
+    const key = ev.key === "ArrowDown" ? "ArrowRight" : ev.key === "ArrowUp" ? "ArrowLeft" : ev.key;
+    const next = rovingNext(items, cur, key);
+    if (!next) return;
+    ev.preventDefault();
+    setTabsSort(next.value as TabsSort);
+    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+  };
+  return (
+    <div ref={ref} class="th-lens th-sort" role="radiogroup" aria-label="Sort tabs" onKeyDown={move}>
+      <span class="th-sort-l" aria-hidden="true">Sort</span>
+      {TABS_SORTS.map((s) => {
+        const on = s.id === cur;
+        return (
+          // biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radiogroup of styled buttons, per the ARIA radio group pattern
+          <button key={s.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={s.hint} onClick={() => setTabsSort(s.id)}>{s.label}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A tab that floated back (visited again and again in a short time): a brief word in the accent, faded in unless motion is reduced. */
+const FloatCue = () => <span class="th-float" aria-hidden="true">back</span>;
+
+/** A tab's weight as one to three small dots. Decorative: the row's label says "light", "medium" or "heavy weight". */
+const WeightCue = ({ level }: { level: 1 | 2 | 3 }) => (
+  <span class="th-weight" data-level={level} aria-hidden="true"><i class="th-wd" /><i class="th-wd" /><i class="th-wd" /></span>
+);
+
 // ---------------------------------------------------------------- the list
 
 /** Tabs touched per hour today, coloured by stack. Read as a picture; the label gives the numbers. */
@@ -206,7 +245,17 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const t = now.value;
   const day = lens === "day" ? buildThread(list, t, appName, v.ctx, chosen) : null;
   const stacks = lens === "stacks" ? buildLensStacks(list, t, appName, v.ctx) : null;
-  const tabs = lens === "tabs" ? buildLensTabs(list, t, appName, v.ctx) : null;
+  // Gravity (lab): "By weight" re-sorts the same rows, heaviest first, and light tabs left alone for days sink into Later (a tab
+  // on screen in a pane never does). With the lab off `tabsSort` is always "recent", and Recent never sinks anything.
+  const gravity = labGravity.value;
+  const byWeight = tabsSort.value === "weight";
+  const lensTabs = lens === "tabs" ? buildLensTabs(list, t, appName, v.ctx) : null;
+  const tabs = lensTabs
+    ? byWeight
+      ? { ...lensTabs, ...weighLens(lensTabs, (e) => weightOf(e, t), t, { lastVisit: (e) => lastVisit(e, t), keep: (e) => v.map.paneOf(e) !== null }) }
+      : { ...lensTabs, sunk: [] as typeof lensTabs.rows }
+    : null;
+  const lifted = byWeight ? floated.value : null;
 
   // Rows slide to their place when the lens (or the order) changes: a stable key per row (the entry's key).
   const order: string[] = [lens];
@@ -219,15 +268,26 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} snooze back={isBack(v.ctx, e)} pane={v.map.paneOf(e)} sibs={sibs} {...extra} />
   );
 
-  const later = (items: { entry: SbEntry; label: string }[]) => {
-    if (!items.length) return null;
+  /** A sunk tab in Later: how long ago it was last visited. Opening it floats it back (it is focused, then its visit counts). */
+  const sunkRow = (e: SbEntry, sibs: string) => {
+    const d = daysSince(lastVisit(e, t), t);
+    return rowOf(e, sibs, { dim: true, metaLabel: `sunk, last visited ${d} ${d === 1 ? "day" : "days"} ago`, meta: <span class="sb-meta hx">{d} d ago</span> });
+  };
+
+  /** Later: snoozed rows, and in the weight sort the tabs that sank (Gravity). One disclosure, its count in its name. */
+  const later = (items: { entry: SbEntry; label: string }[], sunk: SbEntry[] = []) => {
+    const n = items.length + sunk.length;
+    if (!n) return null;
     const open = isOpen("thread:later", false);
+    const said = [items.length ? `${items.length} snoozed` : "", sunk.length ? `${sunk.length} sunk ${sunk.length === 1 ? "tab" : "tabs"}` : ""].filter(Boolean).join(", ");
     return (
       <div class="th-later">
-        <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${items.length} snoozed`} onClick={() => flip("thread:later", false)}>
-          <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{items.length}</span>
+        <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${said}`} onClick={() => flip("thread:later", false)}>
+          <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{n}</span>
         </button>
         {open && items.map((l) => rowOf(l.entry, "later", { dim: true, metaLabel: `Snoozed until ${l.label}`, meta: <span class="sb-meta hx">{l.label}</span> }))}
+        {open && sunk.length > 0 && items.length > 0 && <div class="sb-sechead">Sunk tabs</div>}
+        {open && sunk.map((e) => sunkRow(e, "later"))}
       </div>
     );
   };
@@ -346,18 +406,35 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // ---- Tabs: one list, newest first, a dot for the stack
   const tabsView = (m: NonNullable<typeof tabs>) => {
     const earlierOpen = m.earlier ? isOpen("thread:earlier", false) : false;
-    const dot = (r: { color: string | null; stack: string | null }) => ({
+    const stackDot = (r: { color: string | null; stack: string | null }) => ({
       meta: r.color ? <span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /> : undefined,
       metaLabel: r.stack ? `in ${r.stack}` : undefined,
     });
-    // Filter by typing: rows that do not match hide; the rest keep their recency order.
+    const dot = (r: { entry: SbEntry; color: string | null; stack: string | null }) => {
+      const level = gravity && r.entry.kind === "tab" ? weightLevel(weightOf(r.entry, t)) : 0;
+      const up = !!lifted?.has(keyOf(r.entry));
+      if (!level && !up) return stackDot(r);
+      const base = stackDot(r);
+      return {
+        meta: <>{up && <FloatCue />}{level > 0 && <WeightCue level={level as 1 | 2 | 3} />}{base.meta}</>,
+        metaLabel: [up ? "floated back up" : "", base.metaLabel, level ? `${WEIGHT_WORD[level]} weight` : ""].filter(Boolean).join(", "),
+      };
+    };
+    // Filter by typing: rows that do not match hide; the rest keep their order (recency, or weight with Gravity on). Sunk tabs
+    // that match show too, after the others: nothing is out of reach because it sank.
     const q = tabQuery.trim().toLowerCase();
-    const hits = q ? m.rows.filter((r) => r.entry.title.toLowerCase().includes(q)) : m.rows;
+    const match = (e: SbEntry) => e.title.toLowerCase().includes(q);
+    const hits = q ? m.rows.filter((r) => match(r.entry)) : m.rows;
+    const sunkHits = q ? m.sunk.filter((r) => match(r.entry)) : [];
+    const floatedTitles = lifted ? m.rows.filter((r) => lifted.has(keyOf(r.entry))).map((r) => r.entry.title) : [];
     return (
       <>
         <div class="sb-filter"><Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} /></div>
-        {q && <div class="sb-sechead" role="status">{hits.length} of {m.rows.length} tabs match</div>}
+        {gravity && <div class="sb-filter"><SortControl /></div>}
+        {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} floated back up` : ""}</span>}
+        {q && <div class="sb-sechead" role="status">{hits.length + sunkHits.length} of {m.rows.length + m.sunk.length} tabs match</div>}
         {hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
+        {sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}
         {m.earlier && (
           <>
             <div class="sb-item">
@@ -371,8 +448,8 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             {earlierOpen && m.earlier.rows.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
           </>
         )}
-        {!m.rows.length && !m.earlier && <div class="sb-empty">Nothing open yet. Tabs, chats and runs show up here, newest first.</div>}
-        {later(m.later)}
+        {!m.rows.length && !m.earlier && !m.sunk.length && <div class="sb-empty">Nothing open yet. Tabs, chats and runs show up here, newest first.</div>}
+        {later(m.later, m.sunk.filter((r) => !sunkHits.includes(r)).map((r) => r.entry))}
       </>
     );
   };

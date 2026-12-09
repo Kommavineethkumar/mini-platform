@@ -1,6 +1,7 @@
 import { Button, ErrorNote, Pill } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction, useLoad, useVisiblePoll } from "../common/hooks";
+import { ErrorState } from "../common/ui";
 import { Setting, SettingGroup } from "../settings/SettingsUi";
 
 export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: () => Promise<void> }) {
@@ -13,7 +14,9 @@ export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: ()
     await onRevoke();
   });
   return <SettingGroup id="relay-sessions" title="Paired devices" sub="Revoking a session signs that device out, and forgets it if it was remembered. It must pair again to reconnect.">
-    {(load.error || action.error) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}><ErrorNote error={load.error} /><ErrorNote error={action.error} /></div>}
+    {load.error && !load.data
+      ? <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}><ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot list paired devices" safe="No device was signed out or forgotten." /><ErrorNote error={action.error} /></div>
+      : (load.error || action.error) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}><ErrorNote error={load.error} /><ErrorNote error={action.error} /></div>}
     {!load.data && !load.error && <div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Loading paired devices…</div>}
     {load.data?.sessions.length === 0 && <div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>No paired devices.</div>}
     {load.data?.sessions.map((session) => (

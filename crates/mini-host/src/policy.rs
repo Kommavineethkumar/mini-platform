@@ -402,7 +402,8 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
     let role = if policy["routeTo"].as_str() == Some("admins") { "admin" } else { "approver" };
     let body = json!({
         "summary": request.summary,
-        "detail": { "hostRequest": request.id, "action": request.action, "input": request.detail["input"], "where": request.detail["where"], "policy": policy, "actor": request.actor.label() },
+        // The card this Mac built (its preview is redacted) and the Mac's name, for the Portal's card (TRUST-SPEC.md 5.11).
+        "detail": { "hostRequest": request.id, "action": request.action, "input": request.detail["input"], "where": request.detail["where"], "policy": policy, "actor": request.actor.label(), "card": request.detail["card"], "device": portal::hostname() },
         "risk": request.risk,
         "routedToRole": role,
         "expiresInMs": (request.expires_at - now_ms()).max(60_000),
@@ -441,7 +442,8 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
             let note = r.json()["request"]["note"].as_str().map(String::from);
             match status.as_str() {
                 "allowed" => {
-                    let _ = crate::dispatch::decide_full(&st, &id, Decision::AllowOnce, None, note, None, &by);
+                    let task = r.json()["request"]["allowedFor"].as_str() == Some("task");
+                    admin_allow(&st, &id, task, note, &by);
                     return;
                 }
                 "denied" => {
@@ -453,6 +455,37 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
             }
         }
     });
+}
+
+/// The host's decision for an admin's yes (TRUST-SPEC.md 5.11, plan row 12). "Allow once" is `allow_once`. "Allow for this
+/// task" is the task yes this Mac's own card offers for the request (`allow_task`, or `allow_task_where` / `allow_task_site`
+/// bound to the request's place, T·), never one the Portal names, and only where the card offers it; anything else is
+/// `allow_once`.
+pub fn admin_decision(r: &ApprovalRequest, task: bool) -> Decision {
+    if !task {
+        return Decision::AllowOnce;
+    }
+    crate::card::of(r)
+        .filter(|c| c.blocked.is_none())
+        .and_then(|c| c.offers.into_iter().find(|o| o.id == mini_contract::OfferId::Task))
+        .map(|o| o.decision)
+        .filter(|d| matches!(d, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere))
+        .unwrap_or(Decision::AllowOnce)
+}
+
+/// Decide a request an org admin allowed in the Portal, as the org (`by = "org:<id>"`). A yes for the task goes through the
+/// same limits as the person's own (no task yes at high risk, for pay or install, unbound for send, delete or share, the
+/// 8-hour cap, the binding the request carries); if the host refuses it, the admin's yes still covers this one request.
+/// Never a lasting rule (T7).
+pub fn admin_allow(state: &HostState, id: &str, task: bool, note: Option<String>, by: &str) {
+    let decision = match state.store.request_get(id) {
+        Ok(Some(r)) => admin_decision(&r, task),
+        _ => return,
+    };
+    if decision != Decision::AllowOnce && crate::dispatch::decide_full(state, id, decision, None, note.clone(), None, by).is_ok() {
+        return;
+    }
+    let _ = crate::dispatch::decide_full(state, id, Decision::AllowOnce, None, note, None, by);
 }
 
 /// How often a request routed to an org's admins asks the portal whether they decided.

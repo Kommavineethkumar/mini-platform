@@ -201,6 +201,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .frame-note { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-25); align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: var(--sp-6); background: var(--ground); }
 /* A quiet notice over a page that threw after it loaded (AppFrame `app.error`): the kit's toast card, pinned to the pane's top edge (the bottom is where toasts stack). */
 .frame-fault { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--sp-6)); }
+/* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
+.frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
+.frame-note.frame-note-card > .mini-error-state { width: 100%; }
 .pop { position: fixed; inset: 0; background: var(--ground); display: flex; flex-direction: column; }
 .pop .pbody { flex: 1; position: relative; }
 .pop .pbody > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
@@ -599,6 +602,17 @@ body { overscroll-behavior: none; }
 /* Compact: the token step lives in the kit (tokens.css) so apps tighten with the shell; the sidebar's rows follow it. */
 :root[data-density="compact"][data-pointer="fine"] .sb-item { min-height: var(--row); }
 :root[data-density="compact"][data-pointer="fine"] .search-pill { min-height: var(--field-h); }
+/* Bigger targets (appearance.targets, Accessibility that previews): a finger's 40-48 px targets under a mouse too, and it
+   wins over Compact (the second selector out-ranks the density rule above). */
+:root[data-targets="large"], :root[data-targets="large"][data-density][data-pointer] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; }
+/* Colour filter (appearance.colorFilter) and the colour-vision checks of the Accessibility preview (never kept): a filter on
+   the root reaches every pane and app frame, and on the root it does not become the containing block of fixed parts. The
+   checks use the SVG matrices state/a11yPreviewStore.ts adds to the page (Machado et al. 2009, full severity). */
+:root[data-filter="greyscale"] { filter: grayscale(1); }
+:root[data-vision="protanopia"] { filter: url(#mini-cvd-protanopia); }
+:root[data-vision="deuteranopia"] { filter: url(#mini-cvd-deuteranopia); }
+:root[data-vision="tritanopia"] { filter: url(#mini-cvd-tritanopia); }
+:root[data-filter="greyscale"][data-vision] { filter: grayscale(1); }
 
 /* Resume strip (frame/ResumeStrip.tsx): sits in the strip of height --resume-h that .main gives up under the top bar. */
 .main.has-resume { top: calc(var(--band-h) + var(--resume-h, 36px)); }
@@ -643,3 +657,53 @@ body { overscroll-behavior: none; }
   :root[data-frame="island"] { --toast-bottom: 112px; } /* tab strip and orb row above the bottom edge */
   :root[data-frame="dial"] { --toast-bottom: 84px; }   /* the dial hub, bottom left */
 }
+/* Theme wipe (Labs, labs.wipe; state/themeWipe.ts). The handle lives only while a sweep runs. Its own view-transition-name
+   keeps it out of the window's picture and puts it on top; the script moves its picture and clips the new window to the
+   right of its line. The UA's cross-fade is turned off so the line is the only change. */
+.theme-wipe-handle {
+  /* style-ok: the handle is drawn once, over everything, only while a sweep runs; it straddles the edge the new look comes from */
+  position: fixed; z-index: 2147483000; pointer-events: none; view-transition-name: mini-theme-wipe;
+  display: flex; align-items: center; gap: var(--sp-2); --wipe-line: var(--ink);
+}
+/* The line starts on the edge the new look comes from; the knob is centred on it and the label sits on the new side. */
+.theme-wipe-handle[data-from="right"] { top: 0; bottom: 0; left: calc(100% - 20px); padding-left: 20px; } /* style-ok: half of WIPE_HANDLE_W */
+.theme-wipe-handle[data-from="left"] { top: 0; bottom: 0; right: calc(100% - 20px); padding-right: 20px; flex-direction: row-reverse; } /* style-ok: half of WIPE_HANDLE_W */
+.theme-wipe-handle[data-from="top"] { left: 0; right: 0; bottom: calc(100% - 20px); padding-bottom: 20px; flex-direction: column-reverse; justify-content: flex-start; } /* style-ok: half of WIPE_HANDLE_W */
+.theme-wipe-handle[data-from="bottom"] { left: 0; right: 0; top: calc(100% - 20px); padding-top: 20px; flex-direction: column; justify-content: flex-start; } /* style-ok: half of WIPE_HANDLE_W */
+.theme-wipe-handle[data-from="point"] { left: var(--wipe-x, 50%); top: var(--wipe-y, 50%); transform: translate(-50%, -50%); flex-direction: column; }
+.theme-wipe-line { position: absolute; background: var(--wipe-line); }
+.theme-wipe-handle[data-from="right"] .theme-wipe-line { top: 0; bottom: 0; left: 19px; width: 2px; } /* style-ok: the line on the edge */
+.theme-wipe-handle[data-from="left"] .theme-wipe-line { top: 0; bottom: 0; right: 19px; width: 2px; } /* style-ok: the line on the edge */
+.theme-wipe-handle[data-from="top"] .theme-wipe-line { left: 0; right: 0; bottom: 19px; height: 2px; } /* style-ok: the line on the edge */
+.theme-wipe-handle[data-from="bottom"] .theme-wipe-line { left: 0; right: 0; top: 19px; height: 2px; } /* style-ok: the line on the edge */
+.theme-wipe-knob {
+  position: absolute; width: var(--sp-8); height: var(--sp-8); border-radius: var(--r-md);
+  display: grid; place-items: center; background: var(--wipe-line); color: var(--ground); box-shadow: var(--card-shadow);
+}
+.theme-wipe-handle[data-handle="round"] .theme-wipe-knob { border-radius: 50%; } /* style-ok: a round knob, which a pack can ask for */
+.theme-wipe-handle[data-from="right"] .theme-wipe-knob { left: 20px; top: 50%; transform: translate(-50%, -50%); } /* style-ok: on the line */
+.theme-wipe-handle[data-from="left"] .theme-wipe-knob { right: 20px; top: 50%; transform: translate(50%, -50%); } /* style-ok: on the line */
+.theme-wipe-handle[data-from="top"] .theme-wipe-knob { bottom: 20px; left: 50%; transform: translate(-50%, 50%); } /* style-ok: on the line */
+.theme-wipe-handle[data-from="bottom"] .theme-wipe-knob { top: 20px; left: 50%; transform: translate(-50%, -50%); } /* style-ok: on the line */
+.theme-wipe-handle[data-from="point"] .theme-wipe-knob { position: static; }
+.theme-wipe-label {
+  display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-md);
+  background: var(--ink); color: var(--ground); font-size: var(--fs-sm); white-space: nowrap; box-shadow: var(--card-shadow);
+}
+.theme-wipe-handle[data-from="right"] .theme-wipe-label { margin-left: var(--sp-6); }
+.theme-wipe-handle[data-from="left"] .theme-wipe-label { margin-right: var(--sp-6); }
+.theme-wipe-handle[data-from="top"] .theme-wipe-label,
+.theme-wipe-handle[data-from="bottom"] .theme-wipe-label { margin: var(--sp-6) auto; }
+/* The incoming colours: the accent inside a ring of the ground (the handle is drawn in the new look). */
+.theme-wipe-swatch { width: var(--sp-3); height: var(--sp-3); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--ground); } /* style-ok: a ring */
+html[data-theme-wipe]::view-transition-old(root),
+html[data-theme-wipe]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+/* Until the script's animation takes over, none of the new window shows. */
+html[data-theme-wipe]::view-transition-new(root) { clip-path: inset(0 0 0 100%); }
+html[data-theme-wipe="left"]::view-transition-new(root) { clip-path: inset(0 100% 0 0); }
+html[data-theme-wipe="top"]::view-transition-new(root) { clip-path: inset(0 0 100% 0); }
+html[data-theme-wipe="bottom"]::view-transition-new(root) { clip-path: inset(100% 0 0 0); }
+html[data-theme-wipe="point"]::view-transition-new(root) { clip-path: circle(0 at 50% 50%); }
+html[data-theme-wipe]::view-transition-group(mini-theme-wipe),
+html[data-theme-wipe]::view-transition-new(mini-theme-wipe) { animation: none; }
+html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }

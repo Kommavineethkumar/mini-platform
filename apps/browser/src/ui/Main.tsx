@@ -6,12 +6,12 @@ import { findBookmark } from "../core/bookmarks";
 
 import { snoozeLabel } from "../core/snooze";
 import { liveTabs } from "../liveTabs";
-import { KV } from "../core/types";
+import { KV, type Tab } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { openAction } from "../agent";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
-import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
+import { acceptEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -25,6 +25,7 @@ import { elementView } from "../elementView";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice } from "./BookmarkDialog";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { IdentityChip } from "./IdentityChip";
+import { XraySection } from "./XraySection";
 import { historyFor, identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
 import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileState";
@@ -43,19 +44,25 @@ const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => 
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyReaderControls = lazyModule(() => import("./Reader").then((m) => m.ReaderControls));
+const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
 const LazyAddProfileDialog = lazyModule(() => import("./Identity").then((m) => m.AddProfileDialog));
 const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) => m.ClearProfileDialog));
 const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
 const LazyLinkAskDialog = lazyModule(() => import("./Identity").then((m) => m.LinkAskDialog));
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
-import { AuthDialog, FileBar, PageDialog, PermissionBar } from "./Prompts";
+import { AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { FailedNote, PageNote, StartingNote } from "./PageNotes";
 import { blockedTabs } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
+import { LensPanel } from "./EngineLens";
+import { lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
+import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
+import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
+import { hasKeptReading, lookingAgainFor } from "../lookAgain";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
@@ -64,10 +71,11 @@ import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
+import { DownloadLanding } from "./Landing";
 import { askParams, openUrlOf, shareData } from "../core/share";
 import { suggest } from "../core/suggest";
 import { enterPick, resolveCommit } from "../core/omnibox";
-import { popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { sharePageAction, type PageAction } from "../integrations";
 
@@ -86,6 +94,14 @@ const readerFor = (id: string): ReaderState | undefined => {
   if (t && sameDoc(r.source.url, t.url) && !p?.loading && p?.wvId === r.source.wvId
     && p?.loadStart === r.source.loadStart && p?.loadCompletion === r.source.loadCompletion) return r;
 };
+/**
+ * Gathered highlights (Labs): a passage kept on another page is being opened from the Reader rail. The tab shows that page;
+ * once it has loaded, Reader opens on it, and Reader itself scrolls to the passage (highlights.ts `pendingJump`). Dropped when
+ * the person moves to another tab, Reader could not open, or after two minutes.
+ */
+const readerJump = signal<{ tabId: string; url: string; started: boolean; at: number } | null>(null);
+const READER_JUMP_MS = 120_000;
+
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
@@ -109,7 +125,7 @@ const shellSidebar = signal<boolean | null>(null);
 /** The shell carries this view's bar in the top band (`toolbar.hosted`): the in-pane bar and tab strip step aside. */
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
-type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine" | "identity"; x: number; y: number };
+type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine" | "lens" | "identity"; x: number; y: number };
 
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
@@ -147,6 +163,8 @@ export function Main() {
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
   const badge = web ? badgeFor(engInfo) : null;
+  // Labs, Engine as a lens: the colour ring on the address for a web page (browse.html#engine-lens).
+  const lens = lensOn.value && web && tab ? lensView(tab) : undefined;
   const offscreenTab = info?.adapter === "offscreen";
   // Inspect Element is offered where the engine can open its inspector; an engine that says it cannot hides it (features.automation).
   const inspectable = web && !!info?.wvId && !reportsUnsupported(automationOf(engInfo?.id ?? info?.engine), "inspect");
@@ -182,6 +200,23 @@ export function Main() {
       // Invalidate on the first observed move, including background tabs and pending extractions.
       // Returning to the same URL does not bring the old request or article back.
       for (const id of Object.keys(readers.value)) if (!readerFor(id)) untracked(() => setReader(id, null));
+    }));
+    stops.push(effect(() => {
+      const j = readerJump.value;
+      if (!j) return;
+      const t = activeTab.value;
+      const p = pages.value[j.tabId];
+      void readers.value;
+      untracked(() => {
+        if (!t || t.id !== j.tabId || Date.now() - j.at > READER_JUMP_MS) { readerJump.value = null; return; }
+        const r = readerFor(j.tabId);
+        if (!j.started) {
+          if (!p || p.loading || p.failed || p.elsewhere || p.starting || p.askEngine || !sameDoc(t.url, j.url)) return;
+          if (r) { readerJump.value = null; return; } // Reader is already open there: it shows the passage itself
+          readerJump.value = { ...j, started: true };
+          commandRef.current("browser.reader");
+        } else if (!r || r.state === "ready") readerJump.value = null; // open (it jumps), or it could not open (its note says why)
+      });
     }));
     visible.value = isVisible(); // the shell reports visibility right after init, before this view mounted
     const offVis = mini.on("visibility", (v: boolean) => { visible.value = v; if (v) scheduleBounds(); });
@@ -222,7 +257,9 @@ export function Main() {
     const onResize = () => { setNarrow(innerWidth < 520); scheduleBounds(); };
     onResize();
     addEventListener("resize", onResize);
-    mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => { if (p && p.font && p.theme && p.size) setPrefsState({ ...DEFAULT_READER, ...p }); }).catch(() => {});
+    mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => {
+      if (p && p.font && p.theme && p.size) { const { justify, ...rest } = p; setPrefsState({ ...DEFAULT_READER, ...rest, ...(typeof justify === "boolean" ? { justify } : {}) }); }
+    }).catch(() => {});
     void loadClosed().catch(() => {});
     if (standalone) demoFromQuery();
 
@@ -295,7 +332,8 @@ export function Main() {
       case "browser.newPrivateTab": void newTab({ private: true }); setTimeout(focusAddress, 50); break;
       case "browser.focusAddress": focusAddress(); break;
       case "browser.find": openFind(); break;
-      case "browser.reload": if (tab) void control(tab.id, "reload").catch(toastErr); break;
+      // Look again (Labs): on a page with a kept earlier reading, ⌘R looks again (reloads, then shows what changed); else it reloads.
+      case "browser.reload": if (tab) void reloadOrLookAgain(tab.id, (id) => control(id, "reload")).catch(toastErr); break;
       case "browser.closeTab": if (tab) void closeTab(tab.id); break;
       case "browser.reader": void toggleReader(); break;
       case "browser.reopenClosedTab": void reopenClosed(); break;
@@ -397,7 +435,8 @@ export function Main() {
     const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
     setReader(t.id, request);
     try {
-      const article = await fetchArticle(t.id);
+      // Typeset Reader (Labs): the article is read for typesetting (notes moved out, figures kept). Still only on this device.
+      const article = settings.peek().labsTypeset ? await fetchArticle(t.id, { typeset: true }) : await fetchArticle(t.id);
       if (readerFor(t.id) !== request) return;
       if (!sameDoc(article.url, t.url)) { setReader(t.id, null); return; }
       if (!isReadable(article)) { setReader(t.id, null); setNote("This page doesn't look like an article, so there's nothing to simplify."); return; }
@@ -529,10 +568,18 @@ export function Main() {
     hasPrivateTabs: tabs.value.tabs.some((t) => t.private),
     hosted: hosted.on, hostedTabs: hosted.tabs,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
+    lookAgain: !!tab && web && hasKeptReading(tab),
   };
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
   useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
   useEffect(() => () => { postShell({ type: "toolbar.state", state: null }); }, []);
+  // Look again from the band: its chip lives in the bar that stepped aside, so what it found ("Nothing changed since 10:00.") is a toast.
+  const looked = hosted.on && tab ? lookingAgainFor(tab) : undefined;
+  useEffect(() => {
+    if (!looked || looked.state === "reading" || !tab) return;
+    quietToast(lookingText(looked, Date.now()));
+    dismissLookAgain(tab.id);
+  }, [looked?.seq, looked?.state]);
   const suggestFor = (text: string) => (text.trim() ? suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id }) : []);
   toolbarRef.current = {
     suggest: (text) => ({ rows: suggestionRows(text, suggestFor(text)) }),
@@ -551,6 +598,8 @@ export function Main() {
       const zoomBy = (to: number | null) => { if (tab && web) void setZoom(tab.id, to ?? 1); };
       switch (id) {
         case "back": case "forward": case "reload": case "stop": if (tab) await control(tab.id, id).catch(toastErr); break;
+        // The band's Reload when it reads Look again: the same as the bar's own button (Option-click there sends plain "reload").
+        case LOOK_AGAIN_ITEM: if (tab) void reloadOrLookAgain(tab.id, (t) => control(t, "reload")).catch(toastErr); break;
         case "site": pop("site", 300); break;
         case "focusPage": focusSurface(info?.wvId); break;
         case "bookmark": await toggleBookmark(); break;
@@ -560,7 +609,7 @@ export function Main() {
         case "zoom:out": zoomBy(zoomed - 0.1); break;
         case "zoom:in": zoomBy(zoomed + 0.1); break;
         case "downloads": pop("downloads", 340); break;
-        case "engine": pop("engine", 280); break;
+        case "engine": pop(lens ? "lens" : "engine", lens ? 320 : 280); break;
         case "identity": pop("identity", 300); break;
         case "menu:newTab": runCommand("browser.newTab"); break;
         case "menu:newPrivate": runCommand("browser.newPrivateTab"); break;
@@ -591,9 +640,10 @@ export function Main() {
           <IconButton icon="left" label="Back" onClick={() => tab && control(tab.id, "back").catch(toastErr)} disabled={!web || info?.canBack === false} />
           <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web || info?.canForward === false} />
         </>}
-        <IconButton icon={info?.loading ? "x" : "refresh"} label={info?.loading ? "Stop loading" : "Reload"} onClick={() => tab && control(tab.id, info?.loading ? "stop" : "reload").catch(toastErr)} disabled={!web} />
+        <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
-        <Omnibox tab={tab} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
+        <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
+        <LookAgainChip tab={tab} />
         <Chip class="eng-chip" label={`${shortName(engInfo)}. Engine options`} title="Engine options" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)}>{Math.round(zoomed * 100)}%</Chip>}
@@ -631,8 +681,11 @@ export function Main() {
         </div>
       )}
 
+      {/* Look again (Labs): the diff panel the change chip opens. Nothing with the switch off. */}
+      <LookAgainPanel tab={tab} />
+
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
-      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} />}
+      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} />}
 
       <div class={`br-card ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
@@ -650,7 +703,15 @@ export function Main() {
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
           {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
-          {rd?.state === "ready" && !internal && <LazyReaderView article={rd.article} prefs={prefs} />}
+          {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
+          {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. */}
+          {rd?.state === "ready" && !internal && !settings.value.labsTypeset && <LazyReaderView article={rd.article} prefs={prefs}
+            gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
+            onOpenPage={(u, id) => void openGathered(u, id)}
+            zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
+          {rd?.state === "ready" && !internal && settings.value.labsTypeset && <LazyTypesetView article={rd.article} prefs={prefs}
+            page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
+            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
@@ -688,6 +749,9 @@ export function Main() {
           ))}
         </div>
       </div>
+
+      {/* Downloads land (Labs): a finished download lands here, under the page, with the shelf. Nothing with the switch off. */}
+      <DownloadLanding />
 
       {mode.value === "iframe" && web && !standalone && !offscreenTab && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
@@ -780,11 +844,16 @@ export function Main() {
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
         </Popup>
       )}
+      {menu?.kind === "lens" && tab && (
+        <Popup label="Engine lens" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
+          <LensPanel tab={tab} onDone={() => setMenu(null)} onMore={() => setMenu({ ...menu, kind: "engine" })} />
+        </Popup>
+      )}
       {menu?.kind === "identity" && <LazyIdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "reader" && (
         <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
-          <LazyReaderControls prefs={prefs} onChange={setPrefs} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
+          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset} onChange={setPrefs} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
         </Popup>
       )}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
@@ -798,11 +867,38 @@ export function Main() {
     if (outcome === "unavailable") mini.ui.toastError("This page can't be popped out here.");
   }
 
+  /**
+   * Gathered highlights: open a passage kept on another page, in the tab that already shows it or a new one beside this. With
+   * no id (where a gathered page came from), the page just opens there, without Reader.
+   */
+  async function openGathered(url: string, id?: string) {
+    if (!isWebUrl(url)) return;
+    const from = activeTab.value;
+    if (id) (await import("../highlights")).requestJump(url, id);
+    const existing = tabs.value.tabs.find((x) => !x.private && !x.agent && !x.snoozedUntil && sameDoc(x.url, url));
+    let tabId: string;
+    if (existing) { tabId = existing.id; await activate(existing.id); }
+    else tabId = await openTab(url, { after: from?.id });
+    if (id) readerJump.value = { tabId, url, started: false, at: Date.now() };
+  }
+
   async function openInternal(page: "history" | "bookmarks") {
     const url = `mini://${page}`;
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private);
     if (existing) await activate(existing.id); else await openTab(url, { after: tab?.id });
   }
+}
+
+/**
+ * Gathered highlights: where a tab's page came from, its Kin opener (the tab it was opened from), as `{ from }` for the
+ * highlight store; nothing when it is not known, is not a web page, or either tab is private (the same rule as the sidebar's
+ * `opened` link). Kept with the page's highlights on this device only.
+ */
+function openerOf(t: Tab): { from?: { url: string; title: string } } {
+  if (t.private || !t.parentId || t.parentId === t.id) return {};
+  const o = tabs.value.tabs.find((x) => x.id === t.parentId);
+  if (!o || o.private || !isWebUrl(o.url) || sameDoc(o.url, t.url)) return {};
+  return { from: { url: o.url, title: o.title } };
 }
 
 const sameDoc = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.origin + x.pathname + x.search === y.origin + y.pathname + y.search; } catch { return a === b; } };
@@ -830,7 +926,8 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   const [logins, setLogins] = useState<{ id: string; title: string; username?: string }[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   // Only this tab's view id: other tabs' page events must not re-render the panel.
-  const native = useComputed(() => !!pages.value[tab.id]?.wvId).value;
+  const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
+  const native = !!wvId;
   const origin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   const remembered = tab.private || tab.agent ? [] : Object.entries(sitePerms.value[permissionSiteKey(origin, tab.profile)] ?? {});
   useEffect(() => {
@@ -856,6 +953,8 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span>Third-party cookies</span><Pill kind={settings.value.blockThirdPartyCookies ? "ok" : "warn"}>{settings.value.blockThirdPartyCookies ? "Blocked" : "Allowed"}</Pill></div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
+      {settings.value.labsXray && wvId && <XraySection wvId={wvId} />}
+      <TaskPermissions tab={tab} name={permissionName} />
       {remembered.length > 0 && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }}>
           <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Permissions you answered</div>

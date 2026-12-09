@@ -6,7 +6,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { GLASS_DEFAULTS, glassSnapshot, glassStyle, reduceTransparency, REFLECTION_PRESETS, setGlassStyle, setGlassSupported, setLook, syncGlassPrefs } from "../../state/glass";
-import { LiquidGlassGroup, LookSetting } from "./LiquidGlass";
+import { GlassHereSetting, LiquidGlassGroup, LookSetting } from "./LiquidGlass";
+import { transparencyPref } from "../../state/appearance";
 
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
@@ -28,10 +29,11 @@ afterEach(async () => {
   syncGlassPrefs({}, glassSnapshot());
   setGlassSupported(false);
   reduceTransparency.value = false;
+  transparencyPref.value = "system";
 });
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const page = () => act(() => render(h("div", null, h(LookSetting, null), h(LiquidGlassGroup, null)), root));
+const page = () => act(() => render(h("div", null, h(LookSetting, null), h(GlassHereSetting, null), h(LiquidGlassGroup, null)), root));
 const tabs = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(`[role="tablist"][aria-label="${label}"] [role="tab"]`)];
 const selected = (label: string) => tabs(label).find((b) => b.getAttribute("aria-selected") === "true")?.textContent;
 const pick = (label: string, option: string) => act(() => tabs(label).find((b) => b.textContent === option)!.click());
@@ -131,5 +133,41 @@ describe("Liquid Glass group", () => {
     await flush();
     expect(input.value).toBe("");
     expect(saved()["appearance.glass.wallpaper"]).toBeNull();
+  });
+});
+
+describe("Glass on this machine", () => {
+  const here = () => row("glass-here")?.textContent ?? "";
+  it("says what this machine gets, and why it is a tinted solid when it could be more", () => {
+    page();
+    expect(here()).toContain("In a browser Mini draws a tinted solid.");
+    expect(here()).toContain("Tinted solid");
+    expect(root.querySelector('[data-material-preview="tinted"]')).not.toBeNull();
+  });
+});
+
+describe("Fog and the contrast meter", () => {
+  beforeEach(() => { setGlassSupported(true); setLook("liquid"); });
+  const meter = () => root.querySelector<HTMLElement>('[role="meter"][aria-label="Sidebar text contrast"]');
+
+  it("turns fog on by default and saves turning it off", async () => {
+    page();
+    const toggle = root.querySelector<HTMLElement>('[data-setting="glass-fog"] [role="switch"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    act(() => toggle.click());
+    await flush();
+    expect(saved()).toMatchObject({ "appearance.glass.fog": "off" });
+    expect(row("glass-contrast")?.textContent).toContain("Fog is off");
+  });
+
+  it("shows the live contrast of chrome text, at 4.5:1 or better, and says it is the hardest case until the wallpaper is measured", async () => {
+    page();
+    const m = meter()!;
+    expect(Number(m.getAttribute("aria-valuenow"))).toBeGreaterThanOrEqual(4.5);
+    expect(row("glass-contrast")?.textContent).toMatch(/\d+\.\d:1/);
+    expect(row("glass-contrast")?.textContent).toContain("Your desktop shows through and Mini cannot see it");
+    const before = Number(m.getAttribute("aria-valuenow"));
+    slide("Clarity", 0);
+    expect(Number(meter()!.getAttribute("aria-valuenow"))).toBeGreaterThan(before); // frosted glass reads better
   });
 });

@@ -11,8 +11,14 @@ pub(super) fn routes() -> Router<PortalState> {
     Router::new()
         .route("/orgs/{org}/workspace-access", get(overview))
         .route("/workspaces/{ws}/access-requests", get(list_pending).post(request))
+        .route("/workspaces/{ws}/access-requests/{id}", get(read_own_request))
         .route("/workspaces/{ws}/access-requests/{id}/decision", post(decide))
         .route("/workspaces/{ws}/access-requests/{id}/withdraw", post(withdraw))
+}
+
+async fn read_own_request(State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>) -> ApiResult {
+    let user = c.user.clone();
+    Ok(Json(s.store.read(move |tx| svc::read_own_request(tx, &user, &ws, &id)).await?))
 }
 
 async fn withdraw(State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>) -> ApiResult {

@@ -7,7 +7,8 @@ import { KV } from "./core/types";
 import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
-import { audible, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
+import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
+import { audible, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
@@ -15,9 +16,10 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closeTab, copyAndToast, duplicateTab, sleepNow, splitTab, windowTab } from "./tabActions";
+import { closeTab, copyAndToast, duplicateTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
+import { placeSpots } from "./placeSpot";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
 export const WAKE_SCHEDULE = "snooze.wake";
@@ -174,6 +176,14 @@ async function perform(e: Effect): Promise<void> {
     case "pause": await pauseAgent(e.id); break;
     case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toastError((err as Error).message)); break;
     case "resume": await resume(e.id); break;
+    case "home": {
+      // Pins as places: once the place's page has loaded, bring it back to where the person was (placeSpot.ts).
+      if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot);
+      await reopenOrNavigate(e.id, e.url);
+      break;
+    }
+    case "place": void placeSpots().restore(e.id, e.spot, (s) => evalIn(e.id, s), [0, 700]); break;
+    case "spot": await placeSpots().keepHere(e.id, (s) => evalIn(e.id, s), e.quiet); break;
     case "reopen": {
       await reopenTab(e.id, { engine: e.engine });
       mini.ui.toast(`Reopened in ${shortName(engineById(e.engine))}. Some sites may ask you to sign in again.`);
@@ -182,7 +192,10 @@ async function perform(e: Effect): Promise<void> {
     case "siteRule": {
       const host = tab ? siteOf(tab.url) : "";
       if (!host) break;
+      const source = capturePageActionSource(e.id);
+      if (!source || source.private) break;
       await saveRule(host, e.engine);
+      if (!isCurrentPageActionSource(source)) break;
       if (e.engine === null) { await reopenTab(e.id, { engine: null }); mini.ui.toast(`${host} opens in the usual engine again`); break; }
       if (engineOfTab(e.id) !== e.engine) {
         await reopenTab(e.id, { engine: e.engine });

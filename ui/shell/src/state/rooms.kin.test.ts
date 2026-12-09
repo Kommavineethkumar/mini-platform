@@ -4,7 +4,8 @@
 import { describe, expect, it } from "vitest";
 import type { ShellLayout, ViewItem } from "./layout";
 import {
-  addRoom, emptyRooms, kinAnnouncement, kinEntries, kinGraph, kinLabel, kinLinksOf, kinMarkLabel, kinOf, parseRooms, refOf, roomFromArrangement, serializeRooms, syncRoom, type Room,
+  addRoom, besideOrder, emptyRooms, frontEntryOf, kinAnnouncement, kinEntries, kinGraph, kinLabel, kinLinksOf, kinMarkLabel, kinOf, kinRelLabel, panesShowing, parseRooms, refOf, roomFromArrangement, serializeRooms, syncRoom,
+  KIN_THREAD_DEPTH, KIN_THREAD_MAX, type Room,
 } from "./rooms";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
@@ -125,5 +126,147 @@ describe("the copy a room keeps", () => {
     const room = roomOf([tab("t2", { ownerInstance: "b", state: { active: true }, from: [{ rel: "opened", id: "a" }, { rel: "cites", id: "b" }, { rel: "cites", id: "c" }] })]);
     const later = syncRoom(room, split, [tab("t2", { ownerInstance: "b", state: { active: true }, from: [{ rel: "opened", id: "z" }] })], { maxCols: 3, now: T0 + 1 }, "b");
     expect(later.tabs.c0?.active?.from?.map((k) => k.from.id)).toEqual(["z", "a", "b"]);
+  });
+});
+
+describe("the thread (pulling it)", () => {
+  // t1 -> t2 -> t4 -> t5, with t3 a sibling of t2 and a note citing t1.
+  const es = [
+    tab("t1", { title: "Ring buffers" }),
+    tab("t2", { title: "Durable queues", from: [{ rel: "opened", id: "t1" }], openedAt: 2000 }),
+    tab("t3", { title: "Lunch", from: [{ rel: "opened", id: "t1" }], openedAt: 3000 }),
+    tab("t4", { title: "Back pressure", from: [{ rel: "opened", id: "t2" }], openedAt: 4000 }),
+    tab("t5", { title: "Credit flow", from: [{ rel: "opened", id: "t4" }], openedAt: 5000 }),
+    { appId: "notes", id: "n1", kind: "item", title: "Notes on queues", from: [{ rel: "cites", id: "t1", appId: B }] } as SbEntry,
+  ];
+  const g = kinGraph(es, []);
+
+  it("walks back to where it started (the start first), then on, and leaves siblings off", () => {
+    const list = g.thread(K("t4"));
+    expect(list.map((r) => [r.key, r.dir, r.depth])).toEqual([[K("t1"), "from", 2], [K("t2"), "from", 1], [K("t5"), "to", 1]]);
+    expect(list.some((r) => r.key === K("t3"))).toBe(false);
+  });
+  it("labels a step further along by the one next to it", () => {
+    const list = g.thread(K("t4"));
+    expect(list.map(kinRelLabel)).toEqual(["opened Durable queues", "opened it", "opened from it"]);
+    const down = g.thread(K("t1"));
+    expect(down.map((r) => [r.key, kinRelLabel(r)])).toEqual([
+      [K("t3"), "opened from it"], [K("t2"), "opened from it"], [K("n1", "notes"), "cites it"], [K("t4"), "opened from Durable queues"], [K("t5"), "opened from Back pressure"],
+    ]);
+  });
+  it("a direct-only thread is the same as the relatives", () => {
+    expect(g.thread(K("t3")).map((r) => r.key)).toEqual(g.of(K("t3")).map((r) => r.key));
+  });
+  it("says how much is shown, counting further steps by which way they are", () => {
+    expect(kinAnnouncement(g.thread(K("t5")))).toBe("Showing 3 related: 2 further back, 1 opened it");
+    expect(kinMarkLabel(g.of(K("t5")))).toBe("Opened from Back pressure");
+  });
+  it("survives a loop of links without walking forever", () => {
+    const loop = [tab("a", { from: [{ rel: "opened", id: "b" }] }), tab("b", { from: [{ rel: "opened", id: "a" }] })];
+    expect(kinGraph(loop, []).thread(K("a")).map((r) => r.key)).toEqual([K("b")]);
+  });
+  it("stops at a private row and never walks through it", () => {
+    const list = kinGraph([tab("t0"), tab("p", { private: true, from: [{ rel: "opened", id: "t0" }] }), tab("t2", { from: [{ rel: "opened", id: "p" }] })], []).thread(K("t2"));
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ key: K("p"), private: true, title: null });
+    expect(kinGraph([tab("p", { private: true }), tab("t2", { from: [{ rel: "opened", id: "p" }] })], []).thread(K("p"))).toEqual([]);
+  });
+  it("names a closed step as closed, from the copy a room keeps", () => {
+    const room = roomOf([tab("t1", { title: "Ring buffers", ownerInstance: "b" }), tab("t2", { title: "Durable queues", ownerInstance: "b", state: { active: true }, from: [{ rel: "opened", id: "t1" }] })]);
+    const live = [tab("t4", { from: [{ rel: "opened", id: "t2" }] })]; // t1 and t2 closed
+    const list = kinGraph(live, [room]).thread(K("t4"));
+    expect(list.map((r) => [r.key, r.entry, r.title, kinRelLabel(r)])).toEqual([[K("t1"), null, "Ring buffers", "opened Durable queues"], [K("t2"), null, "Durable queues", "opened it"]]);
+  });
+  it("reaches at most so many steps back and so many relatives", () => {
+    const chain = Array.from({ length: 20 }, (_, i) => tab(`c${i}`, i ? { from: [{ rel: "opened", id: `c${i - 1}` }] } : {}));
+    const back = kinGraph(chain, []).thread(K("c19"));
+    expect(back).toHaveLength(KIN_THREAD_DEPTH);
+    expect(back[0]!.key).toBe(K(`c${19 - KIN_THREAD_DEPTH}`));
+    const fan = [tab("r"), ...Array.from({ length: 12 }, (_, i) => tab(`k${i}`, { from: [{ rel: "opened", id: "r" }] })), ...Array.from({ length: 30 }, (_, i) => tab(`g${i}`, { from: [{ rel: "opened", id: `k${i % 12}` }] }))];
+    expect(kinGraph(fan, []).thread(K("r"))).toHaveLength(KIN_THREAD_MAX);
+  });
+  it("is empty with the lab off", () => {
+    expect(kinGraph(kinEntries(es, false), []).thread(K("t4"))).toEqual([]);
+  });
+});
+
+describe("kin on screen, and side by side", () => {
+  const active = { state: { active: true } };
+  const three: ShellLayout = { mode: 3, items: [v("b", B), v("b2", B), v("ed", "editor")] };
+  const es = [
+    tab("t1", { ownerInstance: "b", ...active, lastActiveAt: 5 }),
+    tab("t2", { ownerInstance: "b", from: [{ rel: "opened", id: "t1" }], lastActiveAt: 9 }),
+    tab("t3", { ownerInstance: "b2", from: [{ rel: "opened", id: "t2" }], ...active }),
+    tab("p", { ownerInstance: "b2", private: true }),
+  ];
+  it("frontEntryOf is the row a pane shows now, or null", () => {
+    expect(frontEntryOf(three, "b", es)?.id).toBe("t1");
+    expect(frontEntryOf(three, "b2", es)?.id).toBe("t3");
+    expect(frontEntryOf(three, "ed", es)).toBeNull(); // the Editor published nothing
+    expect(frontEntryOf(three, "gone", es)).toBeNull();
+    expect(frontEntryOf(three, null, es)).toBeNull();
+    // A pane with rows but none active shows no front row.
+    expect(frontEntryOf(three, "b", es.map((e) => ({ ...e, state: undefined })))).toBeNull();
+  });
+  it("panesShowing rings the panes whose front row is on the thread, never a private one", () => {
+    expect([...panesShowing(three, es, new Set([K("t1"), K("t3")]))]).toEqual(["c0", "c1"]);
+    expect([...panesShowing(three, es, new Set([K("t2")]))]).toEqual([]); // open, but not in front
+    expect([...panesShowing(three, es, new Set())]).toEqual([]);
+    const priv = es.map((e) => (e.id === "t3" ? { ...e, private: true } : e));
+    expect([...panesShowing(three, priv, new Set([K("t3")]))]).toEqual([]);
+    // A column the window is too narrow for is not on screen.
+    expect([...panesShowing(three, es, new Set([K("t3")]), 1)]).toEqual([]);
+  });
+  it("the thread shown for a row rings the panes of its relatives", () => {
+    const g = kinGraph(es, []);
+    const keys = new Set(g.thread(K("t2")).filter((r) => r.entry && !r.private).map((r) => r.key));
+    expect([...panesShowing(three, es, keys)]).toEqual(["c0", "c1"]);
+  });
+  it("besideOrder puts the one further back on the left", () => {
+    expect(besideOrder("row", { entry: "opener", dir: "from" })).toEqual(["opener", "row"]);
+    expect(besideOrder("row", { entry: "child", dir: "to" })).toEqual(["row", "child"]);
+    expect(besideOrder("row", { entry: null, dir: "to" })).toBeNull();
+  });
+});
+
+describe("found by the Agent and cited by Notes (the shapes those apps publish)", () => {
+  const A = "dev.mini.agent", N = "dev.mini.notes";
+  // apps/agent/src/ui/sidebar.ts `foundEntries`: a row under the chat with `found` from the chat's own row (same app).
+  const chat: SbEntry = { appId: A, id: "c1", kind: "chat", title: "Ring buffers chat", lastActiveAt: 900 };
+  const found: SbEntry = { appId: A, id: "found:r1:p0", kind: "item", title: "Durable queues", url: "https://example.com/queues", parentId: "c1", lastActiveAt: 950, from: [{ rel: "found", id: "c1" }] };
+  // apps/notes/src/core.ts `sidebarEntries`: a pinned note with `cites` to the pinned notes it links with [[…]].
+  const plan: SbEntry = { appId: N, id: "plan", kind: "item", title: "Plan", lastActiveAt: 990, from: [{ rel: "cites", id: "dq" }] };
+  const dq: SbEntry = { appId: N, id: "dq", kind: "item", title: "Queue notes", lastActiveAt: 980 };
+
+  it("shows a found row as found by its chat, and the chat as having found it", () => {
+    const g = kinGraph([chat, found], []);
+    const ofChat = g.of(K("c1", A));
+    expect(ofChat.map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("found:r1:p0", A), "found by it"]]);
+    expect(g.of(K("found:r1:p0", A)).map((r) => [r.key, kinRelLabel(r), r.title])).toEqual([[K("c1", A), "found it", "Ring buffers chat"]]);
+    expect(kinMarkLabel(g.of(K("found:r1:p0", A)))).toBe("Found by Ring buffers chat");
+    expect(kinAnnouncement(ofChat)).toBe("Showing 1 related: 1 found by it");
+  });
+
+  it("shows a citing note's relative as cited by it, and the cited note's as citing it", () => {
+    const g = kinGraph([plan, dq], []);
+    expect(g.of(K("plan", N)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("dq", N), "cited by it"]]);
+    expect(g.of(K("dq", N)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("plan", N), "cites it"]]);
+    expect(kinMarkLabel(g.of(K("plan", N)))).toBe("Cites Queue notes");
+    // A closed or unnamed one is only counted.
+    expect(kinMarkLabel(kinGraph([plan], []).of(K("plan", N)))).toBe("1 related");
+  });
+
+  it("one thread runs across apps: the chat found a page, a note cites it", () => {
+    const cite: SbEntry = { ...plan, from: [{ rel: "cites", id: "found:r1:p0", appId: A }] };
+    const t = kinGraph([chat, found, cite], []).thread(K("plan", N));
+    expect(t.map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("c1", A), "found Durable queues"], [K("found:r1:p0", A), "cited by it"]]);
+  });
+
+  it("with the lab off nothing is drawn; a redacted note (Presenting, locked) keeps no links and is never named", () => {
+    expect(kinEntries([chat, found, plan, dq], false).some((e) => e.from)).toBe(false);
+    const hidden = { ...dq, redacted: true };
+    const live = kinEntries([plan, hidden], true);
+    expect(live.find((e) => e.id === "plan")!.from).toBeUndefined();
+    expect(kinLinksOf({ ...plan, redacted: true })).toEqual([]);
   });
 });

@@ -393,15 +393,24 @@ pub fn parse_watch(a: &Value) -> MiniResult<u64> {
 
 /// The binding payload of a `watch` notice: one fixed letter, so a notice carries nothing from the page.
 pub const WATCH_NOTICE: &str = "d";
+/// The binding payload of a press on the agent's cursor (Visible hands): one fixed letter, like [`WATCH_NOTICE`].
+pub const GRAB_NOTICE: &str = "g";
+
+/// The DOM event the overlay's press target dispatches for a press on the agent's cursor: the `watch` event's name
+/// with `:grab` (as secret as it; only the page agent's world, which holds the binding, forwards it).
+pub fn grab_event(watch_event: &str) -> String {
+    format!("{watch_event}:grab")
+}
 
 /// Run in the page agent's isolated world (idempotent): forward the agent's `watch` event `event` to the binding
 /// `bind` as a [`WATCH_NOTICE`]. The binding exists only in that world, and the listener reads it at call time, so a
 /// world made before the binding was added still forwards once it is. Both names are JSON-quoted into the script.
 pub fn watch_forwarder_js(bind: &str, event: &str) -> String {
-    let (b, e, n) = (json!(bind), json!(event), json!(WATCH_NOTICE));
+    let (b, e, n, gn, ge) = (json!(bind), json!(event), json!(WATCH_NOTICE), json!(GRAB_NOTICE), json!(grab_event(event)));
     format!(
         "(function(){{var g=globalThis,e={e},b={b},k=e+\"_f\";if(g[k])return;try{{Object.defineProperty(g,k,{{value:true}});}}catch(x){{return;}}\
-g.addEventListener(e,function(){{var f=g[b];if(typeof f===\"function\")try{{f({n});}}catch(x){{}}}});}})()"
+function s(p){{var f=g[b];if(typeof f===\"function\")try{{f(p);}}catch(x){{}}}}\
+g.addEventListener(e,function(){{s({n});}});g.addEventListener({ge},function(){{s({gn});}});}})()"
     )
 }
 
@@ -437,10 +446,113 @@ pub fn parse_overlay(a: &Value) -> MiniResult<Value> {
     if opt_bool(a, "clear")?.unwrap_or(false) {
         o.insert("clear".into(), json!(true));
     }
+    parse_overlay_hands(a, &mut o)?;
     if o.is_empty() {
-        return Err(bad("overlay needs a cursor, highlight, label, frame or clear: true."));
+        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint, xray, xrayHold or clear: true."));
     }
     Ok(Value::Object(o))
+}
+
+/// Most trail marks an overlay draws (Visible hands: the cursor's last three targets).
+pub const OVERLAY_TRAIL_MAX: usize = 3;
+/// Longest overlay `hint` in characters.
+pub const OVERLAY_HINT_MAX: usize = 80;
+
+/// The Visible hands parts of `overlay` (CONTRACT § 3.1.1): `trail` (up to [`OVERLAY_TRAIL_MAX`] earlier targets,
+/// `null` clears), `grab` (whether the cursor takes a press) and `hint` (a short line by the cursor, `null` clears).
+fn parse_overlay_hands(a: &Value, o: &mut Map<String, Value>) -> MiniResult<()> {
+    if let Some(t) = a.get("trail") {
+        match t {
+            Value::Null => {
+                o.insert("trail".into(), json!([]));
+            }
+            Value::Array(items) => {
+                let mut marks = Vec::new();
+                for (i, it) in items.iter().take(OVERLAY_TRAIL_MAX).enumerate() {
+                    let what = format!("trail[{i}]");
+                    let p = parse_point(it, &what)?;
+                    let mut m = json!({ "x": p.x, "y": p.y });
+                    match it.get("box") {
+                        None | Some(Value::Null) => {}
+                        Some(b) => {
+                            let bo = b.as_object().ok_or_else(|| bad(format!("{what}.box must be {{x, y, w, h}}.")))?;
+                            let n = |k: &str| finite(bo.get(k).ok_or_else(|| bad(format!("{what}.box.{k} is required.")))?, &format!("{what}.box.{k}"));
+                            let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
+                            if w > 0.0 && h > 0.0 {
+                                m["box"] = json!({ "x": x, "y": y, "w": w, "h": h });
+                            }
+                        }
+                    }
+                    marks.push(m);
+                }
+                o.insert("trail".into(), Value::Array(marks));
+            }
+            _ => return Err(bad("trail must be a list of {x, y, box?} or null.")),
+        }
+    }
+    if let Some(g) = opt_bool(a, "grab")? {
+        o.insert("grab".into(), json!(g));
+    }
+    if let Some(h) = a.get("hint") {
+        match h {
+            Value::Null => {
+                o.insert("hint".into(), Value::Null);
+            }
+            Value::String(s) => {
+                let s: String = s.chars().filter(|c| !c.is_control()).take(OVERLAY_HINT_MAX).collect();
+                o.insert("hint".into(), json!(s));
+            }
+            _ => return Err(bad("hint must be a string or null.")),
+        }
+    }
+    // X-ray (Labs): outline what the top document loads from other origins, until `xray: false` or `clear`.
+    if let Some(x) = opt_bool(a, "xray")? {
+        o.insert("xray".into(), json!(x));
+    }
+    // X-ray, hold to see: arm (or disarm) holding Option (Alt) on the page to show the outlines while held.
+    if let Some(x) = opt_bool(a, "xrayHold")? {
+        o.insert("xrayHold".into(), json!(x));
+    }
+    Ok(())
+}
+
+/// Longest asking origin `anchor` takes.
+pub const ANCHOR_ORIGIN_MAX: usize = 2048;
+/// Longest outline key `anchor` takes.
+pub const ANCHOR_KEY_MAX: usize = 80;
+/// Longest time since a press for `anchor` to name the pressed control, in ms.
+pub const ANCHOR_PRESSED_MAX: u64 = 5000;
+
+/// `anchor` (CONTRACT § 3.1.1, Ask from where it asked): exactly one of `arm: bool`, `clear: true` (with an optional
+/// `key`) or `origin` (with optional `pressedWithin`, `draw`, `key`), normalised to what `__miniAutomation.anchor` takes.
+/// Shared by the Chromium packs and the built-in engines (crates/mini-desktop).
+pub fn parse_anchor(a: &Value) -> MiniResult<Value> {
+    let key = opt_str(a, "key")?.map(|k| k.chars().filter(|c| !c.is_control()).take(ANCHOR_KEY_MAX).collect::<String>());
+    let arm = opt_bool(a, "arm")?;
+    let clear = opt_bool(a, "clear")?;
+    let origin = opt_str(a, "origin")?;
+    match (arm, clear, origin) {
+        (Some(on), None, None) => Ok(json!({ "arm": on })),
+        (None, Some(true), None) => Ok(match key {
+            Some(k) => json!({ "clear": true, "key": k }),
+            None => json!({ "clear": true }),
+        }),
+        (None, None, Some(o)) => {
+            if o.len() > ANCHOR_ORIGIN_MAX {
+                return Err(bad("origin is too long."));
+            }
+            let within = opt_u64(a, "pressedWithin")?.unwrap_or(0).min(ANCHOR_PRESSED_MAX);
+            let mut m = Map::new();
+            m.insert("origin".into(), json!(o));
+            m.insert("pressedWithin".into(), json!(within));
+            m.insert("draw".into(), json!(opt_bool(a, "draw")?.unwrap_or(false)));
+            if let Some(k) = key {
+                m.insert("key".into(), json!(k));
+            }
+            Ok(Value::Object(m))
+        }
+        _ => Err(bad("anchor needs exactly one of arm, clear: true or origin.")),
+    }
 }
 
 /// `thirdPartyCookies`: true = block.
@@ -449,6 +561,27 @@ pub fn parse_policy(s: &str) -> MiniResult<bool> {
         "block" => Ok(true),
         "allow" => Ok(false),
         _ => Err(bad("thirdPartyCookies is \"allow\" or \"block\".")),
+    }
+}
+
+#[cfg(test)]
+mod anchor_tests {
+    use super::*;
+
+    #[test]
+    fn anchor_args_are_one_of_arm_clear_or_origin() {
+        assert_eq!(parse_anchor(&json!({"id": "w", "arm": true})).unwrap(), json!({"arm": true}));
+        assert_eq!(parse_anchor(&json!({"id": "w", "clear": true, "key": "r1"})).unwrap(), json!({"clear": true, "key": "r1"}));
+        assert_eq!(parse_anchor(&json!({"clear": true})).unwrap(), json!({"clear": true}));
+        assert_eq!(
+            parse_anchor(&json!({"origin": "https://a.test", "pressedWithin": 99999, "draw": true, "key": "r\u{7}x"})).unwrap(),
+            json!({"origin": "https://a.test", "pressedWithin": ANCHOR_PRESSED_MAX, "draw": true, "key": "rx"})
+        );
+        assert_eq!(parse_anchor(&json!({"origin": "https://a.test"})).unwrap(), json!({"origin": "https://a.test", "pressedWithin": 0, "draw": false}));
+        for bad in [json!({}), json!({"clear": false}), json!({"arm": true, "origin": "https://a.test"}), json!({"arm": 1}), json!({"origin": 5}), json!({"origin": "x", "pressedWithin": -1})] {
+            assert!(parse_anchor(&bad).is_err(), "{bad}");
+        }
+        assert!(parse_anchor(&json!({"origin": "h".repeat(ANCHOR_ORIGIN_MAX + 1)})).is_err());
     }
 }
 
@@ -542,7 +675,35 @@ mod tests {
         let js = watch_forwarder_js("__mw_x", "evt\"});alert(1);//");
         assert!(js.contains("b=\"__mw_x\""));
         assert!(js.contains(r#"e="evt\"});alert(1);//""#), "the event name is JSON-quoted: {js}");
-        assert!(js.contains("f(\"d\")") && WATCH_NOTICE == "d");
+        assert!(js.contains("s(\"d\")") && WATCH_NOTICE == "d");
+        assert!(js.contains("s(\"g\")") && GRAB_NOTICE == "g", "a press on the cursor is its own fixed notice: {js}");
+        assert!(js.contains(r#"addEventListener("evt\"});alert(1);//:grab""#), "the grab event is the watch event with :grab, quoted: {js}");
         assert!(js.contains("defineProperty"), "installed once per world");
+    }
+
+    #[test]
+    fn overlay_takes_the_visible_hands_parts() {
+        let o = parse_overlay(&json!({ "trail": [{ "x": 1, "y": 2, "box": { "x": 0, "y": 0, "w": 10, "h": 5 } }, { "x": 3, "y": 4 }, { "x": 5, "y": 6 }, { "x": 7, "y": 8 }], "grab": true, "hint": "Paused.\u{7} Resume" })).unwrap();
+        assert_eq!(o["trail"].as_array().unwrap().len(), OVERLAY_TRAIL_MAX, "the trail keeps three marks");
+        assert_eq!(o["trail"][0]["box"], json!({ "x": 0.0, "y": 0.0, "w": 10.0, "h": 5.0 }));
+        assert!(o["trail"][1].get("box").is_none());
+        assert_eq!(o["grab"], json!(true));
+        assert_eq!(o["hint"], json!("Paused. Resume"), "control characters are dropped");
+        assert!(o.get("grabEvent").is_none(), "the press event is the host's, never the caller's");
+        assert_eq!(parse_overlay(&json!({ "trail": null, "hint": null })).unwrap(), json!({ "trail": [], "hint": null }));
+        assert!(parse_overlay(&json!({ "grab": false })).is_ok(), "grab alone is a valid overlay call");
+        assert!(parse_overlay(&json!({ "grabEvent": "x" })).is_err(), "a caller's grabEvent is not an overlay part");
+        assert!(parse_overlay(&json!({ "trail": [{ "x": 1 }] })).is_err());
+        assert!(parse_overlay(&json!({ "trail": "here" })).is_err());
+        assert!(parse_overlay(&json!({ "grab": "yes" })).is_err());
+        // X-ray: a plain switch, nothing else rides with it.
+        assert_eq!(parse_overlay(&json!({ "xray": true })).unwrap(), json!({ "xray": true }));
+        assert_eq!(parse_overlay(&json!({ "xray": false })).unwrap(), json!({ "xray": false }));
+        assert!(parse_overlay(&json!({ "xray": "on" })).is_err());
+        assert_eq!(parse_overlay(&json!({ "xrayHold": true })).unwrap(), json!({ "xrayHold": true }));
+        assert!(parse_overlay(&json!({ "hint": 3 })).is_err());
+        let long = "a".repeat(200);
+        assert_eq!(parse_overlay(&json!({ "hint": long })).unwrap()["hint"].as_str().unwrap().len(), OVERLAY_HINT_MAX);
+        assert_eq!(grab_event("__me_x"), "__me_x:grab");
     }
 }

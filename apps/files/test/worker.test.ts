@@ -22,6 +22,13 @@ describe("worker and manifest", () => {
 });
 
 describe("Files actions", () => {
+  it("answers a missing or non-folder path with a caller error code, not a worker fault", async () => {
+    const { ctx } = fakeCtx({ "README.md": "hello" });
+    await expect(worker["files.list.v1"]({ path: ".mini/commands" }, ctx)).rejects.toMatchObject({ code: "not_found", message: ".mini/commands is not an accessible folder." });
+    await expect(worker["files.list.v1"]({ path: "README.md" }, ctx)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(worker["files.read.v1"]({ path: "gone.md" }, ctx)).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("lists, filters, and marks restricted paths without opening them", async () => {
     const { ctx } = fakeCtx({ "README.md": "hello", ".env.local": "SECRET", ".ssh/id": "SECRET", ".git/config": "git", ".hidden": "quiet", "src/app.ts": "needle" });
     const defaultList = await worker["files.list.v1"]({}, ctx);

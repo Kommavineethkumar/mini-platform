@@ -187,6 +187,14 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
             out.insert("parentId".into(), json!(p));
         }
     }
+    // `from` (Kin, ROOMS-SPEC.md 3.8): where the entry came from, ids only; checked like `checkEntryKin` in sdk/types/sidebar.ts.
+    match check_entry_kin(v) {
+        Err(m) => return Err(bad(format!("entry {id}: {m}"))),
+        Ok(Some(from)) => {
+            out.insert("from".into(), Value::Array(from));
+        }
+        Ok(None) => {}
+    }
     if let Some(b) = opt_bool(o, "pinned")? {
         out.insert("pinned".into(), json!(b));
     }
@@ -270,6 +278,63 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         Some(_) => return Err(bad(format!("entry {id}: actions must be a list"))),
     }
     Ok(Value::Object(out))
+}
+
+// ---------------------------------------------------------------- Kin (ROOMS-SPEC.md 3.8)
+
+/// Relations an entry may have to the entry it came from. Newer ones a host does not know are dropped, never refused.
+pub const KIN_RELS: &[&str] = &["opened", "found", "cites"];
+/// At most this many links on one entry; more are cut, newest (first) kept.
+pub const MAX_KIN_LINKS: usize = 3;
+const MAX_KIN_ID: usize = 200;
+
+/// The id rule of a kin link: 1 to 200 bytes once trimmed, no control characters (`kinId` in sdk/types/sidebar.ts).
+fn kin_id(v: &Value) -> Option<String> {
+    let s = v.as_str()?.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let control = s.chars().any(|c| (c as u32) <= 0x1f || (0x7f..=0x9f).contains(&(c as u32)));
+    (!s.is_empty() && s.len() <= MAX_KIN_ID && !control).then(|| s.to_string())
+}
+
+/// The `from` of one published entry, as the host keeps it (`checkEntryKin` in sdk/types/sidebar.ts, cases in
+/// sdk/js/contract/sidebar-kin.cases.json). Absent or null: none. A wrong shape is refused; an unknown `rel`, a link to the
+/// entry itself and a repeated link are dropped; more than 3 are cut to the first 3. An entry marked `private: true` keeps no
+/// `from` at all. A list that ends up empty is left out (`Ok(None)`).
+pub fn check_entry_kin(entry: &Value) -> Result<Option<Vec<Value>>, String> {
+    let o = entry.as_object().ok_or("entry must be an object")?;
+    let list = match o.get("from") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(list)) => list,
+        Some(_) => return Err("from must be a list of links".into()),
+    };
+    let me = o.get("id").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    let mut out: Vec<Value> = Vec::new();
+    let mut seen: Vec<(String, Option<String>, String)> = Vec::new();
+    for k in list {
+        let k = k.as_object().ok_or("each from link must be an object")?;
+        let rel = k.get("rel").and_then(Value::as_str).ok_or("from.rel must be a text")?;
+        let id = k.get("id").and_then(kin_id).ok_or(format!("from.id must be 1–{MAX_KIN_ID} characters"))?;
+        let app_id = match k.get("appId") {
+            None | Some(Value::Null) => None,
+            Some(a) => Some(kin_id(a).ok_or(format!("from.appId must be 1–{MAX_KIN_ID} characters"))?),
+        };
+        if !KIN_RELS.contains(&rel) || (id == me && app_id.is_none()) {
+            continue;
+        }
+        let key = (rel.to_string(), app_id.clone(), id.clone());
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        out.push(match app_id {
+            Some(a) => json!({ "rel": rel, "id": id, "appId": a }),
+            None => json!({ "rel": rel, "id": id }),
+        });
+    }
+    if o.get("private") == Some(&Value::Bool(true)) {
+        return Ok(None);
+    }
+    out.truncate(MAX_KIN_LINKS);
+    Ok((!out.is_empty()).then_some(out))
 }
 
 /// `{values: number[2..60] (finite, ≥ 0), max?: number > 0, tint?: accent|ok|warn|danger, label?: text}`: a tiny line chart the
@@ -489,5 +554,32 @@ impl Capability for SidebarCap {
             };
             handle(&state, &app_id, &call.context, &call.op, &call.args).map(CapOutput::Json)
         })
+    }
+}
+
+#[cfg(test)]
+mod kin_tests {
+    use super::*;
+
+    /// Every case in sdk/js/contract/sidebar-kin.cases.json, which the shell's `checkEntryKin` runs too.
+    #[test]
+    fn kin_matches_the_shared_cases() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/js/contract/sidebar-kin.cases.json");
+        let text = std::fs::read_to_string(&path).expect("sdk/js/contract/sidebar-kin.cases.json");
+        let file: Value = serde_json::from_str(&text).unwrap();
+        let cases = file["cases"].as_array().unwrap();
+        assert!(cases.len() >= 20, "{}", cases.len());
+        for c in cases {
+            let (name, entry, expect) = (c["name"].as_str().unwrap(), &c["entry"], &c["expect"]);
+            let got = check_entry_kin(entry);
+            assert_eq!(got.is_ok(), expect["ok"] == true, "{name}: {got:?}");
+            let normalized = normalize(entry);
+            assert_eq!(normalized.is_ok(), expect["ok"] == true, "{name}: normalize {normalized:?}");
+            if let (Ok(from), Ok(n)) = (got, normalized) {
+                let want = expect.get("from").cloned();
+                assert_eq!(from.map(Value::Array), want, "{name}");
+                assert_eq!(n.get("from").cloned(), expect.get("from").cloned(), "{name}: normalize keeps the same from");
+            }
+        }
     }
 }

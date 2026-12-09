@@ -103,6 +103,7 @@ pub(crate) fn parse_package_manifest(bytes: Vec<u8>) -> MiniResult<(ParsedPackag
     let manifest: Manifest =
         serde_json::from_slice(&raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
     manifest.validate()?;
+    warn_dropped_previews(&raw, &manifest);
     if let Some(ui) = &manifest.entry.ui {
         check_entry_name(ui)?;
         if zip.by_name(ui).is_err() {
@@ -507,6 +508,22 @@ pub fn find_app(state: &HostState, id: &str) -> MiniResult<Option<InstalledApp>>
     Ok(best.or_else(|| fallback.cloned().map(guarded)).map(runtime_guard))
 }
 
+/// Log each action `preview` that reading the manifest dropped (CONTRACT § 3 "Action previews"): a bad hint never fails an
+/// install, but the developer can see why ⌘K shows no preview for that action.
+fn warn_dropped_previews(raw: &[u8], manifest: &Manifest) {
+    let Ok(v) = serde_json::from_slice::<Value>(raw) else { return };
+    for a in v.get("actions").and_then(Value::as_array).into_iter().flatten() {
+        let Some(preview) = a.get("preview") else { continue };
+        let id = a.get("id").and_then(Value::as_str).unwrap_or_default();
+        if manifest.actions.iter().any(|d| d.id == id && d.preview.is_some()) {
+            continue;
+        }
+        if let Err(why) = mini_contract::action_preview::check_action_preview(preview, a.get("input")) {
+            tracing::warn!(app = %manifest.id, action = %id, error = %why, "the action's preview is ignored");
+        }
+    }
+}
+
 pub fn app_json(app: &InstalledApp) -> Value {
     app_json_view(app, ManifestView::Full)
 }
@@ -530,13 +547,14 @@ pub fn manifest_json(m: &mini_contract::Manifest, view: ManifestView) -> Value {
 /// The slim manifest: only what the shell reads from its `apps` list, borrowed from the full one. Each kept field
 /// serialises as in `Manifest` (same name, same skip rule). Dropped:
 /// - manifest: `schema settings orgSettings roles minHost maxHost dataVersion engine skills retention extends contributes webExtension background`
-/// - each action: `description output`, and `input` keeps only `required` (the whole of `input` is left out when it has none)
+/// - each action: `description output card`, and `input` keeps only `required` (the whole of `input` is left out when it has none);
+///   `preview` stays, already checked against the full `input`
 /// - each capability: `reason` (its id, `privacy` and other constraints stay)
 ///
 /// The shell reads the rest lazily: `GET /apps/{id}` (settings, the full manifest) and `GET /actions` (input schemas).
 mod slim {
     use mini_contract::{
-        ActionDef, CapabilityRequest, Consume, Entry, Handler, IntentDef, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
+        ActionDef, ActionPreview, CapabilityRequest, Consume, Entry, Handler, IntentDef, IntroBlock, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
     };
     use serde::Serialize;
     use serde_json::{Map, Value};
@@ -574,6 +592,8 @@ mod slim {
         surfaces: &'a [SurfaceDef],
         #[serde(skip_serializing_if = "Option::is_none")]
         topbar: Option<&'a TopbarBlock>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        intro: Option<&'a IntroBlock>,
     }
 
     #[derive(Serialize)]
@@ -591,6 +611,9 @@ mod slim {
         view: Option<&'a String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reads: Option<&'a String>,
+        /// Already checked against the full `input` when the manifest was read (CONTRACT § 3 "Action previews").
+        #[serde(skip_serializing_if = "Option::is_none")]
+        preview: Option<&'a ActionPreview>,
     }
 
     #[derive(Serialize)]
@@ -616,6 +639,7 @@ mod slim {
                 timeout_ms: a.timeout_ms,
                 view: a.view.as_ref(),
                 reads: a.reads.as_ref(),
+                preview: a.preview.as_ref(),
             };
             let capability = |c: &'a CapabilityRequest| SlimCapability { id: &c.id, constraints: &c.constraints };
             SlimManifest {
@@ -639,6 +663,7 @@ mod slim {
                 pack: m.pack.as_ref(),
                 surfaces: &m.surfaces,
                 topbar: m.topbar.as_ref(),
+                intro: m.intro.as_ref(),
             }
         }
     }
@@ -712,6 +737,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "system.read" => crate::sysread::review_label(&c.constraints),
         "vault" => "Ask you each time before it fills or lists your saved passwords and keys, or generates verification codes".into(),
         "model" => "Use your AI models".into(),
+        "condense" => "Shorten text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
         "notify" => "Show notifications".into(),
         "speech" => "Download speech models to this computer when you ask, and remove them".into(),
         "portal.api" => "Act on your organization's portal".into(),
@@ -1561,13 +1587,55 @@ fn remove_dir_if_unused(state: &HostState, dir: &Path) {
     }
 }
 
+fn uninstall_review_key(state: &HostState, app: &InstalledApp, revision: u64, context_revision: u64, purge: bool) -> String {
+    sha256_hex(json!([
+        "uninstall-review-v1", state.shell_token, revision, context_revision, app.id, app.scope,
+        app.version, app.source, app.sha256, app.installed_at, purge
+    ]).to_string().as_bytes())
+}
+
+/// The review is local to this Host session. Inventory or workspace changes require a fresh review,
+/// including an identical reinstall with the same file hash and timestamp.
+pub(crate) fn uninstall_review(state: &HostState, shown: &InstalledApp) -> MiniResult<Option<Value>> {
+    let lock = app_lock(&shown.id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let revision = state.store.app_revision();
+    let context_revision = state.store.active_revision();
+    let Some(app) = state.store.app_get(&shown.id, &shown.scope)? else { return Ok(None) };
+    let keep = uninstall_review_key(state, &app, revision, context_revision, false);
+    if shown.required || app.required || keep != uninstall_review_key(state, shown, revision, context_revision, false) {
+        return Ok(None);
+    }
+    Ok(Some(json!({
+        "keep": keep,
+        "purge": uninstall_review_key(state, &app, revision, context_revision, true)
+    })))
+}
+
 /// Returns how many of the app's terminals were still running after the final sweep (0 normally).
 /// Blocks while it waits for the app's terminals to exit: call it off the async runtime.
 pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<usize> {
+    uninstall_inner(state, id, scope, purge, None)
+}
+
+pub(crate) fn uninstall_reviewed(state: &HostState, id: &str, scope: &Scope, purge: bool, review: &str) -> MiniResult<usize> {
+    uninstall_inner(state, id, scope, purge, Some(review))
+}
+
+fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, review: Option<&str>) -> MiniResult<usize> {
     // A second uninstall of the same app waits here, then finds it gone.
     let lock = app_lock(id);
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
+    if let Some(review) = review {
+        if app.required {
+            return Err(MiniError::forbidden("Your organisation requires this app."));
+        }
+        let expected = uninstall_review_key(state, &app, state.store.app_revision(), state.store.active_revision(), purge);
+        if review != expected {
+            return Err(MiniError::new(ErrorCode::Conflict, "The reviewed install changed. Open its settings and review removal again."));
+        }
+    }
     // Removing the data while a migration moves it is refused before anything is stopped or removed (fix round 2,
     // item 5). Every migration starts under this app's lock, which is held here, so none can begin after this check.
     if purge {
@@ -1828,6 +1896,7 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     let raw = std::fs::read(folder.join("manifest.json")).map_err(|_| bad("The folder has no manifest.json."))?;
     let manifest: Manifest = serde_json::from_slice(&raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
     manifest.validate()?;
+    warn_dropped_previews(&raw, &manifest);
     // A development folder may use a `dev.mini.*` id (to work on a first-party app), but only with the host in developer mode, and
     // the install is marked `dev`: it is never first party and never wins over a first-party copy in another scope.
     if claims_first_party_namespace(&manifest) && !state.dev {
@@ -1839,6 +1908,8 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     }
     check_host_range(&manifest, env!("CARGO_PKG_VERSION"))?;
     check_action_ids(state, &manifest)?;
+    let lock = app_lock(&manifest.id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let scope = Scope { kind: ScopeKind::User, id: None };
     state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
     for c in &manifest.capabilities {

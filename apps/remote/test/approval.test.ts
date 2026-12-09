@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from "vitest";
+import { LOCK_TITLE, PHONE_DECISIONS, needsPresence, phoneForm } from "../src/approval";
+import { presenceCheck } from "../src/presence";
+import type { RemotePendingRequest } from "../src/protocol";
+
+const req = (over: Partial<RemotePendingRequest> = {}): RemotePendingRequest => ({
+  id: "r1", kind: "action", summary: "Delete 3 notes", risk: "high", actor: { kind: "agent" }, createdAt: 1, expiresAt: 2, ...over,
+});
+
+describe("the phone form (TRUST-SPEC.md 5.11)", () => {
+  it("offers Don't allow and Allow once only, the safest first, whatever the risk", () => {
+    for (const risk of ["low", "medium", "high"] as const) expect(phoneForm(req({ risk })).offers).toEqual(["deny", "once"]);
+  });
+
+  it("never lets a phone send a task or lasting yes", () => {
+    expect(PHONE_DECISIONS).toEqual(["allow_once", "deny", "answer"]);
+  });
+
+  it("uses the host's cells, in order, and keeps every cell", () => {
+    const f = phoneForm(req({ card: { title: "Delete 3 notes in Groceries", what: { text: "Delete 3 notes", source: "mini" }, where: { text: "Groceries", source: "mini" }, cost: { text: "Free", source: "mini" }, undo: { text: "Can be undone for 30 days", source: "mini", state: "undoable" } } }));
+    expect(f.form).toBe("stacked");
+    expect(f.title).toBe("Delete 3 notes in Groceries");
+    expect(f.cells.map((c) => [c.label, c.text])).toEqual([["What", "Delete 3 notes"], ["Where", "Groceries"], ["Cost", "Free"], ["Undo", "Can be undone for 30 days"]]);
+  });
+
+  it("is pessimistic without a card: Undo can't be undone, the rest not known", () => {
+    const f = phoneForm(req());
+    expect(f.cells.map((c) => c.text)).toEqual(["Delete 3 notes", "Not known", "Not known", "Can't be undone"]);
+    expect(phoneForm(req({ card: { undo: { text: "", unknown: true } } })).cells[3]?.text).toBe("Can't be undone");
+  });
+
+  it("marks a cell the agent wrote", () => {
+    expect(phoneForm(req({ card: { what: { text: "Run the tool", source: "agent" } } })).cells[0]?.fromAgent).toBe(true);
+  });
+
+  it("leaves only Don't allow on a blocked card", () => {
+    expect(phoneForm(req({ card: { blocked: "Mini won't let anything spend without a stated amount." } })).offers).toEqual(["deny"]);
+  });
+
+  it("with details off says only that something needs you, and the button is Review", () => {
+    expect(phoneForm(req(), { details: false })).toEqual({ form: "lock", title: LOCK_TITLE, cells: [], offers: ["review"] });
+  });
+});
+
+describe("Face ID or a fingerprint", () => {
+  it("is needed for a yes and never for Don't allow or an answer", () => {
+    expect(needsPresence("allow_once")).toBe(true);
+    expect(needsPresence("deny")).toBe(false);
+    expect(needsPresence("answer")).toBe(false);
+  });
+
+  it("uses the Companion's sheet, and anything but true is a no", async () => {
+    const authenticate = vi.fn(async () => true);
+    expect(await presenceCheck({ miniCompanion: { authenticate } } as never)("Allow once: x")).toBe(true);
+    expect(authenticate).toHaveBeenCalledWith("Allow once: x");
+    expect(await presenceCheck({ miniCompanion: { authenticate: async () => "yes" } } as never)("x")).toBe(false);
+    expect(await presenceCheck({ miniCompanion: { authenticate: async () => { throw new Error("cancelled"); } } } as never)("x")).toBe(false);
+  });
+
+  it("falls back to a plain confirm, and to no without one", async () => {
+    expect(await presenceCheck({ confirm: () => true } as never)("x")).toBe(true);
+    expect(await presenceCheck({ confirm: () => false } as never)("x")).toBe(false);
+    expect(await presenceCheck({} as never)("x")).toBe(false);
+  });
+});

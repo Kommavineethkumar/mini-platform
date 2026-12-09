@@ -9,6 +9,7 @@ import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
 import { NoteRow } from "./NoteRow";
+import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine } from "./cables";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
 
@@ -100,6 +101,7 @@ export function App() {
   const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
   const [revSel, setRevSel] = useState(CURRENT_REVISION);
   const [restoring, setRestoring] = useState(false);
+  const restoringRevision = useRef(false);
   const [mode, setMode] = useState<Mode>("write");
   const [tag, setTag] = useState<string | null>(null);
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
@@ -654,6 +656,47 @@ export function App() {
     }
   };
   acts.current = { startNew, back, focusSearch, select, openTrashed, openTrash, undoDelete };
+
+  // Patch cables (labs; src/cables.ts): a cable the person plugged into this pane adds a line to the open note, through the
+  // same path as typing; Undo takes that line back out while it is still there. Only the shell sends these commands.
+  const cableNow = (): string | null => {
+    const open = selRef.current;
+    return cableRefusal({
+      team: team && !personalCopy, readOnly: readOnlyRef.current, conflict: !!conflictRef.current,
+      trash: open.kind === "trash" || (open.kind === "none" && viewScope === "trash"),
+      locked: open.kind === "note" && deletingRef.current?.id === open.id,
+    });
+  };
+  const cableActs = useRef({ in: async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }), undo: async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }) });
+  cableActs.current = {
+    in: async (input) => {
+      const line = cableText(input);
+      if (!line) return { ok: false, reason: "Nothing to add." };
+      const no = cableNow();
+      if (no) return { ok: false, reason: no };
+      if (selRef.current.kind === "none") {
+        if (!await startNew()) return { ok: false, reason: "Notes could not open a new note for it." };
+        onInput(line);
+      } else onInput(appendLine(draftRef.current, line));
+      const from = (input as { from?: unknown } | null)?.from;
+      announce(`Added a line${typeof from === "string" && from ? ` from ${from.slice(0, 40)}` : ""}.`);
+      return { ok: true };
+    },
+    undo: async (input) => {
+      const no = cableNow();
+      if (no) return { ok: false, reason: no };
+      const next = removeLine(draftRef.current, cableText(input));
+      if (next === null) return { ok: false, reason: "That line is no longer in the note open in Notes." };
+      onInput(next);
+      announce("Took the line back out.");
+      return { ok: true };
+    },
+  };
+  useEffect(() => {
+    const offIn = mini.handle(CABLE_IN, (input: unknown) => cableActs.current.in(input));
+    const offUndo = mini.handle(CABLE_UNDO, (input: unknown) => cableActs.current.undo(input));
+    return () => { offIn(); offUndo(); };
+  }, []);
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
   const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
 
@@ -892,25 +935,30 @@ export function App() {
     await loadRevisions(selId);
   };
   const restoreRevision = async (revisionId: string) => {
-    if (!current || revisionId === CURRENT_REVISION || restoring) return;
+    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current) return;
     const ws = workspace.current;
+    const nav = navigation.current;
     const id = current.id;
+    const sameWorkspace = () => ws === workspace.current && ws === mini.context?.workspace;
+    const sameNote = () => sameWorkspace() && nav === navigation.current && selRef.current.kind === "note" && selRef.current.id === id;
+    restoringRevision.current = true;
     setRestoring(true);
+    setError(null);
     try {
       // unsaved typing is saved first, so it becomes a version that can be brought back too
-      if (!await flush()) return;
-      if (ws !== workspace.current || ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
+      if (!await flush() || !sameNote()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      if (!sameWorkspace()) return;
       upsert(note);
-      if (selRef.current.kind === "note" && selRef.current.id === id && pending.current === null) {
+      if (!sameNote()) return;
+      if (pending.current === null) {
         setDraft(note.text); setSave("saved"); setSaveErr(null);
       }
-      setRevSel(CURRENT_REVISION);
+      setRevSel((selected) => selected === revisionId ? CURRENT_REVISION : selected);
       await loadRevisions(id);
-      mini.ui.toast("Earlier version restored");
-    } catch (e) { setError(explain(e)); }
-    finally { setRestoring(false); }
+      if (sameNote()) mini.ui.toast("Earlier version restored");
+    } catch (e) { if (sameNote()) setError(explain(e)); }
+    finally { restoringRevision.current = false; setRestoring(false); }
   };
   const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }), [revisions, draft, current?.updatedAt]);
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;

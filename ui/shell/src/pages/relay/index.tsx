@@ -31,7 +31,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
 
   const data = load.data;
   if (load.unavailable) return <><SectionHead title="Mini Relay" sub="Reach this Mini from another device through a Cloudflare Tunnel." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Manage Mini Relay from the local shell on the host computer. Relay management is unavailable in this session.</div></SettingGroup></>;
-  if (!data) return load.error ? <ErrorState title="Mini Relay is unavailable" error={load.error} onRetry={load.reload} /> : <Loading />;
+  if (!data) return load.error ? <ErrorState title="Mini Relay is unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="Paired devices and Relay’s settings were not changed." /> : <Loading />;
   const { status, capabilities } = data;
   const config = { ...data.config, ...draft };
   const active = status.state === "running" || status.state === "starting";

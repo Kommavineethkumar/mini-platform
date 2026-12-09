@@ -182,3 +182,31 @@ describe("the accent colours (styles.css)", () => {
     expect(m[1]).toMatch(/--hit: 24px/);
   });
 });
+
+describe("bigger targets and the colour filter (Accessibility that previews)", () => {
+  it("read back flat or nested, nothing invalid", async () => {
+    const { targetsFromSettings, colorFilterFromSettings } = await import("./appearance");
+    expect(targetsFromSettings({ "appearance.targets": "large" })).toBe("large");
+    expect(targetsFromSettings({ appearance: { targets: "huge" } })).toBeNull();
+    expect(colorFilterFromSettings({ appearance: { colorFilter: "greyscale" } })).toBe("greyscale");
+    expect(colorFilterFromSettings({ "appearance.colorFilter": "sepia" })).toBeNull();
+  });
+  it("are kept, saved, written onto <html> and followed from another device", async () => {
+    const { setTargets, setColorFilter, targetsPref, colorFilterPref, applyAccessAttrs } = await import("./appearance");
+    const attrs = new Map<string, string>();
+    const doc = { documentElement: { setAttribute: (k: string, v: string) => attrs.set(k, v), removeAttribute: (k: string) => attrs.delete(k) } } as unknown as Document;
+    applyAccessAttrs("large", "greyscale", doc);
+    expect(Object.fromEntries(attrs)).toEqual({ "data-targets": "large", "data-filter": "greyscale" });
+    applyAccessAttrs("default", "none", doc);
+    expect(attrs.size).toBe(0);
+    setTargets("large"); setColorFilter("greyscale");
+    expect(save).toHaveBeenCalledWith("appearance.targets", "large");
+    expect(save).toHaveBeenCalledWith("appearance.colorFilter", "greyscale");
+    t += APPEARANCE_GRACE_MS + 1;
+    syncAppearance({ "appearance.targets": "default", appearance: { colorFilter: "none" } });
+    expect(targetsPref.value).toBe("default");
+    expect(colorFilterPref.value).toBe("none");
+    setTargets("nope" as never);
+    expect(targetsPref.value).toBe("default");
+  });
+});

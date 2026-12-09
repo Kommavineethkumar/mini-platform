@@ -41,8 +41,9 @@ export function walkthroughResumeStore(kv: Store, binding: WalkthroughBinding, r
     const raw = await kv.get(await key(), binding.workspace);
     return raw === undefined ? undefined : verify(raw);
   };
-  const exchange = async (old: SavedWalkthrough | undefined, next: SavedWalkthrough | undefined) => {
-    if (await kv.compareExchange?.(await key(), old, next, binding.workspace) !== true) throw failure();
+  const exchange = async (old: SavedWalkthrough | undefined, next: SavedWalkthrough | undefined, isCurrent?: () => boolean) => {
+    const storageKey = await key();
+    if ((isCurrent && !isCurrent()) || await kv.compareExchange?.(storageKey, old, next, binding.workspace) !== true) throw failure();
   };
   return {
     async read(now = Date.now()) {
@@ -52,8 +53,7 @@ export function walkthroughResumeStore(kv: Store, binding: WalkthroughBinding, r
     async remember(invite: WalkthroughInvite, started: number, isCurrent: () => boolean) {
       const next = verify({ v: 1, owner, room: invite.room, presenter: invite.presenter, started, savedAt: Date.now() });
       const prior = await stored();
-      if (!isCurrent()) throw failure();
-      await exchange(prior, next);
+      await exchange(prior, next, isCurrent);
     },
     async forget(saved: SavedWalkthrough) { await exchange(verify(saved), undefined); },
   };

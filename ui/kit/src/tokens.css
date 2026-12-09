@@ -669,6 +669,15 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 .mini-toasts .more { position: absolute; right: 8px; bottom: calc(100% + 6px); font-size: var(--fs-meta); color: var(--muted); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); font-variant-numeric: tabular-nums; }
 .mini-toasts:not(.open) .more { opacity: 1; }
 .mini-toasts.open .more { opacity: 0; }
+/* The countdown bar of a timed toast (`countdown`): the time left, shrinking toward the start edge; it holds while the
+   timer is paused (hover or focus) and does not move at all under reduced motion. */
+.mini-toast .tbar { position: absolute; inset-inline: 14px; bottom: 3px; height: 2px; border-radius: 1px; background: currentColor; opacity: .3; pointer-events: none;
+  transform-origin: left center; animation: mini-toast-left var(--toast-ms, 4500ms) linear forwards; }
+.mini-toast .tbar:dir(rtl) { transform-origin: right center; }
+.mini-toast.paused .tbar { animation-play-state: paused; }
+@keyframes mini-toast-left { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+:root[data-motion="reduced"] .mini-toast .tbar { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-toast .tbar { animation: none; } }
 
 /* ---------------------------------------------------------------- reduced motion
    Loops stop, movement collapses (tokens above), presses do not scale. */

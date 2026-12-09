@@ -41,6 +41,8 @@ impl Core {
                 .with_logs(&a.id, |l| l.console_result(a.since, &a.levels, a.limit))
                 .ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Network(a) => self.registry.with_logs(&a.id, |l| l.network_result(a.since, a.limit)).ok_or_else(|| MiniError::not_found("That page is not open.")),
+            AutoOp::Anchor { id, args } => self.agent(&id, "anchor", vec![args]).await,
+            AutoOp::Origins { id } => self.registry.with_logs(&id, |l| l.sites_result()).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Answer(a) => self.send(NativeCmd::Answer(a), native).await,
             AutoOp::Hold { id, request_id } => self.send(NativeCmd::Hold { id, request_id }, native).await,
             AutoOp::Inspect { id, developer_mode, mode, point } => {
@@ -49,8 +51,18 @@ impl Core {
                 self.send(NativeCmd::Inspect { id, mode, point }, native).await?;
                 Ok(json!({}))
             }
-            AutoOp::Overlay { id, args } => {
-                self.agent(&id, "overlay", vec![args]).await?;
+            AutoOp::Overlay { id, mut args } => {
+                // Visible hands: a press on the cursor reaches the page hooks as a DOM event whose name is a per-launch
+                // secret; the host lets it through only while the overlay asks for presses.
+                let grab = if args["clear"] == json!(true) { Some(false) } else { args.get("grab").and_then(Value::as_bool) };
+                if grab == Some(true) {
+                    args["grabEvent"] = json!(crate::automation::hooks_grab_event());
+                }
+                let r = self.agent(&id, "overlay", vec![args]).await;
+                if let Some(on) = grab {
+                    self.registry.with_logs(&id, |l| l.set_grab(on && r.is_ok()));
+                }
+                r?;
                 Ok(json!({}))
             }
             AutoOp::Watch { id, ms } => {
@@ -494,9 +506,23 @@ mod tests {
         let n = core.auto(AutoOp::parse("network", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap();
         assert_eq!(n["entries"], json!([]));
         assert!(n["complete"].is_boolean());
+        // X-ray: other origins of the current document, counted from the same requests, never touching the page
+        reg.with_logs("wv_1", |l| {
+            l.page_started("https://a.test/story");
+            for url in ["https://a.test/app.js", "https://ads.test/px?u=1", "https://ads.test/tag.js"] {
+                l.push_network(crate::autostate::NetEntry { method: "GET".into(), url: url.into(), status: Some(200), kind: "script".into(), ms: None, bytes: None, ts: 1, failed: false });
+            }
+        });
+        let before = w.log().len();
+        let o = core.auto(AutoOp::parse("origins", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap();
+        assert_eq!(o["top"], "https://a.test");
+        assert_eq!(o["origins"], json!([{"origin": "https://ads.test", "count": 2, "failed": 0, "kinds": ["script"]}]));
+        assert_eq!(w.log().len(), before, "origins is answered by the host");
         // a page that is gone has no logs
         reg.remove("wv_1");
         let e = core.auto(AutoOp::parse("console", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound);
+        let e = core.auto(AutoOp::parse("origins", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound);
     }
 

@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Listing } from "./types";
 
-const world = vi.hoisted(() => ({ operator: true, confirm: true, fail: false, calls: [] as string[] }));
+const world = vi.hoisted(() => ({ operator: true, confirm: true, fail: false, calls: [] as string[], holdReview: undefined as Promise<boolean> | undefined, holdDecision: undefined as Promise<unknown> | undefined }));
 
 vi.mock("./session", () => ({
   useSession: () => ({ isOperator: world.operator, nameOf: (id: string) => id }),
@@ -17,10 +17,11 @@ vi.mock("./sections/common", async (orig) => ({
 }));
 vi.mock("./kitx", async (orig) => ({
   ...(await orig<typeof import("./kitx")>()),
-  confirmDialog: async (o: { title: string }) => { world.calls.push(`confirm ${o.title}`); return world.confirm; },
+  confirmDialog: async (o: { title: string }) => { world.calls.push(`confirm ${o.title}`); return world.holdReview ?? world.confirm; },
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
+  decideListing: async (id: string, body: { decision: string }) => { world.calls.push(`decide ${id} ${body.decision}`); return world.holdDecision; },
   unblockVersion: async (id: string, v: string) => { world.calls.push(`unblock ${id} ${v}`); if (world.fail) throw new Error("refused"); return {}; },
 }));
 
@@ -31,7 +32,7 @@ const listing = (o: Partial<Listing> = {}) => ({
 
 const root = document.createElement("div");
 document.body.appendChild(root);
-afterEach(() => { render(null, root); Object.assign(world, { operator: true, confirm: true, fail: false, calls: [] }); });
+afterEach(() => { render(null, root); Object.assign(world, { operator: true, confirm: true, fail: false, calls: [], holdReview: undefined, holdDecision: undefined }); });
 
 async function open(l: Listing) {
   const { ReviewSheet } = await import("./sections/Catalog");
@@ -82,4 +83,39 @@ describe("a blocked version in the listing sheet", () => {
     await vi.waitFor(() => expect(unblockButton()!.disabled).toBe(false));
     expect(document.body.textContent).toContain("Version 1.2.0 is blocked on this whole portal");
   });
+});
+
+
+it("sends only one Catalog decision when Approve and Reject are pressed before repaint", async () => {
+  let release!: (result: unknown) => void;
+  world.holdDecision = new Promise(resolve => { release = resolve; });
+  try {
+    const opened = await open(listing({ status: "pending", versionBlockedAt: null }));
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>("button")];
+    const approve = buttons.find(b => b.textContent?.startsWith("Approve for "))!;
+    const reject = buttons.find(b => b.textContent === "Reject")!;
+    await act(() => { approve.click(); reject.click(); });
+    expect(world.calls).toEqual(["decide lst_1 approve"]);
+    expect(approve.disabled).toBe(true);
+    expect(reject.disabled).toBe(true);
+    expect(root.querySelector("textarea")?.disabled).toBe(true);
+    await act(async () => { release({}); await world.holdDecision; });
+    expect(opened.decided()).toBe(1);
+  } finally { release({}); }
+});
+
+it("does not apply an old Unblock confirmation after the listing sheet is replaced", async () => {
+  let release!: (approved: boolean) => void;
+  world.holdReview = new Promise(resolve => { release = resolve; });
+  try {
+    const first = await open(listing());
+    await act(() => { unblockButton()!.click(); });
+    const next = await open(listing({ id: "lst_2", packageId: "dev.fixture.reader", version: "2.0.0", name: "Reader" }));
+    await act(async () => { release(true); await world.holdReview; });
+    expect(world.calls).toEqual(["confirm Unblock Notes 1.2.0?"]);
+    expect(first.decided()).toBe(0);
+    expect(next.decided()).toBe(0);
+    expect(unblockButton()?.disabled).toBe(false);
+    expect(root.textContent).toContain("Version 2.0.0 is blocked");
+  } finally { release(false); }
 });

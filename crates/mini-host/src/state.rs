@@ -225,6 +225,9 @@ pub struct HostState {
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).
     pub task_owners: Mutex<HashMap<String, String>>,
+    /// MCP sessions of external agents (guests, TRUST-HOST.md Part 5): session id (the invocation `task`) → when the host first
+    /// saw it (ms epoch). In memory only; the ledger and the guest card show it as the session's timer.
+    pub guest_sessions: Mutex<HashMap<String, i64>>,
     /// ACP agents kept for the next turn of their conversations (acp_session.rs).
     pub(crate) acp_sessions: crate::acp_session::Sessions,
     pub shell_token: String,

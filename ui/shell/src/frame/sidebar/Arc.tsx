@@ -2,11 +2,15 @@
 // Tasks, Sessions, Chats and runs and each app's items. Sections show only when they have entries.
 import { useRef } from "preact/hooks";
 import { Icon, useBump } from "@mini/kit";
-import { buildArc, flatten, keyOf, type Folder, type Node } from "../../state/sidebarModel";
+import { buildArc, flatten, keyOf, type Folder, type Node, type SbEntry } from "../../state/sidebarModel";
 import { appName, entries, folded, now, toggleFold } from "../../state/sidebar";
 import { EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
+import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
+import { labGravity } from "../../state/labSignals";
+import { PlacesSection } from "./Places";
+import "./places.css";
 
 /** A folder keeps its hue but is pulled toward the row ink, so a yellow or orange folder still reads (3:1) on a white or a glass sidebar. */
 const folderInk = (c: string | undefined) => (c ? `color-mix(in srgb, ${c} 55%, var(--sb-label))` : "var(--sb-label2)");
@@ -62,6 +66,7 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const hasTabs = m.tabs.length > 0 || m.earlier.length > 0;
   return (
     <>
+      <PlacesSection />
       {hasTabs && (
         <>
           <SectionHead id="tabs" title="Tabs" />
@@ -93,14 +98,32 @@ export function usePins() {
   return buildArc(entries.value, now.value, appName).pins;
 }
 
+/** Pins as places: show the pinned tab, then load the page it was pinned on in it (the Browser's `home` action). */
+export async function backToPlace(e: SbEntry): Promise<void> {
+  await sidebarCommand(e, "activate");
+  await sidebarCommand(e, "action", { action: PLACE_HOME_ACTION });
+}
+
 export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
   const badge = e.state?.badge;
   const mark = useRef<HTMLSpanElement>(null);
   useBump(mark, badge); // a count that changes pops once (kit bump.ts)
-  return (
-    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={e.title} title={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
+  // Rides on Gravity's switch (queue row 12 is "Gravity, with Pins as places").
+  const away = labGravity.value ? placeAway(e) : null;
+  const tile = (
+    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={away ? `${e.title}, away from ${away.place}` : e.title} title={away ? `${e.title}\nAway from ${away.place}` : e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
       <EntryIcon e={e} size={22} />
       {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num">{badge}</span>}
     </button>
+  );
+  if (!away) return tile;
+  // A pinned tab that followed a link elsewhere: the tile still opens it where it is now; the corner takes it back in one press.
+  return (
+    <span class="sb-pinw" data-away="">
+      {tile}
+      <button type="button" class="sb-place-back" aria-label={away.back} title={away.back} onClick={() => void backToPlace(e)}>
+        <Icon name="pin" size={9} stroke={2} />
+      </button>
+    </span>
   );
 }

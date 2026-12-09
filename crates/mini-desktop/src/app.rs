@@ -1106,7 +1106,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         if let Some(phase) = shortcuts.as_ref().and_then(|s| s.fire(&name, down)) {
                             if name == "palette" {
                                 if phase == "down" {
-                                    native.toggle_palette(target);
+                                    match palette_key_route(native.palette_shown(), native.key_app_window()) {
+                                        PaletteKey::Floating => native.toggle_palette(target),
+                                        PaletteKey::WindowBar(win) => native.run_in_shell_of(&win, &scripts::shell_command_script("windowBar")),
+                                    }
                                 }
                             } else {
                                 native.run_in_shell(&scripts::shortcut_script(&name, phase));
@@ -1531,8 +1534,35 @@ impl WakeCount {
     }
 }
 
+/// Where the global palette shortcut (⇧⌘K, Ctrl+Shift+K elsewhere) goes. The OS hands it to Mini before any window sees
+/// the key, so while one of Mini's own windows has the keyboard it goes to that window's shell as its in-window ⇧⌘K
+/// (the bar for the whole window, `ui/shell/src/frame/palette/barPanes.ts`). From any other app it toggles the floating
+/// palette, and a press while the floating palette is up closes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PaletteKey {
+    Floating,
+    WindowBar(String),
+}
+
+pub(crate) fn palette_key_route(palette_shown: bool, key_app_window: Option<String>) -> PaletteKey {
+    match key_app_window {
+        Some(win) if !palette_shown => PaletteKey::WindowBar(win),
+        _ => PaletteKey::Floating,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_palette_key_opens_the_window_bar_inside_mini() {
+        use super::{palette_key_route, PaletteKey};
+        assert_eq!(palette_key_route(false, Some("main".into())), PaletteKey::WindowBar("main".into()));
+        assert_eq!(palette_key_route(false, Some("pop-3".into())), PaletteKey::WindowBar("pop-3".into()));
+        assert_eq!(palette_key_route(false, None), PaletteKey::Floating, "from another app it is the floating palette");
+        assert_eq!(palette_key_route(true, None), PaletteKey::Floating, "a press while it is up closes it");
+        assert_eq!(palette_key_route(true, Some("main".into())), PaletteKey::Floating);
+    }
+
     use super::*;
 
     fn ms(n: u64) -> Duration {

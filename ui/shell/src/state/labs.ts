@@ -1,12 +1,14 @@
 // Labs: new ideas from the Mini design hub that are built but off until the person turns them on (Settings › Labs).
 // Each lab has one switch. Shell-side labs are core settings (`labs.<id>`); a lab that lives inside an app (the Agent,
-// the Browser) is that app's own manifest setting, so the app can read it without asking the shell. Every switch
-// defaults to off, and a missing or malformed value reads as off.
-import { signal } from "@preact/signals";
+// the Browser) is that app's own manifest setting, so the app can read it without asking the shell. A switch is off
+// by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
+// Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
+// it off in Settings › Labs.
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -21,10 +23,33 @@ export interface Lab {
   /** Where to look once it is on. */
   where: string;
   switch: LabSwitch;
+  /** On until the person turns it off. */
+  defaultOn?: boolean;
 }
 
 export const AGENT_APP = "dev.mini.agent";
 export const BROWSER_APP = "dev.mini.browser";
+export const CANVAS_APP = "dev.mini.canvas";
+export const BUILDER_APP = "dev.mini.builder";
+export const CREATIVE_APP = "dev.mini.creative";
+export const PORTAL_APP = "dev.mini.portal";
+export const TERMINAL_APP = "dev.mini.terminal";
+export const CAPITAL_APP = "dev.mini.capital";
+export const SCHEDULE_APP = "dev.mini.schedule";
+/** Builder's id under the name First look uses (FirstLook.tsx). */
+export const BUILDER_LAB_APP = BUILDER_APP;
+
+/** The apps that own a lab switch, by the name Mini shows them under. */
+const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule" };
+
+/**
+ * The app a lab needs that is not installed here, by name, or null. An app lab keeps its switch in that app's settings,
+ * so without the app there is nothing to read or turn on. `installed` is null while the app list has not loaded.
+ */
+export function labNeeds(lab: Lab, installed: ReadonlySet<string> | null): string | null {
+  if (lab.switch.kind !== "app" || !installed || installed.has(lab.switch.app)) return null;
+  return LAB_APP_NAMES[lab.switch.app] ?? lab.switch.app;
+}
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
 export const LABS: readonly Lab[] = [
@@ -45,8 +70,9 @@ export const LABS: readonly Lab[] = [
   {
     id: "kin",
     name: "Kin",
-    sentence: "Tabs remember the tab that opened them, so you can pull the thread and see where a page came from.",
+    sentence: "Tabs remember the tab that opened them, so you can pull the thread, see where a page came from and open a relative beside it.",
     where: "Sidebar, Rooms layout",
+    defaultOn: true,
     switch: { kind: "core", key: "labs.kin" },
   },
   {
@@ -55,6 +81,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Point at a part of Mini to see and change the settings that style it.",
     where: "Palette: \"Change it by pointing\"",
     switch: { kind: "core", key: "labs.point" },
+    defaultOn: true,
   },
   {
     id: "paper",
@@ -76,6 +103,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber.",
     where: "Installing an app",
     switch: { kind: "core", key: "labs.touch" },
+    defaultOn: true,
   },
   {
     id: "bar",
@@ -83,28 +111,508 @@ export const LABS: readonly Lab[] = [
     sentence: "The command bar opens over the pane you are working in and lists that app's own commands first.",
     where: "Command bar (⌘K)",
     switch: { kind: "core", key: "labs.bar" },
+    defaultOn: true,
+  },
+  {
+    id: "premended",
+    name: "Pre-mended",
+    sentence: "When something goes wrong, Mini says what happened, what is still safe, and the one thing to do next.",
+    where: "Error messages across Mini",
+    switch: { kind: "core", key: "labs.premended" },
+    defaultOn: true,
+  },
+  {
+    id: "lookagain",
+    name: "Look again",
+    sentence: "The Browser keeps the text of pages you visit on this device for 30 days, so it can show what changed since you last looked.",
+    where: "Browser, on a page you have seen before",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsLookAgain" },
+  },
+  {
+    id: "recall",
+    name: "Half-remembered",
+    sentence: "Mini keeps a dated record of your pane layouts on this device, so you can find a setup you half remember.",
+    where: "Search: \"Layouts I had\"",
+    switch: { kind: "core", key: "labs.recall" },
+  },
+  {
+    id: "seams",
+    name: "Living seams",
+    sentence: "When you move something from one pane to another, Mini remembers the seam between them for the session.",
+    where: "Between panes",
+    switch: { kind: "core", key: "labs.seams" },
+  },
+  {
+    id: "gravity",
+    name: "Gravity",
+    sentence: "Tabs you visit and stay on gain weight, and the Tabs list can sort by it.",
+    where: "Sidebar, Tabs list",
+    switch: { kind: "core", key: "labs.gravity" },
+    defaultOn: true,
+  },
+  {
+    id: "askwhere",
+    name: "Ask from where it asked",
+    sentence: "When a site asks for a permission, answer under its address: allow once, allow for this task, or don't allow.",
+    where: "Browser permission prompts",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsAskWhere" },
+  },
+  {
+    id: "replay",
+    name: "Replay",
+    sentence: "Rewind an Agent conversation to an earlier message, taking back the file changes made after it, with an undo.",
+    where: "Agent chat: a message's \"Rewind to here\"",
+    switch: { kind: "app", app: AGENT_APP, key: "labsReplay" },
+  },
+  {
+    id: "tide",
+    name: "Tide",
+    sentence: "Notices pause while you point at or focus them, show how long they will stay, and keep their undo open a little longer.",
+    where: "Notices (toasts)",
+    defaultOn: true,
+    switch: { kind: "core", key: "labs.tide" },
+  },
+  {
+    id: "tideline",
+    name: "Missed notices",
+    sentence: "Notices that run out while you are away collect in a thin line at the bottom of the window, so you can catch up on them.",
+    where: "Bottom edge of the window",
+    switch: { kind: "core", key: "labs.tideline" },
+  },
+  {
+    id: "copycall",
+    name: "Copy as call",
+    sentence: "Hold Option in the command bar or over an app's top-bar actions to see the command line behind each one, ready to copy.",
+    where: "Command bar (⌘K) and top-bar actions, holding Option",
+    switch: { kind: "core", key: "labs.copycall" },
+  },
+  {
+    id: "hyper",
+    name: "Hyper key",
+    sentence: "A layer of Hyper chords (⌃⌥⇧⌘ held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.",
+    where: "Settings › Shortcuts",
+    switch: { kind: "core", key: "labs.hyper" },
+  },
+  {
+    id: "cairn",
+    name: "Cairn",
+    sentence: "When you leave a pane, Mini drafts a two line stone of where you were and what you were about to do. It stays on this Mac, and reopening it puts you back.",
+    where: "Palette: \"Stones\", and Settings › Hand-off",
+    switch: { kind: "core", key: "labs.cairn" },
+  },
+  {
+    id: "journal",
+    name: "Journal",
+    sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts dissolve at midnight unless you keep them.",
+    where: "Sidebar menu: Journal layout",
+    switch: { kind: "core", key: "labs.journal" },
+  },
+  {
+    id: "receipt",
+    name: "The data receipt",
+    sentence: "A plain receipt of what Mini keeps on this device today, each line with how many, where, for how long and a Forget button.",
+    where: "Settings › Privacy and data, and the palette: \"Show today's data receipt\"",
+    switch: { kind: "core", key: "labs.receipt" },
+    defaultOn: true,
+  },
+  // Not from the hub's ranking: a design post's gesture (drag onto the tab in front to split, tap to go back to one pane).
+  {
+    id: "pair",
+    name: "Pair",
+    sentence: "Drag an app's icon onto another app's icon, or a tab onto another tab, to open the two side by side; tap the one in front to give it the whole window.",
+    where: "Sidebar: drag an icon onto another icon",
+    switch: { kind: "core", key: "labs.pair" },
+  },
+  {
+    id: "stream",
+    name: "Stream",
+    sentence: "Everything you jot down in Notes shows as one timeline with your #tags as lists; read-only companions reply under an entry and link back to what you wrote before, and any entry can come back to you later.",
+    where: "Agent › Stream",
+    switch: { kind: "app", app: AGENT_APP, key: "labsStream" },
+  },
+  {
+    id: "gathered",
+    name: "Gathered highlights",
+    sentence: "Mark passages while you read in Reader and add a thought to any of them. They gather beside the article and across everything you read, to copy, send to Notes, ask the Agent about or jump back to.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
+  },
+  {
+    id: "talkpoint",
+    name: "Talk and point",
+    sentence: "While you talk to Mini, click to pin things and draw around them, and the Agent gets your words with the marks.",
+    where: "Voice, while it listens",
+    switch: { kind: "core", key: "labs.talkpoint" },
+  },
+  {
+    id: "mise",
+    name: "Mise en place",
+    sentence: "Before a meeting on your Schedule, or at an hour you usually open a room, an empty pane offers the desk for it with the reason. Set it up arranges panes in one step and one undo puts them back; nothing is sent or run.",
+    where: "An empty pane, and the palette: \"Set the desk for\"",
+    switch: { kind: "core", key: "labs.mise" },
+  },
+  {
+    id: "moving",
+    name: "Moving day",
+    sentence: "Move in from another browser as labelled boxes you choose one by one. Bookmarks from an exported file move today, with an undo; history, passwords and cookies wait for Mini's desktop app to read other browsers.",
+    where: "Settings › General: \"Move in from another browser\"",
+    switch: { kind: "core", key: "labs.moving" },
+  },
+  {
+    id: "tape",
+    name: "Tape",
+    sentence: "Mini keeps a film of your desk on this device for 30 days: which panes stood where and each page's address, never what was in them. Rewind the desk and put it back like it was.",
+    where: "Palette: \"Rewind the desk\", and the time ribbon at the sidebar foot",
+    switch: { kind: "core", key: "labs.tape" },
+  },
+  // Not from the hub's ranking: a design post's "50 shades of composer" (one message box that changes shape with the run).
+  {
+    id: "shades",
+    name: "Shades",
+    sentence: "The Agent's message box changes with the run: a live line of what it is doing and how it ended, a request or short question waiting for you docked on top, dictation, and your tools as chips.",
+    where: "Agent, the message box",
+    switch: { kind: "app", app: AGENT_APP, key: "labsShades" },
+  },
+  // Not from the hub's ranking: a post about agents that subscribe to a board and answer when tagged in a comment.
+  {
+    id: "tagbots",
+    name: "Tag a bot on the board",
+    sentence: "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and what is in the frame, and answers there, for everyone on the board to read. Only comments you write start your bots.",
+    where: "Canvas › Comments",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsTagBots" },
+  },
+  {
+    id: "crew",
+    name: "Crew",
+    sentence: "When the Agent splits a task across sub-agents, you see its plan, a live card for each sub-agent and the merged summary with the time running them at once saved, and you choose how many run at once.",
+    where: "Agent, when a reply runs sub-agents side by side",
+    switch: { kind: "app", app: AGENT_APP, key: "labsCrew" },
+  },
+  // Not from the hub's ranking: a design canvas's gesture (a comment pinned on an element goes straight to the agent).
+  {
+    id: "annotate",
+    name: "Comments to the Agent",
+    sentence: "Comment on a shape in Canvas and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. A picture of that part of the board goes with it, and the answer comes back to a pin on the shape.",
+    where: "Canvas toolbar: \"Comment for the Agent\"",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsAnnotate" },
+  },
+  // Not from the hub's ranking: a design post's before-and-after line that sweeps a redesign in (state/themeWipe.ts).
+  {
+    id: "wipe",
+    name: "Theme wipe",
+    sentence: "Changing the theme sweeps a line across the window that wipes in the new one, for light and dark and for every theme pack, your own and installed ones too. A pack can choose how it arrives. Hold both Shift keys to bring back the theme you used before, and keep holding to go further back; let go before the line lands to stay where you are.",
+    where: "Settings › Appearance, the Themes gallery, the Look panel, or both Shift keys held",
+    switch: { kind: "core", key: "labs.wipe" },
+  },
+  // Not from the hub's ranking: a post about a team reviewing a live prototype together on one canvas.
+  {
+    id: "review",
+    name: "Review round",
+    sentence: "Review a board together like a live prototype: edit any shape right on the canvas, and pin comments to the exact shape they are about.",
+    where: "Canvas › Inspect",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsReviewRound" },
+  },
+  // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
+  {
+    id: "porthole",
+    name: "Porthole",
+    sentence: "A card for each Agent run: its plan ticking off, a small window onto the page or app it is working in, where it has been, and a Stop that halts it.",
+    where: "Agent, over the message box",
+    switch: { kind: "app", app: AGENT_APP, key: "labsPorthole" },
+  },
+  // TRUST-SPEC.md 6.12 (step 9c). The host reads the core setting `labs.leash` and only then offers proposals; shortening
+  // (a rewind, Not now, an end) works whether it is on or off. Off by default: it is the one lab that can widen a yes.
+  {
+    id: "leash",
+    name: "Earned leash",
+    sentence: "Mini may suggest giving a yes more room after it has run cleanly. Nothing widens unless you accept.",
+    where: "Settings › Agent and access, Trust, and Requests",
+    switch: { kind: "core", key: "labs.leash" },
+  },
+  // Not from the hub's ranking: a design post of glowing grain lit by a moving light, parting round a logomark.
+  {
+    id: "backdrop",
+    name: "Theme backdrop",
+    sentence: "Setup draws a moving background in your theme: fine particles lit by a slow light, with a shadow passing over, that move away from your pointer. Pick your look on setup's first screen and the background turns into it. Each theme pack sets its own, and you can change it.",
+    where: "Setup, and Settings › Appearance › Theme pack › Background",
+    switch: { kind: "core", key: "labs.backdrop" },
+  },
+  // Not from the hub's ranking: a design post's "Set up with Agent" (a chat that fills a live, editable form beside it).
+  {
+    id: "setuptalk",
+    name: "Set up by talking",
+    sentence: "Start a new app in Builder with a short conversation: it asks one thing at a time, a card beside it fills in as you answer and every field stays yours to change, and nothing changes until you press Create app.",
+    where: "Builder: \"Set up by talking\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSetupTalk" },
+  },
+  {
+    id: "a11ypreview",
+    name: "Accessibility that previews",
+    sentence: "Text size, motion, transparency, contrast, bigger targets, greyscale and colour-blind checks first redraw the real Mini, with the numbers that changed beside them; Apply keeps a choice, and one step puts it back.",
+    where: "Settings › Appearance › Accessibility",
+    switch: { kind: "core", key: "labs.a11ypreview" },
+    defaultOn: true,
+  },
+  {
+    id: "downloads",
+    name: "Downloads land",
+    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: drag it into another pane or app, open a PDF in Reader, or copy its location. A shelf keeps recent ones.",
+    where: "Browser, under the page when a download finishes",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsDownloads" },
+  },
+  {
+    id: "seasons",
+    name: "Seasons",
+    sentence: "Name a few seasons of your week, like Work and Weekend. Each brings its own room, the rooms at the top of your list, a start page and Do Not Disturb, and Mini changes season on your schedule or when you say, always saying which is on and why, with Go back. It stays on this device.",
+    where: "The season chip in the top bar, and Settings › General: \"Seasons\"",
+    switch: { kind: "core", key: "labs.seasons" },
+  },
+  // Hub: "One glance, four audiences" (command.html#glance) with "Glance-safe lock" (shell.html#glance-lock) as one of its surfaces.
+  {
+    id: "glance",
+    name: "Glance-safe",
+    sentence: "Tell Mini who might be looking (just you, someone beside you, sharing, or away) and notices, requests, sidebar titles and thumbnails show only a short line while anyone else could see. Mini notices by itself when it is locked, when Presenting is on and when its window has had no input for a while; someone beside you, and another app sharing your screen, are yours to set with one tap. Nothing leaves this device.",
+    where: "The chip at the top of the window, the palette (\"Who's looking\") and Settings › Privacy and data",
+    switch: { kind: "core", key: "labs.glance" },
+  },
+  // Not from the hub's ranking: a post about a window manager whose windows stand on one canvas you glide across.
+  {
+    id: "glide",
+    name: "Glide",
+    sentence: "Hold Control and tap Tab to pull back from the app you are in: your open views stand on one canvas, the camera glides to the next on a spring, and letting go of Control lands you there.",
+    where: "Control-Tab (Ctrl+Tab off a Mac), or the palette: \"Glide between apps\"",
+    switch: { kind: "core", key: "labs.glide" },
+  },
+  // Not from the hub's ranking: a post of a "New" callout an app shows once; here an app published to the organisation introduces itself.
+  {
+    id: "firstlook",
+    name: "First look",
+    sentence: "Apps your organisation publishes can introduce themselves with a short note the first time you open each new version, and Builder lets you write one.",
+    where: "Opening a new app; Builder › Ship and Workshop",
+    switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsFirstLook" },
+  },
+  // Not from the hub's ranking: Workload Authorization Grants (an open OAuth profile Anthropic co-authored).
+  {
+    id: "agentids",
+    name: "Agent IDs",
+    sentence: "Each agent signs in to an MCP server with its own short-lived ID that Mini signs, instead of one shared key, so the server can see which agent is calling and grant it only what it needs.",
+    where: "Settings › MCP servers",
+    switch: { kind: "core", key: "labs.agentids" },
+  },
+  // Not from the hub's ranking: a motion post (a search line whose one word rolls to pick where to look).
+  {
+    id: "reel",
+    name: "Reel",
+    sentence: "In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; Return keeps one.",
+    where: "Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word",
+    switch: { kind: "core", key: "labs.reel" },
+  },
+  // Not from the hub's ranking: a design post where a pinch shrinks a long text in place (semantic zoom). Both use the
+  // host's `condense/text`, which only shortens text for display; one switch per app, as each app reads its own.
+  {
+    id: "zoom",
+    name: "Pinch to shorten",
+    sentence: "Pinch the Agent's chat and its long replies shorten in place with your model while the steps fold away; pinch again for one line each, spread to read it all. Code stays word for word, and nothing in the chat is changed.",
+    where: "Agent, pinch the chat or the length switch at its top",
+    switch: { kind: "app", app: AGENT_APP, key: "labsZoom" },
+  },
+  {
+    id: "readerzoom",
+    name: "Pinch to shorten in Reader",
+    sentence: "Pinch an article in Reader and it shortens in place with your model, then to one line; your highlights stay word for word. A private tab asks first.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsZoom" },
+  },
+  // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
+  {
+    id: "quiet",
+    name: "Quiet hour",
+    sentence: "For a set time Mini holds back notices, missed notices and agent requests that can wait, and when it ends tells you exactly what it held, from whom, and what it let through and why. Nothing is answered for you.",
+    where: "Top bar: Controls › Quiet hour, or the command bar",
+    switch: { kind: "core", key: "labs.quiet" },
+  },
+  // The shell hub's "Zoom out to the desk" (shell.html#zoom-desk), built on Rooms.
+  {
+    id: "zoomout",
+    name: "Zoom out to the desk",
+    sentence: "One key zooms the window out to a desk with every room of this workspace laid out on it, so you can see them all, drag a pane from one room to another (one undo puts it back) and zoom into any room. The room on screen shows pictures of its pages where Mini can take them (a picture taken as you zoom out, never live, never kept after Mini quits); other rooms show the picture from when you were last there, or a labelled card with the app and the tab it held.",
+    where: "Palette: \"Zoom out to the desk\", or ⌘⇧D (Ctrl+Shift+D)",
+    switch: { kind: "core", key: "labs.zoomout" },
+  },
+  // Hub: "Ambient rim" (command.html#ambient). Per pane, in the shell's chrome around it, never over the page.
+  {
+    id: "rim",
+    name: "Ambient rim",
+    sentence: "A soft light along the top edge of the pane where something is happening, so you can tell which pane is busy without reading: orange and slow while it works, blue and steady while it waits on you, green and quick while it listens, each with its own small mark. It goes out while Presenting, sharing or away, and keeps still when motion is reduced.",
+    where: "Pane headers, or the top bar when one view fills the window; the palette: \"Ambient rim\"",
+    switch: { kind: "core", key: "labs.rim" },
+  },
+  // Browse hub: Typeset Reader (browse.html#typeset-reader), built on the Browser's Reader and its kept highlights.
+  {
+    id: "typeset",
+    name: "Typeset Reader",
+    sentence: "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes moved into the margin beside the passage, its figures kept, and your highlights and margin notes beside the text, kept on this device.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsTypeset" },
+  },
+  // Not from the hub's ranking: a post of a getting-started list whose steps play a clip of the step already done. Here Mini
+  // rehearses each step on your own screen instead of in a clip (frame/Rehearse.tsx).
+  {
+    id: "rehearse",
+    name: "Rehearsal",
+    sentence: "A short getting-started list at the foot of the sidebar. Point at a step and Mini rehearses it on your own screen: a ghost hand walks to the real control and a see-through ghost of the result stands where it will land, in your theme, then fades with nothing changed. Steps tick themselves when you do them, and a theme your company publishes can choose the steps.",
+    where: "Foot of the sidebar, or the palette: \"Getting started\"",
+    switch: { kind: "core", key: "labs.rehearse" },
+  },
+  // Not from the hub's ranking: a motion post (a team card whose people unfold, slide in and roll the count). Both use the
+  // kit's doorway.tsx on the shared springs; one switch per app, as each app reads its own.
+  {
+    id: "doorway",
+    name: "Doorway",
+    sentence: "Teammates joining and leaving a board move like people: they step in a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back when they go, a dropped connection that comes back is a return, and what changed while you were away is told when you look again.",
+    where: "Canvas, the people at the top of a shared board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsDoorway" },
+  },
+  {
+    id: "doorwaycreative",
+    name: "Doorway in Creative",
+    sentence: "People joining and leaving a session unfold into the people list, step in a beat apart, stay a moment as \"left\" before the list closes up, and move to their new place when a hand goes up or the host changes.",
+    where: "Creative, the people at the top of a session and the People list",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsDoorway" },
+  },
+  // Start hub: Fifteen seconds (start.html#fifteen), built on setup's Quick start, Rooms and Seasons.
+  {
+    id: "fifteen",
+    name: "Fifteen seconds",
+    sentence: "Setup's first screen asks one sentence: what you mostly use Mini for, what the agent does before acting, and when your day starts. Mini turns it into a first room, a start page, quiet hours and a starting leash that is never looser than today's default, each shown as a plain sentence you can undo before anything is kept. Nothing leaves this device.",
+    where: "Setup's first screen: \"Or say it in one sentence\"",
+    switch: { kind: "core", key: "labs.fifteen" },
+  },
+  // Shell hub: Intent tiling (shell.html#intent-tiling). A small rule-based reader of your words, on this device.
+  {
+    id: "intenttile",
+    name: "Intent tiling",
+    sentence: "Type what you are about to do, like \"compare these two flights\" or \"write the reply while reading the thread\", and Mini arranges the panes for it, shows a because line for every choice before you press Arrange, and puts it all back with one undo. A small set of word rules on this device reads your words and the views you have open: no model is called, nothing leaves the device, and nothing is closed or run.",
+    where: "Arrange in the top band: \"Describe what you're about to do\"; the palette: \"Arrange for\"",
+    switch: { kind: "core", key: "labs.intenttile" },
+  },
+  // Portal hub: Policy you can read (portal.html#policy). Lives in the Portal app, so the switch is the Portal's own setting.
+  {
+    id: "policyread",
+    name: "Policy you can read",
+    sentence: "Your organisation's policy for Mini reads as plain sentences, each saying what it changes for you, where it comes from and who enforces it; admins see the same sentences rewrite themselves as they edit a policy, marked where the draft would be tighter or looser. It only reads: nothing is saved, published or sent.",
+    where: "Portal › Home, and Portal › Policies for admins",
+    switch: { kind: "app", app: PORTAL_APP, key: "labsPolicyRead" },
+  },
+  // Settings hub: Kind failures, the copy rules under Pre-mended (settings.html#kind). One catalogue of plain sentences
+  // (pages/common/kindFailures.ts) for the shell's error toasts (`failToast` in store.ts) and its error cards (ErrorState).
+  {
+    id: "kind",
+    name: "Kind failures",
+    sentence: "When something fails, Mini says in plain words what happened, what is still safe and the one thing to do, with a button for the fix it can make itself: try again, reload the window, or open the right settings. The error code moves behind Details.",
+    where: "Error notices and error cards across Mini",
+    switch: { kind: "core", key: "labs.kind" },
+  },
+  // Browse hub: X-ray, first step. The engine counts the other origins a page's own requests reached, per document and in
+  // memory only (CONTRACT origins); the Browser groups them by site in Site information.
+  {
+    id: "xray",
+    name: "X-ray",
+    sentence: "Site information lists the other sites a page sent requests to since it loaded, with a count for each and what kind of things it fetched, and can outline on the page itself what each one put there, or hold Option (Alt) on a page to see the outlines while held. Only sites and counts are kept, in memory, and they go when the page closes.",
+    where: "Browser, in Site information, or hold Option (Alt) on a page",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsXray" },
+  },
+  // Frontier hub: Patch cables (frontier.html#patch-cables), the Wild form of Living seams. The shell carries what one pane
+  // shows into another pane on this device while the person keeps a cable plugged in (state/cables.ts, cablesStore.ts).
+  {
+    id: "cables",
+    name: "Patch cables",
+    sentence: "Drag a cable from one pane's output to another pane's input, and while it stays plugged in what you select in a pane, or Schedule's next event, crosses into Notes as a new line or into the Agent's message box as a draft, each crossing shown on the cable and listed so you can undo it or unplug. Only you plug a cable, it moves things between apps on this device and nowhere else, and the Agent only ever gets a draft it never sends.",
+    where: "The plug buttons in a pane's header when two or more panes are open; the cable's count opens its list",
+    switch: { kind: "core", key: "labs.cables" },
+  },
+  // Start hub: The next thing (start.html#mise, superseded there by Mise en place; built as its own lab). One suggestion on
+  // the start page, the single next thing you are likely to want, computed on this device from what Mini already keeps.
+  {
+    id: "nextthing",
+    name: "The next thing",
+    sentence: "An empty pane shows one suggestion, the single next thing you are likely to want (the meeting about to start and its notes, the draft you left, the room you open at this hour), with a line saying why and one press to open it. It only opens and arranges; nothing is sent or run, and Not now is remembered on this device.",
+    where: "An empty pane, and the palette: \"The next thing\"",
+    switch: { kind: "core", key: "labs.nextthing" },
+  },
+  // Browse hub: Engine as a lens (browse.html#engine-lens), built on the Browser's per-tab engine and site rules. Lives entirely in
+  // the Browser, so it is the Browser's own setting.
+  {
+    id: "lens",
+    name: "Engine as a lens",
+    sentence: "A colour ring around the address says which engine draws the tab: green Built-in, blue WebKit, orange Chromium. Open it to turn the tab to another engine this computer can run, with one plain sentence on what changes, and tick to remember the engine for the site.",
+    where: "Browser, the ring on the address",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsLens" },
+  },
+  // Browse hub: Co-pilot terminal (browse.html#copilot-terminal). Lives in the Terminal app (copilot.ts), so the switch is
+  // Terminal's own setting. Built locally: history and a small catalogue, no network, no model; it never runs anything.
+  {
+    id: "copilot",
+    name: "Co-pilot terminal",
+    sentence: "As you type in Terminal, a grey suggestion completes the command from your own history there or a short built-in list, and a plain line says what it will do, with a warning on destructive commands such as rm -rf or a force push. The right arrow fills it in; nothing runs until you press Enter, and nothing leaves this computer.",
+    where: "Terminal, at the prompt",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsCopilot" },
+  },
+  // Apps hub: Capital in plain sentences (apps.html#capital-sentences). Lives in the Capital app (sentences.ts), so the switch is
+  // Capital's own setting. Fixed rules and templates over the weekly patterns Capital already counts on this device: no network, no
+  // model; it only reads, never changes a record, and states facts rather than advice.
+  {
+    id: "capitalwords",
+    name: "Capital in plain sentences",
+    sentence: "Above the numbers on Capital's 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, such as which category grew or which day was fullest. Tap a number to see the figure it rests on. Worked out on this computer; it only reads and gives no advice.",
+    where: "Capital, 7-Day Patterns",
+    switch: { kind: "app", app: CAPITAL_APP, key: "labsCapitalWords" },
+  },
+  // Apps hub: The day as a river (apps.html, "The day as a river"). Lives entirely in Schedule (river.ts, RiverView.tsx), so the
+  // switch is Schedule's own setting. It reads only Schedule's events and the Team board tasks Schedule already shows, and a
+  // planned block is an Only me event on this device: nobody is invited, told or emailed, and events with guests are never changed.
+  {
+    id: "river",
+    name: "The day as a river",
+    sentence: "Schedule shows a day as one river: events are stones, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo.",
+    where: "Schedule, the River view",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
+  },
+  // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
+  // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.
+  {
+    id: "notebook",
+    name: "Memory as a notebook",
+    sentence: "What the Agent remembers about you reads as a plain notebook: each line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it, or see which lines the last answer used. A line whose words came from a web page, a file or another tool, or that reads like an instruction, waits for you and is not used until you keep it.",
+    where: "Agent › Memory, the Notebook tab",
+    switch: { kind: "app", app: AGENT_APP, key: "labsNotebook" },
+  },
+  // Start hub: The door (start.html#door). Joining an organisation by invite shows the door first: the organisation, who
+  // invited you, and what it can manage, see and never see, from the invite preview and Portal's role matrix. Nothing is
+  // joined until the person presses Accept, which runs the same join as the old button (state/door.ts, pages/settings/Door.tsx).
+  {
+    id: "door",
+    name: "The door",
+    sentence: "Before you join an organisation from an invite, Mini shows its door: the organisation's name, who invited you, your role, and three equal lists of what it will be able to manage, see and never see, taken from the invite and Portal's own role matrix, with anything Mini cannot know said plainly. Nothing changes until you press Accept and step inside; then a lobby shows what is being set up.",
+    where: "Settings › Accounts › Connect a portal › I have an invite, and the Join step of setup",
+    switch: { kind: "core", key: "labs.door" },
   },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
 
-/** A switch value as stored: only `true` is on. */
-export const labOn = (v: unknown): boolean => v === true;
+/** A switch value as stored: a boolean is what the person chose; anything else reads as the lab's default. */
+export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
-/** Shell-side lab switches, followed from core settings. */
-export const labKin = signal(false);
-export const labPoint = signal(false);
-export const labPaper = signal(false);
-export const labCustoms = signal(false);
-export const labTouch = signal(false);
-export const labBar = signal(false);
+/** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
   const out: Partial<Record<LabId, boolean>> = {};
-  for (const l of LABS) if (l.switch.kind === "core") out[l.id] = labOn(readSetting<unknown>(settings ?? {}, l.switch.key, false));
+  for (const l of LABS) if (l.switch.kind === "core") out[l.id] = labOn(readSetting<unknown>(settings ?? {}, l.switch.key, undefined), l.defaultOn === true);
   return out;
 }
 
@@ -132,8 +640,9 @@ export function wireLabs(): void {
 
 /** Read a lab's switch from the host. */
 export async function readLab(lab: Lab): Promise<boolean> {
-  if (lab.switch.kind === "core") return labOn(readSetting<unknown>((await api.coreSettings()) as Record<string, unknown>, lab.switch.key, false));
-  return labOn((await api.settings(lab.switch.app))[lab.switch.key]);
+  const dflt = lab.defaultOn === true;
+  if (lab.switch.kind === "core") return labOn(readSetting<unknown>((await api.coreSettings()) as Record<string, unknown>, lab.switch.key, undefined), dflt);
+  return labOn((await api.settings(lab.switch.app))[lab.switch.key], dflt);
 }
 
 /** Turn a lab on or off. Core labs also update their signal at once. */

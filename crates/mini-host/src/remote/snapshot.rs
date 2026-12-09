@@ -523,6 +523,19 @@ pub(super) fn build_snapshot_in(
                         o.insert("allowText".into(), a.clone());
                     }
                 }
+            } else if let Some(card) = r.detail.get("card").filter(|c| c.is_object()) {
+                // The phone's stacked form (spec 5.11): the host's four cells, title, risk and limits, without the preview.
+                let cell = |c: &Value| json!({ "text": c["text"], "source": c["source"], "unknown": c["unknown"], "state": c["state"] });
+                if let Some(o) = obj.as_object_mut() {
+                    o.insert(
+                        "card".into(),
+                        json!({
+                            "title": card["title"], "risk": card["risk"], "kind": card["kind"],
+                            "what": cell(&card["what"]), "where": cell(&card["where"]), "cost": cell(&card["cost"]), "undo": cell(&card["undo"]),
+                            "blocked": card["blocked"], "flags": card["flags"], "note": card["note"],
+                        }),
+                    );
+                }
             }
             obj
         })

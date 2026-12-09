@@ -1,8 +1,9 @@
-// Appearance: theme, motion, text size, the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
+// Appearance: theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useState } from "preact/hooks";
 import { Button, ErrorNote, formatShortcut, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type MotionPref, type TextSize, Range } from "@mini/kit";
-import { apps as installedApps, motionPref, setTheme, themePref, type ThemePref } from "../../state";
+import { apps as installedApps, motionPref, themePref, type ThemePref } from "../../state";
+import { switchTheme } from "../../state/themeWipeShell";
 import { reduceTransparency } from "../../state/glass";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
@@ -11,9 +12,11 @@ import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sideba
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
-import { ACCENTS, DENSITIES, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
+import { ACCENTS, DENSITIES, accentPref, colorFilterPref, contrastPref, densityPref, setAccent, setColorFilter, setContrast, setDensity, setTargets, setTransparency, targetsPref, transparencyPref, type Accent, type ColorFilter, type Contrast, type Density, type Targets, type Transparency } from "../../state/appearance";
+import { labA11yPreview } from "../../state/labs";
+import { AccessibilityGroup } from "./AccessibilityPreview";
 import { ThemePackSetting } from "./ThemePacks";
-import { LiquidGlassGroup, LookSetting } from "./LiquidGlass";
+import { GlassHereSetting, LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 import { Loading } from "../common/ui";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { AutoLookSettings } from "../../frame/AutoLookSettings";
@@ -23,6 +26,10 @@ import { packById, themePackPref } from "../../state/themePack";
 
 export function Appearance(props: PageProps) {
   const cs = useCoreSettings();
+  // Accessibility that previews (labs.a11ypreview): motion, text size, transparency and contrast move into their own group,
+  // where each choice previews on the real UI before it is kept. Off, the rows stay here; the two settings that lab added
+  // show only while they are on, so they can always be turned off.
+  const a11yLab = labA11yPreview.value;
   const collapsed = sidebarCollapsed.value;
   // A theme pack's frame draws its own side surface: the sidebar options it ignores are hidden, and one line says why (D-08).
   const frame = packById(themePackPref.value)?.frame ?? "classic";
@@ -55,22 +62,32 @@ export function Appearance(props: PageProps) {
       <SectionHead title="Appearance" sub="How Mini looks" />
       <SettingGroup title="Look">
         <LookSetting />
+        <GlassHereSetting />
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your Mac."
-          control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
-        <Setting id="motion" title="Motion" sub={pref === "system" ? `Follows your system: ${motion === "reduced" ? "Reduced" : "Full"} now.` : pref === "off" ? "Nothing animates." : "Reduced keeps fades, drops movement."} help="Reduced keeps fades and drops movement, pulses and shimmer. Off makes every change instant. Mini starts from your system's Reduce motion setting."
-          control={<Segmented<MotionPref> label="Motion" value={pref} onChange={pickMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} />} />
-        <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
-          control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
+          control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={switchTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
+        {!a11yLab && <>
+          <Setting id="motion" title="Motion" sub={pref === "system" ? `Follows your system: ${motion === "reduced" ? "Reduced" : "Full"} now.` : pref === "off" ? "Nothing animates." : "Reduced keeps fades, drops movement."} help="Reduced keeps fades and drops movement, pulses and shimmer. Off makes every change instant. Mini starts from your system's Reduce motion setting."
+            control={<Segmented<MotionPref> label="Motion" value={pref} onChange={pickMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} />} />
+          <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
+            control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
+        </>}
         <ThemePackSetting />
         <Setting id="accent" title="Accent color" sub="Buttons, selection and focus rings." help={`System follows your Mac's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
           control={<Select<Accent> popup ariaLabel="Accent color" width={180} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
         <Setting id="density" title="Density" sub="Compact tightens controls for a mouse." help="Compact makes buttons, rows and fields a little smaller under a mouse or trackpad. With touch, targets stay finger-sized."
           control={<Segmented<Density> label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} />} />
-        <Setting id="transparency" title="Reduce transparency" sub="Menus, the palette and glass turn solid." help="On also when your system's Reduce transparency is on."
-          control={<Segmented<Transparency> label="Reduce transparency" value={transparencyPref.value} onChange={setTransparency} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }]} />} />
-        <Setting id="contrast" title="Increase contrast" sub="Stronger borders and secondary text." help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
-          control={<Segmented<Contrast> label="Increase contrast" value={contrastPref.value} onChange={setContrast} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
+        {!a11yLab && <>
+          <Setting id="transparency" title="Reduce transparency" sub="Menus, the palette and glass turn solid." help="On also when your system's Reduce transparency is on."
+            control={<Segmented<Transparency> label="Reduce transparency" value={transparencyPref.value} onChange={setTransparency} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }]} />} />
+          <Setting id="contrast" title="Increase contrast" sub="Stronger borders and secondary text." help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
+            control={<Segmented<Contrast> label="Increase contrast" value={contrastPref.value} onChange={setContrast} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
+          {targetsPref.value !== "default" && <Setting id="targets" title="Bigger targets" sub="Finger-sized buttons and rows, even with a mouse."
+            control={<Segmented<Targets> label="Bigger targets" value={targetsPref.value} onChange={setTargets} items={[{ value: "default", label: "Off" }, { value: "large", label: "On" }]} />} />}
+          {colorFilterPref.value !== "none" && <Setting id="color-filter" title="Colour filter" sub="Draw all of Mini, apps included, in greyscale."
+            control={<Segmented<ColorFilter> label="Colour filter" value={colorFilterPref.value} onChange={setColorFilter} items={[{ value: "none", label: "Off" }, { value: "greyscale", label: "Greyscale" }]} />} />}
+        </>}
       </SettingGroup>
+      {a11yLab && <AccessibilityGroup />}
       <LiquidGlassGroup />
       <AutoLookSettings />
       <AppLooksSettings />

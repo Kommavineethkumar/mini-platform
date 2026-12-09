@@ -1,11 +1,21 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
-import { wireLabs } from "../state/labs";
+import { wireCables } from "../state/cablesStore";
+import { labZoomOut, wireLabs } from "../state/labs";
+import { wireLayoutRecall } from "../state/layoutRecallStore";
+import { wireCairn } from "../state/cairnStore";
+import { wireReceiptNote } from "../state/receiptNote";
+import { wireMise } from "../state/miseStore";
+import { wireNextThing } from "../state/nextThingStore";
+import { wireQuiet } from "../state/quietHour";
+import { wireSeasons } from "../state/seasonsStore";
+import { wireGlance } from "../state/glanceSafeStore";
+import { wireDeskTape } from "../state/deskTapeStore";
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
-  apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, openCore, paletteOpen,
+  apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
   setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
@@ -48,7 +58,7 @@ import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
-import { sidebarResizing, layout as layoutState } from "../state/store";
+import { sidebarResizing, layout as layoutState, wireKindFixes } from "../state/store";
 import { arrange } from "./Panes";
 import { SkinExit } from "./SkinExit";
 import { MagnetOverlay } from "./MagnetOverlay";
@@ -62,20 +72,30 @@ import { wireFrameLink } from "./layoutEdit/frameLink";
 import { handleCentrally } from "./bridge";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
+import { settingsKey } from "./layoutEdit/pointGesture";
+import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
+import { wireThemeWipe } from "../state/themeWipeShell";
+import { HyperMap } from "./HyperMap";
+import { Glide } from "./Glide";
+import { windowBarKey } from "./palette/barPanes";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 /** The shell's reserved global shortcuts (@mini/types/shellKeys): pressed in the shell, or in an app frame and forwarded as `shell.key`. */
 function runShellKey(k: ShellKey) {
   if (k === "Mod+K") paletteOpen.value = !paletteOpen.value;
+  else if (k === "Mod+Shift+K") windowBarKey(); // with labs.bar the bar for the whole window; otherwise ⌘K (frame/palette/barPanes.ts)
   else if (k === "Mod+Shift+A") toggleLauncher();
-  else if (k === "Mod+,") openCore("settings");
+  else if (k === "Mod+,") settingsKey(); // Settings, or with labs.point the part under the pointer (layoutEdit/pointGesture.ts)
   else if (k === "Mod+/") shortcutsOpen.value = !shortcutsOpen.value;
   else if (k === "Mod+\\") toggleSidebar();
 }
 // Keyboard focus in an app frame keeps keydown from the shell's window; the frame's SDK runtime forwards the reserved
 // combos instead. Not while the layout editor is on: its keys come first in the shell too.
-function wireShellKeys() { handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runShellKey(msg.combo); }); }
+function wireShellKeys() {
+  handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off" && shellKeyStillBound(msg.combo)) runShellKey(msg.combo); });
+  handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runForwardedHyper(msg.code); });
+}
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room
  * kept for them (`.traffic`) is trafficRoom(), read at render: it is released in full screen, where they are hidden. */
@@ -166,6 +186,12 @@ function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // The person's own keys and the Hyper layer (Settings › Shortcuts, state/shortcuts.ts): a moved key or a Hyper chord
+      // runs here; a default key whose action moved away is left to the page. Not while the layout editor has the keyboard.
+      if (layoutEditPhase.peek() === "off") {
+        const own = shortcutKey(e);
+        if (own !== "default") return;
+      }
       // The layout editor (⌘⇧E always; Esc, Enter, ⌘Z, ⇧⌘Z and Delete only while editing). First, so nothing else takes its keys.
       const combo = !e.repeat && !e.isComposing && !e.defaultPrevented ? comboOf(e, isMac) : null;
       if (combo && (combo === "Mod+Shift+E" || layoutEditPhase.peek() !== "off")) {
@@ -207,6 +233,8 @@ function useGlobalKeys() {
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
       // Lasso area capture (⌘⇧2 / Ctrl+Shift+2): by code, as Shift changes what `2` types (and ⌘1/2/3 below set the layout).
       if (e.code === "Digit2" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && lassoPrefs.peek().enabled && !paletteOpen.value && !launcherOpen.value) { stop(); runCommandSoon("lasso.capture"); return; }
+      // Zoom out to the desk (⌘⇧D / Ctrl+Shift+D; labs.zoomout): by code, and before the Browser's ⌘D, which would take it. With the lab off the key is left alone.
+      if (e.code === "KeyD" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && labZoomOut.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon("zoomout.toggle"); return; }
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
       if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
         const cmd = browserShortcutCommand(e, mod);
@@ -247,7 +275,7 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -368,6 +396,8 @@ export function Frame() {
       <RuntimeSwitcher />
       {/* The layout editor (frame/layoutEdit/): outside every region, so overrides never reach it. */}
       <LayoutEditHost />
+      <HyperMap />
+      <Glide />
       <Overlays />
     </div>
   );

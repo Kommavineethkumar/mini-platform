@@ -242,6 +242,29 @@ select.inp { padding-right: var(--sp-2); }
 .db-diff .was { color: var(--muted); text-decoration: line-through; }
 .db-files { display: grid; gap: var(--sp-05); font-size: var(--fs-sm); }
 .db-files li { display: flex; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-15); }
+
+/* Set up by talking (Labs, `labsSetupTalk`): the conversation on the left, the card it fills on the right. */
+.st { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--r-panel); box-shadow: var(--card-shadow); padding: var(--pad); }
+.st-chat, .st-card { display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
+.st-card { padding: var(--sp-25); border-radius: var(--r-in); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: auto; padding: var(--sp-05); align-content: start; }
+.st-l { font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.st-l.you { justify-self: end; max-width: 80%; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); background: var(--fill2); }
+.st-offers { display: flex; flex-wrap: wrap; gap: var(--sp-1); border: 0; margin: 0; padding: 0; min-width: 0; }
+.st-form { display: flex; gap: var(--sp-2); align-items: center; }
+.st-form .inp { flex: 1; min-width: 0; }
+.st-rows { display: grid; }
+.st-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: var(--sp-15); align-items: center; padding: var(--sp-1) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+.st-row:first-child { border-top: 0; }
+.st-row dt { color: var(--muted); }
+.st-row dd { overflow-wrap: anywhere; transition: opacity var(--dur-base) var(--ease); }
+.st-row[data-filled="false"] dd { opacity: 0.6; }
+.st-ed { display: flex; gap: var(--sp-1); align-items: center; }
+.st-ed .inp { flex: 1; min-width: 0; }
+.st-ed.col { flex-direction: column; align-items: stretch; }
+.st-sw { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-15); }
+.st-live { display: grid; gap: var(--sp-1); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+@media (max-width: 1039px) { .st { grid-template-columns: minmax(0, 1fr); } }
 .plus { color: var(--ok-ink); } .minus { color: var(--danger-ink); }
 
 /* ---- copy: both labels share one cell, so the button keeps its size and only opacity changes */

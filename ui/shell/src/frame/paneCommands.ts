@@ -6,6 +6,8 @@ import type { ArrangeAction } from "../state/arrange";
 import { announce } from "../state/announce";
 import { canUndoLayoutChange, focusView, focused, layout, restoreDefaultArrangement, toast, undoLayout } from "../state/store";
 import { arrange, arrangeOps } from "./Panes";
+import { labPair } from "../state/labSignals";
+import { canRestorePair, restorePair } from "../state/pair";
 import { focusFrontView } from "./focusReturn";
 
 type Dir = "left" | "right" | "up" | "down";
@@ -76,3 +78,10 @@ export function undoLayoutCommand(): void {
 }
 
 export const canUndoLayout = () => canUndoLayoutChange.value;
+
+/** "Restore Pair split" (Pair lab): the two views a Pair drag put side by side, after a tap gave one the whole window. */
+export function restorePairCommand(): void {
+  if (!labPair.value || !restorePair()) { announce("There is no Pair split to restore."); return; }
+  focusFrontView();
+}
+export const canRestorePairSplit = () => labPair.value && canRestorePair();

@@ -1,0 +1,376 @@
+//! Trust (TRUST-SPEC.md 5.2, 5.8; TRUST-HOST.md Part 2): the approval card the host builds for a request
+//! (`detail.card`), the optional manifest hint `ActionDef.card`, a stained call's `stain`, and a ledger-made line's
+//! constraints. The card mirrors `ApprovalCard` in `ui/shell/src/state/trustModel.ts` field for field (camelCase JSON).
+
+use crate::{ActionKind, Decision, Risk};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+// ---------------------------------------------------------------- the card (spec 5.2)
+
+/// What Undo can promise. Unknown collapses to `no` (spec 5.7).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UndoState {
+    Undoable,
+    Partly,
+    No,
+    Readonly,
+}
+
+/// Who stated a cell: Mini, or the agent (a harness card, rendered with a "from {agent}" tag).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CellSource {
+    Mini,
+    Agent,
+}
+
+/// One of the four cells: a headline (at most 40 characters before middle-ellipsis) and an optional line under it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardCell {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    pub source: CellSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unknown: Option<bool>,
+}
+
+/// The Undo cell: a cell with its state and, for an undo with a window, when it closes (ms epoch).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoCell {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    pub source: CellSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unknown: Option<bool>,
+    pub state: UndoState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferId {
+    Once,
+    Task,
+    Always,
+    Deny,
+}
+
+/// One button on the card (spec 5.4, 5.5).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer {
+    pub id: OfferId,
+    pub decision: Decision,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_expiry_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_expiry_ms: Option<i64>,
+}
+
+/// A flag on the card. `stained` (TRUST-HOST.md Part 2) acts like `injection`: only Allow once and Don't allow.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum CardFlag {
+    Injection,
+    Stained,
+    OutsideOrg,
+    Public,
+    Sudo,
+    NewSite,
+    MixedScript,
+    LegacyExpired,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardBecause {
+    pub text: String,
+    /// `you` | `run` | `agent` | `org`
+    pub by: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardWho {
+    /// `agent` | `external` | `harness` | `app`
+    pub kind: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+}
+
+/// A guest's card (TRUST-HOST.md Part 5): the external agent knocking on a pane over MCP, the pane, the rule an Always would
+/// make there (`{appprefix}.*` for that agent only), and the MCP session the call came in.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardGuest {
+    /// The external agent's id (`ag_…`).
+    pub agent_id: String,
+    /// The pane, in words ("Notes").
+    pub pane: String,
+    /// What an Always for this pane covers: the pane's app prefix, `notes.*`.
+    pub pattern: String,
+    /// `read` or `edit`: the verb of the scope sentence, "Let Claude Code edit in Notes".
+    pub verb: String,
+    /// The MCP session id (the request's task), when the call came in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// When the host first saw that session (ms epoch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_started_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardPreview {
+    /// `text` | `diff` | `command` | `list` | `capabilities`
+    pub kind: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<u64>,
+}
+
+/// The approval card (spec 5.2, `v: 1`), stored at `ApprovalRequest.detail.card`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalCard {
+    pub v: u8,
+    pub kind: ActionKind,
+    /// Never lower than the request's risk.
+    pub risk: Risk,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk_class: Option<String>,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub because: Option<CardBecause>,
+    pub who: CardWho,
+    pub what: CardCell,
+    pub r#where: CardCell,
+    pub cost: CardCell,
+    pub undo: UndoCell,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<CardPreview>,
+    pub offers: Vec<Offer>,
+    /// When set, only Don't allow exists (pay with no stated amount).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
+    pub flags: Vec<CardFlag>,
+    /// The line under the cells for a flag that needs words (a stained call: "Has text from … that would be sent to …").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
+    pub routed_to: String,
+    pub expires_at: i64,
+    /// A guest's card (kind `guest`, an external agent over MCP): who, which pane and what Always would make.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<CardGuest>,
+}
+
+impl ApprovalCard {
+    /// Is an offer with this id on the card?
+    pub fn offers_id(&self, id: OfferId) -> bool {
+        self.offers.iter().any(|o| o.id == id)
+    }
+}
+
+// ---------------------------------------------------------------- manifest hints (spec 5.8)
+
+/// `ActionDef.card.undo`: what the app author says Undo can do.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoHint {
+    pub state: UndoState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_ms: Option<i64>,
+}
+
+/// `ActionDef.card.cost.money`: the input keys that hold the amount, its currency and a fee.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MoneyHint {
+    pub amount_from: String,
+    pub currency_from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee_from: Option<String>,
+}
+
+/// `ActionDef.card.cost`: one of `{ money }`, `{ dataOut: true }` or `{ free: true }`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CostHint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub money: Option<MoneyHint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_out: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free: Option<bool>,
+}
+
+/// The optional `card` hint of an action (spec 5.8, all fields optional and additive).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionCardHint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ActionKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<UndoHint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<CostHint>,
+    /// Extra declared input keys for Where, with the same roles as `url` and `path`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub where_from: Vec<String>,
+}
+
+// ---------------------------------------------------------------- stain (TRUST-HOST.md Part 2)
+
+/// The most sites a stain names as its sources.
+pub const MAX_STAIN_FROM: usize = 8;
+
+/// A stained call: its input carries text from the sites `from` that would reach the site `to`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Stain {
+    pub from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+/// A lower-case host name: letters, digits, `-` and `.`, labels not empty, at most 253 characters.
+pub fn is_lower_host(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 253
+        && s.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-'))
+        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
+}
+
+impl Stain {
+    /// `{ from: string[] (1 to 8 lower-case hosts), to?: string (a lower-case host) }` and nothing else. The message says
+    /// what is wrong.
+    pub fn parse(v: &Value) -> Result<Stain, String> {
+        let o = v.as_object().ok_or("stain must be an object")?;
+        if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "from" | "to")) {
+            return Err(format!("stain has an unknown field {k}"));
+        }
+        let list = o.get("from").and_then(Value::as_array).ok_or("stain.from must be a list of sites")?;
+        if list.is_empty() || list.len() > MAX_STAIN_FROM {
+            return Err(format!("stain.from must name 1 to {MAX_STAIN_FROM} sites"));
+        }
+        let mut from = Vec::with_capacity(list.len());
+        for s in list {
+            match s.as_str() {
+                Some(h) if is_lower_host(h) => {
+                    if !from.iter().any(|x: &String| x == h) {
+                        from.push(h.to_string());
+                    }
+                }
+                _ => return Err("each of stain.from must be a lower-case host".into()),
+            }
+        }
+        let to = match o.get("to") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(h)) if is_lower_host(h) => Some(h.clone()),
+            Some(_) => return Err("stain.to must be a lower-case host".into()),
+        };
+        Ok(Stain { from, to })
+    }
+}
+
+// ---------------------------------------------------------------- ledger-made lines (spec 6.8)
+
+/// A pay line's cap: it covers one payment of at most `value` in `currency` (an ISO 4217 code, upper-case).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AmountMax {
+    pub value: f64,
+    pub currency: String,
+}
+
+/// What a rule made in the ledger is limited to, beyond its action and place. Kept in `rules.meta_json`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleConstraints {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount_max: Option<AmountMax>,
+    /// The one external agent (`ag_…`) the line is for: a guest's pane scope (TRUST-HOST.md Part 5). Another agent's call is
+    /// never covered by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+}
+
+impl RuleConstraints {
+    pub fn is_empty(&self) -> bool {
+        self.amount_max.is_none() && self.agent.is_none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_stain_takes_one_to_eight_lower_case_hosts_and_nothing_else() {
+        let s = Stain::parse(&json!({ "from": ["mail.example", "docs.example", "mail.example"], "to": "evil.example" })).unwrap();
+        assert_eq!(s, Stain { from: vec!["mail.example".into(), "docs.example".into()], to: Some("evil.example".into()) });
+        assert!(Stain::parse(&json!({ "from": ["a.example"] })).unwrap().to.is_none());
+        for bad in [
+            json!({}),
+            json!({ "from": [] }),
+            json!({ "from": "a.example" }),
+            json!({ "from": ["A.example"] }),
+            json!({ "from": ["a.example/x"] }),
+            json!({ "from": ["a..example"] }),
+            json!({ "from": ["a.example"], "to": "B.example" }),
+            json!({ "from": ["a.example"], "why": "x" }),
+            json!({ "from": (0..9).map(|i| format!("h{i}.example")).collect::<Vec<_>>() }),
+            json!("a.example"),
+        ] {
+            assert!(Stain::parse(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn hints_and_cards_round_trip_in_camel_case() {
+        let hint: ActionCardHint = serde_json::from_value(json!({
+            "kind": "pay",
+            "undo": { "state": "partly", "note": "Refund request only" },
+            "cost": { "money": { "amountFrom": "amount", "currencyFrom": "currency", "feeFrom": "fee" } },
+            "whereFrom": ["merchantUrl"]
+        }))
+        .unwrap();
+        assert_eq!(hint.kind, Some(ActionKind::Pay));
+        assert_eq!(hint.cost.as_ref().and_then(|c| c.money.as_ref()).map(|m| m.amount_from.as_str()), Some("amount"));
+        assert_eq!(serde_json::to_value(&hint).unwrap()["whereFrom"], json!(["merchantUrl"]));
+        let offer = Offer {
+            id: OfferId::Always,
+            decision: Decision::AllowAlways,
+            label: "Always for this…".into(),
+            bound: None,
+            primary: None,
+            default_expiry_ms: Some(1),
+            max_expiry_ms: Some(2),
+        };
+        assert_eq!(
+            serde_json::to_value(&offer).unwrap(),
+            json!({ "id": "always", "decision": "allow_always", "label": "Always for this…", "defaultExpiryMs": 1, "maxExpiryMs": 2 })
+        );
+        assert_eq!(serde_json::to_value(CardFlag::OutsideOrg).unwrap(), json!("outside_org"));
+        let c: RuleConstraints = serde_json::from_value(json!({ "amountMax": { "value": 50, "currency": "GBP" } })).unwrap();
+        assert_eq!(c.amount_max.map(|a| (a.value, a.currency)), Some((50.0, "GBP".to_string())));
+    }
+}

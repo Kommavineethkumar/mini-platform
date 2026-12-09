@@ -1,6 +1,6 @@
 // Asking to join a workspace you are not in, and deciding those requests (docs/PORTAL_API.md § Workspace access
 // requests). One small module so portal.ts stays untouched; the Workspaces page and Approvals share it.
-import { mini, toPortalError } from "./host";
+import { mini, PortalError, toPortalError } from "./host";
 
 const enc = encodeURIComponent;
 
@@ -10,7 +10,7 @@ export interface AccessOption { workspaceId: string; name: string; approvers: st
 export interface AccessRequest { id: string; workspaceId: string; workspaceName: string; requesterId: string; requester: string; createdAt: number }
 /** One of the caller's own requests. It never says who decided: the portal keeps that for the audit log. */
 export interface MyAccessRequest { id: string; workspaceId: string; workspaceName: string; status: string; createdAt: number }
-export interface WorkspaceAccess { available: AccessOption[]; mine: MyAccessRequest[]; toDecide: AccessRequest[] }
+export interface WorkspaceAccess { available: AccessOption[]; mine: MyAccessRequest[]; recentWithdrawals?: MyAccessRequest[]; toDecide: AccessRequest[] }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -34,6 +34,10 @@ export function normWorkspaceAccess(raw: any): WorkspaceAccess {
       id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
       status: str(r.status) || "pending", createdAt: Number(r.createdAt) || 0,
     })),
+    ...(Array.isArray(raw?.recentWithdrawals) ? { recentWithdrawals: list(raw.recentWithdrawals)
+      .filter(r => str(r?.id) && str(r?.workspaceId) && r.status === "withdrawn")
+      .map(r => ({ id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
+        status: "withdrawn", createdAt: Number(r.createdAt) || 0 })) } : {}),
     toDecide: list(raw?.toDecide).filter((r) => str(r?.id)).map((r) => ({
       id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
       requesterId: str(r.requester?.userId), requester: str(r.requester?.name) || str(r.requester?.email) || "Someone",
@@ -44,6 +48,23 @@ export function normWorkspaceAccess(raw: any): WorkspaceAccess {
 
 export async function workspaceAccess(account: string, org: string): Promise<WorkspaceAccess> {
   return normWorkspaceAccess(await req(account, "GET", `/orgs/${enc(org)}/workspace-access`));
+}
+
+/** Prefer the exact read. Only a Portal lacking the route needs the paged compatibility read. */
+export async function checkWorkspaceRequest(account: string, org: string, workspace: string, id: string): Promise<string | undefined> {
+  try {
+    const reply = await req(account, "GET", `/workspaces/${enc(workspace)}/access-requests/${enc(id)}`);
+    const row = reply?.request;
+    if (row?.id !== id || row.workspaceId !== workspace || typeof row.status !== "string") {
+      throw new Error("Portal returned a different workspace access request.");
+    }
+    return row.status;
+  } catch (e) {
+    if (!(e instanceof PortalError) || e.status !== 404) throw e;
+    if (e.message !== "No such endpoint.") return undefined;
+    const { mine } = await workspaceAccess(account, org);
+    return mine.find(row => row.id === id && row.workspaceId === workspace)?.status;
+  }
 }
 
 /** Ask to join. Asking again while a request is pending answers with it, so a retry is safe. */

@@ -16,6 +16,8 @@ const toast = vi.fn();
 const toastError = vi.fn();
 
 vi.mock("../webview", () => ({ wv }));
+// Prompts.tsx reads the Labs switch of "Ask from where it asked" (askWhere.ts) off the settings; here it stays off (the bar as it was).
+vi.mock("../state", async () => { const { signal } = await import("@preact/signals"); const { DEFAULT_SETTINGS } = await import("../core/types"); return { settings: signal({ ...DEFAULT_SETTINGS }) }; });
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true,

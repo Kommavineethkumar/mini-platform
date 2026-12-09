@@ -2,22 +2,29 @@ import { costLabel } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Chip, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
+import { replyForZoom } from "./zoomModel";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useReducer, useState } from "preact/hooks";
+import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openInEditor, openModelSettings, openRun } from "./common";
+import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
+import { crewOn } from "../core/crew";
+import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
+import { bringLabel, crossingLabel, customsChipText } from "../core/memory/customs";
+import { CustomsNote } from "./CustomsNote";
+import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStepEntry";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
+import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 
 export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
 export { chatMarkdown, runMarkdown } from "./export";
@@ -369,17 +376,62 @@ function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
   );
 }
 
+/**
+ * Customs (labs): a step the run was stopped on at the border. Says which Room keeps the note (the person's own Room;
+ * never the note itself) and offers two ways, both the person's press alone: copy that note into the run's Room, or ask
+ * in the other Room instead, through a customs note holding only their own question (CustomsNote). A stop for tool results
+ * (a page or file this chat read in another Room) says how many, and its press lets those results into the run's Room.
+ */
+function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
+  const stop = step.customs!;
+  const st = c?.state.customs?.[step.id];
+  const runId = c ? Object.values(c.state.runs).find((r) => r?.steps?.some((x) => x.id === step.id))?.id : undefined;
+  const crossing = c?.state.customsCrossing?.stepId === step.id;
+  return (
+    <div class="step-customs" role="group" aria-label={stop.kind === "results" ? "Customs: tool results kept in another room" : "Customs: kept in another room"}
+      style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
+      <Pill kind="warn" icon="lock">Customs</Pill>
+      <span class="muted">{customsChipText(stop)}</span>
+      {st?.state === "brought"
+        ? <span role="status">{st.text ?? "Copied into this room."}</span>
+        : c && runId && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
+      {c && runId && !crossing && <Button size="sm" kind="ghost" onClick={() => void c.openCrossing(runId, step.id)}>{crossingLabel(stop)}</Button>}
+      {st?.state === "failed" && <span role="status" style={{ color: "var(--danger-ink)" }}>{st.text}</span>}
+      {c && crossing && <CustomsNote c={c} />}
+    </div>
+  );
+}
+
 const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "sub-task", ask: "question", plan: "plan", review: "review", handoff: "hand-off" };
 
 /**
  * One step, the same wherever it is shown (the thread, the run view, a sub-agent's card): edits with their diff,
  * commands, MCP calls, reads, the loop's own tools, sub-agents and fan-outs. `trace` shows a sub-agent's every step.
  */
-export function StepRow({ step, compact, c, trace }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean }) {
+/**
+ * The mark left after a permission (TRUST-SPEC.md 5.9): the step ran under a line in the Trust ledger, with no card. A press
+ * opens that line in Settings.
+ */
+export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
+  const words = markWords(mark);
+  return (
+    <div class="step-mark">
+      <button type="button" class="lnk" aria-label={`${words}. Open it in the Trust ledger`} title="Open it in the Trust ledger"
+        onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>
+        <Icon name="shield" size={11} />{words}
+      </button>
+    </div>
+  );
+}
+
+export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark }) {
   const [open, setOpen] = useState(false);
   const family = stepFamily(step);
   const fanout = step.virtualKind === "fanout" || !!step.children?.length;
-  const hasDetail = !compact && (step.input !== undefined || step.output !== undefined || !!step.error || !!step.diff || !!step.outputRef);
+  const detail = !compact && (step.input !== undefined || step.output !== undefined || !!step.error || !!step.diff || !!step.outputRef);
+  // Replay (labs): a step of a run in the open chat opens to "See the world here" and "Rewind to here".
+  const replayAt = useReplayStep(compact ? undefined : c, step);
+  const hasDetail = detail || !!replayAt;
   const asking = step.virtual === "ask";
   const title = step.status === "waiting" ? (asking ? `Asking you: ${step.title}` : `Wants to: ${step.title}`) : step.title;
   const sub = step.subRunId ? c?.state.runs[step.subRunId] : undefined;
@@ -404,14 +456,19 @@ export function StepRow({ step, compact, c, trace }: { step: Step; compact?: boo
         {!compact && step.status === "running" && <span class="muted"><LiveDur from={step.startedAt} live /></span>}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
       </button>
-      {!compact && fanout && <FanoutCard step={step} c={c} />}
+      {!compact && mark && c && <TrustMarkRow mark={mark} c={c} />}
+      {!compact && fanout && (crewOn(c?.mini.settings) ? <CrewCard step={step} c={c} /> : <FanoutCard step={step} c={c} />)}
       {!compact && !fanout && family === "subagent" && <SubagentCard step={step} sub={sub} c={c} all={trace} />}
+      {!compact && step.customs && <CustomsStopRow step={step} c={c} />}
       {open && (
         <div class="step-detail">
+          {replayAt && c && <ReplayStepActions c={c} at={replayAt} />}
+          {detail && <>
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {step.error && <div style={{ color: "var(--danger-ink)", fontSize: 12.5 }}>{step.error}</div>}
           {family === "edit" ? <EditView step={step} c={c} /> : family === "command" ? <TerminalView step={step} /> : family === "read" ? <ReadView step={step} /> : family === "mcp" ? <McpView step={step} /> : <GenericView step={step} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} />
+          </>}
         </div>
       )}
       {!open && !compact && step.status === "ok" && isImage(step.output) && <div class="step-detail"><ResultView value={step.output} /></div>}
@@ -420,7 +477,7 @@ export function StepRow({ step, compact, c, trace }: { step: Step; compact?: boo
 }
 
 /** Consecutive reads as one line ("Explored 5 files, 2 searches · 1.8 s") that opens to the reads themselves. */
-export function ExploreBatch({ steps, c, compact }: { steps: Step[]; c?: Controller; compact?: boolean }) {
+export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: Controller; compact?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
   const [open, setOpen] = useState(false);
   const live = steps.some((s) => s.status === "running");
   const counts = exploreCounts(steps) || `${steps.length} reads`;
@@ -432,18 +489,18 @@ export function ExploreBatch({ steps, c, compact }: { steps: Step[]; c?: Control
         <span class="muted num">· {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
         <Icon name={open ? "down" : "right"} size={10} />
       </button>
-      {open && <div class="explore-body">{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} />)}</div>}
+      {open && <div class="explore-body">{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}</div>}
     </div>
   );
 }
 
-/** Steps in order, reads batched; everything else is a row of its own. */
-export function StepList({ steps, groups, c, compact, trace }: { steps: Step[]; groups?: StepGroup[]; c?: Controller; compact?: boolean; trace?: boolean }) {
+/** Steps in order, reads batched; everything else is a row of its own. `marks` are the steps that ran under a Trust line. */
+export function StepList({ steps, groups, c, compact, trace, marks }: { steps: Step[]; groups?: StepGroup[]; c?: Controller; compact?: boolean; trace?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
   return (
     <>
       {(groups ?? groupSteps(steps)).map((g) => g.kind === "explore"
-        ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} />
-        : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} />)}
+        ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
+        : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
     </>
   );
 }
@@ -454,11 +511,15 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   // Open from the start: reads fold into their own batches, so what is left on show is what matters (edits, commands,
   // requests, sub-agents). A click folds the whole block away.
   const [chosen, setChosen] = useState<boolean | undefined>(undefined);
-  const open = compact || (chosen ?? true);
+  // Pinch to shorten (labs): a shortened chat folds its steps; your own click wins until the next pinch.
+  const zoomLevel = useZoomLevel();
+  useEffect(() => setChosen(undefined), [zoomLevel]);
+  const open = compact || (chosen ?? zoomLevel === "full");
   const families = familySummary(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
+  const marks = useTrustMarks(c.mini?.activity, run.id, steps);
   return (
-    <div class="steps" role="group" aria-label={`${steps.length} steps`}>
+    <div class="steps" role="group" aria-label={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
       {!compact && (
         <div class="steps-head" style={open ? undefined : { paddingBottom: 0 }}>
           <button type="button" class="steps-toggle" aria-expanded={open} style={headToggle} onClick={() => setChosen(!open)}>
@@ -471,7 +532,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
         </div>
       )}
       {open
-        ? <StepList steps={steps} groups={groups} c={c} compact={compact} />
+        ? <ReplayRunContext.Provider value={run.id}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></ReplayRunContext.Provider>
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
@@ -609,7 +670,10 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         ) : g.kind === "thinking" ? (
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
-          <div class="msg-agent" key={i}><Markdown text={g.text} caret={live && run.status === "running" && i === groups.length - 1} /></div>
+          <div class="msg-agent" key={i}>{live
+            ? <Markdown text={g.text} caret={run.status === "running" && i === groups.length - 1} />
+            // A finished reply shortens with the chat's pinch (labs, `labsZoom`); a running one never does.
+            : <ZoomedReply text={g.text} />}</div>
         ) : (
           <>
             <StepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} />
@@ -681,4 +745,10 @@ export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
     {job.runId && <LinkButton onClick={() => openRun(c, job.runId)}>Open trace</LinkButton>}
     {job.runId && job.state === "running" && <LinkButton onClick={() => void c.requestStop(job.runId)}>Cancel child</LinkButton>}
   </div>)}</div>;
+}
+
+/** A finished reply: as it is, or shortened when the chat is pinched (only inside a ZoomRegion with the lab on). */
+function ZoomedReply({ text }: { text: string }) {
+  const plain = useMemo(() => replyForZoom(text), [text]);
+  return <Condensed text={plain.text} kind="reply" keep={plain.keep}><Markdown text={text} /></Condensed>;
 }

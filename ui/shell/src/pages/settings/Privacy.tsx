@@ -1,6 +1,6 @@
 // Settings, Privacy and data (D7, D13): what protects your data and how well, the recovery key, passphrase,
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
-// export and Delete Browsing Data.
+// export and Delete Browsing Data, and today's data receipt (PrivacyReceipt.tsx).
 import { useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
@@ -13,6 +13,11 @@ import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";
 import { WidgetsSection } from "./PrivacyWidgets";
+import { GlanceSection } from "./PrivacyGlance";
+import { RecallSection } from "./PrivacyRecall";
+import { TapeSection } from "./PrivacyTape";
+import { JournalSection } from "./PrivacyJournal";
+import { ReceiptSection } from "./PrivacyReceipt";
 import { CLEAR_RANGES, type ClearRange, clearSince, clearTitle, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
@@ -34,7 +39,7 @@ export function Privacy(_props: PageProps) {
   return (
     <>
       <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />
-      {st.error && !s ? <ErrorState error={st.error} onRetry={st.reload} title="Mini cannot read its protection status" />
+      {st.error && !s ? <ErrorState error={st.error} cause={st.cause} onRetry={st.reload} title="Mini cannot read its protection status" safe="Nothing about how your data is protected was changed." />
         : !s ? <Loading rows={4} />
         : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
         : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
@@ -47,12 +52,17 @@ function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
   return (
     <>
       <Status s={s} />
+      <ReceiptSection />
       <RecoverySection s={s} reload={reload} />
       <PassphraseSection s={s} reload={reload} />
       <LockSection s={s} reload={reload} />
       <WidgetsSection />
+      <GlanceSection />
       <ReleaseSection />
       <RetentionSection />
+      <RecallSection />
+      <TapeSection />
+      <JournalSection />
       <SealedSection />
       <BackupSection />
       <ExportSection />

@@ -27,6 +27,7 @@ import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voi
 import { routeEnv } from "./routeEnv";
 import { fullScreen } from "../../state/fullScreen";
 import { checkMigration } from "./migration";
+import { escapeTalkMark } from "../../state/talkPointLive";
 
 /** The geometry's `desktop` (outside full screen, where they are hidden): the native window draws traffic lights over the top left, which only macOS does. */
 const desktop = !!(window as any).__MINI__?.token && (window as any).__MINI__?.platform === "macos";
@@ -226,6 +227,7 @@ export function IslandHost() {
       const card = dock.value.h > 48 && takeover.value === "rest" && presenter.value === "app";
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === "Escape" && !e.altKey && !mod && !e.shiftKey && !editable(e.target) && !paletteOpen.value) {
+        if (escapeTalkMark(e)) return true; // Talk and point (Labs): while there are marks, Esc takes the last one back first
         if (card) { const c = frameById(ISLAND_ITEM_ID); if (c?.ready) post(c, { type: "command", name: "island.collapse", args: {} }); return true; }
         if (up) { const c = frameById(ISLAND_ITEM_ID) ?? voiceFrame(); if (c?.ready) post(c, { type: "command", name: "voice.escape", args: {} }); return true; }
         return false;

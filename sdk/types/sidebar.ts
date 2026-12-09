@@ -64,10 +64,17 @@ export type KinCheck = { ok: true; from?: KinLink[] } | { ok: false; error: stri
 
 const kinObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const utf8 = (s: string) => new TextEncoder().encode(s).length;
-/** The host's id rule: 1 to 200 bytes once trimmed, no control characters. */
+/**
+ * White space as the host trims it (Rust's `char::is_whitespace`, Unicode White_Space). Not the same as JavaScript's `trim`:
+ * it includes U+0085 (next line) and leaves out U+FEFF (byte order mark), which the host trims from link ids on its own.
+ */
+const HOST_WS = "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const TRIM_ENTRY_ID = new RegExp(`^[${HOST_WS}]+|[${HOST_WS}]+$`, "g");
+const TRIM_KIN_ID = new RegExp(`^[${HOST_WS}\\ufeff]+|[${HOST_WS}\\ufeff]+$`, "g");
+/** The host's id rule: 1 to 200 bytes once trimmed (white space and byte order marks), no control characters. */
 function kinId(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const s = v.trim();
+  const s = v.replace(TRIM_KIN_ID, "");
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
   return s && utf8(s) <= MAX_KIN_ID && !/[\u0000-\u001f\u007f-\u009f]/.test(s) ? s : null;
 }
@@ -82,7 +89,8 @@ export function checkEntryKin(entry: unknown): KinCheck {
   const v = entry.from;
   if (v === undefined || v === null) return { ok: true };
   if (!Array.isArray(v)) return { ok: false, error: "from must be a list of links" };
-  const self = typeof entry.id === "string" ? entry.id.trim() : "";
+  // The entry's own id, trimmed as the host trims it (`str::trim`: no byte order mark), for spotting a link to itself.
+  const self = typeof entry.id === "string" ? entry.id.replace(TRIM_ENTRY_ID, "") : "";
   const out: KinLink[] = [];
   const seen = new Set<string>();
   for (const k of v) {

@@ -46,14 +46,15 @@ export function AgentAccess(props: PageProps) {
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
 
-      {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast} />}
+      {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast}
+        focusLine={typeof props.params?.line === "string" ? props.params.line : undefined} />}
 
       <SettingGroup id="rules" title="Advanced: rules" sub="The patterns behind the ledger, checked before every action. Org rules win and are locked.">
         <Setting id="add-rule" title="Add rule" sub="Always allow, ask or deny a kind of action."
           help={<>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</>}
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
-          {rules.error && !rules.data ? <ErrorState error={rules.error} onRetry={rules.reload} title="Mini cannot load the rules" />
+          {rules.error && !rules.data ? <ErrorState error={rules.error} cause={rules.cause} onRetry={rules.reload} title="Mini cannot load the rules" safe="Your rules were not changed, and they still apply." />
             : rules.loading && !rules.data ? <Loading rows={3} />
             : (
               <Table<Rule> rows={list}

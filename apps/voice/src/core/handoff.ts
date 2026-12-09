@@ -1,4 +1,5 @@
 import type { BotLookInfo } from "@mini/types";
+import type { TalkAgentTarget, TalkAttachment } from "@mini/types/talkPoint";
 
 // What Voice Island sends to the Agent, and how it reads the Agent's progress back.
 // The params follow apps/agent/src/core/launch.ts: `prompt` fills the composer, `send: true` sends it, `source` is bounded to 32 chars.
@@ -9,7 +10,7 @@ export const MAX_PROMPT = 4000;
  * `slot: "sidebar-panel"`: the Agent's `panel` view is made for it. Without a slot the panel would take the view's default slot, `pane`,
  * and replace the focused column, which is whatever page the person was on while they talked.
  */
-export interface AgentLaunch { app: "dev.mini.agent"; view: "panel"; slot: "sidebar-panel"; params: { prompt: string; send: true; source: "voice" } }
+export interface AgentLaunch { app: "dev.mini.agent"; view: "panel"; slot: "sidebar-panel"; instance?: string; params: { prompt: string; send: true; source: "voice"; attachments?: TalkAttachment[] } }
 
 /** Tidy a transcript: single spaces, no stray quote marks around the whole thing, bounded. Returns "" when nothing is left. */
 export function cleanTranscript(raw: string): string {
@@ -18,8 +19,19 @@ export function cleanTranscript(raw: string): string {
   return t.slice(0, MAX_PROMPT);
 }
 
-export function agentLaunch(text: string): AgentLaunch {
-  return { app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: text, send: true, source: "voice" } };
+/**
+ * `attachments` (Talk and point, Labs): the pictures of the areas the person drew around while talking, in the shape the Agent's launch
+ * takes (`{kind: "image", title, mediaType, data}`, apps/agent/src/core/launch.ts). Left out when there are none, so a plain hand-off is
+ * exactly what it always was.
+ */
+export function agentLaunch(text: string, attachments: TalkAttachment[] = [], to?: TalkAgentTarget): AgentLaunch {
+  return {
+    app: "dev.mini.agent", view: "panel", slot: "sidebar-panel",
+    // `instance` (Talk and point, Labs): the Agent pane on screen the shell named. The shell hands that open view the words; if it is
+    // gone, the open falls back to the side panel, because view and slot stay the panel's.
+    ...(to ? { instance: to.instance } : {}),
+    params: { prompt: text, send: true, source: "voice", ...(attachments.length ? { attachments } : {}) },
+  };
 }
 
 export interface RunInfo { id: string; status: string; startedAt?: number; conversationId?: string }
@@ -39,6 +51,8 @@ export const SAY = {
   waiting: "The agent needs your approval.",
   error: "The agent ran into a problem.",
   unconfirmed: "I sent it, but the agent has not started yet.",
+  /** Talk and point: the words went with the person's marks. */
+  marked: "Okay, asking the agent with your marks.",
 };
 
 /** `look` comes from `agent.bots.list.v1`; a bot without it (an older Agent) is drawn from its id. `picture: true` says it has its own picture. */

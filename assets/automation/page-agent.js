@@ -40,9 +40,32 @@
  *                                args {ref?|point?, text?, key?, values?, delta?, to?, modifiers?, clear?}
  *                                -> {ok, trusted:false}
  *   overlay(args)             -> {ok}  {cursor?:{x,y}, highlight?:ref, label?:string, frame?:"agent"|"person"|null,
- *                                clear?:true}. Drawn inside a closed shadow root, ignores pointer events, is
- *                                removed with the document (navigation) or by `clear`.
- *   watch(leaseMs, event)     -> {ok, armed}  while a wait is pending: a MutationObserver (only while armed) that
+ *                                clear?:true, trail?:[{x,y,box?:{x,y,w,h}}]|null, grab?:boolean, grabEvent?:string,
+ *                                hint?:string|null, xray?:boolean}. Drawn inside a closed shadow root, ignores pointer events, is
+ *                                removed with the document (navigation) or by `clear`. Visible hands (Labs): `trail`
+ *                                draws up to 3 fading marks where the cursor pointed before; `grab: true` puts a press
+ *                                target on the cursor's body (never on its tip, where the agent acts) that dispatches the
+ *                                DOM event `grabEvent` (a host secret) on a trusted press, and steps aside for a moment
+ *                                whenever the agent measures or acts (rect, scrollIntoView, scriptInput); `hint` is a
+ *                                short line drawn by the cursor. The press target is the only part that takes presses.
+ *                                X-ray (Labs): `xray: true` outlines each visible frame, image, video, embed or object
+ *                                in the top document that loads from another origin, labelled with that host, and keeps
+ *                                the outlines in place on scroll and resize until `xray: false` or `clear`.
+ *                                `xrayHold: true` arms the same outlines for as long as the person holds Option (Alt) alone
+ *                                on the page, from 350 ms after the press until the release, another key, or the page
+ *                                losing focus; it lasts for the document, `clear` leaves it armed, `xrayHold: false`
+ *                                disarms. Arming draws nothing and adds nothing to the page until a hold.
+ *   anchor(args)              Ask from where it asked (Labs): what on the page raised a permission request.
+                             {arm: boolean}  arm (or disarm) for the document: remember the element the person last
+                               pressed (a trusted pointer press, or Enter or Space) and when. Arming draws nothing.
+                             {origin, pressedWithin?=0, draw?=false, key?}  -> {ok, kind:"element"|"frame"|"none",
+                               box?:{x,y,w,h}, name?, vw, vh, armed}. Another origin: the one visible frame that loads
+                               from it (none if two do). The page's own origin: the control the person pressed at most
+                               `pressedWithin` ms ago (max 5000; 0 never names one), only while armed. `draw` outlines
+                               it (its own closed layer, ignores the pointer, follows it, gone after 65 s, with the
+                               document, or by clear); `key` names the outline.
+                             {clear: true, key?}  removes that outline (or any, with no key).
+  watch(leaseMs, event)     -> {ok, armed}  while a wait is pending: a MutationObserver (only while armed) that
  *                                dispatches the DOM event `event` (a host secret) at most every 50 ms, coalesced;
  *                                disarms after `leaseMs` (max 120000), by watch(0), or with the document.
  *   metrics()                 -> {ok, innerW,innerH, scrollW,scrollH, scrollX,scrollY, dpr, url, title, documentId}
@@ -663,6 +686,13 @@
   }
   function deepElementFromPoint(x, y) {
     var el = document.elementFromPoint(x, y);
+    // The overlay's press target (Visible hands) is the agent's own layer, never what the agent aims at: look beneath it.
+    var oh = overlayHost();
+    if (oh && el === oh) {
+      var all = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(x, y) : [];
+      el = null;
+      for (var ai = 0; ai < all.length; ai++) if (all[ai] !== oh) { el = all[ai]; break; }
+    }
     var guard = 0;
     while (el && (tagOf(el) === 'iframe' || tagOf(el) === 'frame') && guard++ < 16) {
       var d = frameDoc(el);
@@ -691,12 +721,13 @@
   }
 
   function scrollIntoView(ref) {
+    quietGrab();
     return withEl(ref, (el) => {
       try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (_e) { el.scrollIntoView(); }
       return rectResult(el);
     });
   }
-  function rect(ref) { return withEl(ref, rectResult); }
+  function rect(ref) { quietGrab(); return withEl(ref, rectResult); }
   function resolve(ref) {
     return withEl(ref, (el) => { var role = roleOf(el); return { ok: true, role: role, name: clip(nameFrom(el, false, []), MAX_NAME), tag: tagOf(el) }; });
   }
@@ -1079,6 +1110,7 @@
   }
 
   function scriptInput(action, args) {
+    quietGrab();
     try {
       args = args && typeof args === 'object' ? args : {};
       var mods = modsOf(args.modifiers);
@@ -1203,13 +1235,29 @@
 
   // ------------------------------------------------------------------------------------ overlay
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  // Visible hands (Labs): the trail keeps the cursor's last few targets, each fainter than the one before.
+  var TRAIL_MAX = 3;
+  var TRAIL_FADE = [0.55, 0.35, 0.18];
+  // How long the press target stays away after the agent measured or acted, so the agent's own input never lands on it.
+  var GRAB_QUIET_MS = 1500;
+  // After a press the target stays under the pointer until the button comes back up (or this long at most), so the
+  // release and its click land on the target too, never on the page beneath it.
+  var GRAB_HOLD_MS = 2000;
+  var HINT_MAX = 80;
+  // X-ray (Labs): at most this many outlines, the visible ones first in document order.
+  var XRAY_MAX = 60;
+  var XRAY_SEL = 'iframe,frame,img,video,audio,embed,object,input[type=image]';
+  // How long Option (Alt) is held alone before the outlines show: a quick tap or a shortcut never shows them.
+  var XRAY_HOLD_MS = 350;
+  var xrayHold = { armed: false, timer: 0, held: false };
   function ensureOverlay() {
     if (overlayState?.host.isConnected) return overlayState;
     var root = document.documentElement;
     if (!root) return null;
     var host = document.createElement('div');
     host.setAttribute('aria-hidden', 'true');
-    host.style.cssText = 'all:initial;position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;contain:strict;';
+    // The host covers the viewport and takes no presses; no paint containment, which would clip the fixed layer to it.
+    host.style.cssText = 'all:initial;position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;pointer-events:none;contain:layout style;';
     var shadow = host.attachShadow({ mode: 'closed' });
     var style = document.createElement('style');
     style.textContent =
@@ -1219,17 +1267,52 @@
       '.hl{position:fixed;display:none;box-sizing:border-box;border:2px solid #6d5efc;background:rgba(109,94,252,.12);border-radius:4px;pointer-events:none}' +
       '.lb{position:absolute;left:-2px;bottom:100%;margin-bottom:3px;background:#6d5efc;color:#fff;font:600 12px/1.3 system-ui,sans-serif;padding:2px 7px;border-radius:5px;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}' +
       '.lb.low{bottom:auto;top:100%;margin:3px 0 0}' +
-      '.cu{position:fixed;display:none;width:22px;height:22px;pointer-events:none;transition:left .18s ease,top .18s ease;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}';
+      '.cu{position:fixed;display:none;width:22px;height:22px;pointer-events:none;transition:left .18s ease,top .18s ease;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}' +
+      '.tr{position:fixed;pointer-events:none;box-sizing:border-box;border:2px dashed #6d5efc;border-radius:5px;transition:opacity .3s ease}' +
+      '.tr.dot{width:8px;height:8px;border:0;border-radius:50%;background:#6d5efc}' +
+      '.gb{position:fixed;display:none;width:22px;height:22px;margin:0;padding:0;border:0;border-radius:50%;background:transparent;cursor:grab;pointer-events:auto;outline:none}' +
+      '.gb:hover{background:rgba(109,94,252,.18);box-shadow:0 0 0 2px rgba(109,94,252,.45)}' +
+      '.xr{position:fixed;box-sizing:border-box;border:2px solid #e8590c;border-radius:3px;background:rgba(232,89,12,.08);pointer-events:none}' +
+      '.xl{position:absolute;left:-2px;top:-19px;background:#e8590c;color:#fff;font:600 11px/1.4 system-ui,sans-serif;padding:0 6px;border-radius:4px;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}' +
+      '.xl.low{top:auto;bottom:-19px}' +
+      '.hn{position:fixed;display:none;pointer-events:none;background:#1f1d2b;color:#fff;font:500 12px/1.3 system-ui,sans-serif;padding:3px 8px;border-radius:6px;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 4px rgba(0,0,0,.35)}';
     var fr = document.createElement('div'); fr.className = 'fr';
     var hl = document.createElement('div'); hl.className = 'hl';
     var lb = document.createElement('div'); lb.className = 'lb'; hl.appendChild(lb);
+    var tw = document.createElement('div');
     var cu = document.createElementNS(SVG_NS, 'svg'); cu.setAttribute('class', 'cu'); cu.setAttribute('viewBox', '0 0 22 22');
     var path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', 'M3 2l14 7.5-6 1.8-2.2 6.2z'); path.setAttribute('fill', '#6d5efc'); path.setAttribute('stroke', '#fff'); path.setAttribute('stroke-width', '1.5'); path.setAttribute('stroke-linejoin', 'round');
     cu.appendChild(path);
-    shadow.appendChild(style); shadow.appendChild(fr); shadow.appendChild(hl); shadow.appendChild(cu);
+    var gb = document.createElement('button');
+    gb.className = 'gb'; gb.type = 'button'; gb.tabIndex = -1; gb.title = 'Grab to pause the agent';
+    var hn = document.createElement('div'); hn.className = 'hn';
+    var xw = document.createElement('div');
+    shadow.appendChild(style); shadow.appendChild(fr); shadow.appendChild(xw); shadow.appendChild(hl); shadow.appendChild(tw); shadow.appendChild(cu); shadow.appendChild(gb); shadow.appendChild(hn);
     root.appendChild(host);
-    overlayState = { host: host, fr: fr, hl: hl, lb: lb, cu: cu, ref: null, listening: false };
+    overlayState = { host: host, fr: fr, hl: hl, lb: lb, cu: cu, tw: tw, gb: gb, hn: hn, xw: xw, xray: false, xrayRaf: 0, held: false, holdTimer: 0, ref: null, listening: false, cursor: null, grab: false, grabEvent: '', quietUntil: 0, quietTimer: 0 };
+    // The page sees none of the press: it is the person talking to Mini, not to the page.
+    var swallow = (e) => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); };
+    ['pointerup', 'mousedown', 'mouseup', 'dblclick', 'contextmenu', 'touchstart', 'touchend'].forEach((n) => { gb.addEventListener(n, swallow); });
+    gb.addEventListener(globalThis.PointerEvent ? 'pointerdown' : 'mousedown', (e) => {
+      swallow(e);
+      var st = overlayState;
+      if (!st || !e.isTrusted || !grabLive(st)) return;
+      st.grab = false;
+      // Keep the target where it is until the release: hiding it now would hand the release and its click to the page.
+      st.held = true;
+      try { if (e.pointerId !== undefined && gb.setPointerCapture) gb.setPointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
+      clearTimeout(st.holdTimer);
+      st.holdTimer = setTimeout(() => { releaseGrab(st); }, GRAB_HOLD_MS);
+      placeGrab();
+      try { globalThis.dispatchEvent(new Event(st.grabEvent)); } catch (_e) { /* ignore */ }
+    });
+    // The click that ends the press is the last part of it: swallow it, then let the target go.
+    gb.addEventListener('click', (e) => {
+      swallow(e);
+      var st = overlayState;
+      if (st?.held) setTimeout(() => { releaseGrab(st); }, 0);
+    });
     return overlayState;
   }
   function placeHighlight() {
@@ -1242,7 +1325,268 @@
     s.hl.style.left = `${b.x}px`; s.hl.style.top = `${b.y}px`; s.hl.style.width = `${b.w}px`; s.hl.style.height = `${b.h}px`;
     s.lb.className = b.y < 28 ? 'lb low' : 'lb';
   }
-  function onViewChange() { placeHighlight(); }
+  /** The press is over: the target goes, unless the overlay has asked for presses again meanwhile. */
+  function releaseGrab(st) {
+    if (!st?.held) return;
+    st.held = false;
+    clearTimeout(st.holdTimer);
+    if (overlayState === st) placeGrab();
+  }
+  /** Whether the press target is up: asked for, with an event to send, a cursor to sit on, and not stepping aside. */
+  function grabLive(s) { return !!(s.grab && s.grabEvent && s.cursor && Date.now() >= s.quietUntil); }
+  /** The press target sits on the cursor's body, down and right of its tip: the tip is where the agent clicks. */
+  function placeGrab() {
+    var s = overlayState;
+    if (!s) return;
+    // Mid-press the target holds still, whatever else changed, until the button comes back up.
+    if (s.held) return;
+    if (!grabLive(s)) {
+      s.gb.style.display = 'none';
+      // Stepping aside: come back once the agent has been quiet for a moment.
+      var wait = s.quietUntil - Date.now();
+      if (s.grab && wait > 0) { clearTimeout(s.quietTimer); s.quietTimer = setTimeout(() => { if (overlayState === s) placeGrab(); }, wait + 10); }
+      return;
+    }
+    s.gb.style.display = 'block';
+    s.gb.style.left = `${s.cursor.x + 4}px`;
+    s.gb.style.top = `${s.cursor.y + 5}px`;
+  }
+  function placeHint() {
+    var s = overlayState;
+    if (!s?.hn.textContent) return;
+    var x = s.cursor ? s.cursor.x + 18 : 12;
+    var y = s.cursor ? s.cursor.y + 18 : 12;
+    s.hn.style.left = `${Math.max(0, Math.min(x, (globalThis.innerWidth || 0) - 40))}px`;
+    s.hn.style.top = `${Math.max(0, y)}px`;
+  }
+  /** The agent is measuring or acting: the press target steps aside, and comes back when the agent goes quiet. */
+  function quietGrab() {
+    var s = overlayState;
+    if (!s) return;
+    s.quietUntil = Date.now() + GRAB_QUIET_MS;
+    placeGrab();
+  }
+  function finiteBox(b) { return !!b && Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.w) && Number.isFinite(b.h) && b.w > 0 && b.h > 0; }
+  function drawTrail(list) {
+    var s = overlayState;
+    while (s.tw.firstChild) s.tw.removeChild(s.tw.firstChild);
+    if (!Array.isArray(list)) return;
+    var n = 0;
+    for (var i = 0; i < list.length && n < TRAIL_MAX; i++) {
+      var t = list[i];
+      if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.y)) continue;
+      var m = document.createElement('div');
+      m.style.opacity = String(TRAIL_FADE[n]);
+      if (finiteBox(t.box)) {
+        m.className = 'tr';
+        m.style.left = `${t.box.x - 4}px`; m.style.top = `${t.box.y - 4}px`; m.style.width = `${t.box.w + 8}px`; m.style.height = `${t.box.h + 8}px`;
+      } else {
+        m.className = 'tr dot';
+        m.style.left = `${t.x - 4}px`; m.style.top = `${t.y - 4}px`;
+      }
+      s.tw.appendChild(m);
+      n++;
+    }
+  }
+  /** The origin an element loads from, or null for the page's own origin, inline data, or no address at all. */
+  function xrayOrigin(el) {
+    var tag = el.tagName;
+    var src = '';
+    if (tag === 'IMG') src = el.currentSrc || el.getAttribute('src') || '';
+    else if (tag === 'VIDEO' || tag === 'AUDIO') src = el.currentSrc || el.getAttribute('src') || '';
+    else if (tag === 'OBJECT') src = el.getAttribute('data') || '';
+    else src = el.getAttribute('src') || '';
+    src = String(src).trim().split(/\s+/)[0];
+    if (!src) return null;
+    var u;
+    try { u = new URL(src, document.baseURI); } catch (_e) { return null; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.origin === globalThis.location.origin) return null;
+    return u.hostname.replace(/^www\./, '');
+  }
+  /** X-ray: outline the visible things in the top document that load from another origin, each labelled with its host. */
+  function drawXray() {
+    var s = overlayState;
+    if (!s) return;
+    s.xrayRaf = 0;
+    while (s.xw.firstChild) s.xw.removeChild(s.xw.firstChild);
+    if (!s.xray && !xrayHold.held) return;
+    var vw = globalThis.innerWidth || 0;
+    var vh = globalThis.innerHeight || 0;
+    var els;
+    try { els = document.querySelectorAll(XRAY_SEL); } catch (_e) { return; }
+    var n = 0;
+    for (var i = 0; i < els.length && n < XRAY_MAX; i++) {
+      var el = els[i];
+      var host = xrayOrigin(el);
+      if (!host) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.right <= 0 || r.top >= vh || r.left >= vw) continue;
+      var box = document.createElement('div');
+      box.className = 'xr';
+      box.style.left = `${r.left}px`; box.style.top = `${r.top}px`; box.style.width = `${r.width}px`; box.style.height = `${r.height}px`;
+      var lab = document.createElement('div');
+      lab.className = r.top < 22 ? 'xl low' : 'xl';
+      lab.textContent = clip(host, 80);
+      box.appendChild(lab);
+      s.xw.appendChild(box);
+      n++;
+    }
+  }
+  function scheduleXray() {
+    var s = overlayState;
+    if (!s || (!s.xray && !xrayHold.held) || s.xrayRaf) return;
+    var raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
+    s.xrayRaf = raf(drawXray);
+  }
+  function listenView(s) {
+    if (s.listening) return;
+    globalThis.addEventListener('scroll', onViewChange, true);
+    globalThis.addEventListener('resize', onViewChange, true);
+    s.listening = true;
+  }
+  function onViewChange() { placeHighlight(); scheduleXray(); }
+  /** X-ray, hold to see: the outlines while Option (Alt) is held alone. Only the person's own keys count. */
+  function holdShow() {
+    xrayHold.timer = 0;
+    if (!xrayHold.armed) return;
+    var s = ensureOverlay();
+    if (!s) return;
+    xrayHold.held = true;
+    listenView(s);
+    drawXray();
+  }
+  function holdEnd() {
+    clearTimeout(xrayHold.timer);
+    xrayHold.timer = 0;
+    if (!xrayHold.held) return;
+    xrayHold.held = false;
+    if (overlayState) drawXray();
+  }
+  function onHoldKey(e) {
+    if (!e.isTrusted || !xrayHold.armed) return;
+    if (e.type === 'keydown') {
+      if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (!e.repeat && !xrayHold.timer && !xrayHold.held) xrayHold.timer = setTimeout(holdShow, XRAY_HOLD_MS);
+      } else holdEnd();
+    } else if (e.key === 'Alt') holdEnd();
+  }
+  function onHoldBlur(e) { if (e.target === globalThis || e.target === document) holdEnd(); }
+  function armHold(on) {
+    if (on === xrayHold.armed) return;
+    xrayHold.armed = on;
+    var add = on ? 'addEventListener' : 'removeEventListener';
+    globalThis[add]('keydown', onHoldKey, true);
+    globalThis[add]('keyup', onHoldKey, true);
+    globalThis[add]('blur', onHoldBlur, true);
+    if (!on) holdEnd();
+  }
+  // Ask from where it asked (Labs). Only trusted presses count, read in this world, so the page can neither see the
+  // listening nor fake a press; only the pressed element and the time are kept, never what was typed.
+  var ASK_PRESSED_MAX = 5000;
+  var ASK_RING_MS = 65000;
+  var ASK_CONTROL = 'button,a[href],input,select,textarea,summary,label,[role=button],[role=link],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=option]';
+  var askState = { armed: false, el: null, at: 0, ring: null };
+  function askControl(e) {
+    var path = safe(() => e.composedPath(), null) || [e.target];
+    for (var i = 0; i < path.length; i++) {
+      var n = path[i];
+      if (!isEl(n)) continue;
+      if (n === overlayHost() || (askState.ring && n === askState.ring.host)) return null;
+      if (safe(() => n.matches(ASK_CONTROL), false)) return n;
+    }
+    return isEl(path[0]) ? path[0] : null;
+  }
+  function onAskPress(e) {
+    if (!e.isTrusted || !askState.armed) return;
+    if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+    var el = askControl(e);
+    if (!el) return;
+    askState.el = weak(el);
+    askState.at = Date.now();
+  }
+  function armAsk(on) {
+    if (on === askState.armed) return;
+    askState.armed = on;
+    var add = on ? 'addEventListener' : 'removeEventListener';
+    globalThis[add](globalThis.PointerEvent ? 'pointerdown' : 'mousedown', onAskPress, true);
+    globalThis[add]('keydown', onAskPress, true);
+    if (!on) { askState.el = null; askState.at = 0; }
+  }
+  function askPressed() {
+    var r = askState.el;
+    var el = r && typeof r.deref === 'function' ? r.deref() : r;
+    return el?.isConnected ? el : null;
+  }
+  function askClear(key) {
+    var g = askState.ring;
+    if (!g || (key && g.key !== key)) return 0;
+    try { g.host.remove(); } catch (_e) { /* ignore */ }
+    askState.ring = null;
+    return 1;
+  }
+  function askDraw(el, key) {
+    askClear();
+    var root = document.documentElement;
+    if (!root) return;
+    var host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483647;';
+    var shadow = host.attachShadow({ mode: 'closed' });
+    var ring = document.createElement('div');
+    ring.style.cssText = 'position:fixed;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28);pointer-events:none';
+    shadow.appendChild(ring);
+    root.appendChild(host);
+    var g = { host: host, key: key || '', end: Date.now() + ASK_RING_MS };
+    askState.ring = g;
+    var raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 100));
+    var place = () => {
+      if (askState.ring !== g) return;
+      if (Date.now() > g.end || !el.isConnected || !host.isConnected) { askClear(); return; }
+      var b = el.getBoundingClientRect();
+      ring.style.transform = `translate(${b.left - 4}px,${b.top - 4}px)`;
+      ring.style.width = `${b.width + 8}px`;
+      ring.style.height = `${b.height + 8}px`;
+      raf(place);
+    };
+    place();
+  }
+  function askVisible(r, vw, vh) { return r.width > 0 && r.height > 0 && r.left < vw && r.top < vh && r.right > 0 && r.bottom > 0; }
+  function anchor(args) {
+    try {
+      args = args && typeof args === 'object' ? args : {};
+      if (args.arm === true || args.arm === false) { armAsk(args.arm); return { ok: true, armed: askState.armed }; }
+      var key = typeof args.key === 'string' ? args.key.slice(0, 80) : '';
+      if (args.clear === true) return { ok: true, cleared: askClear(key) };
+      if (typeof args.origin !== 'string') return fail('bad_args', 'anchor needs arm, clear or origin.');
+      var vw = globalThis.innerWidth || 0;
+      var vh = globalThis.innerHeight || 0;
+      var none = { ok: true, kind: 'none', vw: vw, vh: vh, armed: askState.armed };
+      var want = originOf(args.origin);
+      if (want === 'null' || !/^https?:/.test(want)) return none;
+      var el = null;
+      var kind = 'none';
+      if (want !== location.origin) {
+        var fs = document.querySelectorAll('iframe,frame');
+        var hit = [];
+        for (var i = 0; i < fs.length; i++) {
+          if (originOf(fs[i].src || '') === want && askVisible(fs[i].getBoundingClientRect(), vw, vh)) hit.push(fs[i]);
+        }
+        if (hit.length === 1) { el = hit[0]; kind = 'frame'; }
+      } else {
+        var within = Math.min(Math.max(Number(args.pressedWithin) || 0, 0), ASK_PRESSED_MAX);
+        var pressed = askPressed();
+        if (pressed && within > 0 && Date.now() - askState.at <= within && askVisible(pressed.getBoundingClientRect(), vw, vh)) { el = pressed; kind = 'element'; }
+      }
+      if (!el) return none;
+      var name = kind === 'element' ? clip(norm(safe(() => nameFrom(el), '')), MAX_NAME) : '';
+      if (args.draw === true) askDraw(el, key);
+      var b = el.getBoundingClientRect();
+      return { ok: true, kind: kind, box: { x: round1(b.left), y: round1(b.top), w: round1(b.width), h: round1(b.height) }, name: name, vw: vw, vh: vh, armed: askState.armed };
+    } catch (e) {
+      return fail('internal', String(e?.message || e));
+    }
+  }
   function clearOverlay() {
     var s = overlayState;
     if (!s) return;
@@ -1250,20 +1594,32 @@
       globalThis.removeEventListener('scroll', onViewChange, true);
       globalThis.removeEventListener('resize', onViewChange, true);
     }
+    clearTimeout(s.quietTimer);
+    clearTimeout(s.holdTimer);
     try { s.host.remove(); } catch (_e) { /* ignore */ }
     overlayState = null;
   }
   function overlay(args) {
     try {
       args = args && typeof args === 'object' ? args : {};
-      if (args.clear === true) { clearOverlay(); return { ok: true }; }
+      if (args.xrayHold === true || args.xrayHold === false) {
+        armHold(args.xrayHold);
+        // Arming alone adds nothing to the page: the layer is made on the first hold.
+        if (Object.keys(args).every((k) => k === 'xrayHold')) return { ok: true };
+      }
+      if (args.clear === true) { holdEnd(); clearOverlay(); return { ok: true }; }
+      if (args.grab === true && (typeof args.grabEvent !== 'string' || !args.grabEvent || args.grabEvent.length > 200)) {
+        return fail('bad_args', 'grab needs the event to send on a press.');
+      }
       var s = ensureOverlay();
       if (!s) return fail('unsupported', 'The page has no document to draw on yet.');
       if (args.cursor && isFinite(args.cursor.x) && isFinite(args.cursor.y)) {
+        s.cursor = { x: Number(args.cursor.x), y: Number(args.cursor.y) };
         s.cu.style.display = 'block';
         s.cu.style.left = `${args.cursor.x - 3}px`;
         s.cu.style.top = `${args.cursor.y - 2}px`;
       } else if (args.cursor === null) {
+        s.cursor = null;
         s.cu.style.display = 'none';
       }
       if (args.highlight !== undefined) {
@@ -1276,11 +1632,7 @@
           else s.lb.textContent = '';
           s.lb.style.display = s.lb.textContent ? 'block' : 'none';
           placeHighlight();
-          if (!s.listening) {
-            globalThis.addEventListener('scroll', onViewChange, true);
-            globalThis.addEventListener('resize', onViewChange, true);
-            s.listening = true;
-          }
+          listenView(s);
         }
       } else if (typeof args.label === 'string' && s.ref) {
         s.lb.textContent = clip(args.label, 80);
@@ -1288,6 +1640,15 @@
       }
       if (args.frame === 'agent' || args.frame === 'person') s.fr.className = `fr ${args.frame}`;
       else if (args.frame === null) s.fr.className = 'fr';
+      if (args.trail !== undefined) drawTrail(args.trail);
+      if (args.grab === true) { s.grab = true; s.grabEvent = args.grabEvent; }
+      else if (args.grab === false) s.grab = false;
+      if (typeof args.hint === 'string') { s.hn.textContent = clip(norm(args.hint), HINT_MAX); s.hn.style.display = s.hn.textContent ? 'block' : 'none'; }
+      else if (args.hint === null) { s.hn.textContent = ''; s.hn.style.display = 'none'; }
+      if (args.xray === true) { s.xray = true; listenView(s); drawXray(); }
+      else if (args.xray === false) { s.xray = false; drawXray(); }
+      placeGrab();
+      placeHint();
       return { ok: true };
     } catch (e) {
       return fail('internal', String(e?.message || e));
@@ -1375,6 +1736,7 @@
     setChecked: setCheckedFn,
     scriptInput: scriptInput,
     overlay: overlay,
+    anchor: anchor,
     watch: watch,
     metrics: metrics
   };

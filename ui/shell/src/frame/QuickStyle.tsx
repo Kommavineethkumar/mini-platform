@@ -20,13 +20,13 @@ import {
 } from "../state/appearance";
 import { activeLook, allLooks, applyLookById, chooseMotion, resetAppearance, saveCurrentLook, textSizePref } from "../state/looks";
 import {
-  isRuntimeWindow, layout, maxPanes, motionPref, openCore, paletteOpen, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, setTheme, sidebarCollapsed, sidebarHidden, sidebarTint,
+  isRuntimeWindow, layout, maxPanes, motionPref, openCore, paletteOpen, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, sidebarCollapsed, sidebarHidden, sidebarTint,
   sidebarTransparency, themePref, type ThemePref,
 } from "../state/store";
 import { frameOptionNote, frameSupports, type SidebarOption } from "./frames/capabilities";
 import { packById, themePackPref } from "../state/themePack";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
-import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
+import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import type { SidebarTint } from "../state/sidebarTint";
 import { columns, swapColumns, type Mode } from "../state/layout";
 import { ARRANGEMENT_PRESETS, activeArrangement, applyArrangement, applySavedLayout, isLayoutActive, layoutHint, savedLayouts } from "../state/savedLayouts";
@@ -34,6 +34,7 @@ import { openOnStage } from "../state/stageMode";
 import { layoutMode } from "../state/layoutModeModel";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, startEdit } from "../state/layoutEdit";
 import { announce } from "../state/announce";
+import { switchTheme } from "../state/themeWipeShell";
 import { AutoLookSection } from "./AutoLook";
 import { ThisAppSection } from "./ThisAppLook";
 
@@ -248,7 +249,7 @@ export function QuickStylePanel() {
   const sidebarNote = frameOptionNote(frame);
   const transparency = sidebarTransparency.value ?? 100;
   const collapsed = sidebarCollapsed.value || sidebarHidden.value;
-  const sbItems = [...SIDEBAR_LAYOUTS, ...(SIDEBAR_LAYOUTS.includes(sidebarLayout.value) ? [] : [sidebarLayout.value])].map((id) => ({ value: id, label: id === "thread" ? "Classic" : LAYOUTS.find((x) => x.id === id)?.label ?? id }));
+  const sbItems = [...SIDEBAR_LAYOUTS, ...(SIDEBAR_LAYOUTS.includes(sidebarLayout.value) ? [] : [sidebarLayout.value])].map((id) => ({ value: id, label: id === "thread" ? "Classic" : [...LAYOUTS, ...LAB_LAYOUTS].find((x) => x.id === id)?.label ?? id }));
   const canRevert = layoutEditSaved.value.enabled && hasSavedEdits.value;
   const coarse = document.documentElement.getAttribute("data-pointer") === "coarse";
   const editLayout = () => { closeQuickStyle(); setTimeout(startEdit, 0); }; // after focus is back where it was: edit mode returns it there
@@ -266,7 +267,7 @@ export function QuickStylePanel() {
           <LooksRow />
 
           <Section title="Theme" id="theme">
-            <RadioRow<ThemePref> class="qs-theme" label="Theme" value={themePref.value} items={THEMES} onChange={setTheme}
+            <RadioRow<ThemePref> class="qs-theme" label="Theme" value={themePref.value} items={THEMES} onChange={switchTheme}
               render={(it) => <><ThemeWire theme={it.value} /><span class="qs-cap">{it.label}</span></>} />
           </Section>
 

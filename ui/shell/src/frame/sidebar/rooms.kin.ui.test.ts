@@ -132,13 +132,76 @@ describe("Kin in Rooms, lab on", () => {
     draw();
     press(btnOf("t3"), "k");
     expect(kinShown.value).toBe("browser\u001ft3");
-    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(1);
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(2); // its opener, and where that came from
     press(btnOf("t3"), "K");
     expect(kinShown.value).toBeNull();
     press(btnOf("t9"), "k");
     expect(kinShown.value).toBeNull();
     await Promise.resolve();
     expect(politeText.value).toBe("No related tabs");
+  });
+
+  it("pulling the last tab's thread lights the whole chain back to where it started, keyboard first, with a way back", async () => {
+    draw();
+    btnOf("t3").focus();
+    press(btnOf("t3"), "k");
+    await Promise.resolve();
+    expect(politeText.value).toBe("Showing 2 related: 1 further back, 1 opened it");
+    const panel = root.querySelector<HTMLElement>("section.rm-kin")!;
+    expect(rowOf("t3").nextElementSibling).toBe(panel);
+    expect(panel.querySelector(".rm-kin-head")!.textContent).toContain("Opened from Durable queues");
+    const items = [...panel.querySelectorAll<HTMLButtonElement>(".rm-kin-item")];
+    // The thread reads from where it started: Ring buffers opened Durable queues, which opened this tab.
+    expect(items.map((b) => b.getAttribute("aria-label"))).toEqual(["Ring buffers, opened Durable queues", "Durable queues, opened it"]);
+    const here = panel.querySelector<HTMLElement>(".rm-kin-here")!;
+    expect(here.getAttribute("aria-current")).toBe("true");
+    expect(here.textContent).toBe("Back pressurethis tab");
+    expect(here.compareDocumentPosition(items[1]!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy(); // after the steps back
+    expect([...panel.querySelectorAll("li")].map((li) => (li as HTMLElement).style.getPropertyValue("--rm-kin-d"))).toEqual(["0", "1", "2"]);
+    // Every row on the thread is lit and says which way it is; the rest step back.
+    expect(rowOf("t1").querySelector(".rm-kin-rel")!.textContent).toBe("further back");
+    expect(rowOf("t2").querySelector(".rm-kin-rel")!.textContent).toBe("opened it");
+    expect(btnOf("t1").getAttribute("aria-label")).toContain("opened Durable queues");
+    expect(["t1", "t2", "t3", "t9"].filter((id) => rowOf(id).classList.contains("dim"))).toEqual(["t9"]);
+    // Focus lands in the thread; arrows move over the steps only (not the row itself); Done puts everything back.
+    expect(document.activeElement).toBe(items[0]);
+    press(items[0]!, "ArrowDown");
+    expect(document.activeElement).toBe(items[1]);
+    press(items[1]!, "ArrowDown");
+    expect(document.activeElement).toBe(items[1]);
+    press(items[1]!, "Home");
+    expect(document.activeElement).toBe(items[0]);
+    act(() => panel.querySelector<HTMLButtonElement>(".rm-kin-head button")!.click());
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(kinShown.value).toBeNull();
+    expect(root.querySelector(".rm-kin")).toBeNull();
+    expect(root.querySelector(".rm-kin-rel")).toBeNull();
+    expect(root.querySelector(".sb-item.dim")).toBeNull();
+    expect(document.activeElement).toBe(btnOf("t3"));
+    await Promise.resolve();
+    expect(politeText.value).toBe("Showing all tabs");
+  });
+
+  it("from the middle of the chain the thread goes both ways, and Escape on a row puts it back", async () => {
+    sidebarEntries.value = [...THREAD, tab("t4", { title: "Credit flow", from: [{ rel: "opened", id: "t3" }], lastActiveAt: 1 })];
+    draw();
+    press(btnOf("t2"), "k");
+    const items = [...root.querySelectorAll<HTMLButtonElement>(".rm-kin-item")];
+    expect(items.map((b) => b.getAttribute("aria-label"))).toEqual(["Ring buffers, opened it", "Back pressure, opened from it", "Credit flow, opened from Back pressure"]);
+    expect(rowOf("t4").querySelector(".rm-kin-rel")!.textContent).toBe("further on");
+    expect(rowOf("t4").classList.contains("dim")).toBe(false);
+    btnOf("t9").focus();
+    press(btnOf("t9"), "Escape");
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(kinShown.value).toBeNull();
+    expect(document.activeElement).toBe(btnOf("t2"));
+  });
+
+  it("a short thread draws as before: no row of its own, no indent", () => {
+    draw();
+    press(btnOf("t2"), "k");
+    expect(root.querySelector(".rm-kin-here")).toBeNull();
+    expect(root.querySelector(".rm-kin-list")!.hasAttribute("data-long")).toBe(false);
   });
 
   it("a closed opener stays in the thread, and a private one is never named", () => {
@@ -168,5 +231,31 @@ describe("Kin in Rooms, lab on", () => {
     saveAsRoom({ name: "Research" });
     const refs = Object.values(roomsState.value.rooms[0]!.tabs).flatMap((t) => [t!.active, ...t!.recent]);
     expect(refs.find((r) => r?.id === "t2")?.from?.[0]).toMatchObject({ rel: "opened", from: { appId: "browser", id: "t1" } });
+  });
+});
+
+describe("Kin in Rooms: found by the Agent, cited by Notes", () => {
+  beforeEach(() => { labKin.value = true; });
+  const rowIn = (appId: string, id: string) => root.querySelector<HTMLElement>(`[data-entry="${appId}\u001f${id}"]`)!;
+
+  it("marks a found row and a citing note, and lights each relative with how it is related", () => {
+    apps.value = [app("browser", "Browser"), app("editor", "Editor"), app("agent", "Agent"), app("notes", "Notes")];
+    sidebarEntries.value = [
+      { appId: "agent", id: "c1", kind: "chat", title: "Queues chat", lastActiveAt: 9 },
+      { appId: "agent", id: "found:r1:p0", kind: "item", title: "Durable queues", parentId: "c1", lastActiveAt: 8, from: [{ rel: "found", id: "c1" }] },
+      { appId: "notes", id: "plan", kind: "item", title: "Plan", lastActiveAt: 7, from: [{ rel: "cites", id: "dq" }] },
+      { appId: "notes", id: "dq", kind: "item", title: "Queue notes", lastActiveAt: 6 },
+    ];
+    // Chats and notes sit in piles in the hallway; they are rows in a room that has their app's pane.
+    layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+    focusedId.value = "a";
+    saveAsRoom({ name: "Research" });
+    draw();
+    expect(rowIn("agent", "found:r1:p0").querySelector(".rm-kin-mark")!.getAttribute("title")).toBe("Found by Queues chat");
+    expect(rowIn("notes", "plan").querySelector(".rm-kin-mark")!.getAttribute("title")).toBe("Cites Queue notes");
+    act(() => { kinShown.value = "agent\u001fc1"; });
+    expect(rowIn("agent", "found:r1:p0").querySelector(".rm-kin-rel")!.textContent).toBe("found by it");
+    act(() => { kinShown.value = "notes\u001fplan"; });
+    expect(rowIn("notes", "dq").querySelector(".rm-kin-rel")!.textContent).toBe("cited by it");
   });
 });

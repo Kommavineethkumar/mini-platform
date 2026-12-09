@@ -106,9 +106,58 @@ describe("Approvals queue", () => {
     state.listings = [];
     mount();
     await findText("Send email");
-    press("Deny");
+    press("Don't allow");
     await findText("Say why, so they know what to change.");
     expect(state.posts).toHaveLength(0);
+  });
+
+  it("shows the Mac's card, who asked and where, and offers Allow once and Don't allow only (TRUST-SPEC.md 5.11)", async () => {
+    state.listings = [];
+    state.agent = [{
+      id: "ar2", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Send the report", risk: "medium", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000,
+      detail: { device: "studio-mac", input: { to: "ops@example.com", token: "abc" }, card: { title: "Send the report to ops@example.com", what: { text: "Send 1 email", source: "mini" }, where: { text: "ops@example.com", source: "mini" }, cost: { text: "Free", source: "mini" }, undo: { text: "Can't be undone", source: "mini", state: "no" }, preview: { kind: "text", text: "Hello team" } } },
+    }];
+    mount();
+    await findText("Send the report to ops@example.com");
+    expect(root.textContent).toContain("Asked by Ada on studio-mac");
+    expect([...root.querySelectorAll(".pt-card-cell dt")].map((d) => d.textContent)).toEqual(["What", "Where", "Cost", "Undo"]);
+    expect(root.textContent).toContain("Hello team");
+    expect(root.textContent).not.toContain("abc");
+    expect(root.textContent).toContain("It makes no lasting rule on Ada's Mac");
+    expect(buttons("Allow once")).toHaveLength(1);
+    expect(buttons("Don't allow")).toHaveLength(1);
+    expect(root.textContent).not.toMatch(/Allow for this task|Always for|Allow always/);
+    press("Allow once");
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/ar2/decide", body: { decision: "allow" } }]));
+  });
+
+  it("offers Allow for this task only where the Mac's card does, in the card's own words (plan row 12)", async () => {
+    state.listings = [];
+    const card = (offers: unknown[]) => ({ title: "Send the report to ops@acme.test", what: { text: "Send 1 email" }, where: { text: "ops@acme.test" }, cost: { text: "Free" }, undo: { text: "Can't be undone", state: "no" }, offers });
+    state.agent = [{
+      id: "ar3", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Send the report", risk: "medium", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000,
+      detail: { card: card([{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }, { id: "task", decision: "allow_task_where", label: "Allow for this task, ops@acme.test only", bound: "ops@acme.test" }]) },
+    }];
+    mount();
+    await findText("Send the report to ops@acme.test");
+    expect(buttons("Allow for this task, ops@acme.test only")).toHaveLength(1);
+    expect(buttons("Allow once")).toHaveLength(1);
+    expect(root.textContent).toContain("or the rest of this task if you allow it for the task. It makes no lasting rule on Ada's Mac");
+    expect(root.textContent).not.toMatch(/Always for|Allow always/);
+    press("Allow for this task, ops@acme.test only");
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/ar3/decide", body: { decision: "allow_task" } }]));
+  });
+
+  it("says a decided request was allowed for the task", async () => {
+    state.listings = []; state.devices = [];
+    state.agent = [
+      { id: "ar5", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Send email", risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 },
+      { id: "ar4", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Edit the plan", risk: "low", status: "allowed", allowedFor: "task", decidedAt: Date.now(), createdAt: Date.now() - 60_000, expiresAt: Date.now() + 3_600_000 },
+    ];
+    mount();
+    await findText("Send email");
+    press("Decided");
+    await findText("Allowed for this task. Decided");
   });
 
   it("shows project access requests the manager can decide, with a count", async () => {

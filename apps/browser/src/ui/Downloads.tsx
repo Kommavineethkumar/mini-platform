@@ -1,10 +1,11 @@
 import { useEffect } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
-import { quietToast, cancelDownload, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
+import { cancelDownload, openDownloadInReader, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
 import { copyAndToast } from "../tabActions";
 import { mini } from "../mini";
 import { Popup } from "./common";
+import { downloadsLandOn, openShelf } from "../landing";
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
@@ -14,6 +15,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     <Popup label="Downloads" x={x} y={y} width={340} onClose={onClose}>
       <div class="dl-head">
         <span style={{ fontWeight: 650, flex: 1 }}>Downloads</span>
+        {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => { onClose(); void openShelf(); }}>Shelf</Button>}
         {list.some((d) => d.state !== "started") && <Button size="sm" kind="ghost" onClick={clearDownloads}>Clear</Button>}
       </div>
       {list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
@@ -23,12 +25,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
-            {canOpenInReader(d) && <Button size="sm" kind="ghost" onClick={async () => {
-              try {
-                const result = await mini.intents.send({ intent: "open.file", data: { path: d.path!, mime: "application/pdf" } });
-                if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
-              } catch (e) { quietToast((e as Error).message); }
-            }}>Open in Reader</Button>}
+            {canOpenInReader(d) && <Button size="sm" kind="ghost" onClick={() => void openDownloadInReader(d)}>Open in Reader</Button>}
             {d.state === "started" && <div class="dl-bar" aria-hidden="true"><span /></div>}
           </div>
           {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={async () => await copyAndToast(d.path!, "Location copied", "Couldn't copy the location")} />}

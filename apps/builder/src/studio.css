@@ -333,3 +333,30 @@
 .ws-table { border-collapse: collapse; font-size: var(--fs-sm); }
 .ws-table th, .ws-table td { text-align: left; padding: var(--sp-05) var(--sp-3) var(--sp-05) 0; }
 .ws-review { gap: var(--sp-25); }
+
+/* ---- First look (Labs): the note editor and a preview of the card the shell draws over the app's pane (ui/shell frame/firstLook.css) ---- */
+.flk-lab { padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); }
+.flk-cols { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+@media (max-width: 899px) { .flk-cols { grid-template-columns: minmax(0, 1fr); } }
+.flk-note { margin: 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); min-width: 0; }
+.flk-note > legend { padding: 0 var(--sp-05); }
+.flk-area { height: auto; padding-top: var(--sp-15); padding-bottom: var(--sp-15); resize: vertical; }
+.flk-problems { display: flex; flex-direction: column; gap: var(--sp-05); }
+.flk-stage { position: relative; min-height: 180px; padding: var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--ground); overflow: hidden; }
+.flk-pane { display: flex; align-items: center; height: 26px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.flk-pane-name { min-width: 0; }
+.flk-empty { padding: var(--sp-3) var(--sp-2); }
+.flk-card { position: relative; margin: var(--sp-25) 0 0 var(--sp-2); max-width: 300px; box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg);
+  background: var(--accent); color: var(--on-accent); box-shadow: var(--pop-shadow); font-size: var(--fs-body); }
+.flk-arrow { position: absolute; top: -5px; left: var(--sp-4); width: 10px; height: 10px; background: var(--accent); transform: rotate(45deg); }
+.flk-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.flk-title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.flk-badge { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--on-accent) 22%, transparent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; }
+.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; opacity: .92; }
+.flk-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
+.flk-count { font-size: var(--fs-sm); opacity: .85; }
+.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+.flk-btn:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 2px; }
+@media (forced-colors: active) { .flk-card { border: 1px solid CanvasText; } .flk-arrow { display: none; } }
+.ws-intro { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
+.ws-intro-notes { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }

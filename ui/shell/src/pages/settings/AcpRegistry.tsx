@@ -39,7 +39,7 @@ export function AcpRegistry({ list, register }: AcpRegistryProps) {
   return (
     <SettingGroup id="acp-registry" title="ACP Registry" sub="Find third-party agents from the official ACP Registry.">
       {catalog.loading ? <Loading />
-        : catalog.error ? <ErrorState title="Mini cannot load the ACP Registry" error={catalog.error} onRetry={catalog.reload} />
+        : catalog.error ? <ErrorState title="Mini cannot load the ACP Registry" error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} safe="Nothing was installed or changed." />
         : <>
           <Setting title="Search agents" control={<Field ariaLabel="Search agents" value={query} onInput={setQuery} />} />
           {rows?.length ? rows.map((row) => (

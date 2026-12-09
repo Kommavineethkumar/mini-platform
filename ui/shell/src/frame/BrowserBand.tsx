@@ -133,7 +133,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
           <>
             <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
             {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
-            {fit?.reload !== false && <IconButton icon={s.loading ? "x" : "refresh"} label={s.loading ? "Stop loading" : "Reload"} onClick={() => press(view, s.loading ? "stop" : "reload")} disabled={!s.web} />}
+            {fit?.reload !== false && <ReloadButton view={view} />}
           </>
         )}
         {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
@@ -153,6 +153,25 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
       </div>
       {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
+  );
+}
+
+/**
+ * Reload, Stop while loading, or what the app says Reload is here (`state.reload`, the Browser's Look again): its name, a dot on the
+ * icon, and a press that sends the app's own id, exactly as the app's own button would. Option-click only reloads.
+ */
+function ReloadButton({ view }: { view: BandView }) {
+  const s = view.state;
+  if (s.loading) return <IconButton icon="x" label="Stop loading" onClick={() => press(view, "stop")} disabled={!s.web} />;
+  const r = s.web ? s.reload : undefined;
+  if (!r) return <IconButton icon="refresh" label="Reload" onClick={() => press(view, "reload")} disabled={!s.web} />;
+  // A button straight in the group (not wrapped), drawn as IconButton draws, so each frame's `.bb-left > button` rules still apply.
+  return (
+    <button type="button" class="ib bb-reload-as" aria-label={r.label} title={r.title ?? r.label} style={{ color: "var(--muted)" }} data-testid="band-reload-as"
+      onClick={(e) => press(view, e.altKey ? "reload" : r.id)}>
+      <Icon name="refresh" size={16} />
+      {r.dot && <span class="bb-dot reload" aria-hidden="true" />}
+    </button>
   );
 }
 
@@ -196,8 +215,14 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   }, [text, edited]);
   useEffect(() => {
     const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) onClose(false); };
+    // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
+    const blur = () => onClose(false);
     document.addEventListener("pointerdown", down, true);
-    return () => document.removeEventListener("pointerdown", down, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("blur", blur);
+    };
   }, []);
 
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
@@ -214,7 +239,8 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (rows.length) { setRows([]); setEdited(false); } else onClose(true); }
   };
   return (
-    <div ref={box} class={`bb-addr nodrag${geo ? "" : " centered"}`} style={geo ? { left: geo.left, width: geo.width } : undefined} data-testid="band-address">
+    <div ref={box} class={`bb-addr nodrag${geo ? "" : " centered"}`} style={geo ? { left: geo.left, width: geo.width } : undefined} data-testid="band-address"
+      onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) onClose(false); }}>
       <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
         <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls="bb-list" aria-autocomplete="list"

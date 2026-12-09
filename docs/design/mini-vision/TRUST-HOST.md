@@ -93,3 +93,457 @@ interface TrustLine {
 - `POST /api/v1/trust/{lineId}/revoke`: for a rule or grant, deletes it and keeps a tombstone in kv `core:trust-revoked/<lineId>` for 30 days; for a task yes, sets `detail.revokedAt`. Org lines are refused (`forbidden`). Logs `trust.revoked`. Returns `{ line }`.
 - `POST /api/v1/trust/{lineId}/restore`: within 30 days, puts the rule or grant back with its original id and end. If it ended while struck, refused with `conflict`, `reason = "expired_while_struck"`. A task yes is restored while its task lives. Logs `trust.restored`. Returns `{ line }`.
 - Only the person (the shell, with the same authority as the rules API) may call these.
+
+# Part 2: the host-built card, ledger-made lines, stain and kin
+
+## The host builds the card (spec step 2)
+
+- New `crates/mini-host/src/card.rs` builds `detail.card` (spec 5.2, `v: 1`) for every request the host raises from an action at `Verdict::Ask`, and for capability, credential, install, update and agent_connect requests where it can state the cells. Questions get none.
+- The Rust struct mirrors `ApprovalCard` in `ui/shell/src/state/trustModel.ts` field for field (camelCase JSON). Cells follow 5.6, and Cost and Undo follow the order in 5.7, including the optional manifest hint `ActionDef.card` (`kind`, `undo`, `cost.money.{amountFrom,currencyFrom,feeFrom}`, `cost.dataOut`, `cost.free`, `whereFrom`) added to `mini-contract` and `sdk/types`.
+- `offers` comes from `offers_for(kind, risk, opts)` in `trust_model.rs`. It must give the same list as the shell's `offersFor` for every case in `sdk/js/contract/trust-offers.cases.json` (a Rust test reads that file; a TS test checks the shell against it too).
+- `card.risk` is never below `request.risk`. Unknown is pessimistic (5.6, rule 9). Agent text never fills a cell in Mini's voice.
+- The shell keeps preferring a host card and may only narrow its offers.
+
+## Stain (Labs, from the design-hub thread)
+
+- `actions.invoke` accepts an optional `stain: { from: string[], to?: string }`: `from` is the sites the stained text came from (1 to 8 lower-case hosts), `to` the site it would reach. Anything else is refused with `invalid_input`.
+- A stained call is never covered by a rule or a task yes, so it asks. Its request carries `detail.stain`, and its card has the flag `stained` with the note "Has text from {from} that would be sent to {to}".
+- `stained` acts like `injection`: only Allow once and Don't allow. The host refuses task yeses and Always on a stained request (`reason: "stained"`).
+
+## Kin (Labs, from the design-hub thread)
+
+- `crates/mini-host/src/sidebar.rs` keeps `from` on sidebar entries, checked the way `checkEntryKin` in `sdk/types/sidebar.ts` does, and runs the shared cases in `sdk/js/contract/sidebar-kin.cases.json`.
+
+## Making a line in the ledger (spec 6.8, step 8)
+
+`POST /api/v1/trust/lines` (the shell only) with:
+
+```ts
+{
+  who: "agent" | "external";            // actorKind
+  action: string;                        // exact for send, pay, delete, share, install (no "*")
+  where: string;                         // required (not "*") for those kinds and for high risk
+  kind: ActionKind;
+  risk: Risk;                            // the person's own reading; the host takes max(risk, the kind's floor)
+  expiresInMs?: number;                  // required except a low-risk "never"
+  never?: boolean;                       // low risk only
+  amountMax?: { value: number; currency: string };  // pay only, and required for pay
+  confirm: string;                       // the sentence the person typed back, must equal the host's sentence
+}
+```
+
+- Ends: high risk 7 days by default, 30 at most; medium 30; low 90, or never with `never: true`.
+- `confirm` must equal the sentence the host builds for the line (returned by `POST /api/v1/trust/lines/preview` with the same body minus `confirm`, as `{ sentence, expiresAt }`), or the line is refused with `reason: "confirm_mismatch"`.
+- A pay line covers a call only when the action declares its amount (`card.cost.money`), the currency matches and the amount is at most `amountMax`. Otherwise the call asks.
+- Returns `{ line }`; logs `trust.created` with `via: "settings"`; emits `trust.changed`.
+
+# Part 3: harness yeses (spec step 10)
+
+- `PermissionAsk` gains `tool`, `input` and `cwd`. Claude Code (`can_use_tool`) and Codex fill them from the structured call, so `agent_permission` can build a card with `source: "agent"` cells where Mini only has the agent's words (spec 8).
+- Harness cards say "Allow for this conversation" for the lasting choice. Choosing it records a harness line in an in-memory registry on `HostState`; the line dies with the agent's process.
+- `/trust` lists them:
+
+```ts
+{
+  id: "harness:<agentId>:<n>", ref: { store: "harness", id: "<agentId>:<n>" }, source: "harness",
+  decision: "allow", who: { kind: "harness", name: "Claude Code", harness: "claude" | "codex" | "acp" },
+  kind, action, where, whereLabel, scope: { kind: "session", label: "This conversation" },
+  risk, givenAt, expiresAt: null, endsWith: "session", revocable: "end-session", status: "active"
+}
+```
+
+- `POST /api/v1/trust/{harness line}/revoke` takes an optional body `{ when: "after_turn" | "now" }` (default `after_turn`) and ends the kept agent process (`Sessions::end_thread`). A turn ended now fails with "Mini ended this agent because you struck its permission." Restore is refused with `conflict`, `reason: "harness_cannot_restore"`.
+- For ACP agents (T6) the lasting choice is kept with a plain warning in the card's note: "This agent keeps this choice itself. Mini can end it by ending the agent."
+
+# Part 4: earned leash, host (spec step 9b)
+
+The pure model is `crates/mini-host/src/leash.rs`, the twin of `ui/shell/src/state/leash.ts`. Both run the shared cases in `sdk/js/contract/leash-proposal.cases.json` (`maxLeash` for every kind and risk, and 69 proposal cases with their expected counters). The Rust test is `leash::tests::proposals_equal_the_shared_cases`, and the TS test is the "shared cases" block in `leash.test.ts`. Days in the cases are written as ISO dates (`2026-12-04`). The host writes them as "4 December" in UTC.
+
+## Levels, read off the line
+
+There is no leash field on `Rule`. The level comes from the rule and its rows in `leash_history`:
+
+| Level | The line | Meaning |
+|---|---|---|
+| 3 | an `allow` rule | runs without asking |
+| 2 | an `ask` rule with a standing `widened` row at level 2, a future `expiresAt` and an end at most 30 days after the widening | asks once per task. The card is narrowed to the task yes (primary) and Don't allow. The host still takes `allow_once`. |
+| 1 | any other `ask` rule | asks every time |
+| none | a `deny` rule, or a line that is not a local rule | none |
+
+- **Ceilings:**
+  - `max_leash(kind, risk)` follows the matrix: send, delete and share never reach 3, and pay, install and high risk earn nothing.
+  - The source caps it: `you` 3, `guest` and `task` 2, the others 1.
+  - A wildcard pattern (`*` or `?`) caps at 2 unless the kind is edit or guest.
+  - A run line made in Settings (no request origin, no risk) counts as high risk.
+  - An org ceiling (`limit_mode` below full, or `policy::high_risk`) means no proposal.
+- **Proposals** are made only for local `ask` rules whose actor is `agent` or `external`, and only while the core setting `labs.leash` is `true`. **The default is `false`.** Shortening and expiry work whatever the setting. Widening happens only through the accept endpoint, which is the person's own act.
+- **Earning:**
+  - 3 clean uses propose level 2.
+  - 8 clean uses propose level 3.
+  - After a "Not now" or a rewind, 3 more clean uses are needed.
+  - A run counts once per line, however many calls it makes. A further call in the same run is not a new use, unless the run has been flagged since, or something reset the streak.
+- **Where uses come from:**
+  - an allow line's `approvedBy: "rule:<id>"`
+  - the yes the person gave on a request raised by an ask line (`detail.leash = { line, level }`), when the call then ran
+  - calls covered by a task yes given on such a request
+- **Flagged runs:** a stained call (Part 2) flags its task in kv `core:leash-flagged/<task>`. Uses in a flagged task are recorded with `flaggedRun: true` and do not count. While the last use is flagged, nothing is proposed.
+- **What resets the streak:** a rewind, a strike (`struck`), a Deny on a request the line raised (`denied`) and `reported`. A "Not now" (`declined`) only cools. A strike never writes `declined`.
+
+## Store
+
+Migration v8 adds:
+
+```sql
+CREATE TABLE leash_history (id INTEGER PRIMARY KEY AUTOINCREMENT, line_id TEXT NOT NULL, at INTEGER NOT NULL,
+  event TEXT NOT NULL, run_id TEXT, because TEXT, detail_json TEXT);
+CREATE INDEX leash_history_line ON leash_history (line_id, at, id);
+CREATE INDEX activity_task ON activity (task, kind);
+```
+
+- **`line_id`** is a trust line id (`rule:<id>` or `req:<id>`).
+- **`event`** is one of `used`, `rewound`, `forgiven`, `proposed`, `widened`, `declined`, `shortened`, `expired`, `struck`, `denied` or `reported`.
+- **The store API:**
+  - `leash_apply(rule, rows)` changes the rule and appends its rows in one transaction. It refuses a `widened` row above level 1 on a rule with no `expiresAt` (`reason: "leash_needs_end"`).
+  - `leash_append(rows)`
+  - `leash_history(line_id)`
+  - `activity_for_task(task, kind, limit)`
+  - History keeps at most 500 rows per line.
+
+## On `/trust` lines
+
+Each local rule line carries `leash: LeashMeta` (`sdk/types`). Ask and deny rules are listed only with `GET /api/v1/trust?include=blocks`, so a level 1 or level 2 line appears there. Level 3 lines are allow lines and are listed by default.
+
+```ts
+interface LeashMeta {
+  level: 1 | 2 | 3;
+  since: number;               // when the line reached this level
+  endsAt: number | null;       // = expiresAt at levels 2 and 3; null at level 1
+  uses: number;                // since `since`
+  rewinds: number; forgiven: number; cleanStreak: number;
+  coolUntilClean?: number;     // absent when 0
+  lastUseFlagged?: boolean;    // absent when false
+  max: 1 | 2 | 3;              // the most this line could ever earn
+  because?: string;            // the newest sentence saying why it is as it is
+  proposal?: LeashMetaProposal; // only while labs.leash is on and the line has earned one
+}
+interface LeashMetaProposal {
+  from: 1 | 2; to: 2 | 3; title: string; because: string;
+  what: { text: string; sub?: string }; where: { text: string; sub?: string };
+  cost: { text: string; sub?: string }; undo: { text: string; sub?: string };
+  acceptLabel: string;         // "Widen for 30 days"; there is never an Always
+  offeredAt: number; endsAt: number;
+  counters: { uses: number; rewinds: number; forgiven: number; cleanStreak: number; streakSince: number | null;
+              forgivenInStreak: number; coolUntilClean: number; lastUseFlagged: boolean };
+}
+```
+
+A request raised by an ask line carries `detail.leash = { line: "rule:<id>", level: 1 | 2 }`. Every `action.invoke` activity row now also carries:
+- `trustLine: "req:<id>"`, the task yes or once-yes that let the call run
+- `leashLine: "rule:<id>"`, the ask line whose question was answered
+
+These sit beside the existing `approvedBy`.
+
+## Endpoints
+
+These are shell only, and refused for a relay (phone) session or a surface token.
+
+- **`POST /api/v1/trust/{lineId}/leash/accept`** with body `{ to?: 2 | 3, via?: "main" | "settings" | "ledger" | "requests" }` returns `{ line: TrustLine }`.
+  - It widens one level: level 2 becomes `ask` with an end, and level 3 becomes `allow` with an end.
+  - `expiresAt = now + min(the risk's longest end, 30 days)`, so it is never more than 30 days.
+  - It writes a `widened` row with `detail { level, endsAt, wasEndsAt, via }` and `because: "You widened this to <phrase> on <day>. It ends <day>."`
+  - It logs `leash.widened` with `{ line, level, expiresAt, via }` and emits `trust.changed` and `rules.changed`.
+- **`POST /api/v1/trust/{lineId}/leash/decline`** with body `{ via? }` ("Not now") returns `{ line }`.
+  - A line above level 1 whose end is more than 7 days away is cut to `now + 7 days`, with "Because you said not now, this ends <day> (was <day>)."
+  - Otherwise it says "Because you said not now, Mini won't propose again until 3 more clean uses."
+  - It writes `declined` and logs `leash.declined` with `{ line, expiresAt, was, via }`.
+- **`POST /api/v1/trust/leash/rewound`** with body `{ task: string, actions?: string[] }` returns `{ shortened: string[], touched: string[] }`.
+  - The shell reports a Replay rewind of a run's steps.
+  - Apps report their own runs with the capability op `actions.invoke/rewound`, which takes the same body and reads only that app's calls.
+  - The host reads which line approved each step from its own `action.invoke` rows (`approvedBy`, `trustLine`, `leashLine`). It never takes this from the caller.
+
+Refusals (`error.detail.reason`):
+
+| Reason | Error | When |
+|---|---|---|
+| `surface_not_allowed` | `forbidden` | `via` is anything but the four above (island, menubar, phone, lock, portal, run, dashboard, ...), or the call comes from a relay session or a surface token. An app token gets `forbidden` from `need_shell`. |
+| `no_proposal` | `conflict` | proposals are off, not yet earned, cooling down, after a flagged run, under a ceiling, or decline with nothing proposed |
+| `proposal_changed` | `conflict` | `to` is not what is proposed now |
+| `not_a_leash_line` | `not_found` or `forbidden` | not a `rule:` line (`not_found`), or not a local rule for an `agent` or `external` actor (`forbidden`) |
+| `bad_task` | `invalid_input` | an empty or over-long `task` |
+
+## Shortening (on by default)
+
+- **Rewind:**
+  - An allow line, or a widened ask line, that approved a rewound step goes back to `ask` with no end. The `rewound` and `shortened` rows (`detail { level: 1, wasLevel, wasEndsAt }`) and the rule change are written in one transaction, with `because: "Because you rewound it on <day>, it asks every time again."` It logs `leash.shortened` with `{ line, from, run }` and is listed in `shortened`.
+  - A task yes is struck (`revokedAt`), with the same rows and activity.
+  - An ask line at level 1, a once-yes, or a step nobody approved changes nothing. The line's history only gets `rewound`, and the line is listed in `touched`.
+- **Expiry:**
+  - A widened line whose end passes goes back to `ask` with no end, without being deleted. A deleted ask rule in Full mode would let the action run unasked. The host writes `expired` with "Ended <day>. It asks every time again." and logs `leash.expired`.
+  - A plain allow rule still ends as before.
+- **Strike:** striking a rule line records `struck`.
+
+## Activity kinds
+
+| Kind | Detail |
+|---|---|
+| `leash.proposed` | `{ line, to, because }`, once per proposal |
+| `leash.widened` | `{ line, level, expiresAt, via }` |
+| `leash.declined` | `{ line, expiresAt, was, via }` |
+| `leash.shortened` | `{ line, from?, run }` |
+| `leash.expired` | `{ line, level, expiresAt }` |
+| `trust.ended` | `{ line: "harness:<id>", harness, agent, struck, endsWith: "session" }`, written when a harness line ends with its agent's process, whether it was struck or ended on its own |
+
+# Part 5: guests (spec step 11, sections 7, 5.6 and 6.1 to 6.5)
+
+A guest is an external agent (Claude Code, Codex, any MCP client) that connects to Mini over MCP. It lists apps only until the person allows each pane. The code is `crates/mini-host/src/guest.rs`; the tests are `crates/mini-host/tests/guests.rs` and `crates/mini-mcp/tests/connect.rs`.
+
+## Connect
+
+`POST /api/v1/agents/connect` raises an `agent_connect` request, as before. Its card:
+
+```ts
+{
+  v: 1, kind: "connect", risk: "medium", title: "Connect {agent} as a guest",
+  who: { kind: "external", name: "{agent}" },
+  what:  { text: "Connect {agent} as a guest", source: "mini" },
+  where: { text: "Mini · lists apps only until you allow each pane", source: "mini" },
+  cost:  { text: "Free", source: "mini" },
+  undo:  { text: "Revoke any time", state: "undoable", source: "mini" },
+  offers: [{ id: "deny", decision: "deny", label: "Don't connect" }, { id: "once", decision: "allow_once", label: "Connect", primary: true }]
+}
+```
+
+- Only `allow_once` connects. `allow_always` is still taken from older shells and makes nothing lasting. Any other allow is refused with `invalid_input`, `reason: "connect_once"`.
+- The connection itself is the only thing that lasts: the agent's token. It shows in `/trust` as a line of its own (below).
+
+## A guest's call
+
+- Guest calls reach the host as `POST /api/v1/actions/invoke` with the agent's external token, so the request has `via: "mcp"`. The MCP server sends the MCP session id as `task`.
+- `InvokeRequest` gains `claim?: string`: what the agent says the call is for. The MCP server takes it from the tool call's `params._meta.reason`, as one line of at most 300 characters (`mini_mcp::MAX_CLAIM_CHARS`). The host keeps it on an asking request as `detail.claim` (cut to 300 again) and only for an external actor. Requests from an external actor also carry `detail.sessionStartedAt`, the first time the host saw that MCP session (kept in memory, at most 4096 sessions).
+- The card of a guest's call into a pane:
+
+```ts
+{
+  kind: "guest", who: { kind: "external", name: "{agent}" }, via: "mcp",
+  title / what: { text: "Let {agent} edit in {Pane}" | "Let {agent} read in {Pane}", sub: "{action title}" },
+  because: { text: "{agent} says: \"{claim}\"", by: "agent" },   // only when the call carried a claim (120 characters shown)
+  guest: { agentId: "ag_…", pane: "Notes", pattern: "notes.*", verb: "edit" | "read", session?: "{MCP session}", sessionStartedAt?: number },
+  offers: …   // the matrix: "O T A D" at low, "O T· A D" at medium, "O D" at high
+}
+```
+
+- `read` is used when the action has no side effect or its verb reads. The shell shows the violet Guest badge "Guest · {agent} · via MCP", a "{agent} is waiting" line with the time left and how long the MCP session has run, and the because line as the agent's words.
+
+## Pane scope
+
+- "Always for this…" on a guest's card makes a pane scope, not a rule for the one action:
+
+```ts
+{
+  actorKind: "external", actionPattern: "{appprefix}.*", where: "*" | "{place}", decision: "allow",
+  scope: { kind: "project", id } | { kind: "workspace", id },   // the context the call came from
+  kind: "guest", risk: "{the card's risk}", constraints: { agent: "ag_…" },
+  expiresAt: now + 90 days (low) | 30 days (medium), createdFrom: { requestId, via }
+}
+```
+
+- `constraints.agent` binds the rule to that one agent. Another agent's calls, and every caller that cannot name an agent, never match it.
+- A pane scope covers a call only when all of these hold:
+  - the call is not destructive;
+  - the call's risk is no higher than the risk the scope was given at;
+  - the call's kind is not send, pay, delete, share, install, credential or run.
+
+  Any other call in the pane asks as before. So a pane scope never covers more than a card could have allowed for good.
+- High risk never gets a lasting yes from a card (`lasting_needs_ledger`) and gets no task yes (`task_yes_not_offered`).
+- `fullModeForGuests` is unchanged: it caps an org member whose role is `guest`, not an MCP guest.
+- A task yes on a guest's card lasts for the MCP session (its `task`), within the usual 8-hour cap.
+
+## On `/trust` lines
+
+Guest lines carry three new fields:
+
+```ts
+via?: "mcp";
+session?: { id: string; startedAt?: number; endsAt?: number };   // the MCP session the yes was given in
+constraints?: { amountMax?: …, agent?: string };
+```
+
+- **The connection:**
+
+```ts
+{
+  id: "agent:<agentId>", ref: { store: "agent", id: "<agentId>" }, source: "guest", decision: "allow",
+  who: { kind: "external", name: "{agent}", id: "<agentId>" }, kind: "connect", action: "connect",
+  where: "*", whereLabel: "Mini", scope: { kind: "everywhere", label: "Lists apps only until you allow each pane" },
+  risk: "medium", givenAt, expiresAt: null, endsWith: "disconnect", revocable: "now",
+  status: "active" | "revoked", lastUsedAt?: number, via: "mcp"
+}
+```
+
+- **A pane scope** is a `rule:<id>` line with `source: "guest"`, `who: { kind: "external", name, id: "<agentId>" }`, `via: "mcp"`, `constraints.agent`, and the `session` the yes was given in (no `endsAt`: the scope outlives the session).
+- **A task yes** given in an MCP session keeps `scope.kind: "task"`, with `scope.label: "This MCP session"`, `via: "mcp"` and `session: { id, startedAt, endsAt }`, where `endsAt` is the yes's own end.
+
+## Strike and Disconnect
+
+- **Striking a pane scope** (`POST /api/v1/trust/rule:<id>/revoke`) removes the rule as for any line. The session goes on, the token still works, and the next call in the pane asks. Restore puts the same rule back for the same agent.
+- **Disconnect** is `DELETE /api/v1/agents/{id}`, or striking the `agent:<id>` line. Both:
+  - delete the agent's tokens at once, so the next call gets 401;
+  - mark the agent `revoked`;
+  - keep the connection line struck for 30 days;
+  - strike the agent's pane scopes;
+  - log `agent.revoked` and emit `trust.changed`.
+- A struck connection line cannot be restored: the call is refused with `conflict`, `reason: "agent_cannot_restore"`. The agent asks to connect again.
+
+# Part 6: leftovers
+
+This part covers the strike that ends a widening, forgive, renewing in place, bulk keep, ended lines and export. The code is in `crates/mini-host/src/trust.rs` and `crates/mini-host/src/leash.rs`. The tests are in `crates/mini-host/tests/trust.rs` and `tests/leash.rs`, with unit tests in `trust::tests`. None of these endpoints can widen what an agent may do without asking.
+
+## A strike never loosens an ask line
+
+In Full mode, a deleted `ask` rule lets its action run unasked, so a strike on an ask line never deletes the rule. `POST /api/v1/trust/rule:<id>/revoke` on a local rule works like this:
+
+| The line | What the strike does | The response's `line.status` | Restore |
+|---|---|---|---|
+| level 2 (a widened `ask` rule) or level 3 that the leash widened (an `allow` rule with a standing `widened` row) | The rule goes back to `ask` with no end, under the same id. One `struck` row is written in the same transaction: `because: "You struck this on <day>. It asks every time again."`, `detail { level: 1, wasLevel, wasEndsAt, wasDecision }`. A tombstone `{ line, rule, revokedAt, until, kept: true }` is kept for 30 days. | `revoked` | It widens the line again, to its old level and its old end. It writes a `widened` row with `detail { level, endsAt, restored: true }` and "You restored this on <day>. It ends <day>." It is refused with `conflict`, `reason: "expired_while_struck"`, once that end has passed. It is refused with `conflict`, `reason: "changed_since_struck"`, if the rule was changed since (it is no longer the same narrowed `ask` rule at level 1), and that tombstone is dropped. |
+| level 1 (a plain `ask` rule) | The rule stays exactly as it was. Only a `struck` row is written. | the line as it is (`active`) | Nothing to restore (`not_found`). |
+| a plain `allow` rule | It is removed with a tombstone, as before. | `revoked` | As before. |
+| a `deny` rule | Unchanged: it is removed with a tombstone. | `revoked` | As before. |
+
+- While a kept tombstone stands, `/trust` lists the struck line (the narrowed rule's line is replaced by it), so the ledger row shows Restore.
+- A `struck` row with a because sentence counts as an end for the level's `since`, like `shortened` and `expired`. A strike resets the streak, as before.
+- **Expiry keeps ask rules too.** A local `ask` rule whose `expiresAt` passes, whether widened or not, keeps the rule with no end. It logs `trust.expired` with `kept: "ask"`. Only `allow` rules are deleted at their end.
+
+## Forgive (spec 6.12)
+
+`POST /api/v1/trust/{lineId}/leash/forgive` with body `{ at?: number, via?: "main" | "settings" | "ledger" | "requests" }` returns `{ line: TrustLine }`.
+
+- It answers only from those four surfaces, and it is refused for a relay session or a surface token, as accept and decline are (`surface_not_allowed`).
+- `at` names one rewind: the `at` of a `rewound` row, as listed in `leash.ticks`. When `at` is left out, the newest unforgiven rewind is used. A rewind that is already forgiven, or that does not exist, is refused with `conflict`, `reason: "no_rewind"`.
+- It appends a `forgiven` row with `detail { of: <the rewind's at>, via }` and no because. It logs `leash.forgiven` with `{ line, of, via }` and emits `trust.changed`.
+- A forgiven rewind counts as clean: it neither resets the streak nor cools. Forgiving changes no rule and no end. If the line has now earned a proposal (only while `labs.leash` is on), the proposal still waits for the person to accept it.
+
+`LeashMeta` gains `ticks?: LeashTick[]`, the last 5 rewinds, oldest first, left out when there are none:
+
+```ts
+interface LeashTick { at: number; forgiven: boolean; run?: string }
+```
+
+## Renew in place
+
+`POST /api/v1/trust/{lineId}/renew` with body `{ expiresInMs?: number, confirm?: string }` returns `{ line }`.
+`POST /api/v1/trust/{lineId}/renew/preview` with body `{ expiresInMs? }` returns `{ sentence, needsConfirm, expiresAt, risk, kind }` and changes nothing.
+
+- Both are shell only. Both are refused for a relay session or a surface token (`forbidden`, `reason: "surface_not_allowed"`).
+- **What it renews:** a local `allow` rule for `agent` or `external`:
+  - a live line, whose `expiresAt` is set in place;
+  - a line that ended in the last 30 days (`ENDED_NS` tombstone), which comes back under the same id;
+  - a line that ended while it was struck, which comes back under the same id.
+- It keeps the line's id, its `constraints`, its scope and its use count (kv `core:trust-use`).
+- **The end** has the same limits as a lasting yes:
+  - The default and the longest end come from `expiry_for(risk)`: low 90 days, medium 30.
+  - Where the line needs the ledger, they come from `ledger_expiry(risk)`: high 7 days by default and 30 at most. The line needs the ledger if it is send, pay, delete, share or install, if it is high risk, or if it carries an `amountMax`.
+  - `expiresInMs` is clamped to the longest end.
+  - A run line made in Settings with no risk counts as high.
+- **Confirm:** where the line needs the ledger, `needsConfirm` is true, and `confirm` must be the preview's `sentence`. Otherwise the call is refused with `invalid_input`, `reason: "confirm_mismatch"`, with the host's sentence in `detail.sentence`.
+- It logs `trust.renewed` with `{ line, expiresAt, was, via: "settings", kind, risk }` and emits `trust.changed` and `rules.changed`.
+
+Refusals (`error.detail.reason`):
+
+| Reason | Error | When |
+|---|---|---|
+| `not_renewable` | `invalid_input` | not a `rule:` line, not an `allow` rule, or not for `agent` or `external` |
+| `renew_by_proposal` | `conflict` | a line the earned leash widened, or a struck widening: it renews only by a new proposal the person accepts |
+| `use_restore` | `conflict` | a struck line whose end has not passed |
+| `confirm_mismatch` | `invalid_input` | the sentence was not typed back where it is needed |
+| `bad_expiry` | `invalid_input` | `expiresInMs` is zero or negative |
+| none | `forbidden` | an org line |
+| none | `not_found` | no such line, or its tombstone is gone |
+
+## Keep (bulk)
+
+`POST /api/v1/trust/keep` with body `{ ids: string[], days?: number }` returns `{ kept: TrustLine[], skipped: { id, reason }[] }`.
+
+- Shell only, and refused for a relay session or a surface token, as renew is.
+- It takes 1 to 500 ids (`bad_ids`). `days` is 1 to 30 and defaults to 30 (`bad_days`).
+- For each local `allow` rule with no end, it sets `expiresAt = now + min(days, the longest ledger end for its risk)` in place. Its id, constraints, scope and uses are kept.
+- An id is skipped, never changed, with one of these reasons: `not_found`, `org_line`, `not_a_yes`, or `has_end` (it already has an end).
+- It logs `trust.kept` with `{ line, expiresAt, legacy, via: "settings" }` for each line.
+
+Keep only ever adds an end to a line that had none.
+
+## Ended lines
+
+`GET /api/v1/trust?include=ended` (comma-separated with `blocks`: `?include=blocks,ended`) also lists lines that ended in the last 30 days.
+
+- The source is the `ENDED_NS` tombstones: allow rules that reached their end, and harness lines that ended with their agent's process, which now leave a tombstone `{ line, endedAt, until, struck }` too.
+- An ended line has `status: "ended"`, `endedAt`, and `expiresAt` set to the end it reached (`endedAt` for a harness line). It has no `leash`.
+- An id that is live again (renewed) is not listed twice.
+- Ended lines come after the other lines, newest end first. The `blocks` filter applies to them too.
+
+## Export
+
+`GET /api/v1/trust/export` (shell only) returns:
+
+```ts
+{ format: "mini-trust.v1"; exportedAt: number; device: { name: string; os: string }; lines: TrustLine[] }
+```
+
+- It contains every line, blocks and ended lines included.
+- `createdFrom.requestId` and `leash.proposal` are left out.
+- Lines never carry inputs or previews.
+- The ledger cuts the file to the lines on screen and adds each line's sentence. An older host (404) gets the shell's own file.
+
+## Activity kinds
+
+| Kind | Detail |
+|---|---|
+| `trust.renewed` | `{ line, expiresAt, was, via, kind, risk }` |
+| `trust.kept` | `{ line, expiresAt, legacy, via }` |
+| `leash.forgiven` | `{ line, of, via }` |
+| `trust.expired` | as before, plus `kept: "ask"` when an ask rule stayed at its end |
+
+# Part 7: the Portal's yes for a task, and the leash glyph (plan rows 12 and 9c)
+
+An org admin may allow a request routed to them for the rest of its task, where the Mac's card offers that. This is spec 5.11's "Allow once, Allow for this task, Don't allow". An admin's decision still makes no rule (T7). The code is in `crates/mini-portal/src/service/admin.rs`, `crates/mini-host/src/policy.rs` (`admin_decision`, `admin_allow`) and `apps/portal/src/approvalCard.ts`. The tests are `crates/mini-portal/tests/agent_request_task.rs`, `crates/mini-host/tests/trust_surfaces.rs` and `apps/portal/src/approvalCard.test.ts` and `approvals-queue.test.ts`.
+
+## Portal
+
+- `agent_requests` gains `allowed_for TEXT NULL CHECK (allowed_for IN ('once','task'))`. The migration `agent_request_allowed_for` adds it with a hook (`ensure_columns`), so it runs again harmlessly. A request decided before it has no value, which the host reads as once.
+- `POST /agent-requests/{id}/decide` with `{ decision, note? }`:
+
+| `decision` | Stored | When |
+|---|---|---|
+| `allow`, `allow_once`, `approve` | `allowed`, `allowedFor: "once"` | always |
+| `allow_always` (older clients) | `allowed`, `allowedFor: "once"` | always: an admin never makes a lasting line |
+| `allow_task` | `allowed`, `allowedFor: "task"` | only when `detail.card.offers` has an offer with `id: "task"`, and the card is neither `blocked` nor flagged `injection` or `stained`. Otherwise `invalid_input` with `reason: "task_not_offered"`, and nothing is decided. |
+| `deny`, `reject` | `denied`, no `allowedFor` | always |
+
+- Requests carry `allowedFor` when they have one. The `agent_request.decide` audit row has it too.
+
+## Host
+
+- `route_to_admins` reads `request.allowedFor` with the status. `"allowed"` with `allowedFor: "task"` calls `admin_allow(…, task: true)`. Any other allowed answer is Allow once, as before.
+- `admin_decision(request, task)`:
+  - The decision is the `decision` of the task offer on the host's own stored card: `allow_task`, `allow_task_where` (T·, bound to `detail.bind`) or `allow_task_site`.
+  - With no task offer, or a blocked card, it is `allow_once`. The Portal's answer never names a place or a decision.
+- `admin_allow` decides as the org (`by: "org:<id>"`) through `decide_full`. Every limit on a person's task yes holds:
+  - No task yes at high effective risk, or for pay or install.
+  - No unbound yes for send, delete or share.
+  - `allow_task_where` needs a task and a bind.
+  - `allow_task` with no task is `allow_once`.
+  - Every task yes ends after 8 hours.
+  - If the host refuses the task yes, the admin's yes is `allow_once` for that one request.
+- No rule and no grant is made (T7): a task yes is a request allowance.
+- **The place of a routed call.** A call routed to the admins now carries its place (`detail.bind`) to the allowance check. Before, it carried none, because an admin's yes was only ever once for the exact input. A routed call is still covered only by an allowance the org decided for that routed request (`routed_to` and `decided_by` are both `org:<id>`). A person's own yes never covers it, and an org's yes never covers a call that is not routed.
+- **`/trust`.** An admin's task yes is a `task` line like any other: it ends with its task or after 8 hours, and the person can strike it. Its `givenVia` and `createdFrom.via` are `"portal"` when the request has no `decidedVia` and was decided by `org:<id>`.
+
+## The leash glyph in a pane header (shell only)
+
+- The glyph reads `GET /api/v1/trust?include=blocks` and needs no new host field.
+- **A line the leash touched:**
+  - a level 2 ask line (`leash.level == 2`, `leash.endsAt` in the future);
+  - or a level 3 allow line whose `leash.since` is later than its `givenAt`, with an end in the future (`accept` and Restore keep the rule's `created_at`, so `since` moves only when the leash widens it).
+  - Struck, ended and org lines never count.
+- **A line belongs to an app** when its `action` is one of the app's manifest action ids, or a `*` or `?` pattern that matches one. `cap:` lines never belong to an app.
+- **What shows:** the widest touched line, and of those the one that ends soonest. Pressing it opens core Settings with `{ section: "agent", row: "trust", line }`.
+

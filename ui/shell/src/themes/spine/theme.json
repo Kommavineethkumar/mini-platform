@@ -10,6 +10,7 @@
       "working": "mark"
     },
     "frame": "ruler",
+    "backdrop": {"particles": "dust", "flow": "swirl", "density": 0.45, "light": "bottom-right", "glow": 0.5, "shade": 0.4, "grain": 0.2},
     "tokens": {
       "light": {
         "ground": "#ffffff",

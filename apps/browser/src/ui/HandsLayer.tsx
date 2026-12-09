@@ -8,7 +8,7 @@ import { onMotion, reducedMotion } from "@mini/kit";
 import { pauseAgent } from "../agent";
 import { HINT_MS, HINT_TEXT, TRAIL_FADE, grabOutcome, hintShown, trailShown, type HandsTarget } from "../core/hands";
 import type { Tab } from "../core/types";
-import { forgetGrab, grabbedAt, handsOn, handsTracks, markGrabbed } from "../hands";
+import { forgetGrab, grabbedAt, handsOn, handsTracks, markGrabbed, setGrabHandler } from "../hands";
 
 /** Re-render when Mini's own motion setting changes, or the system's. */
 function useReducedMotion(): boolean {
@@ -39,6 +39,14 @@ export async function grabCursor(tab: Tab, labsOn = handsOn.value): Promise<bool
   await pauseAgent(tab.id);
   return true;
 }
+
+// A press on the cursor of a page the engine draws in place (native pages, `overlayGrab`) grabs the same way; the engine draws
+// the hint there, so the record of the grab goes after the same moment.
+setGrabHandler(async (tab) => {
+  const done = await grabCursor(tab);
+  if (done) setTimeout(() => forgetGrab(tab.id), HINT_MS);
+  return done;
+});
 
 export function HandsLayer({ tab, wvId }: { tab: Tab; wvId: string }) {
   const on = handsOn.value;

@@ -1,4 +1,5 @@
 import { attachmentDisplayName } from "../core/launch";
+import { takeBack } from "../core/cable";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
@@ -17,6 +18,9 @@ import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { lazyModule } from "./lazy";
+import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
+import { runningPlaceholder } from "./shadesModel";
+import { PortholeCard, usePorthole } from "./Porthole";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -568,6 +572,16 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const picker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const running = s.session.running;
+  // Labs: Shades (off by default): the box changes with the run (Shades.tsx).
+  const shades = useShades(c);
+  // Labs: Porthole (off by default): a card for the run, with its plan, where it acts, and Stop (Porthole.tsx).
+  const porthole = usePorthole(c);
+  const dict = useDictation((t) => {
+    edits.current++;
+    setText(t);
+    setCaret(t.length);
+    c.saveDraft(s.conv?.id, t);
+  });
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
@@ -598,6 +612,20 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     });
     return () => { live = false; };
   }, [convId, pre?.n]);
+  // Patch cables (labs): text a cable put here that the person took back from the shell's list comes out, if it is still here.
+  const back = s.takeBack;
+  useEffect(() => {
+    if (!back) return;
+    const el = ta.current;
+    const next = takeBack(el?.value ?? text, back.text);
+    if (next !== null) {
+      edits.current++;
+      setText(next);
+      setCaret(next.length);
+      c.saveDraft(convId, next);
+    }
+    c.tookBack(back.n, next !== null);
+  }, [back?.n]);
   const followUp = c.followUpDefault();
   const noModels = s.modelsLoaded && !s.models.length;
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
@@ -610,6 +638,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  `flip` is Alt+Enter: steer instead of queue, or the other way round. */
   const sendText = (value: string, { flip = false, fromBox = false }: { flip?: boolean; fromBox?: boolean } = {}) => {
     if (!value.trim() || s.failedSend || noModels) return;
+    if (fromBox && dict.listening) dict.abort();
     const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
     const submitted = value;
     const cmd = typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
@@ -836,8 +865,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, []);
   const notes = (
     <>
-      <TodoList items={c.todoItems()} />
-      {s.ensemble && (
+      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
+      {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
           <span><b>Ensemble on</b> for your next message. {ENSEMBLE_INFO}</span>
@@ -885,6 +914,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <BudgetCard c={c} s={s} />
       {s.error && <ErrorNote error={s.error} />}
       {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
+      {shades && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
     </>
   );
   const pickImages = () => picker.current?.click();
@@ -923,10 +953,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         <div ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
+          {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span></div>}
-          {(s.attachments.length > 0 || compact) && (
+          {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
+              {shades && <ToolChips c={c} s={s} />}
               {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
             </div>
           )}
@@ -946,7 +978,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             rows={1}
             value={text}
             disabled={noModels}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
+            title={shades && running ? (followUp === "steer" ? "Steers the run: it stops what it is saying and takes this in. Alt+Enter queues instead." : "Sent when this run is done. Alt+Enter steers the run instead.") : undefined}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : shades && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
@@ -996,6 +1029,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
           <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
             {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+            {shades && dict.listening ? <Listening d={dict} /> : <>
             {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
@@ -1005,8 +1039,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               </button>
             )}
             {!hero && <EnsembleChip c={c} s={s} compact={compact} />}
+            </>}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
+            {shades && !noModels && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
             {!running && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/") && (
               <Button size="sm" kind="ghost" title="See what this run will read, remove items, then launch" disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
             )}
@@ -1020,6 +1056,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </button>
           </div>
         </div>
+        {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
           <div class="hero-skills">
             <div class="hero-skills-h">Run a skill or ask anything</div>

@@ -4,10 +4,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Checkbox, Chip, ErrorNote, Field, Icon, Select } from "@mini/kit";
 import { patchCapability, toggleCapability } from "../core/edit";
-import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type ReviewView } from "../core/workshop";
+import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type IntroReview, type ReviewView } from "../core/workshop";
 import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
 import { WORKSHOP_TEMPLATES, draftFromWorkshopTemplate, templateById } from "../core/workshopTemplates";
 import { runFixtureInFrame } from "./usePreview";
+import { FirstLookEditor } from "./FirstLook";
+import type { Draft, IntroDraft } from "../core/types";
 
 const ROLE_WORDS = { maintainer: "Maintainer", member: "Member", viewer: "Viewer" } as const;
 const short = (sha: string) => sha.slice(0, 12);
@@ -53,7 +55,8 @@ function useFixtureSession(store: WorkshopStore) {
   };
 }
 
-export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall?: (m: InstallResult["message"]) => void }) {
+/** `firstLook`: Builder's Labs switch First look is on, so an author can add the note members see the first time they open the app. */
+export function Workshop({ store, onInstall, firstLook = false }: { store: WorkshopStore; onInstall?: (m: InstallResult["message"]) => void; firstLook?: boolean }) {
   const me = store.me();
   const canAuthor = me.role !== "viewer";
   const [mine, setMine] = useState<SubmissionRow[]>([]);
@@ -118,6 +121,7 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
         <Author
           store={store}
           busy={busy}
+          firstLook={firstLook}
           onSubmit={(frozen) => run(async () => { const r = await store.submit(frozen); setNotice(`${r.name} ${r.version} is waiting for review.`); })}
         />
       )}
@@ -205,12 +209,13 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
 
 // ---------------------------------------------------------------- author
 
-function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean; onSubmit: (f: FrozenDraft) => void }) {
+function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopStore; busy: boolean; onSubmit: (f: FrozenDraft) => void; firstLook?: boolean }) {
   const me = store.me();
   const [templateId, setTemplateId] = useState(WORKSHOP_TEMPLATES[0]!.appId);
   const [version, setVersion] = useState("1.0.0");
   const [site, setSite] = useState(false);
   const [host, setHost] = useState("tickets.example.internal");
+  const [intro, setIntro] = useState<IntroDraft | undefined>(undefined);
   const [run, setRun] = useState<FixtureRun | null>(null);
   const [frozen, setFrozen] = useState<FrozenDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -221,8 +226,9 @@ function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean
   const draft = useMemo(() => {
     let d = draftFromWorkshopTemplate(template, version.trim() || "1.0.0");
     if (site) d = patchCapability(toggleCapability(d, "net.fetch", true), "net.fetch", { hosts: [host.trim()], reason: `Read this week's tickets from ${host.trim()}` });
-    return d;
-  }, [template, version, site, host]);
+    // First look goes in only while the lab is on, so turning it off never submits a note the author can no longer see.
+    return firstLook && intro ? { ...d, intro } : d;
+  }, [template, version, site, host, firstLook, intro]);
   const reset = () => { fixtureSession.cancel(); setWorking(false); setRun(null); setFrozen(null); setError(null); };
 
   const go = async () => {
@@ -252,6 +258,7 @@ function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean
         <Checkbox checked={site} label="Also read tickets from another site" onChange={(v) => { setSite(v); reset(); }} />
         {site && <input class="inp mono" aria-label="Site it may reach" value={host} onInput={(e) => { setHost((e.target as HTMLInputElement).value); reset(); }} />}
       </div>
+      {firstLook && <FirstLookEditor draft={draft} set={(next: Draft) => { setIntro(next.intro); reset(); }} />}
       <div class="row-gap">
         <button type="button" class="btn" disabled={working || busy} onClick={go}>Run on fixture data</button>
         <button class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>
@@ -317,6 +324,7 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
         ))}
         {view.removed.map((id) => <li key={`r-${id}`} data-change="removed"><span class="mono">{id}</span> <Chip tone="danger">removed</Chip></li>)}
       </ul>
+      {view.intro && <IntroLines intro={view.intro} />}
       <p>Fixture: {view.fixtureRun.passed ? "passed" : "not passed"} · Readiness: {view.readiness.label} ({view.readiness.score})</p>
       <Steps run={view.fixtureRun} label="Fixture result" />
       {own && <Banner class="note" tone="warn" role="note">This is your own submission. Another maintainer has to review it.</Banner>}
@@ -329,6 +337,29 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
           <button class="btn" disabled={own || busy || !reason.trim()} onClick={() => decide({ decision: "reject", reason }, `${view.name} ${view.version} was rejected.`)}>Reject</button>
         </div>
       </div>
+    </section>
+  );
+}
+
+/** The First look note the build shows the first time someone opens it, marked against the approved version. It is plain text and grants nothing. */
+function IntroLines({ intro }: { intro: IntroReview }) {
+  const gone = intro.change === "removed";
+  return (
+    <section class="ws-intro" aria-label="First look note" data-change={intro.change}>
+      <div class="row-gap">
+        <strong>What people see the first time they open it</strong>
+        <Chip tone={changeTone(intro.change)}>{intro.change}</Chip>
+        {intro.badge && !gone && <span class="muted small">Badge: {intro.badge}</span>}
+      </div>
+      {gone
+        ? <p class="muted small">The approved version showed a First look note; this one shows none.</p>
+        : (
+          <ol class="ws-intro-notes">
+            {intro.notes.map((n, i) => (
+              <li key={i}><b>{n.title}</b> <span>{n.body}</span>{n.view && <span class="muted small"> · only on the view {n.view}</span>}</li>
+            ))}
+          </ol>
+        )}
     </section>
   );
 }

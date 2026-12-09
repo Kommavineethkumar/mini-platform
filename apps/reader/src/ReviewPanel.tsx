@@ -503,6 +503,9 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const reviews = currentList?.reviews ?? [];
   const [target, setTarget] = useState("new");
   const [title, setTitle] = useState(p.local.title);
+  const currentTitle = useRef(title);
+  const destinationRevision = useRef(0);
+  const reviewedDestination = destinationRevision.current;
   useEffect(() => {
     let current = true;
     void p.projects().then((c) => {
@@ -521,6 +524,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   }, [project, listAttempt]);
   const changeProject = (next: string) => {
     if (next === project) return;
+    destinationRevision.current++;
     setTarget("new");
     setListing(null);
     setProject(next);
@@ -532,8 +536,10 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const existing = reviews.find((r) => r.id === target);
   const canShare = !p.busy && !plan.tooBig && !!project && !!currentList?.reviews && (target === "new" ? !!title.trim() : !!existing);
   const send = () => p.run(async () => {
+    const reviewedTitle = currentTitle.current.trim();
+    if (reviewedDestination !== destinationRevision.current || (!existing && !reviewedTitle)) return;
     const body = uploadBody(plan, bytes, p.local.texts);
-    const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, title.trim(), body);
+    const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, reviewedTitle, body);
     p.onChanged(view);
   });
   return (
@@ -551,7 +557,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
       </div> : projects === null ? <p role="status">Checking projects…</p>
         : projects.length === 0 ? <p role="status">No projects available for sharing.</p> : null}
       <label for="share-target">Share as</label>
-      <select id="share-target" class="inp" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => setTarget((e.currentTarget as HTMLSelectElement).value)}>
+      <select id="share-target" class="inp" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => { destinationRevision.current++; setTarget(e.currentTarget.value); }}>
         <option value="new">A new review</option>
         {reviews.map((r) => <option key={r.id} value={r.id}>Revision {r.latestRevision + 1} of “{r.title}”</option>)}
       </select>
@@ -560,7 +566,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         <p role="alert">Could not verify reviews in this project.</p>
         <LinkButton size="inline" disabled={p.busy} onClick={() => { setListing(null); setListAttempt(value => value + 1); }}>Retry reviews</LinkButton>
       </div>}
-      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} /></>}
+      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => { currentTitle.current = e.currentTarget.value; setTitle(currentTitle.current); }} /></>}
       <section class="leaves" aria-label="What leaves this device">
         <h3 class="notes-h">What leaves this device</h3>
         <ul>

@@ -7,7 +7,7 @@ import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "..
 import { AGENT_APP_ID, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, type Layout } from "../model";
 import { ActionSheet } from "./ActionSheet";
 import { AppGlyph, FeedbackIcon, Panel, stripKeys, useNow } from "./bits";
-import { RequestCard, decide } from "./Requests";
+import { QuickOffers, RequestCard } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList, alertCount } from "./Topbar";
 
@@ -178,10 +178,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
                 <span class="pulse" aria-hidden="true" />{reqs.length} Need You
               </button>
               {first && !strip ? null : first && first.kind !== "question" ? (
-                <>
-                  <button type="button" class="tb-btn sm ok" aria-label={`Approve: ${first.summary}`} onClick={() => void decide(ctl, first, "allow_once")}><FeedbackIcon state={ctl.feedback[`req:${first.id}:allow_once`]} icon="check" size={12} />Approve</button>
-                  <button type="button" class="tb-btn sm danger" aria-label={`Deny: ${first.summary}`} onClick={() => void decide(ctl, first, "deny")}><FeedbackIcon state={ctl.feedback[`req:${first.id}:deny`]} icon="x" size={12} />Deny</button>
-                </>
+                <QuickOffers ctl={ctl} req={first} />
               ) : first ? (
                 <button type="button" class="tb-btn sm ok" onClick={() => toggle("needs")}><Icon name="info" size={12} />Answer</button>
               ) : null}

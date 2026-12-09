@@ -77,6 +77,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/install", post(install))
         .route("/apps/install/confirm", post(install_confirm))
         .route("/apps/{id}", get(get_app).delete(uninstall))
+        .route("/apps/{id}/uninstall-reviewed", post(uninstall_reviewed))
         .route("/apps/{id}/enable", post(enable_app))
         .route("/apps/{id}/disable", post(disable_app))
         .route("/apps/{id}/stop", post(stop_app))
@@ -103,6 +104,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/policy", get(get_policy))
         .route("/policy/refresh", post(refresh_policy))
         .route("/mcp/servers", get(mcp_list))
+        .route("/mcp/agent-ids", get(wag_get).put(wag_put))
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
@@ -121,8 +123,18 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/rules", get(list_rules).post(create_rule))
         .route("/rules/{id}", patch(update_rule).delete(delete_rule))
         .route("/trust", get(list_trust))
+        .route("/trust/lines", post(create_trust_line))
+        .route("/trust/lines/preview", post(preview_trust_line))
         .route("/trust/{id}/revoke", post(revoke_trust))
         .route("/trust/{id}/restore", post(restore_trust))
+        .route("/trust/{id}/leash/accept", post(accept_leash))
+        .route("/trust/{id}/leash/decline", post(decline_leash))
+        .route("/trust/{id}/leash/forgive", post(forgive_leash))
+        .route("/trust/{id}/renew", post(renew_trust))
+        .route("/trust/{id}/renew/preview", post(preview_renew_trust))
+        .route("/trust/keep", post(keep_trust))
+        .route("/trust/export", get(export_trust))
+        .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
         .route("/requests/{id}/wait", get(wait_request))
@@ -844,6 +856,9 @@ fn app_detail_json(s: &S, id: String) -> Result<Value, ApiError> {
     v["settings"] = apps::app_settings(s, &app)?;
     v["storage"] = json!({ "keys": keys, "bytes": bytes });
     v["installs"] = Value::Array(installs);
+    if let Some(review) = apps::uninstall_review(s, &app)? {
+        v["uninstallReview"] = review;
+    }
     // kind, listing (screenshots), update policy and history, any update error (AK5, AK6).
     if let (Some(extra), Some(o)) = (updates::app_extras(s, &s.current_context()?, &app).as_object(), v.as_object_mut()) {
         for (k, x) in extra {
@@ -1001,6 +1016,24 @@ async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
     let (s2, id2, scope2) = (s.clone(), id.clone(), scope.clone());
     let still_running = blocking(move || apps::uninstall(&s2, &id2, &scope2, purge)).await?;
     ok(json!({ "removed": id, "scope": scope, "purged": purge, "stillRunning": still_running }))
+}
+
+#[derive(Deserialize)]
+struct ReviewedUninstall {
+    scope: String,
+    review: String,
+    purge: bool,
+}
+
+async fn uninstall_reviewed(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<ReviewedUninstall>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let scope = apps::parse_scope_param(&s, Some(&b.scope))?;
+    if apps::scope_label(&scope) != b.scope {
+        return Err(err(ErrorCode::InvalidInput, "Name the exact install scope."));
+    }
+    let (s2, id2, scope2) = (s.clone(), id.clone(), scope.clone());
+    let still_running = blocking(move || apps::uninstall_reviewed(&s2, &id2, &scope2, b.purge, &b.review)).await?;
+    ok(json!({ "removed": id, "scope": scope, "purged": b.purge, "stillRunning": still_running }))
 }
 
 async fn enable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -1549,6 +1582,18 @@ async fn mcp_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     ok(s.mcp.servers_json(&s))
 }
 
+/// Agent IDs (Labs): the issuer, the documents to publish and the recent grants.
+async fn wag_get(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(crate::wag::status_json(&s)?)
+}
+
+async fn wag_put(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    crate::wag::set_issuer(&s, b.get("issuer").and_then(Value::as_str))?;
+    ok(crate::wag::status_json(&s)?)
+}
+
 async fn mcp_put(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     ok(s.mcp.put_server(&s, &name, &b)?)
@@ -1789,6 +1834,8 @@ async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>
         expires_at,
         created_from: Some(mini_contract::RuleOrigin { request_id: None, via: Some("settings".into()) }),
         kind: None,
+        risk: None,
+        constraints: None,
     };
     s.store.rule_insert(&rule)?;
     s.log(&Actor::User, None, "rule.created", Some(&rule.action_pattern), format!("Rule: {} {} → {:?}", rule.actor_kind, rule.action_pattern, rule.decision).to_lowercase(), "ok", to_value(&rule), None, None);
@@ -1838,18 +1885,110 @@ async fn delete_rule(State(s): State<S>, c: Caller, Path(id): Path<String>) -> A
 
 async fn list_trust(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let blocks = q.get("include").is_some_and(|v| v.split(',').any(|x| x.trim() == "blocks"));
-    ok(off_worker(move || Ok(json!({ "lines": to_value(&crate::trust::lines(&s, blocks)?) }))).await?)
+    let include = crate::trust::Include::parse(q.get("include").map(String::as_str));
+    ok(off_worker(move || Ok(json!({ "lines": to_value(&crate::trust::lines_with(&s, include)?) }))).await?)
 }
 
-async fn revoke_trust(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+/// `GET /api/v1/trust/export` (spec 6.10): every line as `mini-trust.v1` JSON, request ids left out.
+async fn export_trust(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::revoke(&s, &id)?) }))).await?)
+    ok(off_worker(move || Ok(crate::trust::export(&s)?)).await?)
+}
+
+/// Renew and keep (TRUST-HOST.md Part 6): only the person, in the shell. A remote (phone) session and a surface token are
+/// refused, as for the leash answers.
+fn need_ledger(c: &Caller) -> Result<(), ApiError> {
+    c.need_shell()?;
+    if c.relay_session.is_some() || c.surface.is_some() {
+        return Err(ApiError(MiniError::new(ErrorCode::Forbidden, "Do this in Mini's main window or in Settings.").with_detail(json!({ "reason": "surface_not_allowed" }))));
+    }
+    Ok(())
+}
+
+fn renew_body(b: Value) -> Result<crate::trust::RenewBody, MiniError> {
+    serde_json::from_value(b).map_err(|e| MiniError::invalid(format!("A renewal takes expiresInMs and confirm: {e}")).with_detail(json!({ "reason": "bad_renew" })))
+}
+
+/// `POST /api/v1/trust/{lineId}/renew` `{ expiresInMs?, confirm? }`: the same line with a new end. Returns `{ line }`.
+async fn renew_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    need_ledger(&c)?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::renew(&s, &id, &renew_body(b)?)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/renew/preview` `{ expiresInMs? }`: `{ sentence, needsConfirm, expiresAt, risk, kind }`.
+async fn preview_renew_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    need_ledger(&c)?;
+    ok(off_worker(move || Ok(crate::trust::preview_renew(&s, &id, &renew_body(b)?)?)).await?)
+}
+
+/// `POST /api/v1/trust/keep` `{ ids, days? }`: give yeses with no end an end in place. Returns `{ kept, skipped }`.
+async fn keep_trust(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<crate::trust::KeepBody>) -> ApiResult<Json<Value>> {
+    need_ledger(&c)?;
+    ok(off_worker(move || Ok(crate::trust::keep(&s, &b)?)).await?)
+}
+
+fn new_line(b: Value) -> Result<crate::trust::NewLine, MiniError> {
+    serde_json::from_value(b).map_err(|e| MiniError::invalid(format!("A line needs who, action, where, kind and risk: {e}")).with_detail(json!({ "reason": "bad_line" })))
+}
+
+/// `POST /api/v1/trust/lines` (TRUST-HOST.md Part 2): a line typed out in the ledger, confirmed by its sentence.
+async fn create_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/lines/preview`: the sentence the person types back and the line's end.
+async fn preview_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::preview_line(&s, &new_line(b)?)?)).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/revoke`, with an optional body `{ when: "after_turn" | "now" }` for a harness line.
+async fn revoke_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::trust::RevokeBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let when = b.end()?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::revoke_when(&s, &id, when)?) }))).await?)
 }
 
 async fn restore_trust(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::restore(&s, &id)?) }))).await?)
+}
+
+/// Earned leash (TRUST-HOST.md Part 4): only the person, in Mini's main window or Settings. A remote (phone) session is
+/// refused, and so is a `via` naming the island, the menu bar, the phone, a Portal or the Dashboard.
+fn need_leash_surface(c: &Caller, via: Option<&str>) -> Result<(), ApiError> {
+    c.need_shell()?;
+    if c.relay_session.is_some() || c.surface.is_some() {
+        return Err(ApiError(MiniError::new(ErrorCode::Forbidden, "Answer this in Mini's main window or in Settings.").with_detail(json!({ "reason": "surface_not_allowed" }))));
+    }
+    crate::leash::check_surface(via)?;
+    Ok(())
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/accept` `{ to?, via? }`: widen the line as its proposal says. Returns `{ line }`.
+async fn accept_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::AnswerBody>) -> ApiResult<Json<Value>> {
+    need_leash_surface(&c, b.via.as_deref())?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::accept(&s, &id, &b)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/decline` `{ via? }` ("Not now"). Returns `{ line }`.
+async fn decline_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::AnswerBody>) -> ApiResult<Json<Value>> {
+    need_leash_surface(&c, b.via.as_deref())?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::decline(&s, &id, &b)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/forgive` `{ at?, via? }`: forgive a rewind (it counts as clean; nothing widens).
+async fn forgive_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::ForgiveBody>) -> ApiResult<Json<Value>> {
+    need_leash_surface(&c, b.via.as_deref())?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::forgive(&s, &id, &b)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/leash/rewound` `{ task, actions? }`: the shell reports a Replay rewind of a run's steps. Returns
+/// `{ shortened, touched }`. Apps report their own runs' rewinds with the capability op `actions.invoke/rewound`.
+async fn leash_rewound(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<crate::leash::RewoundBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(to_value(&crate::leash::rewound(&s, &b, None)?))).await?)
 }
 
 // ---------------------------------------------------------------- requests
@@ -2942,13 +3081,10 @@ async fn agent_connect_poll(State(s): State<S>, _l: SameOrigin, Path(request_id)
     }
 }
 
+/// Disconnect (TRUST-HOST.md Part 5): the agent's tokens stop working, and its pane scopes in the ledger are struck with it.
 async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let agent = s.store.agent_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such agent."))?;
-    s.store.tokens_delete_for_agent(&id)?;
-    s.store.agent_set_status(&id, "revoked")?;
-    s.token_changed.notify_waiters();
-    s.log(&Actor::User, None, "agent.revoked", None, format!("Disconnected {}", agent.name), "ok", json!({ "agentId": id }), None, None);
+    crate::guest::disconnect(&s, &id)?;
     ok(json!({}))
 }
 

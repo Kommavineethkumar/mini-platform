@@ -1,0 +1,174 @@
+// Customs, second step (moonshots.html#customs, LABS-BUILT.md "Customs"): the wall. A run in Room A that reaches for a
+// note kept only in Room B (its recall, a search of the notes as files, or a read of B's note by id) is stopped at the
+// border: it gets a short customs note that names the other Room and never its content, and the step carries a stop the
+// UI shows as a "Customs" chip. Only the person's press on that chip brings the one note across, as a copy tagged with
+// Room A (`MemoryEngine.bringAcross`, author "person"); no action, tool or run can.
+//
+// Third step, the crossing: instead of copying the note, the person may ask in the other Room. From the chip they open a
+// customs note, prefilled with only their own question (`crossingQuestion`: never the other Room's note, never this
+// run's reply or tool output), edit it, and on their press it goes across (see the controller's `crossOver`): Mini shows its
+// own card and only the person's press there moves the window to that Room with the question as an unsent draft (`room.ask`),
+// or, when Mini cannot, the note is copied for them to paste. The answer never comes back by itself. Nothing here starts anything: no action, tool or run reaches the crossing.
+//
+// A Room reaches a run only while the shell's Customs lab is on (core setting `labs.customs`), so with the lab off there
+// is no Room on the run and nothing here ever fires. Pure; no I/O.
+import type { MemoryItem } from "./types";
+import { MAX_ROOM_NAME, inRoom } from "./rooms";
+
+/** A stop at the border, as recorded on a step: the Room the matching note is kept in, and that note's id (never its text). */
+export interface CustomsStop {
+  /** The other Room's id. */
+  room: string;
+  /** Its name when the note was written; the person's own Room, so showing it is fine. Absent when not known. */
+  roomName?: string;
+  /**
+   * The note the person may bring across, or for `kind: "results"` the chat whose results they may let in. Kept on the
+   * step for the UI; never shown to the model.
+   */
+  itemId: string;
+  /** Absent: one note. `results`: tool results this chat got in that Room (core/customs-results.ts), `count` of them. */
+  kind?: "results";
+  count?: number;
+}
+
+/** One stop per note, and one per other Room's results, in a run. */
+export function stopKey(stop: Pick<CustomsStop, "kind" | "room" | "itemId">): string {
+  return stop.kind === "results" ? `results:${stop.room}` : stop.itemId;
+}
+
+/** How far ahead (in recall score, 0 to about 1) a note in another Room must rank before the run is stopped for it. */
+export const CUSTOMS_MARGIN = 0.1;
+
+/** The memory actions whose reads cross the border check: the Agent's own, and only these. */
+export const CUSTOMS_ACTIONS = ["agent.memory.recall.v1", "agent.memory.files.v1"] as const;
+
+/** The text the run gets instead of the content. Names the Room (the person's own), never the note. */
+export function customsNote(stop: Pick<CustomsStop, "roomName">): string {
+  const where = stop.roomName ? `another room (${stop.roomName})` : "another room";
+  return `Something matching this is kept in ${where}. Ask the person to bring it here.`;
+}
+
+/** The chip's line under the step. */
+export function customsChipText(stop: Pick<CustomsStop, "roomName" | "kind" | "count">): string {
+  if (stop.kind === "results") {
+    const n = Math.max(1, stop.count ?? 1);
+    const what = n === 1 ? "1 tool result" : `${n} tool results`;
+    const where = stop.roomName ?? "another room";
+    return n === 1 ? `${what} read in ${where} stays there. The agent did not see it.` : `${what} read in ${where} stay there. The agent did not see them.`;
+  }
+  return stop.roomName ? `Kept in ${stop.roomName}. The agent did not see it.` : "Kept in another room. The agent did not see it.";
+}
+
+/** The chip's first button. */
+export function bringLabel(stop: Pick<CustomsStop, "kind" | "count">): string {
+  return stop.kind === "results" && (stop.count ?? 1) > 1 ? "Bring them into this room" : "Bring it into this room";
+}
+
+const NOTE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A stop from untrusted storage (a run record read back). Anything malformed is no stop. */
+export function cleanStop(raw: unknown): CustomsStop | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as { room?: unknown; roomName?: unknown; itemId?: unknown; kind?: unknown; count?: unknown };
+  if (typeof r.room !== "string" || !NOTE_ID.test(r.room) || typeof r.itemId !== "string" || !NOTE_ID.test(r.itemId)) return undefined;
+  if (r.kind !== undefined && r.kind !== "results") return undefined;
+  // eslint-disable-next-line no-control-regex
+  const name = typeof r.roomName === "string" ? r.roomName.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_ROOM_NAME) : "";
+  const base = { room: r.room, ...(name ? { roomName: name } : {}), itemId: r.itemId };
+  if (r.kind !== "results") return base;
+  const count = typeof r.count === "number" && Number.isInteger(r.count) && r.count > 0 ? Math.min(r.count, 9999) : 1;
+  return { ...base, kind: "results", count };
+}
+
+/**
+ * The stop for a ranked search over every note the run could reach if there were no wall (`hits`, best first): none
+ * unless the best note outside `room` beats every note inside it (shared ones count as inside) by `CUSTOMS_MARGIN`, or
+ * nothing inside matched at all. So a question both Rooms answer alike is answered from this Room, quietly.
+ */
+export function stopFor(hits: readonly { item: Pick<MemoryItem, "id" | "room" | "roomName">; score: number }[], room: string | undefined): CustomsStop | undefined {
+  if (!room) return undefined;
+  const out = hits.find((h) => !inRoom(h.item, room));
+  if (!out?.item.room) return undefined;
+  const inside = hits.find((h) => inRoom(h.item, room));
+  if (inside && out.score < inside.score + CUSTOMS_MARGIN) return undefined;
+  return stopOf(out.item);
+}
+
+/** The stop for one note outside the run's Room (a read by id). */
+export function stopOf(item: Pick<MemoryItem, "id" | "room" | "roomName">): CustomsStop | undefined {
+  return item.room ? cleanStop({ room: item.room, roomName: item.roomName, itemId: item.id }) : undefined;
+}
+
+/**
+ * What a memory read asked for, as the border check needs it: the words of a recall or a grep, or a note id a read
+ * named. Anything else (a list, the change log, another action) is not checked.
+ */
+export function customsAsk(actionId: string, input: unknown): { query?: string; id?: string } | undefined {
+  if (!(CUSTOMS_ACTIONS as readonly string[]).includes(actionId) || !input || typeof input !== "object") return undefined;
+  const i = input as { query?: unknown; op?: unknown; pattern?: unknown; path?: unknown };
+  if (actionId === "agent.memory.recall.v1") return typeof i.query === "string" && i.query.trim() ? { query: i.query.slice(0, 500) } : undefined;
+  if (i.op === "grep" && typeof i.pattern === "string" && i.pattern.trim()) return { query: i.pattern.replace(/\|/g, " ").slice(0, 500) };
+  if (i.op === "read" && typeof i.path === "string" && NOTE_ID.test(i.path.trim())) return { id: i.path.trim() };
+  return undefined;
+}
+
+/** What the Memory sheet shows on a note the person brought across. */
+export function broughtWords(item: Pick<MemoryItem, "brought">): string | undefined {
+  if (!item.brought) return undefined;
+  return item.brought.fromName ? `Brought from ${item.brought.fromName}` : "Brought from another room";
+}
+
+/** The longest customs note the person can send across, in characters. */
+export const MAX_CUSTOMS_NOTE = 4000;
+
+/** A customs note as it may cross: plain text, no control characters but line breaks and tabs, trimmed, bounded. */
+export function cleanCustomsNote(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  // eslint-disable-next-line no-control-regex
+  return raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim().slice(0, MAX_CUSTOMS_NOTE);
+}
+
+/**
+ * What the customs note starts as: the person's own question, the message they typed to start this run, and nothing else.
+ * A run the person did not start themselves (a sub-agent's, whose task the model wrote; one started by a worker, a bot
+ * trigger or a mail) starts the note empty, so the model's or a sender's words never pose as the person's.
+ */
+export function crossingQuestion(run: { prompt?: unknown; origin?: unknown; parentRunId?: unknown; mail?: unknown } | undefined): string {
+  if (!run || run.origin !== "ui" || run.parentRunId || run.mail) return "";
+  return cleanCustomsNote(run.prompt);
+}
+
+/** The chip's second button: ask in the other Room instead of bringing its note here. */
+export function crossingLabel(stop: Pick<CustomsStop, "roomName">): string {
+  return stop.roomName ? `Ask in ${stop.roomName} instead` : "Ask in that room instead";
+}
+
+/** The customs note's copy press: the question is copied for the other Room, the fallback when the shell cannot take it there. */
+export function crossingPressLabel(stop: Pick<CustomsStop, "roomName">): string {
+  return stop.roomName ? `Copy for ${stop.roomName}` : "Copy for that room";
+}
+
+/**
+ * The customs note's own press while the shell can take the question across (`room.ask`): it asks Mini, which shows its own
+ * card; only the person's press there switches the window to that Room and puts the question in the Agent's composer, unsent.
+ */
+export function crossingAskLabel(stop: Pick<CustomsStop, "roomName">): string {
+  return stop.roomName ? `Ask in ${stop.roomName}` : "Ask in that room";
+}
+
+/** What the note says once Mini took the question across: it waits, unsent, and the answer stays there. */
+export function crossingAskedText(stop: Pick<CustomsStop, "roomName">): string {
+  const where = stop.roomName ?? "that room";
+  return `Your question is in the Agent in ${where}, not sent. Read it there and send it if it is right. The answer stays in ${where}.`;
+}
+
+/** Why the note fell back to copying: Mini would not or could not open the other Room from here. */
+export function crossingRefusedText(stop: Pick<CustomsStop, "roomName">): string {
+  return `Mini could not open ${stop.roomName ?? "that room"} from here. Copy the note and paste it there instead.`;
+}
+
+/** What the note says once the question is copied: where to take it, and that the answer stays there. */
+export function crossingDoneText(stop: Pick<CustomsStop, "roomName">): string {
+  const where = stop.roomName ?? "that room";
+  return `Copied. Open ${where} from Rooms and paste it into a new chat there. The answer stays in ${where}; copy it back yourself if you need it.`;
+}

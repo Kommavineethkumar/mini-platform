@@ -20,6 +20,7 @@ import "./motion.css";
 import { App, preloadWindow } from "./App";
 import { previewPackId } from "./state/packPreview";
 import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams } from "./state/store";
+import { receiveScreenShared } from "./state/glanceSafeStore";
 import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
 import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
@@ -71,6 +72,7 @@ function bootShell() {
       glanceResult(m: unknown): boolean;
       islandShape(m: unknown): boolean;
       fullScreen(on: unknown): boolean;
+      screenShared(on: unknown): boolean;
     };
   }).__MINI_SHELL__ = {
     command: runCommandSoon, // before the command list has loaded: taken (true), and run once it has
@@ -106,6 +108,8 @@ function bootShell() {
     islandShape: receiveIslandShape,
     // The window entered or left full screen (state/fullScreen.ts): the room kept for macOS's window buttons follows.
     fullScreen: receiveFullScreen,
+    // Glance-safe (Labs, state/glanceSafeStore.ts): the screen is being shared. A slot for the desktop; none sends it yet.
+    screenShared: receiveScreenShared,
   };
 
   // The shell's own console warnings and errors reach the desktop's log file (docs/dev/LOGS.md).

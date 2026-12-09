@@ -8,8 +8,10 @@ import { useAction } from "../common/hooks";
 import { firstEnabled, installScopes, scopeLabel } from "../common/scopes";
 import { AppIcon } from "../common/ui";
 import { CapabilityMap } from "../common/CapabilityMap";
-import type { TouchLine } from "../common/touchMap";
+import { AUTO_GRANTED, diffSentences, keepCurrentText, reachSentence, updateDiff, withDropped, type TouchLine } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
+import { appById } from "../../state/store";
+import { openApp } from "../../state/launcher";
 import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, takenBy, type ReviewLine } from "./logic";
 
 export interface InstallTarget {
@@ -34,10 +36,13 @@ export function InstallFlow(props: {
   const [review, setReview] = useState<{ r: InstallReview; lines: ReviewLine[] } | undefined>();
   /** Set when the host refused because the package's app id belongs to an app from someone else (SEC1). */
   const [taken, setTaken] = useState<ExistingApp | undefined>();
+  /** "What it can touch" lab: a fresh install ends on a ready screen (LIB-03) with what it can reach, until Done or Open. */
+  const [ready, setReady] = useState<{ app: InstalledApp; reach: string[] } | undefined>();
   const act = useAction();
 
-  const finish = (app: InstalledApp) => {
+  const finish = (app: InstalledApp, reach?: string[]) => {
     props.toast(target.updating ? `${target.name} updated` : `${target.name} installed`);
+    if (labTouch.value && !target.updating) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
     props.onDone(app);
   };
 
@@ -51,10 +56,16 @@ export function InstallFlow(props: {
     setReview({ r: res.review, lines: reviewLines(res.review, target.updating?.manifest) });
   });
 
-  const confirmation = useReviewConfirmation(review?.r.reviewId, Boolean(target.updating), finish);
+  const confirmation = useReviewConfirmation(review?.r.reviewId, Boolean(target.updating), (app, granted) => finish(app, granted));
+  const keep = () => {
+    if (target.updating) props.toast(keepCurrentText(target.updating.version, review?.r.app.version ?? target.updateOffer?.version ?? "", Boolean(target.updateOffer)));
+    props.onClose();
+  };
 
   // Updates keep their scope, so go straight to the permission review.
   useEffect(() => { if (fixed) void start(); }, []);
+
+  if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
 
   if (taken && !review) {
     return (
@@ -72,6 +83,7 @@ export function InstallFlow(props: {
   if (review) {
     return <ReviewDialog target={target} review={review.r} lines={review.lines} tree={tree} busy={confirmation.busy} error={confirmation.error}
       updating={Boolean(target.updating)} onChange={(lines) => setReview({ r: review.r, lines })} onConfirm={confirmation.confirm}
+      previous={target.updating?.manifest?.capabilities?.map((c) => c.id)} onKeep={target.updating ? keep : undefined}
       onCheckUpdates={confirmation.stale ? props.onCheckUpdates ?? props.onClose : undefined} onClose={props.onClose} />;
   }
 
@@ -143,10 +155,10 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
 
 /** Review lines as the "What it can touch" map reads them: lit when it will be granted (lab `touch`). */
 export const touchLines = (lines: ReviewLine[]): TouchLine[] =>
-  lines.map((l) => ({ id: l.id, constraints: l.constraints, reason: l.reason, on: l.autoGranted || l.accepted, isNew: l.isNew, autoGranted: l.autoGranted, perUse: l.perUse }));
+  lines.map((l) => ({ id: l.id, constraints: l.constraints, reason: l.reason, on: l.autoGranted || l.accepted, isNew: l.isNew, change: l.change, autoGranted: l.autoGranted, perUse: l.perUse }));
 
 /** A refused Portal offer consumes the review. Its permission choices cannot be reused. */
-export function useReviewConfirmation(reviewId: string | undefined, updating: boolean, onDone: (app: InstalledApp) => void) {
+export function useReviewConfirmation(reviewId: string | undefined, updating: boolean, onDone: (app: InstalledApp, granted: string[]) => void) {
   const act = useAction();
   const [staleId, setStaleId] = useState<string>();
   const stale = reviewId !== undefined && staleId === reviewId;
@@ -154,8 +166,9 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
     if (!reviewId || stale) return;
     return act.run(async () => {
       let res: Awaited<ReturnType<typeof api.confirmInstall>>;
+      const granted = acceptedIds(lines);
       try {
-        res = await api.confirmInstall(reviewId, acceptedIds(lines));
+        res = await api.confirmInstall(reviewId, granted);
       } catch (e) {
         if (updating && e instanceof HostError && (e.detail as { reason?: string } | undefined)?.reason === "update_review_offer_changed") {
           setStaleId(reviewId);
@@ -163,7 +176,7 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
         }
         throw e;
       }
-      onDone(res.app);
+      onDone(res.app, granted);
     });
   };
   return { busy: act.busy, error: act.error, stale, confirm };
@@ -172,6 +185,10 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
 export function ReviewDialog(props: {
   target: InstallTarget; review: InstallReview; lines: ReviewLine[]; tree: ContextsTree | undefined; updating: boolean; busy: boolean; error?: string;
   onChange: (l: ReviewLine[]) => void; onConfirm: (l: ReviewLine[]) => void; onCheckUpdates?: () => void; onClose: () => void;
+  /** An update: the installed version's capability ids, so the map marks what this version no longer asks for. */
+  previous?: readonly string[];
+  /** An update that asks for more: "Keep current" (the caller says what that leaves). Without it, Keep current just closes. */
+  onKeep?: () => void;
 }) {
   const { review, lines, target } = props;
   const stale = Boolean(props.onCheckUpdates);
@@ -184,13 +201,28 @@ export function ReviewDialog(props: {
   const n = asking.filter((l) => l.accepted).length;
   const scope: Scope = { kind: review.scope.kind as Scope["kind"], id: review.scope.id };
   const replaces = review.replaces;
+  // "What it can touch" lab: the map, the update's diff in words, the LIB-09 verbs, and the LIB-05 warning for a file.
+  const lab = labTouch.value;
+  const needsMore = props.updating && hasNew;
+  const fromFile = lab && !props.updating && !replaces && review.source === "file";
+  const from = props.updating ? target.updating?.version || review.update?.from || undefined : undefined;
+  const mapLines = props.updating ? withDropped(touchLines(lines), props.previous) : touchLines(lines);
+  const diff = lab && props.updating ? diffSentences(updateDiff(mapLines), review.app.version, from) : [];
+  const where = scopeLabel(scope, props.tree);
+  const title = replaces ? `Replace ${replaces.name}` : lab && needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : "Review install";
+  const sub = lab && needsMore ? "Added access is marked. Nothing installs until you accept."
+    : fromFile ? "From a file · publisher not verified. Nothing changes until you accept."
+    : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept.";
+  const working = lab ? (props.updating ? "Updating..." : "Installing...") : "Working...";
+  const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (lab && needsMore ? "Accept and update" : "Update and allow")
+    : fromFile ? "Install anyway" : lab ? `Install for ${where}` : n ? "Install and allow" : "Install";
   return (
-    <Dialog title={replaces ? `Replace ${replaces.name}` : props.updating ? "Review update" : "Review install"} sub={props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept."} width={600} onClose={props.onClose}
+    <Dialog title={title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
-        <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {scopeLabel(scope, props.tree)}</span>
-        <Button onClick={props.onClose} disabled={props.busy}>Not now</Button>
-        {props.updating && hasNew && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>Update without new permission</Button>}
-        <Button kind={replaces ? "danger" : "primary"} onClick={() => props.onConfirm(lines)} disabled={props.busy || stale}>{props.busy ? "Working..." : replaces ? "Replace and install" : props.updating ? "Update and allow" : n ? "Install and allow" : "Install"}</Button>
+        {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {where}</span>}
+        <Button onClick={lab && needsMore ? props.onKeep ?? props.onClose : props.onClose} disabled={props.busy}>{lab && needsMore ? "Keep current" : "Not now"}</Button>
+        {needsMore && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>{lab ? "Update without new access" : "Update without new permission"}</Button>}
+        <Button kind={replaces ? "danger" : "primary"} onClick={() => props.onConfirm(lines)} disabled={props.busy || stale}>{primary}</Button>
         {stale && <span ref={recovery}><Button kind="primary" onClick={props.onCheckUpdates}>Check for updates</Button></span>}
       </>}>
       {(replaces || review.warning) && (
@@ -200,14 +232,21 @@ export function ReviewDialog(props: {
           {replaces && <span>You lose: {REPLACE_LOSSES.map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join(", ")}.</span>}
         </div>
       )}
+      {fromFile && (
+        <div data-testid="file-warning" style={{ borderRadius: "var(--r-lg)", background: "var(--warn-wash)", color: "var(--warn-ink)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
+          <span style={{ paddingTop: 1 }}><Icon name="warn" size={14} /></span>
+          <span>Mini can't check who made this file, so the publisher named below is only what the file says. Only install files you trust.</span>
+        </div>
+      )}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <AppIcon icon={target.icon} appId={target.appId ?? review.app.id} name={review.app.name} category={target.category} size={44} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: "var(--fs-lead)", fontWeight: 650 }}>{review.app.name} {review.app.version}</div>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{props.updating && target.updating ? ` · updating from ${target.updating.version}` : ""}</div>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
         </div>
       </div>
-      {labTouch.value ? <CapabilityMap lines={touchLines(lines)} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
+      {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
+      {lab ? <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
         <div>
           <div class="cap">Permissions</div>
           {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
@@ -222,6 +261,38 @@ export function ReviewDialog(props: {
         </div>
       )}
       <ErrorNote error={stale ? "This update offer changed. Nothing was installed. Check for updates to see what’s available now." : props.error} />
+    </Dialog>
+  );
+}
+
+/** What an app reaches when it installed without a review: the permissions the host grants by itself. */
+const autoReach = (app: InstalledApp): string[] => (app?.manifest?.capabilities ?? []).map((c) => c.id).filter((id) => AUTO_GRANTED.has(id));
+
+/**
+ * The installed screen (LIB-03, LIB-05), with the "What it can touch" lab: the app is ready, for whom, and in one line what
+ * it can reach. Open is offered once the app is in the shell's list with a view to open; nothing else happens on its own.
+ */
+export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]; name: string; tree: ContextsTree | undefined; onDone: () => void }) {
+  const { app } = props;
+  const name = app?.manifest?.name || props.name;
+  const shell = app?.id ? appById.value.get(app.id) : undefined;
+  const openable = Boolean(shell?.enabled && shell.manifest.views?.length);
+  const doneRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => { doneRef.current?.querySelector("button")?.focus(); }, []);
+  const scope = app?.scope ? scopeLabel(app.scope, props.tree) : undefined;
+  return (
+    <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
+      footer={<>
+        <span ref={doneRef}><Button kind={openable ? undefined : "primary"} onClick={props.onDone}>Done</Button></span>
+        {openable && shell && <Button kind="primary" onClick={() => { openApp(shell); props.onDone(); }}>Open {name}</Button>}
+      </>}>
+      <div data-testid="install-ready" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+        <AppIcon appId={app?.id} name={name} category={app?.manifest?.category} size={44} />
+        <div style={{ flex: 1, minWidth: 0, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+          <span>{reachSentence(props.reach)}</span>
+          <span class="muted">{openable ? "Open it here or from the launcher. " : ""}You can take any of it back on its Library page.</span>
+        </div>
+      </div>
     </Dialog>
   );
 }
