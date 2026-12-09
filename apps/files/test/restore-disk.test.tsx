@@ -213,6 +213,39 @@ it("keeps a private edit when an external save changes the opened file", async (
   }
 });
 
+it("protects an immediate unsaved edit and ignores stale discard after Keep editing", async () => {
+  const { f, writes, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Current fixture bytes");
+    await act(() => render(<App />, rootEl));
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Current fixture bytes"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const cancel = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Cancel");
+    if (!area || !cancel) throw new Error("Missing Files editor controls");
+    await act(() => {
+      area.value = "Keep this final edit";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      cancel.click();
+    });
+    const dialog = rootEl.querySelector('[role="dialog"][aria-label="Discard unsaved changes?"]');
+    const buttons = [...(dialog?.querySelectorAll("button") ?? [])];
+    const keep = buttons.find(b => b.textContent?.trim() === "Keep editing");
+    const stale = buttons.find(b => b.textContent?.trim() === "Discard changes");
+    if (!keep || !stale) throw new Error("Missing Files discard review");
+    await act(() => { keep.click(); stale.click(); });
+    expect(rootEl.querySelector("textarea")?.value).toBe("Keep this final edit");
+    expect(await readFile(f, "utf8")).toBe("Current fixture bytes");
+    expect(writes).toEqual([]);
+    await press("Cancel");
+    await press("Discard changes");
+    expect(rootEl.querySelector("textarea")).toBeNull();
+    expect(await readFile(f, "utf8")).toBe("Current fixture bytes");
+  } finally {
+    await cleanup();
+  }
+});
+
 it("writes the latest file draft before repaint and keeps newer typing while it saves", async () => {
   const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
   let release: () => void = () => {};
