@@ -36,6 +36,8 @@ export interface AgentSettings {
   labsReplay: boolean;
   /** Labs: Stream (off by default). The Agent's Stream view shows your notes as one timeline. */
   labsStream: boolean;
+  /** Labs: Shades (off by default). The message box changes with the run (see `ui/shades.ts`). */
+  labsShades: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -65,5 +67,6 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsStain: s.labsStain === true,
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),
+    labsShades: s.labsShades === true,
   };
 }

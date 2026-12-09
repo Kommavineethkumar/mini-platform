@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "shades";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -206,6 +206,14 @@ export const LABS: readonly Lab[] = [
     sentence: "While you talk to Mini, click to pin things and draw around them, and the Agent gets your words with the marks.",
     where: "Voice, while it listens",
     switch: { kind: "core", key: "labs.talkpoint" },
+  },
+  // Not from the hub's ranking: a design post's "50 shades of composer" (one message box that changes shape with the run).
+  {
+    id: "shades",
+    name: "Shades",
+    sentence: "The Agent's message box changes with the run: a live line of what it is doing, a request waiting for you docked on top, dictation, and your tools as chips.",
+    where: "Agent, the message box",
+    switch: { kind: "app", app: AGENT_APP, key: "labsShades" },
   },
 ];
 
