@@ -3,7 +3,7 @@
 // bar (backdrop-filter), `.lg-overlay` tints it, `.lg-specular` draws the lit rim. The controls sit above at z-index 3.
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon } from "@mini/kit";
+import { EmptyPanel, Icon, Toggle } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
@@ -218,11 +218,11 @@ export function Appearance({ prefs, view, onChange, onClose }: { prefs: Prefs; v
       <div class="pop-sec" role="radiogroup" aria-label="Reading mode">
         {MODES.map((m) => (
           <button type="button" key={m.id} role="radio" aria-checked={prefs.mode === m.id} class={`mode ${m.swatch}${prefs.mode === m.id ? " on" : ""}`} onClick={() => onChange({ mode: m.id })}>
-            <span class="swatch" aria-hidden="true">Aa</span>{m.label}
+            <span class="swatch" aria-hidden="true">{m.id === "auto" ? <span class="aa">Aa</span> : "Aa"}</span>{m.label}
           </button>
         ))}
       </div>
-      <label class="pop-row"><span>HDR contrast</span><input type="checkbox" role="switch" checked={prefs.hdr} onChange={(e) => onChange({ hdr: (e.currentTarget as HTMLInputElement).checked })} /></label>
+      <label class="pop-row"><span>HDR contrast</span><Toggle on={prefs.hdr} onChange={(v) => onChange({ hdr: v })} label="HDR contrast" /></label>
       <div class="pop-sec col">
         <div class="pop-row"><span>Text size</span>
           <span class="stepper"><button type="button" aria-label="Smaller text" disabled={prefs.fontPx <= FONT_MIN} onClick={() => onChange((p) => ({ fontPx: p.fontPx - FONT_STEP }))}>A−</button><output aria-live="polite">{prefs.fontPx}</output><button type="button" aria-label="Larger text" disabled={prefs.fontPx >= FONT_MAX} onClick={() => onChange((p) => ({ fontPx: p.fontPx + FONT_STEP }))}>A+</button></span></div>
