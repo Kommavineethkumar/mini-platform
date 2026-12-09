@@ -37,6 +37,8 @@
   --hit: 46px; position: absolute; z-index: 3; left: -23px; top: -23px; color: var(--ink); transition: scale .15s var(--dl-ease);
 }
 :root[data-frame="dial"] .dl-hub::after { border-radius: var(--r-round); background: var(--raised); box-shadow: var(--dl-pop); }
+/* Under the pointer the hub gains a hairline about it (the mock, a still, draws none), so it reads as pressable before it is pressed. */
+:root[data-frame="dial"] .dl-hub:hover::after { box-shadow: 0 0 0 var(--bw) var(--hair3, var(--hair)), var(--dl-pop); }
 :root[data-frame="dial"] .dl-hub:active { scale: .94; }
 :root[data-frame="dial"] .dl[data-open] .dl-hub { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-hub:focus-visible { outline: none; }

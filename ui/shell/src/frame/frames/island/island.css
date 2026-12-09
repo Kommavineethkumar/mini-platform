@@ -205,7 +205,9 @@
   border: 0; border-radius: var(--is-tag-r); background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
   box-shadow: var(--is-edge); font: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--faint);
 }
-:root[data-frame="island"] button.is-tag { cursor: pointer; }
+:root[data-frame="island"] button.is-tag { cursor: pointer; transition: color .15s; }
+/* A tag that can be pressed darkens to the ink under the pointer (the mock, a still, draws no hover). */
+:root[data-frame="island"] button.is-tag:hover { color: var(--ink); }
 :root[data-frame="island"] .is-tag .is-dot { display: none; flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--ink); }
 :root[data-frame="island"] .is-tag[aria-current="true"] .is-dot { display: block; }
 :root[data-frame="island"] .is-tag .is-tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
