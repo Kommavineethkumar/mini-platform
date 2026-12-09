@@ -528,6 +528,30 @@ CASES.leaf = async (page, width) => {
     });
     for (const b of bad) problems.push(b);
   }
+  // ── Pencil ── A list taller than the leaf scrolls without a scrollbar, so its cut edge fades: at the end while more lies below, at
+  // the start once scrolled, both between, and not at all when it fits.
+  {
+    const fade = await page.evaluate(async () => {
+      const box = document.querySelector('.leaf-run'); if (!box) return { none: true };
+      const tick = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const read = () => ({ fade: box.dataset.fade ?? null, mask: getComputedStyle(box).maskImage });
+      const fits = read();
+      box.style.maxHeight = '120px'; await tick();
+      const cut = read();
+      box.scrollTop = 40; await tick(); const mid = read();
+      box.scrollTop = box.scrollHeight; await tick(); const end = read();
+      box.style.maxHeight = ''; box.scrollTop = 0; await tick();
+      return { fits, cut, mid, end };
+    });
+    if (fade.none) problems.push('no .leaf-run');
+    else {
+      const masked = (x) => !!x.mask && x.mask !== 'none';
+      if (fade.cut.fade !== 'end' || !masked(fade.cut)) problems.push(`a cut list does not fade at its end: ${JSON.stringify(fade.cut)}`);
+      if (fade.mid.fade !== 'both' || !masked(fade.mid)) problems.push(`a list scrolled part-way does not fade at both edges: ${JSON.stringify(fade.mid)}`);
+      if (fade.end.fade !== 'start' || !masked(fade.end)) problems.push(`a list scrolled to its end does not fade at its start: ${JSON.stringify(fade.end)}`);
+      if (fade.fits.fade !== null && masked(fade.fits) && fade.fits.fade !== 'end') problems.push(`a list that fits fades: ${JSON.stringify(fade.fits)}`);
+    }
+  }
   const cover = await boxOf(page, '.leaf-cover');
   if (narrow) {
     if (!cover || !near(cover.width, 44) || !near(cover.height, 44)) problems.push(`the strip button is ${cover ? `${cover.width}x${cover.height}` : 'missing'}, not 44x44`);

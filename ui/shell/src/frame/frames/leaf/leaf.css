@@ -64,6 +64,10 @@
 
 :root[data-frame="leaf"] .leaf-run { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="leaf"] .leaf-run::-webkit-scrollbar { display: none; }
+/* A cut edge fades (data-fade, LeafFrame.tsx): the list has no scrollbar, so the fade says there is more. */
+:root[data-frame="leaf"] .leaf-run[data-fade="end"] { mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent); }
+:root[data-frame="leaf"] .leaf-run[data-fade="start"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px); }
+:root[data-frame="leaf"] .leaf-run[data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px, var(--ink) calc(100% - 28px), transparent); }
 :root[data-frame="leaf"] .leaf-sec ul { margin: 0; padding: 0; list-style: none; }
 :root[data-frame="leaf"] .leaf-h {
   display: flex; align-items: center; justify-content: space-between; height: 32px; margin: var(--sp-25) 0 0;

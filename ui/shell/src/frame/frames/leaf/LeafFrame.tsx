@@ -149,6 +149,24 @@ function Leaf() {
 
   useIndicator(run, noMark, '.leaf-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
+  // More rows than the leaf is tall: they scroll inside it (no scrollbar, as the mock), and the cut edge fades so that reads as "more".
+  useEffect(() => {
+    const box = run.current;
+    if (!box) return;
+    const fade = () => {
+      const more = box.scrollHeight - box.clientHeight > 1;
+      const start = more && box.scrollTop > 1, end = more && box.scrollTop + box.clientHeight < box.scrollHeight - 1;
+      if (start && end) box.dataset.fade = "both"; else if (end) box.dataset.fade = "end"; else if (start) box.dataset.fade = "start"; else delete box.dataset.fade;
+    };
+    fade();
+    box.addEventListener("scroll", fade, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fade);
+    ro?.observe(box);
+    const mo = new MutationObserver(fade);
+    mo.observe(box, { childList: true, subtree: true });
+    return () => { box.removeEventListener("scroll", fade); ro?.disconnect(); mo.disconnect(); };
+  }, []);
+
   // The window widening past the narrow width closes the drawer.
   useEffect(() => { send({ type: "resize", width: window.innerWidth }); }, [narrow]);
 
