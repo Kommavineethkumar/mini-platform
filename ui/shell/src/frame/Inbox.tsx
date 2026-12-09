@@ -4,7 +4,7 @@
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Banner, Button, Icon, Popover } from "@mini/kit";
+import { Avatar, Banner, Button, Icon, Popover, useBump } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, presenceLabel } from "../state/inboxLogic";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
 import { contexts } from "../state/store";
@@ -37,6 +37,8 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, stro
   const open = inboxOpen.value;
   const unread = inboxUnread.value;
   const badge = badgeText(unread);
+  const mark = useRef<HTMLSpanElement>(null);
+  useBump(mark, badge); // a count that changes pops once (kit bump.ts)
 
   // Opened by the palette or the button: remember who had focus, place the panel under the button, read fresh.
   useEffect(() => {
@@ -56,7 +58,7 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, stro
       <button ref={btn} type="button" class={`${cls} tb-inbox`} aria-label={inboxLabel(unread)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
         <Icon name="bell" size={size} {...(stroke ? { stroke } : {})} />
         {children}
-        {badge && <span class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
+        {badge && <span ref={mark} class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
       </button>
       {open && <Popover x={at.x} y={at.y} up={at.up} width={380} label="Inbox" onClose={close}><InboxPanel onClose={close} /></Popover>}
     </>

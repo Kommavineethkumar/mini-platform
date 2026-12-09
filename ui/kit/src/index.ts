@@ -12,6 +12,7 @@ export * from "./toasts";
 export * from "./overlay";
 export * from "./motion";
 export * from "./exit";
+export * from "./bump";
 export * from "./platform";
 export * from "./popup";
 export * from "./tactile";
