@@ -237,11 +237,13 @@
 :root[data-frame="dial"][data-motion="reduced"] .dl[data-open] :is(.dl-it, .dl-card) { transition: none; }
 :root[data-frame="dial"][data-motion="reduced"] :is(.dl-ring, .dl-status i, .dl-b[data-st="working"]::before, li[data-st="working"] .dl-pd) { animation: none; }
 :root[data-frame="dial"][data-motion="reduced"] .dl[data-working] .dl-tk { stroke: var(--sys-accent); }
+/* The same when the system asks, unless the person picked Motion: Full in Appearance (as the kit does, tokens.css). The :not()
+   also lifts these over the ring's own rule (.dl[data-working] .dl-ring), which the bare ones lost to: the ring kept turning. */
 @media (prefers-reduced-motion: reduce) {
-  :root[data-frame="dial"] :is(.dl-it, .dl-card, .dl-guide, .dl-hub) { transition: none; }
-  :root[data-frame="dial"] .dl[data-open] :is(.dl-it, .dl-card) { transition: none; }
-  :root[data-frame="dial"] :is(.dl-ring, .dl-status i, .dl-b[data-st="working"]::before, li[data-st="working"] .dl-pd) { animation: none; }
-  :root[data-frame="dial"] .dl[data-working] .dl-tk { stroke: var(--sys-accent); }
+  :root[data-frame="dial"]:not([data-motion="full"]) :is(.dl-it, .dl-card, .dl-guide, .dl-hub) { transition: none; }
+  :root[data-frame="dial"]:not([data-motion="full"]) .dl[data-open] :is(.dl-it, .dl-card) { transition: none; }
+  :root[data-frame="dial"]:not([data-motion="full"]) :is(.dl-ring, .dl-status i, .dl-b[data-st="working"]::before, li[data-st="working"] .dl-pd) { animation: none; }
+  :root[data-frame="dial"]:not([data-motion="full"]) .dl[data-working] .dl-tk { stroke: var(--sys-accent); }
 }
 
 /* ───────────── forced colours: the discs and the card get a border, the current marks take Highlight ───────────── */

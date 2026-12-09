@@ -281,7 +281,7 @@
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-side[data-open] { transform: none; }
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-hit[aria-current="true"],
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-row:has(.tint-hit[aria-current="true"]) { background: var(--tint-sel); box-shadow: none; }
-@media (prefers-reduced-motion: reduce) { :root[data-frame="tint"][data-tint-side="hidden"] .tint-side { transition: none; } }
+@media (prefers-reduced-motion: reduce) { :root[data-frame="tint"]:not([data-motion="full"])[data-tint-side="hidden"] .tint-side { transition: none; } }
 :root[data-frame="tint"][data-motion="reduced"][data-tint-side="hidden"] .tint-side { transition: none; }
 
 /* ───────────── a finger needs more room than a pointer ───────────── */
@@ -303,5 +303,5 @@
 /* ───────────── reduced motion ───────────── */
 :root[data-frame="tint"][data-motion="reduced"] :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-frame="tint"] :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph) { transition: none; }
+  :root[data-frame="tint"]:not([data-motion="full"]) :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph) { transition: none; }
 }
