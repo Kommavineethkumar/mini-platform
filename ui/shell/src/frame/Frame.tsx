@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
-  apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, openCore, paletteOpen,
+  apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
   setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
@@ -68,6 +68,7 @@ import { wireFrameLink } from "./layoutEdit/frameLink";
 import { handleCentrally } from "./bridge";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
+import { settingsKey } from "./layoutEdit/pointGesture";
 import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
@@ -79,7 +80,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 function runShellKey(k: ShellKey) {
   if (k === "Mod+K") paletteOpen.value = !paletteOpen.value;
   else if (k === "Mod+Shift+A") toggleLauncher();
-  else if (k === "Mod+,") openCore("settings");
+  else if (k === "Mod+,") settingsKey(); // Settings, or with labs.point the part under the pointer (layoutEdit/pointGesture.ts)
   else if (k === "Mod+/") shortcutsOpen.value = !shortcutsOpen.value;
   else if (k === "Mod+\\") toggleSidebar();
 }
