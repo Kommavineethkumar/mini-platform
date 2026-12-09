@@ -12,6 +12,7 @@ import { fakeCtx } from "./fake-ctx";
 
 const wired = vi.hoisted(() => ({
   checkpoints: vi.fn(), diff: vi.fn(), restore: vi.fn(), toast: vi.fn(),
+  context: { workspace: "fixture-workspace" },
   read: vi.fn(), write: vi.fn(), create: vi.fn(),
 }));
 vi.mock("../src/api", () => ({
@@ -25,6 +26,7 @@ vi.mock("../src/api", () => ({
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {},
+  context: wired.context,
   ui: { setTitle() {}, toast: wired.toast },
 } }));
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class {
@@ -35,6 +37,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class {
 
 async function diskFixture() {
   vi.clearAllMocks();
+  wired.context.workspace = "fixture-workspace";
   const root = await mkdtemp(join(tmpdir(), "mini-files-restore-probe-"));
   const f = join(root, "fixture.txt");
   const { ctx, store } = fakeCtx();
@@ -320,15 +323,27 @@ it("saves a rejected draft only to a deliberately named new file", async () => {
     expect(await readFile(join(root, "race.txt"), "utf8")).toBe("Another writer won");
 
     await type(name, "copy.txt");
+    wired.context.workspace = "different-fixture-workspace";
     await press("Create copy");
+    expect(wired.create).toHaveBeenCalledTimes(2);
+    expect(rootEl.textContent).toContain("Reopen Save a copy");
+    wired.context.workspace = "fixture-workspace";
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const create = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Create copy");
+    if (!area || !create) throw new Error("Missing Files copy controls");
+    await act(() => {
+      area.value = "latest draft at copy";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      create.click(); create.click();
+    });
     await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt"));
     expect(wired.create.mock.calls).toEqual([
-      ["taken.txt", "my draft\n"], ["race.txt", "my draft\n"], ["copy.txt", "my draft\n"],
+      ["taken.txt", "my draft\n"], ["race.txt", "my draft\n"], ["copy.txt", "latest draft at copy"],
     ]);
-    expect(await readFile(join(root, "copy.txt"), "utf8")).toBe("my draft\n");
+    expect(await readFile(join(root, "copy.txt"), "utf8")).toBe("latest draft at copy");
     expect(await readFile(f, "utf8")).toBe("external B");
     expect(writes).toEqual([]);
-    expect(rootEl.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("my draft\n");
+    expect(rootEl.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("latest draft at copy");
   } finally {
     await cleanup();
   }

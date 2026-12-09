@@ -358,14 +358,18 @@ export function App() {
         else if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
-        if (!edit || selection !== original) throw new Error("Reopen Save a copy from the file you are editing.");
+        const workspace = nameDialog.workspace, originalView = previewRequest.current;
+        if (workspace !== mini.context?.workspace || !edit || selection !== original) {
+          throw new Error("The file or workspace changed. Reopen Save a copy from the file you are editing.");
+        }
         const folder = parent(original);
         const destination = joinPath(folder, name);
         if (destination === original) throw new Error("Choose a different name for the copy.");
-        await api.create(destination, draft);
+        await api.create(destination, currentDraft.current);
         setNameDialog(null);
-        if (path === folder) await loadFolder(folder, true);
-        mini.ui.toast(`Saved a copy as ${name}`);
+        if (workspace !== mini.context?.workspace) return;
+        if (path === folder && originalView === previewRequest.current) await loadFolder(folder, true);
+        if (workspace === mini.context?.workspace) mini.ui.toast(`Saved a copy as ${name}`);
       } else {
         const workspace = nameDialog.workspace;
         const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
