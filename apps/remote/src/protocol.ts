@@ -14,6 +14,8 @@ export interface RemoteBootstrapMeta {
   via: "relay" | "direct";
 }
 
+import type { SayDigest } from "./sayland";
+
 // ------------------------------------------------------------------ Shell <-> Host Sync
 
 export interface RemoteOpenView {
@@ -275,6 +277,11 @@ export interface RemoteSnapshot {
   agentRuns: RemoteAgentRun[];
   routines: RemoteRoutineInfo[];
   recentActivity: RemoteActivityRow[];
+  /**
+   * Say it, land it (Labs, `labs.sayland`): the Rooms digest the Mac's shell publishes while the lab is on. Not on the wire as
+   * such: `normalizeSnapshot` takes it out of `shell.statusItems` (as `SAYLAND_STATUS`) so the top bar never shows it.
+   */
+  sayland?: SayDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands

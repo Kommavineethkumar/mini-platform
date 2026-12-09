@@ -17,7 +17,8 @@ import { bundleEnv, suggestName } from "./savedLayouts";
 import { labKin } from "./labs";
 import { appName, entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
-import { activeWorkspaceId, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, toast } from "./store";
+import { activeWorkspaceId, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
+import { paneCountWords } from "./tabletRooms";
 
 export const ROOMS_KEY = "mini.rooms.v1";
 export const CURRENT_KEY = "mini.rooms.cur";
@@ -203,8 +204,9 @@ export function enterRoom(id: string): boolean {
     // Let the transition settle before autosave may write again.
     setTimeout(() => { applying = false; }, SAVE_DELAY + 50);
   }
-  const n = columns(out.layout).length;
-  announce(`Entered ${room.name}, ${n} ${n === 1 ? "pane" : "panes"}`);
+  const cols = columns(out.layout);
+  // Rooms on a tablet (labs.tabletrooms): a three-pane room folds to two side by side and a slide-over, and says so.
+  announce(`Entered ${room.name}, ${paneCountWords(cols.length, tabletMode.peek(), cols[2] ? appName(cols[2].appId) : undefined)}`);
   if (out.skipped.length) {
     const names = out.skipped.map(appName);
     toast(`${names.join(", ")} ${names.length === 1 ? "isn't" : "aren't"} installed here. Opened the rest.`, { icon: "warn" });

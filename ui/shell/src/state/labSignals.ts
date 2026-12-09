@@ -105,3 +105,9 @@ export const labFork = signal(false);
 
 /** Change it by pointing, in place (labs.pointlive): an app's plain choice changes right in the pointing panel, with Undo. */
 export const labPointLive = signal(false);
+
+/** Rooms on a tablet (labs.tabletrooms): at tablet width or on a touch-first screen, Rooms as a sheet of cards, swipes between rooms, two panes and a slide-over. */
+export const labTabletRooms = signal(false);
+
+/** Say it, land it (labs.sayland): a thought said or typed on the paired phone lands in the right Room's Notes (or as an Agent draft), settled on the phone first. */
+export const labSayLand = signal(false);

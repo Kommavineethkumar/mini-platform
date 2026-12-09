@@ -39,7 +39,7 @@ describe("manifest", () => {
     expect(manifest.topbar.actions[0]).toMatchObject({ id: "follow", icon: "cursor", action: "remote.focus.v1", input: { followActive: true } });
     expect(manifest.surfaces[0]).toMatchObject({ type: "status", action: "remote.status.v1", placement: ["topbar", "sidebar-footer"], defaultOn: false, refreshSec: 10, needs: ["storage.kv"] });
     expect(checkWidgetData(manifest.widgets[0]!.preview)).toBeNull();
-    expect(manifest.settings.map((s) => [s.key, s.default])).toEqual([["followActiveByDefault", true], ["showTopbarActivities", true], ["hapticFeedback", true], ["requestDetails", true]]);
+    expect(manifest.settings.map((s) => [s.key, s.default])).toEqual([["followActiveByDefault", true], ["showTopbarActivities", true], ["hapticFeedback", true], ["requestDetails", true], ["labsPocket", false]]);
     expect(ICONS[manifest.topbar.actions[0]!.icon as keyof typeof ICONS]).toBeTruthy();
   });
 });
