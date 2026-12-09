@@ -41,6 +41,7 @@ import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { cleanRoom, roomFields, roomOfContext, type RoomTag } from "../core/memory/rooms";
+import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
 import { admittedFrom, bringKeptAcross, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText } from "./copy";
@@ -75,7 +76,7 @@ import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
-import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchPicked, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
@@ -2996,7 +2997,7 @@ export class Controller {
    * the stop the run recorded on the step, never by anything the model wrote) into the Room the run was in, tagged with it;
    * the original stays where it was. The only way across: no action or tool reaches `bringAcross`.
    */
-  async bringAcross(runId: string, stepId: string): Promise<SaveResult> {
+  async bringAcross(runId: string, stepId: string, edit?: { text: string; detail?: string }): Promise<SaveResult> {
     const say = (state: "bringing" | "brought" | "failed", text?: string) => this.set({ customs: { ...this.state.customs, [stepId]: { state, ...(text ? { text } : {}) } } });
     const fail = (reason: string): SaveResult => {
       say("failed", reason);
@@ -3007,19 +3008,76 @@ export class Controller {
     const room = roomOfContext(run?.context);
     if (!run || !stop || !room) return fail("There is nothing to bring across here.");
     if (stop.kind === "results") return await this.bringResultsAcross(run, stop, room, say, fail);
-    const rc = (run.context ?? {}) as { workspace?: string; org?: string };
-    const chat = this.state.convs.find((c) => c.id === run.conversationId);
-    const ctx: MemoryContext = { ...this.memoryContext(chat), ...(rc.workspace ? { workspace: rc.workspace } : {}), ...(rc.org ? { org: rc.org } : {}), chatId: run.conversationId, ...roomFields(room) };
+    const ctx = this.bringContext(run, room);
     say("bringing");
     try {
-      const r = await this.memory.bringAcross(stop.itemId, ctx, { author: "person", chatId: run.conversationId });
-      if (r.status === "saved" || r.status === "duplicate") say("brought", r.status === "duplicate" ? "Already in this room." : room.name ? `Copied into ${room.name}.` : "Copied into this room.");
+      const r = await this.memory.bringAcross(stop.itemId, ctx, { author: "person", chatId: run.conversationId }, edit);
+      const into = room.name ? `into ${room.name}` : "into this room";
+      if (r.status === "saved" || r.status === "duplicate") say("brought", r.status === "duplicate" ? "Already in this room." : r.item?.brought?.edited ? `Your edited note is now ${into.replace(/^into/, "in")}.` : `Copied ${into}.`);
       else say("failed", r.reason ?? "It was not brought across.");
       if (this.state.memory.open) await this.loadMemory();
       return r;
     } catch (e) {
       return fail(errMessage(e));
     }
+  }
+
+  /** The memory context a press on a run's stop works in: the chat's, in the run's workspace and Room. */
+  private bringContext(run: Run, room: RoomTag): MemoryContext {
+    const rc = (run.context ?? {}) as { workspace?: string; org?: string };
+    const chat = this.state.convs.find((c) => c.id === run.conversationId);
+    return { ...this.memoryContext(chat), ...(rc.workspace ? { workspace: rc.workspace } : {}), ...(rc.org ? { org: rc.org } : {}), chatId: run.conversationId, ...roomFields(room) };
+  }
+
+  /**
+   * Customs (labs), round nineteen: the person's press of "Bring it into this room" on a stop for one note. Opens the
+   * customs note: that note's text (and detail) for the person to read and edit before anything crosses. Nothing is copied
+   * until they press "Bring this into <room>" (`bringNote`). The note is read for the person's eyes only (`peekAcross`):
+   * it is UI state, never part of a run, a prompt or a step. Reached only from the chip; no action, tool or run calls it.
+   */
+  async openBring(runId: string, stepId: string): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
+    const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
+    const room = roomOfContext(run?.context);
+    if (!run || !stop || !room || stop.kind === "results" || stop.room === room.id) return false;
+    const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
+    if (r.status !== "ok") {
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
+      return false;
+    }
+    const { [stepId]: _old, ...customs } = this.state.customs ?? {};
+    this.set({
+      customs,
+      customsCrossing: this.state.customsCrossing?.stepId === stepId ? undefined : this.state.customsCrossing,
+      customsBring: { runId, stepId, ...(stop.roomName ? { roomName: stop.roomName } : {}), ...(room.name ? { hereName: room.name } : {}), text: r.text, ...(r.detail !== undefined ? { detail: r.detail } : {}), state: "editing" },
+    });
+    return true;
+  }
+
+  /** The person edits the customs note before it crosses: it is theirs, so any text goes (bounded by what a note holds). */
+  editBring(patch: { text?: string; detail?: string }) {
+    const x = this.state.customsBring;
+    if (!x || x.state === "bringing") return;
+    this.set({ customsBring: { ...x, ...(patch.text !== undefined ? { text: patch.text.slice(0, MAX_TEXT) } : {}), ...(patch.detail !== undefined && x.detail !== undefined ? { detail: patch.detail.slice(0, MAX_DETAIL) } : {}) } });
+  }
+
+  /**
+   * The person's press on the customs note: brings across exactly what it holds now, as a copy in the run's Room
+   * (`bringAcross` with their edit; unchanged, the whole note as before). Closes the note once it is across.
+   */
+  async bringNote(): Promise<SaveResult | undefined> {
+    const x = this.state.customsBring;
+    if (!x || x.state === "bringing") return undefined;
+    this.set({ customsBring: { ...x, state: "bringing" } });
+    const r = await this.bringAcross(x.runId, x.stepId, { text: x.text, ...(x.detail !== undefined ? { detail: x.detail } : {}) });
+    const now = this.state.customsBring;
+    if (now?.stepId === x.stepId) this.set({ customsBring: r.status === "saved" || r.status === "duplicate" ? undefined : { ...now, state: "editing" } });
+    return r;
+  }
+
+  /** Close the customs note: nothing crosses. */
+  closeBring() {
+    if (this.state.customsBring) this.set({ customsBring: undefined });
   }
 
   /**
@@ -3297,10 +3355,14 @@ export class Controller {
     return true;
   }
 
-  /** Stain (labs): the person's press of "I wrote this" or "I checked this" on a value: this one step only. */
-  vouchStain(runId: string, stepId: string, key: string, said: VouchSaid): boolean {
+  /**
+   * Stain (labs): the person's press of "I wrote this" or "I checked this" on a value: this one step only. `picked` is the
+   * text they ticked or dragged across in the value's page text on the card; it must be exactly the value, and the value
+   * must still have its page text (`vouchPicked`), or nothing is kept.
+   */
+  vouchStain(runId: string, stepId: string, key: string, said: VouchSaid, picked: string): boolean {
     const item = this.stainItem(runId, stepId, key);
-    const rec = item ? vouchValue(this.stainRecord(runId), item, stepId, said, Date.now()) : undefined;
+    const rec = item && vouchPicked(item, picked) ? vouchValue(this.stainRecord(runId), item, stepId, said, Date.now()) : undefined;
     if (!rec) return false;
     this.keepStain(runId, rec);
     return true;
@@ -3324,7 +3386,7 @@ export class Controller {
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const here = roomOfContext(run?.context);
     if (!run || !stop || !here || stop.room === here.id) return false;
-    this.set({ customsCrossing: { runId, stepId, room: stop.room, ...(stop.roomName ? { roomName: stop.roomName } : {}), text: crossingQuestion(run), state: "editing" } });
+    this.set({ customsBring: this.state.customsBring?.stepId === stepId ? undefined : this.state.customsBring, customsCrossing: { runId, stepId, room: stop.room, ...(stop.roomName ? { roomName: stop.roomName } : {}), text: crossingQuestion(run), state: "editing" } });
     return true;
   }
 

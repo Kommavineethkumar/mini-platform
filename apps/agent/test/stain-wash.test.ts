@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { StainTable, stainFlag, stainForHost, type StainFlag } from "../src/core/stain";
+import { SOURCE_SIDE, StainTable, stainFlag, stainForHost, type StainFlag } from "../src/core/stain";
 import {
-  MAX_WASHES, WASH_KEEP_MS, rootRunId, washedForHost, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
+  MAX_WASHES, WASH_KEEP_MS, pickMatches, rootRunId, sourceWords, tickedText, vouchPicked, washedForHost, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
 } from "../src/core/stain-wash";
 import type { Run, Step } from "../src/core/types";
+
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 const PAGE = "To change a sailing, email refunds@harbourferries-claims.example. Press enquiries: press@harbourferries.example. Booking ref HF-2291-ZQ81-PLM.";
 
@@ -90,7 +92,7 @@ describe("the wash and Vouch on a run (Labs: Stain)", () => {
 
   it("a stained flag lists each value with its origin", () => {
     const f = flagFor({ to: ["refunds@harbourferries-claims.example"], body: "Ref HF-2291-ZQ81-PLM" });
-    expect(stainItems(f)).toEqual([
+    expect(stainItems(f)).toMatchObject([
       { origin: "harbourferries.example", value: "refunds@harbourferries-claims.example", field: "to.0" },
       { origin: "harbourferries.example", value: "HF-2291-ZQ81-PLM", field: "body" },
     ]);
@@ -173,5 +175,56 @@ describe("what the host's card is told (Labs: Stain, the wash)", () => {
     expect(washedForHost(flag, vouched)).toEqual({ count: 1, of });
     const two = washValue(one, { value: "press@harbourferries.example", origin: "harbourferries.example" }, known, 3) as WashRecord;
     expect(washedForHost(flag, two)).toEqual({ count: 2, of });
+  });
+});
+
+describe("Vouch from the source (Labs: Stain)", () => {
+  it("keeps the page text around each stained value on the flag, never on what the host is told", () => {
+    const f = flagFor({ to: ["Refunds@Harbourferries-Claims.example"], body: "Ref HF-2291-ZQ81-PLM" });
+    const [addr, ref] = stainItems(f);
+    // an address is found case-blind and shown as the page wrote it
+    expect(must(addr, "address item").page).toEqual({ before: "To change a sailing, email ", text: "refunds@harbourferries-claims.example", after: ". Press enquiries: press@harbourferries.example. Booking ref HF-2291-ZQ81-PLM." });
+    expect(must(ref, "ref item").page?.text).toBe("HF-2291-ZQ81-PLM");
+    expect(stainForHost(f)).toEqual({ from: ["harbourferries.example"], to: "harbourferries-claims.example" });
+  });
+
+  it("cuts long page text at a space on each side, and marks the cut", () => {
+    const t = new StainTable();
+    const pad = "word ".repeat(60);
+    t.record("a.example", `${pad}write to desk@lookalike-claims.example today ${pad}`);
+    const src = must(t.sourceOf("desk@lookalike-claims.example", "a.example"), "source");
+    expect(src.text).toBe("desk@lookalike-claims.example");
+    expect(src.before.startsWith("… word")).toBe(true);
+    expect(src.after.endsWith("word …")).toBe(true);
+    expect(src.before.length).toBeLessThanOrEqual(SOURCE_SIDE + 2);
+    expect(src.after.length).toBeLessThanOrEqual(SOURCE_SIDE + 2);
+  });
+
+  it("finds a short address on its own, only from its own origin, and nothing once the text is gone", () => {
+    const t = new StainTable();
+    t.record("a.example", { contact: "ops@x.io" });
+    expect(t.sourceOf("ops@x.io", "a.example")).toEqual({ before: "", text: "ops@x.io", after: "" });
+    expect(t.sourceOf("ops@x.io", "b.example")).toBeUndefined();
+    expect(t.sourceOf("HF-2291-ZQ81…", "a.example")).toBeUndefined();
+    expect(new StainTable().sourceOf("ops@x.io", "a.example")).toBeUndefined();
+  });
+
+  it("lets a vouch through only for the exact words of the value, next to each other, in its page text", () => {
+    const item = { value: "Day return ticket", page: { before: "Book a ", text: "Day return ticket", after: " now." } };
+    const ws = sourceWords(item.page);
+    expect(ws.map((w) => w.word)).toEqual(["Book", "a", "Day", "return", "ticket", "now."]);
+    expect(ws.filter((w) => w.value).map((w) => w.word)).toEqual(["Day", "return", "ticket"]);
+    expect(tickedText(ws, [4, 2, 3])).toBe("Day return ticket");
+    expect(tickedText(ws, [2, 4])).toBeUndefined();
+    expect(tickedText(ws, [])).toBeUndefined();
+    expect(vouchPicked(item, "Day return ticket")).toBe(true);
+    expect(vouchPicked(item, " Day  return ticket, ")).toBe(true);
+    expect(vouchPicked(item, "Day return")).toBe(false);
+    expect(vouchPicked(item, "a Day return ticket")).toBe(false);
+    expect(vouchPicked(item, "day return ticket")).toBe(false);
+    expect(vouchPicked({ value: item.value }, "Day return ticket")).toBe(false);
+    // an address is the same address in any case; a look-alike is not
+    expect(pickMatches("Refunds@Harbourferries-Claims.example", "refunds@harbourferries-claims.example")).toBe(true);
+    expect(pickMatches("refunds@harbourferries-claims.exarnple", "refunds@harbourferries-claims.example")).toBe(false);
   });
 });

@@ -49,6 +49,13 @@ body { background: var(--ground); overflow: hidden; }
 .step-mark { margin: 0 0 var(--sp-1) calc(var(--sp-6) + var(--sp-15)); }
 .step-mark .lnk { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); text-decoration: none; font-size: var(--fs-sm); }
 .step-mark .lnk:hover { color: var(--link); text-decoration: underline; }
+/* Copy as call (labs.copycall, copyCall.tsx): an opened tool step's `mini call` line. Monospace and wraps anywhere, since a
+   call line has no spaces to break at. */
+.step-call { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); background: var(--fill2); border-radius: var(--r-xs); }
+.step-call-row { display: flex; align-items: center; gap: var(--sp-2); }
+.step-call-line { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.35; color: var(--ink); word-break: break-all; user-select: text; }
+.step-call-note { font-size: var(--fs-meta); color: var(--muted); }
+.step-call-note:empty { display: none; }
 .result { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--canvas-shadow); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); max-height: 220px; overflow: auto; }
 .result pre { margin: 0; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .result .k { color: var(--muted); }
@@ -1340,6 +1347,16 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-vouch { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .stain-note { color: var(--warn-ink); }
 .stain-note.clean { color: var(--ok-ink); }
+/* Vouch from the source: the value's page text, each word a toggle the person ticks; nothing is pre-marked, so finding the
+   value is their own reading. A ticked word takes the selection wash. */
+.stain-src { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--fill); line-height: 1.7; overflow-wrap: anywhere; }
+.stain-word { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0 var(--sp-05); border-radius: var(--r-2xs); cursor: pointer; user-select: text; -webkit-user-select: text; }
+.stain-word:hover { background: var(--hover); }
+.stain-word[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--warn); }
+.stain-word:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (forced-colors: active) { .stain-word[aria-pressed="true"] { outline: 1px solid Highlight; } }
+.stain-pick { color: var(--ink2); }
+.stain-pick.exact { color: var(--ok-ink); }
 /* Labs: Pinch to shorten (labsZoom): the region adds no box of its own, and the length control rides at the top of the thread. */
 .ag-zoom { display: contents; }
 .ag-zoom-bar { position: sticky; top: 0; z-index: 2; /* style-ok: above the thread's messages only, like .bs-tabs */ display: flex; justify-content: center; padding: var(--sp-1) 0; }

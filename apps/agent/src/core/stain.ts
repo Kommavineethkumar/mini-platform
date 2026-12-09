@@ -31,7 +31,26 @@ export interface StainMatch {
   value: string;
   /** Where in the call's input it sits (`to`, `body`, `recipients.0`). */
   field: string;
+  /**
+   * The page text around the value, as the agent read it (for Vouch: the person finds the exact text in its source and
+   * ticks it, moonshots.html#stain). Left out when the table no longer holds that text. Shown on the Agent's own card only,
+   * never sent to the host.
+   */
+  page?: StainSource;
 }
+
+/** A short piece of page text with the stained value in it: `before` + `text` + `after`, each normalised. */
+export interface StainSource {
+  /** Words before the value ("… " first when cut). */
+  before: string;
+  /** The value as the page wrote it (an address may differ in case from the call's). */
+  text: string;
+  /** Words after the value (" …" last when cut). */
+  after: string;
+}
+
+/** Characters of page text kept on each side of a value for its source. */
+export const SOURCE_SIDE = 90;
 
 /** The flag a call gets when it would send stained text. Plain words in `text`; the rest is for a card that shows more. */
 export interface StainFlag {
@@ -56,6 +75,14 @@ const INVISIBLE = /­|͏|؜|ᅟ|ᅠ|឴|឵|᠎|[​-‏]|[‪-‮]|[⁠-⁯]|�
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const SPLIT = /[\s<>"'`()[\]{},;|]+/;
 const TRIM = /^[.:!?*#]+|[.:!?*,]+$/g;
+
+/** Whether text holds an email address (the shared global pattern is left as it was found). */
+function hasAddress(text: string): boolean {
+  EMAIL.lastIndex = 0;
+  const yes = EMAIL.test(text);
+  EMAIL.lastIndex = 0;
+  return yes;
+}
 
 /** Text as the matcher sees it: invisible characters gone, compatibility forms folded, whitespace collapsed. */
 export function normalizeStain(text: string): string {
@@ -147,7 +174,9 @@ export class StainTable {
         this.tokens.set(tok, origin);
         added++;
       }
-      if (t.length >= MIN_SPAN) {
+      // Strings of MIN_SPAN and up are kept whole (for verbatim copies and a value's source); a shorter one only when it
+      // holds an address, so the address can still be shown in its page text for Vouch.
+      if (t.length >= MIN_SPAN || hasAddress(t)) {
         this.texts.push({ origin, text: t });
         this.textChars += t.length;
         added++;
@@ -169,6 +198,27 @@ export class StainTable {
     if (tok) return tok;
     if (n.length < MIN_SPAN || n.length > MAX_WHOLE_CHECK) return undefined;
     for (const t of this.texts) if (t.text.includes(n)) return t.origin;
+    return undefined;
+  }
+
+  /**
+   * The page text around a stained value, newest page first, from the same origin: undefined when the table no longer holds
+   * it (the oldest text is forgotten first), or for a value cut short on the card. An address is found case-blind.
+   */
+  sourceOf(value: string, origin: string): StainSource | undefined {
+    const n = normalizeStain(value);
+    if (n.length < MIN_ADDRESS || n.length > MAX_WHOLE_CHECK || n.endsWith("…")) return undefined;
+    const blind = n.includes("@");
+    const want = blind ? n.toLowerCase() : n;
+    for (let i = this.texts.length - 1; i >= 0; i--) {
+      const t = this.texts[i];
+      if (!t || t.origin !== origin) continue;
+      const hay = blind ? t.text.toLowerCase() : t.text;
+      const at = hay.indexOf(want);
+      // Lower-casing can change a string's length; only take a hit that lines up with the page's own text.
+      if (at < 0 || (blind && t.text.slice(at, at + n.length).toLowerCase() !== want)) continue;
+      return sourceAround(t.text, at, n.length);
+    }
     return undefined;
   }
 
@@ -216,6 +266,23 @@ export class StainTable {
     }
     return out;
   }
+}
+
+/** `SOURCE_SIDE` characters of text on each side of `text[at, at + len)`, cut at a space where there is one. */
+function sourceAround(text: string, at: number, len: number): StainSource {
+  let start = Math.max(0, at - SOURCE_SIDE);
+  let end = Math.min(text.length, at + len + SOURCE_SIDE);
+  if (start > 0) {
+    const sp = text.indexOf(" ", start);
+    start = sp >= 0 && sp < at ? sp + 1 : at;
+  }
+  if (end < text.length) {
+    const sp = text.lastIndexOf(" ", end);
+    end = Math.max(sp, at + len);
+  }
+  const before = text.slice(start, at);
+  const after = text.slice(at + len, end);
+  return { before: start > 0 ? `… ${before}` : before, text: text.slice(at, at + len), after: end < text.length ? `${after} …` : after };
 }
 
 /** The decoded parts of a URL that can carry a value: path segments, query values and the fragment. */
@@ -296,7 +363,10 @@ export function stainFlag(table: StainTable, actionId: string, input: unknown, r
     text: stainSentence(from, dest.to),
     fields: [...new Set(matches.map((m) => m.field))].slice(0, 5),
     values: [...new Set(matches.map((m) => m.value))].slice(0, 3),
-    items: matches.filter((m, i) => matches.findIndex((x) => x.value === m.value) === i).slice(0, 5),
+    items: matches.filter((m, i) => matches.findIndex((x) => x.value === m.value) === i).slice(0, 5).map((m) => {
+      const page = table.sourceOf(m.value, m.origin);
+      return page ? { ...m, page } : m;
+    }),
   };
 }
 

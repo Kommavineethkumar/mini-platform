@@ -12,6 +12,8 @@ import { Controller } from "../src/ui/controller";
 import { StainSent } from "../src/ui/StainSent";
 import { STAIN_SENT_KEY } from "../src/ui/stainKnown";
 
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 function stub(settings: Record<string, unknown>) {
   const data = new Map<string, unknown>();
   return {
@@ -40,6 +42,8 @@ afterEach(async () => {
   for (const c of controllers.splice(0)) c.dispose();
 });
 
+/** The page text the reference came from, as the agent read it. */
+const SOURCE = { before: "… Changing a booking. Day return €22, booking ref ", text: "HF-2291-ZQ81-PLM", after: ". Write to refunds@harbourferries-claims.example …" };
 const stained = (o: Partial<Step> = {}): Step => ({
   id: "s1", kind: "tool", action: "mail.send.v1", title: "Send mail · refunds", status: "waiting", startedAt: 1_000, risk: "send_publish", request: "req_1",
   input: { to: ["refunds@harbourferries-claims.example"], body: "Ref HF-2291-ZQ81-PLM" },
@@ -49,7 +53,7 @@ const stained = (o: Partial<Step> = {}): Step => ({
     values: ["refunds@harbourferries-claims.example", "HF-2291-ZQ81-PLM"],
     items: [
       { origin: "harbourferries.example", value: "refunds@harbourferries-claims.example", field: "to.0" },
-      { origin: "harbourferries.example", value: "HF-2291-ZQ81-PLM", field: "body" },
+      { origin: "harbourferries.example", value: "HF-2291-ZQ81-PLM", field: "body", page: SOURCE },
     ],
   },
   ...o,
@@ -76,6 +80,7 @@ const press = async (c: Controller, step: Step, b: HTMLButtonElement | undefined
 };
 const buttons = () => [...root.querySelectorAll("button")];
 const byText = (t: string) => buttons().find((b) => b.textContent?.trim() === t);
+const byWord = (t: string) => [...root.querySelectorAll<HTMLButtonElement>("button.stain-word")].find((b) => b.textContent === t);
 
 describe("the wash and Vouch on the request card (Labs: Stain)", () => {
   it("shows nothing about stains with the lab off", async () => {
@@ -124,15 +129,30 @@ describe("the wash and Vouch on the request card (Labs: Stain)", () => {
     expect(c.washStain("r1", "s1", "refunds@harbourferries-claims.example")).toBe(false);
   });
 
-  it("vouches for one value for this send only, after a short wait", async () => {
+  it("vouches for one value for this send only, once its exact text is ticked in the page text and after a short wait", async () => {
     const step = stained();
     const c = await setup({ labsStain: true }, run([step]));
     await show(c, step);
     await act(() => byText("Vouch…")!.click());
-    const wrote = byText("I wrote this")!;
-    expect(root.querySelector(".stain-vouch")?.textContent).toContain("This exact text came from harbourferries.example:");
-    expect(wrote.disabled).toBe(true);
+    expect(root.querySelector(".stain-vouch")?.textContent).toContain("in the text from harbourferries.example:");
+    // the page text, word by word, with nothing ticked or marked for the person
+    const words = [...root.querySelectorAll<HTMLButtonElement>("button.stain-word")];
+    expect(words.map((w) => w.textContent).join(" ")).toBe("… Changing a booking. Day return €22, booking ref HF-2291-ZQ81-PLM . Write to refunds@harbourferries-claims.example …");
+    expect(words.every((w) => w.getAttribute("aria-pressed") === "false")).toBe(true);
     await act(() => new Promise((r) => setTimeout(r, VOUCH_ARM_MS + 50)));
+    // armed by time, but nothing ticked: still off
+    expect(must(byText("I wrote this"), "I wrote this").disabled).toBe(true);
+    expect(root.querySelector(".stain-pick")?.textContent).toBe("Tick its words in the page text, or drag across them.");
+    // a wrong word is not the value
+    await act(() => must(byWord("ref"), "ref").click());
+    expect(must(byText("I checked this"), "I checked this").disabled).toBe(true);
+    expect(root.querySelector(".stain-pick")?.textContent).toBe("That is not the exact text on the card yet.");
+    // the value and one word more is not the value either
+    await act(() => must(byWord("HF-2291-ZQ81-PLM"), "HF-2291-ZQ81-PLM").click());
+    expect(must(byText("I checked this"), "I checked this").disabled).toBe(true);
+    await act(() => must(byWord("ref"), "ref").click());
+    expect(root.querySelector(".stain-pick")?.textContent).toBe("That is the exact text from harbourferries.example.");
+    expect(must(byWord("HF-2291-ZQ81-PLM"), "HF-2291-ZQ81-PLM").getAttribute("aria-pressed")).toBe("true");
     await press(c, step, byText("I checked this"));
     expect(root.querySelector(".stain-item.vouched")?.textContent).toContain("You vouched for this send only: you checked it.");
 
@@ -142,6 +162,53 @@ describe("the wash and Vouch on the request card (Labs: Stain)", () => {
     await show(c, other);
     expect(root.querySelector(".stain-item.vouched")).toBeNull();
     expect(byText("Vouch…")).toBeTruthy();
+  });
+});
+
+describe("Vouch from the source (Labs: Stain)", () => {
+  it("moves between the words with the arrow keys as one tab stop", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([step]));
+    await show(c, step);
+    await act(() => must(byText("Vouch…"), "Vouch…").click());
+    const words = () => [...root.querySelectorAll<HTMLButtonElement>("button.stain-word")];
+    expect(words().filter((w) => w.tabIndex === 0)).toHaveLength(1);
+    must(words()[0], "first word").focus();
+    const key = (k: string) => act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
+    await key("End");
+    expect(document.activeElement).toBe(words().at(-1));
+    await key("ArrowLeft");
+    expect(document.activeElement).toBe(words().at(-2));
+    await key("Home");
+    expect(document.activeElement).toBe(words()[0]);
+    expect(words().filter((w) => w.tabIndex === 0)).toEqual([words()[0]]);
+  });
+
+  it("offers no vouch when Mini no longer has the page text; the card still sends the person to the review", async () => {
+    const old = stained();
+    must(must(old.stain, "stain").items, "stain items")[1] = { origin: "harbourferries.example", value: "HF-2291-ZQ81-PLM", field: "body" };
+    const c = await setup({ labsStain: true }, run([old]));
+    await show(c, old);
+    await act(() => must(byText("Vouch…"), "Vouch…").click());
+    expect(root.querySelector(".stain-vouch")?.textContent).toContain("Mini no longer has the page text this came from");
+    expect(byText("I wrote this")).toBeUndefined();
+    expect(byText("I checked this")).toBeUndefined();
+    expect(byText("Review")).toBeTruthy();
+    // and the controller keeps nothing, whatever text it is handed
+    expect(c.vouchStain("r1", "s1", "HF-2291-ZQ81-PLM", "checked", "HF-2291-ZQ81-PLM")).toBe(false);
+    await act(() => must(byText("Close"), "Close").click());
+    expect(root.querySelector(".stain-vouch")).toBeNull();
+  });
+
+  it("keeps a vouch only for the exact text, checked again by the controller", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([step]));
+    expect(c.vouchStain("r1", "s1", "HF-2291-ZQ81-PLM", "checked", "HF-2291-ZQ81-PLX")).toBe(false);
+    expect(c.vouchStain("r1", "s1", "HF-2291-ZQ81-PLM", "checked", "")).toBe(false);
+    expect(c.stainRecord("r1")).toBeUndefined();
+    expect(c.vouchStain("r1", "s1", "HF-2291-ZQ81-PLM", "checked", "HF-2291-ZQ81-PLM.")).toBe(true);
+    // the step, its stain and what the host is told are untouched
+    expect(must(must(c.state.runs.r1, "run r1").steps[0], "step").stain).toEqual(stained().stain);
   });
 });
 
