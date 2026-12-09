@@ -41,6 +41,13 @@
       "title": "Labs: Policy you can read",
       "description": "Show your organisation's policy as plain sentences on Home, each with what it changes for you and where it comes from, and let admins read a policy draft the same way as they edit it. Only reads; nothing is saved, published or sent. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsFloor",
+      "type": "boolean",
+      "title": "Labs: The org at a glance",
+      "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section; nothing is changed or sent. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": ["desktop", "server"],

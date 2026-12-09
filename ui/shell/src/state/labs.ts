@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "floor";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -669,6 +669,16 @@ export const LABS: readonly Lab[] = [
     sentence: "Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action (\"Open Notes beside Browser\", \"Start a 25-minute focus block\"), the parts it filled in highlighted and yours to change. Nothing runs until you say \"do it\" or press Return, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses.",
     where: "The command bar's microphone, or the command bar: \"Say a command\" (needs the Voice app)",
     switch: { kind: "core", key: "labs.sayit" },
+  },
+  // Portal hub: The org at a glance (portal.html#floor; CRITIQUE row 3/2/2). Lives in the Portal app (apps/portal/src/floor.ts,
+  // sections/Floor.tsx), so the switch is the Portal's own setting. A read-only view over data Portal already loads, each part
+  // only where the viewer's role may already see it; pressing anything opens its existing Portal section.
+  {
+    id: "floor",
+    name: "The org at a glance",
+    sentence: "Portal shows your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall. Who has a request waiting, which agent run is going and which team is over its AI budget are drawn on it, and pressing anything opens it in Portal. It only shows what your role already sees there, with a list that says the same in words; nothing is changed or sent.",
+    where: "Portal › Overview for admins and approvers; Portal › Home for everyone else",
+    switch: { kind: "app", app: PORTAL_APP, key: "labsFloor" },
   },
 ];
 
