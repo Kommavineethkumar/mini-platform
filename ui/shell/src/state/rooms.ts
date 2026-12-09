@@ -10,6 +10,7 @@ import { bundleLayout, captureLayout, cleanName, matchesSaved, parseSavedLayout,
 import { checkEntryKin } from "@mini/types";
 import { keyOf, pilesOf, timeOf, type Pile, type SbEntry } from "./sidebarModel";
 import { parseLanes, type RoomLanes } from "./lanes";
+import { parseFork, type ForkInfo } from "./forkMoment";
 
 // ---------------------------------------------------------------- types
 
@@ -71,6 +72,8 @@ export interface Room {
   updatedAt: number;
   /** Lanes (labs.lanes, state/lanes.ts): the room's items sorted into named lanes. Kept with the lab off, never drawn then. */
   lanes?: RoomLanes;
+  /** Fork the moment (labs.fork, state/forkMoment.ts): made from a moment on the desk tape; kept with the lab off, drawn only with it on. */
+  fork?: ForkInfo;
 }
 
 export interface ArrangementSeen { n: number; firstAt: number; lastAt: number; ms: number; days: number[] }
@@ -867,6 +870,8 @@ export function parseRoom(v: unknown): Room | null {
   if (room.pinned && num(v.order) !== undefined) room.order = num(v.order);
   const lanes = parseLanes(v.lanes);
   if (lanes) room.lanes = lanes;
+  const fork = parseFork(v.fork);
+  if (fork) room.fork = fork;
   return room;
 }
 

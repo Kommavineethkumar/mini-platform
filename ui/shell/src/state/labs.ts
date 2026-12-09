@@ -4,15 +4,15 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo } from "./labSignals";
+import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "wakelater";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
-  | { kind: "app"; app: string; key: string };
+  | { kind: "app"; app: LabApp; key: string };
 
 export interface Lab {
   id: LabId;
@@ -25,6 +25,8 @@ export interface Lab {
   switch: LabSwitch;
   /** On until the person turns it off. */
   defaultOn?: boolean;
+  /** Another core lab this one builds on: it does nothing until that one is on too, and Labs says so. */
+  alsoNeeds?: LabId;
 }
 
 export const AGENT_APP = "dev.mini.agent";
@@ -37,11 +39,16 @@ export const TERMINAL_APP = "dev.mini.terminal";
 export const CAPITAL_APP = "dev.mini.capital";
 export const SCHEDULE_APP = "dev.mini.schedule";
 export const SYSMON_APP = "dev.mini.sysmon";
+export const MOLDABLE_APP = "dev.mini.moldable";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
-/** The apps that own a lab switch, by the name Mini shows them under. */
-const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor" };
+/**
+ * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
+ * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
+ */
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor" } as const;
+export type LabApp = keyof typeof LAB_APP_NAMES;
 
 /**
  * The app a lab needs that is not installed here, by name, or null. An app lab keeps its switch in that app's settings,
@@ -49,7 +56,7 @@ const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_A
  */
 export function labNeeds(lab: Lab, installed: ReadonlySet<string> | null): string | null {
   if (lab.switch.kind !== "app" || !installed || installed.has(lab.switch.app)) return null;
-  return LAB_APP_NAMES[lab.switch.app] ?? lab.switch.app;
+  return LAB_APP_NAMES[lab.switch.app];
 }
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
@@ -83,6 +90,15 @@ export const LABS: readonly Lab[] = [
     where: "Palette: \"Change it by pointing\"",
     switch: { kind: "core", key: "labs.point" },
     defaultOn: true,
+  },
+  // Change it by pointing, in place: its own switch, off, because it changes an app's settings from a new place and has not
+  // been seen working in a running Mini yet (frame/layoutEdit/pointAppControls.ts). Needs "Change it by pointing" on.
+  {
+    id: "pointlive",
+    name: "Change it by pointing, in place",
+    sentence: "When you point at a part inside an app, a plain on/off or list setting changes right in the panel, with Undo; without this, the panel opens the app's settings page. The Agent's settings always only open their page.",
+    where: "The pointing panel on a part inside an app (needs \"Change it by pointing\")",
+    switch: { kind: "core", key: "labs.pointlive" },
   },
   {
     id: "paper",
@@ -575,7 +591,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "river",
     name: "The day as a river",
-    sentence: "Schedule shows a day as one river: events are stones, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo.",
+    sentence: "Schedule shows a day as one river: events are stones, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as a block that stays on this device (an Only me block where the schedule is shared), with an undo.",
     where: "Schedule, the River view",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
   },
@@ -710,6 +726,49 @@ export const LABS: readonly Lab[] = [
     where: "Builder: \"From a sentence\"",
     switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsSentenceApp" },
   },
+  // Apps hub: One surface (apps.html "One surface"; CRITIQUE row 3/5/2). A note in Notes and a sticky on a Canvas board are one
+  // object shown two ways: the shell keeps which items are the same object, on this device (state/surface.ts,
+  // surfaceStore.ts), and each app shows where else it lives. Team board cards are not built yet.
+  {
+    id: "surface",
+    name: "One surface",
+    sentence: "Put a note on a canvas and it is the same note, not a copy: edit the sticky or the note and the other follows, each says where else it lives (\"Also on: Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. Deleting in one place says what happens to the others and never deletes anything elsewhere. Only notes and boards on this device are linked, the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note and sticky as it is.",
+    where: "Notes: \"Put on a canvas\" and \"Also on\" above a note; Canvas: \"Also on\" on a selected sticky",
+    switch: { kind: "core", key: "labs.surface" },
+  },
+  // Apps hub: Moldable by talking (apps.html, CRITIQUE row 3/4/2). Lives entirely in Moldable (core/molds.ts, ui/MoldTalk.tsx),
+  // so the switch is Moldable's own setting. A request about a saved table view becomes separate changes from a few fixed local
+  // rules (no network, no model); each is shown before and after and kept only when the person accepts it, every kept change
+  // has its own Undo, and a change is data on that one view: it never runs code or reaches another app.
+  {
+    id: "moldtalk",
+    name: "Moldable by talking",
+    sentence: "In Moldable's Tools, say how a saved table view should change, such as \"put the due date first and make overdue rows red\". Moldable proposes each part as its own change, shown before and after, and nothing changes until you accept a part; every accepted change can be undone. It is worked out on this computer from a few fixed rules, with no network and no model, and it says plainly which words it did not understand.",
+    where: "Moldable › Tools, under a view's preview: \"Say what to change\"",
+    switch: { kind: "app", app: MOLDABLE_APP, key: "labsMoldTalk" },
+  },
+  // frontier.html#rewritten-web: Reader rewrites the article for you (shorter, plainer, or for a goal you type), every sentence
+  // tied to the passage it came from, with what it left out listed and restorable (apps/browser/src/core/rewrite.ts).
+  {
+    id: "rewrite",
+    name: "The web, rewritten for you",
+    sentence: "In Reader, ask Mini to rewrite the article for you: shorter, plainer, or for a goal you type. Every sentence points to the passage it came from and lights it, \"What I dropped\" lists what it left out with a Restore for each, and anything Mini can't find in the page is not shown as fact. The original is one press away and nothing is saved over it. It uses your model the way Pinch to shorten does, or keeps the page's own sentences on this device when there is no model, and never rewrites a private tab.",
+    where: "Browser, in Reader: \"Rewrite for me\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsRewrite" },
+  },
+  // Frontier hub: Fork the moment, desk scope (frontier.html#fork-moment, shell.html#rewind-desk; CRITIQUE "Time travel").
+  // Built on Tape's record only: "Fork from here" in Rewind the desk opens a new Room laid out as the desk was, pages at
+  // their address, everything else as it is now, with a note on each pane that could not be put back. The desk you are on
+  // stays as it is; Rooms shows both side by side. No agent step is run and nothing is replayed (state/forkMoment.ts,
+  // state/forkMomentStore.ts, frame/ForkBranch.tsx).
+  {
+    id: "fork",
+    name: "Fork the moment",
+    sentence: "Rewind the desk gets \"Fork from here\": it opens a new room laid out as the desk was at that moment, while the desk you are on stays as it is. Pages reopen at their address and documents at their current saved version; a pane that could not be put back as it was says so, and private panes stay empty. Nothing the Agent did is run again. Rooms shows the fork beside the desk you left, to keep or close.",
+    where: "Palette: \"Rewind the desk\", then \"Fork from here\"; the fork in the Rooms sidebar",
+    switch: { kind: "core", key: "labs.fork" },
+    alsoNeeds: "tape",
+  },
   {
     id: "wakelater",
     name: "Wake me later",
@@ -721,13 +780,19 @@ export const LABS: readonly Lab[] = [
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
 
+/** The lab this one builds on (`alsoNeeds`) when that one is off, so this one does nothing yet; null otherwise or before the switches are read. */
+export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undefined): Lab | null {
+  if (!lab.alsoNeeds || !on) return null;
+  return on[lab.alsoNeeds] === true ? null : labById(lab.alsoNeeds) ?? null;
+}
+
 /** A switch value as stored: a boolean is what the person chose; anything else reads as the lab's default. */
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo };
+export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
@@ -739,6 +804,7 @@ export function coreLabsFrom(settings: Record<string, unknown> | undefined): Par
 function applyCore(settings: Record<string, unknown> | undefined): void {
   const vals = coreLabsFrom(settings);
   for (const [id, sig] of Object.entries(CORE_SIGNALS)) if (sig) sig.value = vals[id as LabId] === true;
+  labsKnown.value = true;
 }
 
 let wired = false;
@@ -780,4 +846,5 @@ export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, valu
 export function resetLabsForTest(): void {
   wired = false;
   for (const sig of Object.values(CORE_SIGNALS)) if (sig) sig.value = false;
+  labsKnown.value = false;
 }

@@ -59,6 +59,15 @@ describe("Fifteen seconds on setup's first screen", () => {
     expect(document.querySelectorAll("select").length).toBe(0);
   });
 
+  it("a sentence kept earlier is forgotten when the ordinary path is taken instead", async () => {
+    labFifteen.value = true;
+    localStorage.setItem(FIFTEEN_KEY, JSON.stringify({ v: 1, answers: { purpose: "ship", leash: "read", dayStart: 540 }, undone: [], startedAt: 1, savedAt: 2 }));
+    await open();
+    await click(button(/^Get started/));
+    await settle();
+    expect(localStorage.getItem(FIFTEEN_KEY)).toBeNull();
+  });
+
   it("asks one sentence with three named blanks, beside Get started and Quick start", async () => {
     labFifteen.value = true;
     await open();

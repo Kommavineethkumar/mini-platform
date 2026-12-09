@@ -466,3 +466,21 @@ it.each(["Pause", "Finish early"] as const)("sends only the first Focus timer ac
   await act(() => { button("Cancel").click(); });
   expect(actions().map(x => x.name)).toEqual([method, "focus.session.cancel.v1"]);
 });
+
+it("starts once with the current intention and chosen duration before repaint", async () => {
+  mocks.presets = [{ title: "Short", minutes: 25 }, { title: "Deep work", minutes: 50 }];
+  await mount();
+  const title = host.querySelector<HTMLInputElement>('input[placeholder="Task or intention (optional)"]');
+  const long = host.querySelector<HTMLButtonElement>('button.duration[title="Deep work"]');
+  const start = host.querySelector<HTMLButtonElement>(".cta");
+  if (!title || !long || !start) throw new Error("Focus start controls missing");
+  await act(() => {
+    title.value = "Read the release notes";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    long.click();
+    start.click(); start.click();
+  });
+  expect(mocks.inputs.filter(call => call.name === "focus.session.start.v1")).toEqual([
+    { name: "focus.session.start.v1", input: { title: "Read the release notes", minutes: 50, expectedWorkspace: "local:one" } },
+  ]);
+});

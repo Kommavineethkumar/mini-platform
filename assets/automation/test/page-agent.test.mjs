@@ -558,6 +558,17 @@ test('xray hold: armed, holding Option (Alt) alone shows the outlines until let 
   key('keydown', 'Alt'); await wait(420);
   assert.equal(boxes().length, 0, 'disarmed: holding shows nothing');
   key('keyup', 'Alt');
+  // A key-up that never arrives (focus lost, page hidden) must not leave the outlines on.
+  api.overlay({ xrayHold: true });
+  key('keydown', 'Alt'); await wait(420);
+  assert.equal(boxes().length, 1);
+  doc.dispatchEvent(new w.Event('blur'));
+  assert.equal(boxes().length, 0, 'losing focus ends it');
+  key('keydown', 'Alt'); await wait(420);
+  assert.equal(boxes().length, 1);
+  Object.defineProperty(doc, 'visibilityState', { value: 'hidden', configurable: true });
+  doc.dispatchEvent(new w.Event('visibilitychange'));
+  assert.equal(boxes().length, 0, 'hiding the page ends it');
   w.happyDOM.abort();
 });
 

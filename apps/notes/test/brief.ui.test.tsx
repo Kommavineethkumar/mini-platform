@@ -48,6 +48,61 @@ async function team(text = "# Goal\nShip the beta.\n\n# Risks\nNone yet.") {
 }
 
 describe("brief screen", () => {
+  it("edits the currently focused brief section after rapid arrow navigation", async () => {
+    const { ada } = await team("# Goal\nShip.\n\n# Risks\nNone.\n\n# Decision\nProceed.");
+    const { host } = await mount(ada);
+    const first = must(host.querySelector<HTMLElement>("[data-section]"));
+    const dispatch = (target: Element, key: string, extra: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra });
+      target.dispatchEvent(event);
+      return event;
+    };
+    first.focus();
+    await act(() => {
+      dispatch(first, "ArrowDown");
+      dispatch(must(document.activeElement), "ArrowDown");
+      dispatch(must(document.activeElement), "Enter");
+    });
+    expect(host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Decision");
+  });
+
+  it("shares both fields from a same-turn brief edit exactly once", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    await act(() => button(a.host, "Edit Goal").click());
+    const heading = must(a.host.querySelector<HTMLInputElement>(".brief-editor input"));
+    const body = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+    await act(() => {
+      heading.value = "Beta plan";
+      heading.dispatchEvent(new Event("input", { bubbles: true }));
+      body.value = "Ship to the first pilot.";
+      body.dispatchEvent(new Event("input", { bubbles: true }));
+      const save = button(a.host, "Save");
+      save.click();
+      save.click();
+    });
+    await settle();
+    expect(orderedSections(b.room())[0]).toMatchObject({ heading: "Beta plan", body: "Ship to the first pilot." });
+    expect(orderedSections(b.room())[1]).toMatchObject({ heading: "Risks", body: "None yet." });
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
+  it("leaves a section's nested buttons and composing keys to their own handlers", async () => {
+    const { ada } = await team();
+    const { host } = await mount(ada);
+    const first = must(host.querySelector<HTMLElement>("[data-section]"));
+    const remove = button(first, "Delete Goal");
+    const buttonEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    const composing = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true });
+    await act(() => { remove.focus(); remove.dispatchEvent(buttonEnter); });
+    expect(buttonEnter.defaultPrevented).toBe(false);
+    expect(host.querySelector(".brief-editor")).toBeNull();
+    await act(() => { first.focus(); first.dispatchEvent(composing); });
+    expect(composing.defaultPrevented).toBe(false);
+    expect(host.querySelector(".brief-editor")).toBeNull();
+  });
+
   it("is usable from the keyboard: choose a section, edit, save, cancel", async () => {
     const { ada } = await team();
     const { host, room } = await mount(ada);

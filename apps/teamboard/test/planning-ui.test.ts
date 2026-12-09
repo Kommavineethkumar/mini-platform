@@ -227,16 +227,53 @@ describe("milestones", () => {
     expect(must(sent("POST", /\/tasks$/)[0], "sent(\"POST\", /\\/tasks$/)[0]").body).toMatchObject({ title: "Brand new", milestoneId: "ms1" });
   });
 
+  it("uses the current title and required field for column Quick Add before repaint", async () => {
+    const impl = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: Record<string, unknown>) => {
+      if (method === "POST" && /\/tasks$/.test(path)) {
+        const sentTask = (body ?? {}) as { title: string; column: string; fields?: Record<string, string> };
+        const task = mk("current", sentTask.title, sentTask.column, 9, { fields: sentTask.fields });
+        tasks.push(task);
+        return { task };
+      }
+      const value = await impl(account, method, path, body);
+      if (method === "GET" && /\/board$/.test(path)) {
+        return { ...value, board: { ...value.board, fields: [{ id: "customer", name: "Customer", type: "text", required: true }] } };
+      }
+      return value;
+    });
+    await mount();
+    await click(byLabel("Add a task to To do", host));
+    const title = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'));
+    const customer = must(host.querySelector<HTMLInputElement>('[id="qa-To_do-customer"]'));
+    await type(title, "Previous title");
+    await type(customer, "Previous customer");
+    const add = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add task");
+    if (!add) throw new Error("Missing Quick Add button");
+    await act(() => {
+      title.value = "Current title";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+      customer.value = "Current customer";
+      customer.dispatchEvent(new Event("input", { bubbles: true }));
+      add.click();
+      add.click();
+    });
+    await flush();
+    expect(sent("POST", /\/tasks$/).map(r => r.body)).toEqual([
+      expect.objectContaining({ title: "Current title", column: "todo", fields: { customer: "Current customer" } }),
+    ]);
+  });
+
   it("column quick add keeps composing text private and claims one attempt until it settles", async () => {
     await mount();
     let refuse!: (error: Error) => void;
     const first = new Promise((_, reject) => { refuse = reject; });
     let attempts = 0;
     const impl = must(sdk.mini.portal.request.getMockImplementation());
-    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: any) => {
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: { title: string; column: string }) => {
       if (method !== "POST" || !/\/tasks$/.test(path)) return impl(account, method, path, body);
       if (++attempts === 1) return first;
-      const made = mk("n1", body.title, body.column, 9);
+      const made = mk("n1", body?.title ?? "", body?.column ?? "", 9);
       tasks.push(made);
       return { task: made };
     });

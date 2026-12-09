@@ -94,13 +94,16 @@ export function App() {
   const presetChoiceRevision = useRef(0);
   const [savingPresetAt, setSavingPresetAt] = useState<number>();
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
+  const currentDrafts = useRef(drafts);
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
   const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
   const updateDraft = (patch: Partial<SetupDraft>) => {
     if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
-    setDrafts(current => new Map(current).set(draftWorkspace, { ...(current.get(draftWorkspace) ?? emptySetup), ...patch }));
+    const current = currentDrafts.current;
+    currentDrafts.current = new Map(current).set(draftWorkspace, { ...(current.get(draftWorkspace) ?? emptySetup), ...patch });
+    setDrafts(currentDrafts.current);
   };
   const shell = inShell();
   const [syncedAt, setSyncedAt] = useState(() => Date.now());
@@ -266,8 +269,11 @@ export function App() {
 
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   const preferred = presets.findIndex(p => p.minutes === 25);
-  const selected = chosen ? presets.findIndex(p => p.title === chosen.title && p.minutes === chosen.minutes) : -1;
-  const index = selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
+  const indexFor = (choice?: Preset) => {
+    const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
+    return selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
+  };
+  const index = indexFor(chosen);
   const preset = presets[index];
   const minutes = preset?.minutes ?? 25;
   const start = () => {
@@ -275,7 +281,9 @@ export function App() {
     if (startInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     startInFlight.current = version;
     setStartingAt(version);
-    void act("start", { title: title.trim() || preset?.title || "", minutes }).finally(() => {
+    const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
+    const selectedPreset = presets[indexFor(current.chosen)];
+    void act("start", { title: current.title.trim() || selectedPreset?.title || "", minutes: selectedPreset?.minutes ?? 25 }).finally(() => {
       if (startInFlight.current !== version) return;
       startInFlight.current = undefined;
       if (alive.current && generation.current === version) setStartingAt(undefined);
