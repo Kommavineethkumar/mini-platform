@@ -83,3 +83,23 @@ shell test suite.
 - Dusk (apps/theme-dusk) is recoloured to plum with a sea glass teal accent in both themes, never amber.
 - Missing: the native wallpaper sampler, Glass as a choice on machines without macOS 26, Dusk's floating rail and pill band.
 - Code: ui/shell/src/state/glassCapability.ts, glassFog.ts, pages/settings/LiquidGlass.tsx.
+
+## The data receipt (`settings.html`, story.html's last scene)
+- On by default (lab `labs.receipt`, can be turned off): Settings › Privacy and data › Today's data receipt, and the palette
+  command "Show today's data receipt". It only shows what Mini kept today; every Forget is an explicit press.
+- Lines that forget through each store's own path: browsing history today (the same call as Delete browsing data, range
+  today), layouts Half-remembered keeps, Journal entries, Cairn stones, app use counts. A line that can be undone goes at
+  once with Undo; one that can't asks first. The activity log is counted but not forgettable, and says why.
+- Kept inside apps, with a button to open the app: Look again page text, downloads, Agent memory. Cookies and site data are
+  listed without a button, saying no clear path exists yet.
+- End-of-day note "Your data receipt is ready" behind `receipt.dailyNote`, off.
+- Missing: "Left this computer", the week view and Forget all, counts for the app-kept lines.
+- Code: ui/shell/src/state/receipt.ts, receiptSources.ts, receiptNote.ts, pages/settings/PrivacyReceipt.tsx.
+
+## Moving day (`start.html#moving`)
+- Switch: Settings › Labs › Moving day (`labs.moving`), off by default. Opens from Settings › General › Move in from another
+  browser, or from the last first-run step.
+- Works: the bookmarks file box. Pick a Netscape bookmarks file, the Browser counts it (dry run), Move in imports it, Undo
+  removes only what that import added (new Browser actions `browser.bookmarks.import.v1` and `.undo.v1`).
+- Chrome, Safari and Firefox boxes show that they need Mini's desktop app to read the profile. Passwords stay sealed and
+  the shell never reads one. Host contract for profile readers and the sealed box: MOVING-BUILT.md.
