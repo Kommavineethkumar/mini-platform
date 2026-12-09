@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
 import { visibleInterval } from "../../state/visibleInterval";
-import { connection } from "../../state/store";
+import { connection } from "../../state/connection";
 
 export interface Loaded<T> {
   data: T | undefined;

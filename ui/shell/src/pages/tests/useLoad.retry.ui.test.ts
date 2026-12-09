@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { useLoad, RETRY_GAP_MS } from "../common/hooks";
-import { connection } from "../../state/store";
+import { connection } from "../../state/connection";
 
 let root: HTMLElement;
 let calls = 0;
