@@ -107,3 +107,5 @@ export const labFork = signal(false);
 export const labPointLive = signal(false);
 /** Recent answers in the bar (labs.baranswers): an action's answer, run from the bar, stays under that app's commands for a while, in memory only. */
 export const labBarAnswers = signal(false);
+/** Requests wait for an answer (labs.tidesnooze): under Tide, a request's toast can only be answered or snoozed, and says how long it has waited. */
+export const labTideSnooze = signal(false);

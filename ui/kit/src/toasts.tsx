@@ -1,6 +1,6 @@
 // Stacked, actionable toasts. Up to `max` show as a stack (newest in front), the rest fold behind it; hovering or
 // focusing the stack fans it out. Each toast can carry inline actions (Approve / Deny …), is dismissed with its
-// close button, a sideways swipe or Esc while it has focus. Timers belong to the owner (it removes items), unless a
+// close button, a sideways swipe or Esc while it has focus (unless it is not `dismissible`). Timers belong to the owner (it removes items), unless a
 // toast carries a `duration`: then the stack dismisses it itself, and the opt-in timer props apply (start-command.md
 // §7 item 3, Tide's first piece): `pauseOnHover`, `pauseWhenHidden`, `countdown` and `undoWindowMs`. Without them
 // nothing changes. `onDismiss` is told whether the person closed a toast or its timer ran out (`DismissReason`), so an
@@ -21,6 +21,10 @@ export interface StackToast {
   attention?: boolean;
   /** Milliseconds until the stack dismisses this toast by itself. Without it the owner removes it (no timer here). */
   duration?: number;
+  /** False: the person cannot put it away from the stack (no close button, no swipe, Esc does nothing); only its own
+   *  actions and its owner end it. The shell's approval requests under Tide, which are answered or snoozed, never
+   *  swiped away (command.html#tide). Default true. */
+  dismissible?: boolean;
 }
 
 /** Why a toast left: the person closed it (close button, Esc, a swipe), or its own timer ran out. */
@@ -97,7 +101,7 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   });
   const observed = typeof ResizeObserver === "function";
   // The shell rebuilds the item objects on every render, so content is compared by value where it is a primitive.
-  const contentKey = order.flatMap((t) => [t.id, t.text, t.sub, t.actions?.map((a) => a.label).join("\n")]);
+  const contentKey = order.flatMap((t) => [t.id, t.text, t.sub, t.actions?.map((a) => a.label).join("\n"), t.dismissible === false]);
   useLayoutEffect(measure, observed ? contentKey : undefined);
   const ids = order.map((t) => String(t.id)).join("\n");
   useLayoutEffect(() => {
@@ -224,8 +228,9 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
     setBusy(n);
     try { await a.run(); } finally { setBusy(null); }
   };
+  const fixed = t.dismissible === false;
   const onDown = (e: PointerEvent) => {
-    if ((e.target as HTMLElement).closest("button")) return;
+    if (fixed || (e.target as HTMLElement).closest("button")) return;
     drag.current = { x0: e.clientX, dx: 0, id: e.pointerId };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
@@ -251,7 +256,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
       style={{ "--i": i, "--y": y, zIndex: z, ...(behind ? { height: fh, overflow: "hidden" } : {}), ...(leaving ? { transform: `translate(${leaving * 110}%, ${-y}px)` } : {}) } as JSX.CSSProperties}
       onPointerDown={onDown as any} onPointerMove={onMove as any} onPointerUp={onUp} onPointerCancel={onUp}
       onFocusIn={tellLeft} onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setLeftText(""); }}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); leave(); } }}>
+      onKeyDown={(e) => { if (e.key === "Escape" && !fixed) { e.stopPropagation(); leave(); } }}>
       <span class={`ti${t.attention ? " mini-attn" : ""}`} style={t.attention ? { borderRadius: 999 } : undefined}><Icon name={icon} size={15} /></span>
       <span class="tt" title={clampedTitle(t)}>{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
       {t.actions && t.actions.length > 0 && (
@@ -259,7 +264,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
           {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null} describedBy={described} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}
         </span>
       )}
-      <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" aria-describedby={described} onClick={() => leave()}><Icon name="x" size={13} /></button>
+      {!fixed && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" aria-describedby={described} onClick={() => leave()}><Icon name="x" size={13} /></button>}
       {countdown && ms ? <span class="tbar" aria-hidden="true" style={{ "--toast-ms": `${ms}ms` } as JSX.CSSProperties} /> : null}
       {described && <span id={leftId} class="sr-only" aria-live="off">{leftText}</span>}
     </div>
