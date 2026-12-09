@@ -103,8 +103,8 @@ it("saves the live name and exact folder when input and Save happen before repai
 it("does not save a bookmark while its name is still being composed", async () => {
   const onSave = vi.fn(), onClose = vi.fn();
   await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose }), root); });
-  const input = root.querySelector("input")!;
-  const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+  const input = must(root.querySelector("input"));
+  const save = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
   const key = (name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
   await act(async () => {
     input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -125,3 +125,8 @@ it("does not save a bookmark while its name is still being composed", async () =
   });
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "旅行", folder: null });
 });
+
+function must<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error("expected element");
+  return value;
+}
