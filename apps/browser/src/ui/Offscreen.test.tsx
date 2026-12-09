@@ -113,3 +113,18 @@ it("accepts one direct action per page menu, then accepts an action on a newly o
   expect(close).toHaveBeenCalledTimes(2);
   expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
 });
+
+it("shares the context menu action lock with its Agent and Notes items", async () => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/", selectionText: "Reviewed selection" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: close }), root));
+  const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  await act(async () => { item("Ask Agent about Selection").click(); item("Save Selection to Notes").click(); item("Open Link in New Tab").click(); });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toMatchObject({ intent: "ask.agent" });
+  expect(openTab).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
