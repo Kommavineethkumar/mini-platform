@@ -1164,7 +1164,7 @@ export async function orgListings(o: string, status?: string): Promise<Listing[]
   return asList(await req("GET", `/orgs/${enc(o)}/listings${qs({ status })}`), "listings").map(normListing);
 }
 export const decideListing = (id: string, body: { decision: "approve" | "reject" | "block"; note?: string; availability?: "available" | "required" }) => req("POST", `/listings/${enc(id)}/decide`, body);
-export const withdrawListing = (id: string) => req("POST", `/listings/${enc(id)}/withdraw`);
+export const withdrawListing = (id: string, targetAccount: string) => req("POST", `/listings/${enc(id)}/withdraw`, undefined, targetAccount);
 /** Operator only: block or unblock one package version in every scope. The note goes to the audit log. */
 export const blockVersion = (packageId: string, version: string, note?: string) =>
   req("POST", `/admin/packages/${enc(packageId)}/versions/${enc(version)}/block`, { note: note?.trim() || undefined });
