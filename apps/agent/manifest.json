@@ -3358,6 +3358,20 @@
       "title": "Labs: Shades",
       "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsCrew",
+      "type": "boolean",
+      "title": "Labs: Crew",
+      "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "crewConcurrency",
+      "type": "number",
+      "title": "Crew: sub-agents at once",
+      "description": "With Labs: Crew on, how many sub-agents of one split run at the same time (1 to 4). The rest wait for a free slot.",
+      "default": 4
     }
   ],
   "roles": [
