@@ -443,7 +443,18 @@ export interface TrustLine {
   constraints?: RuleConstraints;
   /** The earned leash of a local rule line (TRUST-HOST.md Part 4); absent on deny lines and on other sources. */
   leash?: LeashMeta;
+  /**
+   * Agent IDs (Labs `labs.agentids`): on a line for one MCP server configured with `wag`, the IDs Mini issued recently for the
+   * line's agent and that server. Read-only; never a grant.
+   */
+  agentIds?: TrustLineAgentIds;
 }
+
+/** One Agent ID Mini issued: `agent/<name>`, its scope and workspace, and when (never the grant or its id). */
+export interface TrustLineAgentId { agent: string; nickname?: string; scope?: string; workspace?: string; at: number }
+
+/** The Agent IDs of a ledger line: how many in the last 24 hours (of the 50 most recent), the last one, and the newest few. */
+export interface TrustLineAgentIds { server: string; count24h: number; lastIssuedAt?: number; recent?: TrustLineAgentId[] }
 
 /** The MCP session of a guest's line: its id, when Mini first saw it (absent once the host restarted) and when the yes ends. */
 export interface TrustLineSession { id: string; startedAt?: number; endsAt?: number }

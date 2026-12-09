@@ -353,7 +353,8 @@
         "title": "$.title",
         "minutes": "$.minutes",
         "linkedHourId": "$.linkedHourId",
-        "category": "$.category"
+        "category": "$.category",
+        "expectedWorkspace": "$.expectedWorkspace"
       }
     }
   ],

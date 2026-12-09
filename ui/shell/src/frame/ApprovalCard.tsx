@@ -48,7 +48,7 @@ export function useClickGuard(card: ApprovalCard): boolean {
   return armed;
 }
 
-function Cell({ term, c, undo }: { term: string; c: CardCell; undo?: UndoCell }) {
+function Cell({ term, c, undo, extra }: { term: string; c: CardCell; undo?: UndoCell; extra?: ComponentChildren }) {
   return (
     <div class={`ac-cell${c.unknown ? " unknown" : ""}`}>
       <dt>{term}</dt>
@@ -59,6 +59,7 @@ function Cell({ term, c, undo }: { term: string; c: CardCell; undo?: UndoCell })
         </span>
         {c.sub && <span class="ac-sub">{c.sub}</span>}
         {c.source === "agent" && <span class="ac-from">as the agent says</span>}
+        {extra}
       </dd>
     </div>
   );
@@ -103,7 +104,10 @@ export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard;
       {card.who.kind === "external" && <GuestWaiting card={card} />}
       <dl class="ac-cells">
         <Cell term="What" c={card.what} />
-        <Cell term="Where" c={card.where} />
+        <Cell term="Where" c={card.where} extra={card.agentId && (
+          // Agent IDs (Labs): who the MCP call signs in as, said quietly. Information only: the buttons don't depend on it.
+          <span class={`ac-agent-id${card.agentId.outside ? " outside" : ""}`} title={card.agentId.subject ?? card.agentId.agent}>{card.agentId.text}</span>
+        )} />
         <Cell term="Cost" c={card.cost} />
         <Cell term="Undo" c={card.undo} undo={card.undo} />
       </dl>

@@ -112,6 +112,101 @@ pub struct TrustLine {
     /// reached (for a harness line, which had none, the same time).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+    /// Agent IDs (Labs): for a line covering an MCP server configured with `wag`, the IDs Mini issued recently for the
+    /// line's agent and that server. Read-only, worked out on read; never a grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_ids: Option<LineAgentIds>,
+}
+
+/// One Agent ID Mini issued (from `wag::recent`): who, which scope and workspace, when. Never the grant or its id.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LineAgentId {
+    /// `agent/<name>`.
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    pub at: i64,
+}
+
+/// The Agent IDs summary of a ledger line (Labs `labs.agentids`): IDs issued for the line's agent and MCP server.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LineAgentIds {
+    pub server: String,
+    /// How many were issued in the last 24 hours (of the 50 most recent Mini keeps).
+    pub count_24h: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_issued_at: Option<i64>,
+    /// The newest few, newest first (at most [`AGENT_IDS_SHOWN`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<LineAgentId>,
+}
+
+/// The most recent Agent IDs a line's summary lists.
+pub const AGENT_IDS_SHOWN: usize = 5;
+
+/// The one MCP server a line's action names (`mcp.<server>.<tool>` or `mcp.<server>.*`); none for a wildcard server.
+fn mcp_server_of(action: &str) -> Option<&str> {
+    let (server, _) = action.strip_prefix("mcp.")?.split_once('.')?;
+    (!server.is_empty() && !server.contains('*')).then_some(server)
+}
+
+/// Is a recorded Agent ID (its `agentId`, as `wag::agent_of` makes it) one this line's caller would get?
+fn line_agent_matches(who: &LineWho, agent_id: &str) -> bool {
+    let actor = match (who.kind.as_str(), who.id.as_deref()) {
+        ("agent", Some(id)) => Some(Actor::Agent { app_id: id.into(), run_id: String::new() }),
+        ("external", Some(id)) => Some(Actor::External { agent_id: id.into(), name: String::new() }),
+        ("app", Some(id)) => Some(Actor::App { app_id: id.into() }),
+        _ => None,
+    };
+    if let Some(a) = actor {
+        return crate::wag::agent_of(&a).0 == agent_id;
+    }
+    let external = agent_id.starts_with("external.");
+    let app = agent_id.starts_with("app.");
+    match who.kind.as_str() {
+        // A rule for the kind of caller: the Mini Agent's apps, every external agent, the person (as Mini) or anyone.
+        "agent" => !external && !app && agent_id != "mini",
+        "external" => external,
+        "user" => agent_id == "mini",
+        "any" => true,
+        _ => false,
+    }
+}
+
+/// The Agent IDs summary for `line`, when it covers one of `wag_servers` (servers configured with `wag`). `recent` is
+/// `wag::recent`, newest first.
+pub fn agent_ids_of(line: &TrustLine, wag_servers: &[String], recent: &[Value], now: i64) -> Option<LineAgentIds> {
+    let server = mcp_server_of(&line.action)?;
+    if !wag_servers.iter().any(|s| s == server) {
+        return None;
+    }
+    let mine: Vec<&Value> = recent
+        .iter()
+        .filter(|r| r["server"].as_str() == Some(server) && r["agentId"].as_str().is_some_and(|a| line_agent_matches(&line.who, a)))
+        .collect();
+    let text = |v: &Value| v.as_str().map(String::from);
+    Some(LineAgentIds {
+        server: server.to_string(),
+        count_24h: mine.iter().filter(|r| r["at"].as_i64().is_some_and(|at| now - at < DAY_MS)).count() as u32,
+        last_issued_at: mine.iter().filter_map(|r| r["at"].as_i64()).max(),
+        recent: mine
+            .iter()
+            .take(AGENT_IDS_SHOWN)
+            .map(|r| LineAgentId {
+                agent: format!("agent/{}", r["agentId"].as_str().unwrap_or_default()),
+                nickname: text(&r["nickname"]),
+                scope: text(&r["scope"]),
+                workspace: text(&r["workspace"]),
+                at: r["at"].as_i64().unwrap_or_default(),
+            })
+            .collect(),
+    })
 }
 
 fn status_of(expires_at: Option<i64>, now: i64, revoked_at: Option<i64>) -> String {
@@ -248,6 +343,7 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
         via: None,
         session: None,
         ended_at: None,
+        agent_ids: None,
     };
     line.via = via;
     line.session = session;
@@ -305,6 +401,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         via: mcp,
         session,
         ended_at: None,
+        agent_ids: None,
     })
 }
 
@@ -345,6 +442,7 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         via: None,
         session: None,
         ended_at: None,
+        agent_ids: None,
     }
 }
 
@@ -387,6 +485,7 @@ pub(crate) fn line_from_harness(line: &crate::harness::Line) -> TrustLine {
         via: None,
         session: None,
         ended_at: None,
+        agent_ids: None,
     }
 }
 
@@ -511,6 +610,17 @@ pub fn lines_with(state: &HostState, include: Include) -> MiniResult<Vec<TrustLi
     gone.sort_by(|a, b| b.ended_at.cmp(&a.ended_at));
     out.extend(gone);
     out.truncate(MAX_LINES);
+    // Agent IDs (Labs): the IDs issued for each line's agent and `wag` server, worked out on read (a struck or ended line's
+    // stored copy never keeps an old summary).
+    let wag_servers: Vec<String> = if crate::wag::enabled(state) {
+        state.mcp.load(state).into_values().filter(|c| c.wag.is_some() && !c.disabled).map(|c| c.name).collect()
+    } else {
+        Vec::new()
+    };
+    let recent = if wag_servers.is_empty() { Vec::new() } else { crate::wag::recent(state) };
+    for line in &mut out {
+        line.agent_ids = agent_ids_of(line, &wag_servers, &recent, now);
+    }
     Ok(out)
 }
 
@@ -1560,5 +1670,80 @@ mod tests {
             assert_eq!(d.status, RequestStatus::Allowed, "{decision:?}");
         }
         assert!(st.store.rule_list().unwrap().is_empty(), "and stores no rule");
+    }
+
+    // ---- Agent IDs (Labs): the IDs issued for a line's agent and `wag` server, read-only
+
+    fn issued(agent: &str, server: &str, at: i64) -> Value {
+        json!({ "at": at, "jti": "j", "sub": format!("wimse://ids.example.com/agent/{agent}"), "agentId": agent, "nickname": "Mini Agent",
+                "server": server, "audience": "https://auth.example", "scope": "tickets:write", "workspace": "local:ws_work", "expiresAt": at + 45_000 })
+    }
+
+    #[test]
+    fn a_line_on_a_wag_server_sums_up_the_ids_issued_for_its_agent() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let now = now_ms();
+        let mut r = rule("r_mcp", RuleDecision::Allow, "local", Some(now + 10 * DAY_MS), None);
+        r.action_pattern = "mcp.tickets.*".into();
+        let line = line_from_rule(st, &r, now);
+        let recent = vec![
+            issued("dev.test.agent", "tickets", now - 60_000),
+            issued("external.ag_1", "tickets", now - 120_000),
+            issued("dev.test.agent", "files", now - 180_000),
+            issued("dev.test.agent", "tickets", now - 2 * DAY_MS),
+            issued("mini", "tickets", now - 1_000),
+        ];
+        let wag = vec!["tickets".to_string()];
+        let sum = agent_ids_of(&line, &wag, &recent, now).unwrap();
+        assert_eq!((sum.server.as_str(), sum.count_24h, sum.last_issued_at), ("tickets", 1, Some(now - 60_000)), "the agent's, on this server");
+        assert_eq!(sum.recent.iter().map(|i| i.at).collect::<Vec<_>>(), [now - 60_000, now - 2 * DAY_MS]);
+        assert_eq!(sum.recent[0].agent, "agent/dev.test.agent");
+        assert_eq!((sum.recent[0].scope.as_deref(), sum.recent[0].workspace.as_deref()), (Some("tickets:write"), Some("local:ws_work")));
+        let v = serde_json::to_value(&sum).unwrap();
+        assert_eq!(v["count24h"], 1);
+        assert!(v.to_string().find("\"jti\"").is_none() && !v.to_string().contains("expiresAt"), "never the grant or its id: {v}");
+        // A task yes names its agent: only that agent's IDs.
+        let mut one = line.clone();
+        one.who = LineWho { kind: "external".into(), name: "Claude Code".into(), id: Some("ag_1".into()), harness: None };
+        assert_eq!(agent_ids_of(&one, &wag, &recent, now).unwrap().count_24h, 1);
+        // A line on a server without wag, on another app, or on every server: no summary.
+        assert!(agent_ids_of(&line, &[], &recent, now).is_none());
+        let mut notes = line.clone();
+        notes.action = "notes.edit.v1".into();
+        assert!(agent_ids_of(&notes, &wag, &recent, now).is_none());
+        let mut all = line.clone();
+        all.action = "mcp.*".into();
+        assert!(agent_ids_of(&all, &wag, &recent, now).is_none());
+        // No IDs yet: the summary says none.
+        let none = agent_ids_of(&line, &wag, &[], now).unwrap();
+        assert_eq!((none.count_24h, none.last_issued_at, none.recent.len()), (0, None, 0));
+    }
+
+    #[test]
+    fn the_ledger_lists_agent_ids_only_with_the_lab_on_and_a_wag_server() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let now = now_ms();
+        let cfg = json!({ "mcpServers": {
+            "tickets": { "url": "https://mcp.example/mcp", "wag": { "tokenUrl": "https://auth.example/token", "audience": "https://auth.example" } },
+            "files": { "url": "https://files.example/mcp" },
+        } });
+        std::fs::write(st.mcp.path(), cfg.to_string()).unwrap();
+        for (id, action) in [("r_t", "mcp.tickets.create"), ("r_f", "mcp.files.read")] {
+            let mut r = rule(id, RuleDecision::Allow, "local", Some(now + 10 * DAY_MS), None);
+            r.action_pattern = action.into();
+            st.store.rule_insert(&r).unwrap();
+        }
+        let ids = |st: &HostState| lines(st, false).unwrap().into_iter().map(|l| (l.id, l.agent_ids)).collect::<Vec<_>>();
+        assert!(ids(st).iter().all(|(_, a)| a.is_none()), "Agent IDs off: no summary");
+        st.store.setting_set(crate::wag::LAB_SETTING, &json!(true)).unwrap();
+        let agent = agent();
+        crate::wag::mint(st, &crate::wag::GrantReq { issuer: "https://ids.example.com", audience: "https://auth.example", scope: None, actor: &agent, server: "tickets", workspace: None, org: None }).unwrap();
+        let listed = ids(st);
+        let t = listed.iter().find(|(id, _)| id == "rule:r_t").and_then(|(_, a)| a.clone()).unwrap();
+        assert_eq!((t.server.as_str(), t.count_24h, t.recent.len()), ("tickets", 1, 1));
+        assert!(t.last_issued_at.is_some_and(|at| at >= now));
+        assert!(listed.iter().find(|(id, _)| id == "rule:r_f").unwrap().1.is_none(), "not a wag server");
     }
 }

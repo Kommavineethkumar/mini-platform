@@ -22,10 +22,11 @@ type Send = (req: { intent: string; data: Record<string, unknown> }) => Promise<
 export const REVIEW_INTENT = "open.review";
 
 /** Hand a note to whichever app opens reviews (Reader). "unavailable" means: show the text fallback. */
-export async function handOffReview(send: Send, ref: ReviewRef): Promise<"opened" | "cancelled" | "unavailable"> {
+export async function handOffReview(send: Send, ref: ReviewRef): Promise<"opened" | "cancelled" | "unavailable" | "pending" | "failed"> {
   const r = await send({ intent: REVIEW_INTENT, data: { review: { ...ref, quote: ref.quote ?? undefined } } }).catch(() => null);
   if (r?.ok) return "opened";
-  return r?.status === "cancelled" ? "cancelled" : "unavailable";
+  if (r?.status === "cancelled" || r?.status === "pending") return r.status;
+  return r?.status === "none" || r?.status === "no_handler" ? "unavailable" : "failed";
 }
 
 /** The page a note points at, as text: the passage marked when it is there, or a plain statement that the page has none. */
