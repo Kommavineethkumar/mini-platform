@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { PaneMenu } from "./ViewActions";
-import { DEVICE_LINE, LentBand, PassingPaperMount, PREVIEW_LINE, endTime } from "./PassingPaper";
-import { apps, layout, titles, toasts } from "../state/store";
+import { DEVICE_LINE, LentBand, PassingPaperMount, PREVIEW_LINE, WINDOWS_LINE, endTime } from "./PassingPaper";
+import { apps, layout, peerWindows, titles, toasts } from "../state/store";
 import { emptyRooms, roomFromArrangement } from "../state/rooms";
 import { currentRoomId, roomsState } from "../state/roomsStore";
-import { borrowed } from "../state/paperRoomsStore";
+import { PRESENCE_KEY, askedHere, borrowed, lentOut } from "../state/paperRoomsStore";
 import { labPaper } from "../state/labs";
-import { PAPER_KEY, crossedOpen, paper, passDialogFor, recordPass, resetPaperForTest } from "../state/passingPaper";
+import { PAPER_KEY, askForBack, crossedOpen, paper, passDialogFor, recordPass, resetPaperForTest } from "../state/passingPaper";
 
 const findPeople = vi.fn(async (_q: string) => [{ userId: "usr_p", name: "Priya Nair" }]);
 vi.mock("../state/sharedLayouts", () => ({ findPeople: (q: string) => findPeople(q) }));
@@ -44,6 +44,7 @@ afterEach(() => {
   root.remove(); overlays.remove();
   labPaper.value = false; apps.value = []; titles.value = {}; toasts.value = [];
   roomsState.value = emptyRooms(); currentRoomId.value = null; layout.value = { mode: 1, items: [] }; borrowed.value = new Map();
+  lentOut.value = new Map(); askedHere.value = new Map(); peerWindows.value = []; localStorage.removeItem(PRESENCE_KEY);
   resetPaperForTest(); findPeople.mockClear();
 });
 
@@ -221,5 +222,100 @@ describe("end times", () => {
     expect(endTime("never", now)).toBeUndefined();
     expect(endTime("hour", now)).toBe(now + 3_600_000);
     expect(endTime("today", now)).toBe(new Date(2026, 11, 9, 0, 0).getTime());
+  });
+});
+
+describe("the owner's strip, asks for it back, and windows", () => {
+  const birchPlace = { roomId: "rm_bbbb2222", key: "c1", appId: item.appId, viewId: "main" };
+  const birch = { userId: "room:rm_bbbb2222", name: "Client Birch" };
+  function lent(mode: "lend" | "give" = "lend") {
+    const r = recordPass({ pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes" }, mode, holder: birch, place: birchPlace, from: { name: "Research", roomId: "rm_aaaa1111", key: "c0" } });
+    if (!r.ok) throw new Error(r.message);
+    return r.pass;
+  }
+
+  it("the owner's pane wears a dashed Lent to strip with Ask for it back and End lend", () => {
+    const p = lent();
+    act(() => render(h(LentBand, { item }), root));
+    expect($("[data-pp-strip]")).toBeNull();
+    act(() => { lentOut.value = new Map([["n1", p.id]]); });
+    const strip = must($("[data-pp-strip]"));
+    expect(strip.textContent).toContain("Lent to Client Birch · view only");
+    expect($("[data-pp-band]")).toBeNull();
+    click(byText("button", "Ask for it back"));
+    expect(must(paper.value.passes[0]).askedAt).toBeTypeOf("number");
+    expect(must($("[data-pp-strip]")).textContent).toContain("you asked for it back");
+    expect(byText("button", "Ask for it back")).toBeUndefined();
+    click(byText("button", "End lend"));
+    expect(must(paper.value.passes[0]).revokedAt).toBeTypeOf("number");
+    expect(must(toasts.value.at(-1)).text).toBe("Ended the lend of Notes to Client Birch.");
+  });
+
+  it("a lend to a person shows the strip as a preview, with End lend only", () => {
+    const r = recordPass({ pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes" }, mode: "lend", holder: { userId: "usr_p", name: "Priya Nair" }, canEdit: true });
+    if (!r.ok) throw new Error(r.message);
+    act(() => { lentOut.value = new Map([["n1", r.pass.id]]); });
+    act(() => render(h(LentBand, { item }), root));
+    expect(must($("[data-pp-strip]")).textContent).toContain("Lent to Priya Nair · can edit · a preview");
+    expect(byText("button", "Ask for it back")).toBeUndefined();
+    expect(byText("button", "End lend")).toBeDefined();
+  });
+
+  it("the holder's band shows an ask, answered only by their press", () => {
+    const p = lent();
+    askForBack(p.id);
+    act(() => { borrowed.value = new Map([["n1", p.id]]); });
+    act(() => render(h(LentBand, { item }), root));
+    const band = must($("[data-pp-band]"));
+    expect(band.textContent).toContain("Research asks for it back · view only");
+    expect(band.hasAttribute("data-pp-ask")).toBe(true);
+    click(byText("button", "Keep it for now"));
+    expect(must(paper.value.passes[0]).keptAt).toBeTypeOf("number");
+    expect(must($("[data-pp-band]")).textContent).toContain("Lent from Research · view only");
+    expect(byText("button", "Keep it for now")).toBeUndefined();
+    expect(must(paper.value.passes[0]).revokedAt).toBeUndefined();
+  });
+
+  it("a given pane shows its giver's ask with Keep it and Give it back", () => {
+    const p = lent("give");
+    act(() => render(h(LentBand, { item }), root));
+    act(() => { askedHere.value = new Map([["n1", p.id]]); });
+    expect($("[data-pp-band]")).toBeNull();
+    act(() => { askForBack(p.id); });
+    expect(must($("[data-pp-band]")).textContent).toContain("Research asks for it back. It is yours, so it is your choice.");
+    click(byText("button", "Keep it"));
+    expect(must(paper.value.passes[0]).keptAt).toBeTypeOf("number");
+    expect($("[data-pp-band]")).toBeNull();
+  });
+
+  it("What crossed offers Ask for it back on a pass on this device, and says it was asked", () => {
+    lent();
+    act(() => { labPaper.value = true; crossedOpen.value = true; });
+    click(must($('[aria-label="Ask Client Birch for Notes back"]')));
+    expect(must(paper.value.passes[0]).askedAt).toBeTypeOf("number");
+    expect(must($(".pp-log")).textContent).toContain("Lent now · until you end it · you asked for it back");
+    expect($('[aria-label="Ask Client Birch for Notes back"]')).toBeNull();
+  });
+
+  it("the dialog lists other windows in no room, for a lend only, and lends to one", () => {
+    layout.value = { mode: 1, items: [item] };
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room: null, at: Date.now() }, win_3: { room: "rm_x", at: Date.now() } }));
+    act(() => { peerWindows.value = [{ windowId: "win_2", title: "Notes", views: [], focusedAt: 0 }, { windowId: "win_3", title: "Editor", views: [], focusedAt: 0 }]; labPaper.value = true; });
+    act(() => { passDialogFor.value = { pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes: Venue shortlist" }, params: item.params }; });
+    const dlg = must($('[role="dialog"][aria-labelledby="pp-t"]'));
+    expect(dlg.textContent).toContain(WINDOWS_LINE);
+    expect(dlg.textContent).toContain("Notes window");
+    expect(dlg.textContent).not.toContain("Editor window");
+    const opt = must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Notes window"));
+    const radio = must(opt.querySelector("input"));
+    click(byText('[role="tab"]', "Give"));
+    expect(radio.disabled).toBe(true);
+    click(byText('[role="tab"]', "Lend"));
+    expect(radio.disabled).toBe(false);
+    click(radio);
+    click(byText("button", "Hand across"));
+    expect(paper.value.passes[0]).toMatchObject({ mode: "lend", holder: { userId: "win:win_2", name: "Notes window" }, window: { windowId: "win_2" } });
+    expect($('[role="dialog"][aria-labelledby="pp-t"]')).toBeNull();
+    expect(must(toasts.value.at(-1)).text).toBe("Lent Notes: Venue shortlist to Notes window.");
   });
 });
