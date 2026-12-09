@@ -169,7 +169,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
     <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={onClose} scrim
       footer={<>
         <span class="muted num out-count" role="status" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)" }}>{page === null ? "" : showing || (page ? `All ${num(total)} chars` : "")}</span>
-        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} onClick={() => copyText(text)}>Copy</IconSwapButton>
+        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text)}>Copy</IconSwapButton>
         <Button onClick={onClose}>Close</Button>
       </>}>
       <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>

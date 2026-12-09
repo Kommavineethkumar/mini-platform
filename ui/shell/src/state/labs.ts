@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -235,6 +235,14 @@ export const LABS: readonly Lab[] = [
     sentence: "Mini keeps a film of your desk on this device for 30 days: which panes stood where and each page's address, never what was in them. Rewind the desk and put it back like it was.",
     where: "Palette: \"Rewind the desk\", and the time ribbon at the sidebar foot",
     switch: { kind: "core", key: "labs.tape" },
+  },
+  // Not from the hub's ranking: a design post's "50 shades of composer" (one message box that changes shape with the run).
+  {
+    id: "shades",
+    name: "Shades",
+    sentence: "The Agent's message box changes with the run: a live line of what it is doing, a request waiting for you docked on top, dictation, and your tools as chips.",
+    where: "Agent, the message box",
+    switch: { kind: "app", app: AGENT_APP, key: "labsShades" },
   },
 ];
 
