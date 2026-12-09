@@ -561,3 +561,46 @@ it.each(["first", "next"] as const)("retries the %s page of Agent output without
   await vi.waitFor(() => expect(visibleText()).toBe(failedPage === "first" ? output.slice(0, 20_000) : output));
   expect(store.set).not.toHaveBeenCalled();
 });
+
+it("shares one in-flight page read between Load more and a concurrent search jump", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"x\n".repeat(10_000)}needle\n`;
+  let holdNextRead = false;
+  let heldReads = 0;
+  let releasePage!: () => void;
+  const pageGate = new Promise<void>(resolve => { releasePage = resolve; });
+  let reads = 0;
+  const store = {
+    async get<T>() {
+      reads++;
+      if (holdNextRead) {
+        holdNextRead = false;
+        heldReads++;
+        await pageGate;
+      }
+      return output as T;
+    },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:step" title="Concurrent output" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Concurrent output");
+  const visibleText = () => sheet()?.querySelector(".out-text")?.textContent;
+  await vi.waitFor(() => expect(visibleText()).toBe(output.slice(0, 20_000)));
+
+  holdNextRead = true;
+  await click([...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+  await vi.waitFor(() => expect(heldReads).toBe(1));
+
+  await type(byLabel<HTMLInputElement>("Search the full output", sheet()!)!, "needle");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("needle"));
+  await click(sheet()?.querySelector(".out-match"));
+  await settle(30);
+  const readsWhilePageWasHeld = reads;
+  releasePage();
+  await vi.waitFor(() => expect(visibleText()).toBe(output));
+
+  expect(readsWhilePageWasHeld).toBe(3); // first page, held next page, and search; jump shares the held read
+  expect(sheet()?.querySelector(".out-count")?.textContent).toBe(`All ${output.length.toLocaleString("en-US")} chars`);
+  expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("needle");
+  expect(store.set).not.toHaveBeenCalled();
+});

@@ -60,21 +60,29 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   const [focusLine, setFocusLine] = useState<number | undefined>();
   const alive = useRef(true);
   const loaded = useRef({ text: "", remaining: 0 });
+  const moreInFlight = useRef<Promise<number> | null>(null);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => () => { alive.current = false; }, []);
 
   /** Read the next page and add it to what is shown. Resolves to how much is left, or -1 when the output is gone. */
-  const more = async (): Promise<number> => {
-    const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS, reportReadError: true });
-    if (!alive.current) return 0;
-    if (!r) {
-      setPage(null);
-      return -1;
-    }
-    loaded.current = { text: loaded.current.text + r.text, remaining: r.remaining };
-    setText(loaded.current.text);
-    setPage(r);
-    return r.remaining;
+  const more = (): Promise<number> => {
+    if (moreInFlight.current) return moreInFlight.current;
+    const request = (async (): Promise<number> => {
+      const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS, reportReadError: true });
+      if (!alive.current) return 0;
+      if (!r) {
+        setPage(null);
+        return -1;
+      }
+      loaded.current = { text: loaded.current.text + r.text, remaining: r.remaining };
+      setText(loaded.current.text);
+      setPage(r);
+      return r.remaining;
+    })();
+    moreInFlight.current = request;
+    const clear = () => { if (moreInFlight.current === request) moreInFlight.current = null; };
+    void request.then(clear, clear);
+    return request;
   };
   const loadMore = async () => {
     setBusy(true);
