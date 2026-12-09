@@ -264,3 +264,25 @@ it("drops the app's own top-bar action strip while the band carries its bar (no 
   publish("b1");
   expect(q('[data-testid="topbar-actions"]')).toBeNull();
 });
+
+it.each(["element", "window"] as const)("closes address suggestions when the Browser address loses %s focus without a shell pointer event", async (kind) => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => q<HTMLButtonElement>(".bb-text")!.click());
+  const input = q<HTMLInputElement>('[data-testid="band-address"] input')!;
+  expect(document.activeElement).toBe(input);
+  suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+  act(() => { input.value = "fixture"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  expect(q('[role="listbox"]')).not.toBeNull();
+  if (kind === "element") {
+    const outside = q<HTMLButtonElement>('[aria-label="Reload"]')!;
+    act(() => { outside.focus(); });
+    expect(document.activeElement).toBe(outside);
+  } else {
+    act(() => { window.dispatchEvent(new Event("blur")); });
+  }
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  expect(calls("toolbar.item")).toHaveLength(0);
+});
