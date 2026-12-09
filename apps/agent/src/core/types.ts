@@ -1851,6 +1851,8 @@ export interface Step {
   /**
    * Labs (Customs): this read reached for a note kept in another Room. The run was given the customs note instead of the
    * content; the UI shows a "Customs" chip whose press (the person's only) brings that one note into the run's Room.
+   * With `kind: "results"`, this chat holds tool results read in another Room, which the run did not see
+   * (core/customs-results.ts); the press lets them into the run's Room.
    */
   customs?: import("./memory/customs").CustomsStop;
 }

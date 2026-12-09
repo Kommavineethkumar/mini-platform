@@ -1226,6 +1226,9 @@
   var TRAIL_FADE = [0.55, 0.35, 0.18];
   // How long the press target stays away after the agent measured or acted, so the agent's own input never lands on it.
   var GRAB_QUIET_MS = 1500;
+  // After a press the target stays under the pointer until the button comes back up (or this long at most), so the
+  // release and its click land on the target too, never on the page beneath it.
+  var GRAB_HOLD_MS = 2000;
   var HINT_MAX = 80;
   // X-ray (Labs): at most this many outlines, the visible ones first in document order.
   var XRAY_MAX = 60;
@@ -1270,17 +1273,28 @@
     var xw = document.createElement('div');
     shadow.appendChild(style); shadow.appendChild(fr); shadow.appendChild(xw); shadow.appendChild(hl); shadow.appendChild(tw); shadow.appendChild(cu); shadow.appendChild(gb); shadow.appendChild(hn);
     root.appendChild(host);
-    overlayState = { host: host, fr: fr, hl: hl, lb: lb, cu: cu, tw: tw, gb: gb, hn: hn, xw: xw, xray: false, xrayRaf: 0, ref: null, listening: false, cursor: null, grab: false, grabEvent: '', quietUntil: 0, quietTimer: 0 };
+    overlayState = { host: host, fr: fr, hl: hl, lb: lb, cu: cu, tw: tw, gb: gb, hn: hn, xw: xw, xray: false, xrayRaf: 0, held: false, holdTimer: 0, ref: null, listening: false, cursor: null, grab: false, grabEvent: '', quietUntil: 0, quietTimer: 0 };
     // The page sees none of the press: it is the person talking to Mini, not to the page.
     var swallow = (e) => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); };
-    ['pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'touchstart', 'touchend'].forEach((n) => { gb.addEventListener(n, swallow); });
+    ['pointerup', 'mousedown', 'mouseup', 'dblclick', 'contextmenu', 'touchstart', 'touchend'].forEach((n) => { gb.addEventListener(n, swallow); });
     gb.addEventListener(globalThis.PointerEvent ? 'pointerdown' : 'mousedown', (e) => {
       swallow(e);
       var st = overlayState;
       if (!st || !e.isTrusted || !grabLive(st)) return;
       st.grab = false;
+      // Keep the target where it is until the release: hiding it now would hand the release and its click to the page.
+      st.held = true;
+      try { if (e.pointerId !== undefined && gb.setPointerCapture) gb.setPointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
+      clearTimeout(st.holdTimer);
+      st.holdTimer = setTimeout(() => { releaseGrab(st); }, GRAB_HOLD_MS);
       placeGrab();
       try { globalThis.dispatchEvent(new Event(st.grabEvent)); } catch (_e) { /* ignore */ }
+    });
+    // The click that ends the press is the last part of it: swallow it, then let the target go.
+    gb.addEventListener('click', (e) => {
+      swallow(e);
+      var st = overlayState;
+      if (st?.held) setTimeout(() => { releaseGrab(st); }, 0);
     });
     return overlayState;
   }
@@ -1294,12 +1308,21 @@
     s.hl.style.left = `${b.x}px`; s.hl.style.top = `${b.y}px`; s.hl.style.width = `${b.w}px`; s.hl.style.height = `${b.h}px`;
     s.lb.className = b.y < 28 ? 'lb low' : 'lb';
   }
+  /** The press is over: the target goes, unless the overlay has asked for presses again meanwhile. */
+  function releaseGrab(st) {
+    if (!st?.held) return;
+    st.held = false;
+    clearTimeout(st.holdTimer);
+    if (overlayState === st) placeGrab();
+  }
   /** Whether the press target is up: asked for, with an event to send, a cursor to sit on, and not stepping aside. */
   function grabLive(s) { return !!(s.grab && s.grabEvent && s.cursor && Date.now() >= s.quietUntil); }
   /** The press target sits on the cursor's body, down and right of its tip: the tip is where the agent clicks. */
   function placeGrab() {
     var s = overlayState;
     if (!s) return;
+    // Mid-press the target holds still, whatever else changed, until the button comes back up.
+    if (s.held) return;
     if (!grabLive(s)) {
       s.gb.style.display = 'none';
       // Stepping aside: come back once the agent has been quiet for a moment.
@@ -1414,6 +1437,7 @@
       globalThis.removeEventListener('resize', onViewChange, true);
     }
     clearTimeout(s.quietTimer);
+    clearTimeout(s.holdTimer);
     try { s.host.remove(); } catch (_e) { /* ignore */ }
     overlayState = null;
   }

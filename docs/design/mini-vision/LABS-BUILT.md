@@ -7,7 +7,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Lab | Switch | Where it shows | Default |
 |---|---|---|---|
 | Stain | Agent app setting `labsStain` | The Agent's run steps and the approval card | Off: wash and vouching not built; a routine that quotes a page would stop on every run |
-| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page (native and off-screen pages) | Off: native pages wait on a check in a running Mini |
+| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page (native and off-screen pages) | Off: the engine layer is checked in a real Linux window (`examples/hands_window.rs`); not yet seen with the Agent driving, or on macOS |
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout | **On** |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
 | Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed"; a lent pane's band | Off: passes to people are a preview; passes between rooms are real but not yet seen in a running Mini |
@@ -56,6 +56,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - The overlay's host element now covers the viewport (pointer events still off) instead of being a 0×0 box with paint containment, which would clip the layer to nothing.
 - A trail of the last three targets fades behind the cursor, only while the agent drives, never under reduced motion. Pure rules in `apps/browser/src/core/hands.ts`. With the switch off nothing is recorded, nothing is drawn, and the arguments sent to the engine are identical (tested).
 - Defaults taken: the hint is text only, pointing at the control bar's buttons; no global shortcut.
+- Real-window check (Dec 9, Linux, WebKitGTK under Xvfb, `cargo run -p mini-desktop --example hands_window`): the frame, cursor, trail and hint draw on a native page; a real pointer press on the cursor reaches the app as `overlayGrab` once; the page sees no click from it. The check first caught the press's release and click falling through to the page (here onto a Checkout button) because the target hid on press-down; the target now stays under the pointer until the release. X-ray's `origins` and outlines were checked in the same window.
+
 
 ## Kin (rank 3)
 
@@ -99,7 +101,7 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - The Memory sheet shows a room chip on tagged notes.
 - The wall (`apps/agent/src/core/memory/customs.ts`, `MemoryEngine.across` and `bringAcross`): a run in room A whose question, recall, notes grep or read by id reaches a note kept only in room B (B's best match beats A's own by a margin, or A has none) gets "Something matching this is kept in another room (Client Birch). Ask the person to bring it here." and never the content. The step carries the stop (`step.customs`: room, name, note id; the id never reaches the model); a stop found from the question itself is a "Kept at the border" step before the first turn. One chip per note per run.
 - The chip: "Customs · Kept in Client Birch. The agent did not see it." with "Bring it into this room". The press (controller `bringAcross`) copies that one note into the run's room, tagged A, author the person, with `brought` on the copy, an add in the change log (Undo takes it back) and a "Brought from Client Birch" commit. No action reaches it and the engine refuses any author but the person. The Memory sheet marks the copy "Brought from Client Birch".
-- Not built: an editable customs note that crosses instead of the whole note, a fresh run in the far room, walls on panes and tool results other than memory; notes typed in the sheet stay shared; a renamed room shows its old name on older notes.
+- Not built: an editable customs note that crosses instead of the whole note, a fresh run in the far room, walls on panes; a renamed room shows its old name on older notes. (Tool results and notes typed in the sheet: see "walls on tool results" below.)
 
 ### What it can touch (rank 8)
 
@@ -140,7 +142,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - The palette shows up to 5 "Layouts I had" rows matching app names, time words (yesterday, last week, weekdays, morning…) and room or workspace names; picking one restores it through the same path as Undo layout change, with an Undo toast. "Forget layout history" sits in Settings › Privacy.
 - Round five: "Layouts I had…" opens a clue form (apps, roughly when, room) that narrows the list live with a fit bar; "Not it" hides a result for this search and ranks it lower next time.
 - Round nine: typed words are read the way people say them (`state/recallMatch.ts`): a misspelled app ("termnal"), a kind of thing for an app ("the one with the PDF"), a file or site kept in a view, loose time words ("tuesday afternoon", "a few days ago"). A layout that fits most clues still shows, lower, and each result says why it is there and which clue it missed; words that match nothing are left out instead of emptying the list. Partial restore: Right arrow or "Pick panes" on a result opens a small map of that layout, and "Restore these" brings back only the picked panes through the same undoable path.
-- Not built: the sketch canvas, how-sure levels for each clue, the floating palette.
+- Round eleven, how sure: every picked chip starts as a maybe and shows in a "How sure" row; pressing it there (or S on the picked chip) marks it sure. A sure clue filters (a sure time needs the layout inside the window, not a day off; sure apps must all have been open); a maybe clue never leaves a layout out, it only changes the order. Each result says which: "Sure: Browser. Maybe, fits: yesterday. Maybe, missed: no Notes." (`rankRecall`, `clueLine` in `state/layoutRecall.ts`). The clue form and the "Layouts I had" rows now open from the floating palette too: it reads the switch, the record and "Not it" afresh each time it is shown (`refreshRecallForFloating`), and a pick is handed to the main window as `recall:<id>`, restored there through the same undoable path. A "Not it" said there ranks lower in the main window too.
+- Not built: the sketch canvas; "Not it" loosening the weakest clue; how-sure words typed in the search ("definitely", "I think").
 
 ### Living seams (queue row 10)
 
@@ -289,12 +292,21 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 - The callers (round eight). Notes, the Editor and the Browser call `mini.seam.watch()` (`apps/*/src/seams.ts`): every paste or drop the app takes is reported by kind (`kindOfTransfer`: text, link, image, file), never the content. The Browser reports nothing while its tab in front is private.
 - Telling another pane from outside Mini: every SDK frame now says `seam.lifted` by itself when it copies (a copy or cut with something selected, or a Clipboard API write) or starts a drag, nothing about what. The shell records a paste only when another pane made the latest copy and Mini has kept the focus since (leaving Mini, a click in a native page, a copy in the shell or in a hidden frame forget it), and a drop only from the pane whose drag is under way. This replaces the 5-second focus guess, so a paste from another program is no longer counted. A clipboard marker would not work: app frames have opaque origins and WebKit hides custom clipboard and drag types across origins.
 - Not seen: pastes and drags inside native pages; drags out of the shell's own sidebar; clipboard writes by frames without the SDK. Still off: the drawn seam with real app crossings has not been looked at in a running Mini, and whether WebKit fires the shell's `blur` when a native page takes the keyboard is untested there (the desktop's `windowBlur()` covers the case it reports).
+- More callers, and drags between panes (round eleven). The Agent calls `mini.seam.watch()` for its message boxes only (`apps/agent/src/seams.ts`): text or a link pasted or dropped into a chat, and a picture the box takes, by kind; nothing from Bot Studio, settings or search fields, and not a file the box refuses. The Canvas calls it too (`apps/canvas/src/seams.ts`): what lands in the board chat, a comment or a shape's words; the board itself takes no paste or drop yet. And every SDK frame now reports by itself each drop its app takes (`watchDrops` in `sdk/js/src/seam.ts`, installed with `seam.lifted`), so a drag from one pane into any SDK app is a crossing, kind only, even where the app never calls `watch`. An app's own watch decides for its frame while it is on (the Browser's private skip holds for drops too); `watch(undefined, { skip: () => true })` reports nothing. Pastes still need the app's watch. The log stays session-only and kinds only. Still off: not looked at in a running Mini.
 
 ### Customs (rank 7), the crossing
 
 - When the wall stops a memory, "Ask in <room> instead" opens a short note (`apps/agent/src/ui/CustomsNote.tsx`): the question as it would be asked there, cleaned and kept short, for you to edit and copy. It copies the note only; Mini has no bridge call that lets an app switch Room, so nothing is moved for you.
 - The real crossing: the note's press, "Ask in <room>", sends the bridge request `room.ask` (`mini.ui.askInRoom`, `docs/CONTRACT.md` § 5). The shell never switches by itself: it shows its own card (`ui/shell/src/frame/RoomAskCard.tsx`, `state/roomAsk.ts`) with the Room's name, the question exactly as it will arrive, "Go to <room> and ask" and "Cancel". Only that press enters the Room and opens the Agent there with the question as an unsent draft in a new chat (`source: "customs"`, which the Agent never sends). Only the Agent, with the lab on, from a view on screen, for another Room of this workspace, gets the card; every other request is refused. Copy stays beside the ask, and becomes the only press when the shell refuses or fails, the lab is off, or the SDK is older.
 - Not built yet: the drafted question does not remember which run sent it, and the Agent pane it opens is saved with the Room's arrangement like any other pane (its hand-off params with it, so a cold reopen of that Room shows the draft again until it is sent or cleared).
+
+### Customs (rank 7), walls on tool results
+
+- A tool result a run gets in a Room (a page it fetched, a file it read, any action's output) is kept in the chat's history tagged with that Room (`apps/agent/src/core/customs-results.ts`, tagged where the loop appends a turn's results). A later run of the same chat in another Room reads a customs note in its place ("this tool result was read in another room (Client Birch) and stays there"), the call that asked for it has its input emptied (it may name the page or file), and its spilled output can't be paged with `read_output`. Tags never reach the provider. A run with no Room (the lab off) sees everything as before.
+- The run records one "Kept at the border" stop per other Room (`kind: "results"`, the chat and a count, never a result). The chip says "2 tool results read in Client Birch stay there. The agent did not see them." with "Bring them into this room" and the existing "Ask in Client Birch instead". The press (controller only) lets that Room's results in this chat into the run's Room as well; they stay readable in their own Room. It is refused while a run of the chat is going, so the run's save can't undo it. No action, tool or run reaches it.
+- A compaction summary belongs to every Room, so it is written from a copy that holds back every tagged result, whatever its Room.
+- A note typed in the Memory sheet while the window is in a Room is kept in that Room, and the field says so ("One short line, kept in Client Atlas.").
+- Not built: the assistant's own replies in a Room's turns are not walled (only tool results are); panes the shell shows are not tagged; a result brought across can't be sent back.
 
 ### Replay (queue row 17), the scrubber
 
@@ -472,6 +484,27 @@ Six more steps, built in parallel. Pointing, Gravity's places and Pre-mended rid
 - "Show on the page" in that list outlines, on the page itself, each visible frame, image or video that loads from another site, labelled with its host (engine `overlay` `xray`, drawn in the page agent's closed layer); pressed again, or closing Site information, takes them away. An agent run that clears its own overlay clears these too.
 - Not built: blocking (BRW-20), holding a key to show the outlines, outlines inside frames, per-frame breakdown, anything kept after the page closes.
 
+## Round eleven
+
+Six more steps, built in parallel. The bar and What it can touch ride their on switches; the rest stay off.
+
+### The bar knows the pane (rank 10), the lens
+
+- With the bar over a pane, only the other panes dim; the rest of the window stays clear, and a click outside still closes it. Tab with nothing typed moves the bar to the next pane in reading order (Shift+Tab back, wrapping, skipping panes too narrow), that pane takes focus, and the footer shows "⇥ next pane" (`frame/palette/barPanes.ts`).
+- ⇧⌘K opens the bar for the whole window ("in this window", no app leading); over a pane bar it widens it, and pressed again it closes. ⇧⌘K is its own shell key combo (`sdk/types/shellKeys.ts`, `Mod+Shift+K`).
+- Not built: the desktop app registers ⇧⌘K globally for the floating palette (`crates/mini-desktop`), so in the desktop app it opens that palette first; apps forward the new combo only once rebuilt with the new SDK.
+
+### What it can touch (rank 8), in plain words
+
+- Beside the map, "In plain words" gives one sentence per lit tile ("Terminal Buddy could open terminal sessions on this Mac."; "can" on an installed app's Library page), from the capability catalogue with the manifest's limits and its reason, and notes in words (Sensitive, New in this update, Reaches further in this update, Asks you each time, Automatic). A review ends with what was switched off ("Switched off: Git. It won't get this.").
+- A focused or pointed tile lights its line and the other way round; the list is plain text, so the map is still one Tab stop. From 680px the list sits beside the map; narrower it goes under it; under 460px (or `compact`) the tiles become two columns of one-line tiles.
+- Not built: "Allow once" (it changes what a grant means), Builder's own map preview.
+
+### Copy as call (queue row 20), widget buttons
+
+- In sidebar widgets (cards and the Details sheet), holding Option over an action button shows its `mini call` line from the action catalog with placeholders, never the values the widget put in the button; Option+C or Option-click copies, and nothing runs (`frame/callView.tsx` `CallScope`, `frame/WidgetView.tsx`; the kit's widget buttons carry `data-wact`).
+- Not built: the native app menu (the shell builds it from the catalog in `state/nativeAppMenu.ts`, but the desktop side needs an Option alternate per item, and `is_id` in `crates/mini-desktop/src/ipc.rs` refuses ids with ":", so a `menu.app` sync with `action:` items is refused today), Dashboard widgets drawn inside an app's frame.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -489,6 +522,7 @@ Six more steps, built in parallel. Pointing, Gravity's places and Pre-mended rid
 - Round eight: `pnpm typecheck` and `lint:style` pass. Shell 4701 pass with the same `storeRemoteLayout.test.ts` failure; Kit 824, Browser 1700, SDK 1401, Notes 227 and Editor 170 pass; Agent 3224 pass with the same `bot-face-sites.test.tsx` failure.
 - Round nine: `pnpm typecheck` and `lint:style` pass. Shell 4896 pass with the same `storeRemoteLayout.test.ts` failure and the two slow import tests (`importOrder.ui`, `palettePrefetch.ui`), which time out on the base commit too; Kit 841, Browser 1773 and SDK 1403 pass; Agent 3228 pass with the same `bot-face-sites.test.tsx` failure.
 - Round ten: `pnpm typecheck` and `lint:style` pass. Shell pass apart from `storeRemoteLayout.test.ts` and three slow UI tests (`importOrder.ui`, `palettePrefetch.ui`, `packPreview`) that time out on the base commit too; Kit 843, Browser 1841 and SDK 1403 pass; Agent 3246 pass with the same `bot-face-sites.test.tsx` failure.
+- Round eleven: `pnpm typecheck` and `lint:style` pass. Shell 5169 pass with the same `storeRemoteLayout.test.ts` failure and the three slow UI tests that time out on main too; Kit 843, Browser 1842, SDK 1409, Canvas 288, Notes 229 and Editor 174 pass; Agent 3280 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
 - Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.

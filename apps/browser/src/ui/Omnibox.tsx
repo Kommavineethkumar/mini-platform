@@ -9,6 +9,8 @@ import { bookmarks, history, settings, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
+import { LensRing } from "./EngineLens";
+import type { LensView } from "../lens";
 
 export interface OmniApi { focus(): void }
 
@@ -28,8 +30,9 @@ function useThrottled<T>(value: T, ms: number): T {
   return s.v;
 }
 
-export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
+export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
   tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
+  /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
   onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void; onSite(el: HTMLElement): void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -41,6 +44,18 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
   const moved = useRef(false);
   const url = tab?.url ?? "";
   const blank = !url || url === "mini://newtab";
+
+  // The lens turned (the engine of the shown tab changed): the ring pulses once, unless motion is reduced (styles.css).
+  const lensKey = lens ? `${tab?.id}:${lens.kind}` : "";
+  const lastLens = useRef(lensKey);
+  const [turned, setTurned] = useState(false);
+  useEffect(() => {
+    const prev = lastLens.current; lastLens.current = lensKey;
+    if (!lens || !prev || prev.split(":")[0] !== lensKey.split(":")[0] || prev === lensKey) return;
+    setTurned(true);
+    const t = setTimeout(() => setTurned(false), 700);
+    return () => clearTimeout(t);
+  }, [lensKey]);
 
   useEffect(() => { if (apiRef) apiRef.current = { focus: () => { input.current?.focus(); input.current?.select(); } }; return () => { if (apiRef) apiRef.current = null; }; }, []);
 
@@ -117,7 +132,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
   const lockLabel = sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
   return (
     <div ref={box} class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
-      <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}`}>
+      <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}${lens ? ` lens lens-${lens.kind}` : ""}${turned ? " lens-turn" : ""}`}>
         {focused || sec === "none" || blank
           ? <span class="omni-ind" aria-hidden="true"><Icon name={tab?.private && !focused ? "eyeoff" : "search"} size={13} /></span>
           : <button type="button" class={`omni-ind sec-${sec}`} aria-label={lockLabel} title={lockLabel} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onSite(e.currentTarget as HTMLElement)}>
@@ -138,7 +153,8 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
         {tab && !focused && <TaskMarks tabId={tab.id} onOpen={onSite} />}
-        {engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
+        {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />
+          : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>

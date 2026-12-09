@@ -311,14 +311,48 @@ export function recallWhen(t: number, now: number, locale?: string): string {
 // that narrow the list live. Ranking is fuzzy (a layout with one of two apps, or seen a day outside the window, still
 // shows, lower down) and explainable (each result says which clues fit and which did not). "Not it" hides a result for
 // this search and is remembered on this device so the same layout ranks lower next time.
+//
+// Round ten, how sure: each picked clue is "maybe" (it only changes the order) until the person marks it "sure" (then it
+// filters, so a layout that misses it leaves the list). Each result says which clues were sure and which maybe.
 
 /** Roughly when: today, yesterday, the last 7 days, or before that. */
 export type RecallWhenChip = "today" | "yesterday" | "week" | "earlier";
 export const RECALL_WHEN_CHIPS: readonly { id: RecallWhenChip; label: string }[] = [
   { id: "today", label: "Today" }, { id: "yesterday", label: "Yesterday" }, { id: "week", label: "This week" }, { id: "earlier", label: "Earlier" },
 ];
-export interface RecallClues { apps: readonly string[]; when?: RecallWhenChip; room?: string }
+/**
+ * The chips picked, and (round ten) how sure the person is of each: a clue named in `sure` filters (a layout that misses it
+ * leaves the list), every other picked clue is a maybe and only changes the order. Keys are `clueKey` values.
+ */
+export interface RecallClues { apps: readonly string[]; when?: RecallWhenChip; room?: string; sure?: readonly string[] }
 export const noClues: RecallClues = { apps: [] };
+
+/** How sure the person is of one clue. */
+export type ClueLevel = "sure" | "maybe";
+/** The key a clue's level is kept under: `app:<id>`, `when` or `room`. */
+export const clueKey = {
+  app: (id: string) => `app:${id}`,
+  when: "when",
+  room: "room",
+} as const;
+/** How sure the person is of the clue under `key` (maybe unless marked sure). */
+export const clueLevel = (c: RecallClues, key: string): ClueLevel => (c.sure?.includes(key) ? "sure" : "maybe");
+/** The clues with the one under `key` set to `level`. */
+export function setClueLevel(c: RecallClues, key: string, level: ClueLevel): RecallClues {
+  const rest = (c.sure ?? []).filter((k) => k !== key);
+  const sure = level === "sure" ? [...rest, key] : rest;
+  const { sure: _s, ...base } = c;
+  return sure.length ? { ...base, sure } : base;
+}
+/** Drop levels kept for clues no longer picked (a chip that was unpicked forgets that it was sure). */
+export function pruneClueLevels(c: RecallClues): RecallClues {
+  if (!c.sure?.length) return c;
+  const live = new Set([...c.apps.map(clueKey.app), ...(c.when ? [clueKey.when] : []), ...(c.room ? [clueKey.room] : [])]);
+  const sure = c.sure.filter((k) => live.has(k));
+  if (sure.length === c.sure.length) return c;
+  const { sure: _s, ...base } = c;
+  return sure.length ? { ...base, sure } : base;
+}
 
 /** "Not it" marks, by layout signature: how many times and when last. Kept on this device, capped. */
 export interface NotItMark { n: number; at: number }
@@ -327,8 +361,6 @@ export const NOT_IT_KEY = "mini.layoutRecall.notIt.v1";
 export const NOT_IT_MAX = 200;
 /** Each "Not it" multiplies a layout's fit by this (so twice is 0.36): lower, never gone for good. */
 export const NOT_IT_FACTOR = 0.6;
-/** A result needs at least this fit to stay in the list while clues are set. */
-export const CLUE_MIN_FIT = 0.5;
 
 /** The window a "when" chip names, [from, to) in ms (local days; "This week" is the last 7 days including today). */
 export function whenWindow(c: RecallWhenChip, now: number): [number, number] {
@@ -385,17 +417,33 @@ export interface RankedRecall {
   /** Clue phrases that fit ("Browser and Notes", "yesterday", "room Write") and that did not. */
   fits: string[];
   misses: string[];
+  /** The clues marked sure, all of which this layout fits (a layout that misses one is not listed). */
+  sure: string[];
+  /** The maybe clues it fits and the ones it misses: they only decide the order. */
+  maybeFits: string[];
+  maybeMisses: string[];
   notIt: number;
 }
 
 const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const WHEN_WORD: Record<RecallWhenChip, string> = { today: "today", yesterday: "yesterday", week: "this week", earlier: "earlier" };
 
+/** A result's line saying which clues it fits and how sure each was: "Sure: Browser. Maybe, fits: yesterday. Maybe, missed: no Notes." */
+export function clueLine(r: Pick<RankedRecall, "sure" | "maybeFits" | "maybeMisses">): string {
+  return [
+    r.sure.length ? `Sure: ${r.sure.join(", ")}.` : "",
+    r.maybeFits.length ? `Maybe, fits: ${r.maybeFits.join(", ")}.` : "",
+    r.maybeMisses.length ? `Maybe, missed: ${r.maybeMisses.join(", ")}.` : "",
+  ].filter(Boolean).join(" ");
+}
+
 /**
  * The layouts the clues point to, best first, one per distinct layout (its newest time that fits best). With no clue set,
- * the newest distinct layouts. Each clue counts the same; an app clue counts by the share of the chosen apps the layout
- * had. Below `CLUE_MIN_FIT` a layout leaves the list. `hidden` (signatures marked "Not it" in this search) never shows;
- * `notIt` (marks from earlier searches) lowers the fit by `NOT_IT_FACTOR` per mark. Ties go to the more recent.
+ * the newest distinct layouts. A clue marked sure filters: a layout that misses it is left out (a sure time needs the
+ * layout inside the window, not a day off it; sure apps must all have been open). A maybe clue never leaves a layout out;
+ * it only ranks: each counts the same, an app clue by the share of the maybe apps the layout had, a time a day off by half.
+ * `hidden` (signatures marked "Not it" in this search) never shows; `notIt` (marks from earlier searches) lowers the fit
+ * by `NOT_IT_FACTOR` per mark. Ties go to the more recent.
  */
 export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: { limit?: number; appName?: (appId: string, recorded: string) => string; hidden?: ReadonlySet<string>; notIt?: NotItMarks } = {}): RankedRecall[] {
   const name = (id: string) => {
@@ -405,36 +453,50 @@ export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: 
     }
     return id;
   };
+  const sureApps = clues.apps.filter((a) => clueLevel(clues, clueKey.app(a)) === "sure");
+  const maybeApps = clues.apps.filter((a) => clueLevel(clues, clueKey.app(a)) === "maybe");
+  const whenSure = !!clues.when && clueLevel(clues, clueKey.when) === "sure";
+  const roomSure = !!clues.room && clueLevel(clues, clueKey.room) === "sure";
   const best = new Map<string, RankedRecall>();
   for (let k = r.entries.length - 1; k >= 0; k--) {
     const e = r.entries[k]!;
     if (o.hidden?.has(e.sig)) continue;
     let sum = 0, weight = 0;
-    const fits: string[] = [], misses: string[] = [];
-    if (clues.apps.length) {
-      const have = new Set([...e.panes, ...(e.dock ? [e.dock] : [])].map((v) => v.appId));
-      const hit = clues.apps.filter((a) => have.has(a)), miss = clues.apps.filter((a) => !have.has(a));
-      sum += hit.length / clues.apps.length; weight += 1;
-      if (hit.length) fits.push(and(hit.map(name)));
-      if (miss.length) misses.push(`no ${and(miss.map(name))}`);
+    const sure: string[] = [], maybeFits: string[] = [], maybeMisses: string[] = [];
+    const have = new Set([...e.panes, ...(e.dock ? [e.dock] : [])].map((v) => v.appId));
+    if (sureApps.length) {
+      if (!sureApps.every((a) => have.has(a))) continue;
+      sum += 1; weight += 1;
+      sure.push(and(sureApps.map(name)));
+    }
+    if (maybeApps.length) {
+      const hit = maybeApps.filter((a) => have.has(a)), miss = maybeApps.filter((a) => !have.has(a));
+      sum += hit.length / maybeApps.length; weight += 1;
+      if (hit.length) maybeFits.push(and(hit.map(name)));
+      if (miss.length) maybeMisses.push(`no ${and(miss.map(name))}`);
     }
     if (clues.when) {
       const f = whenFit(e, clues.when, now);
+      if (whenSure && f < 1) continue;
       sum += f; weight += 1;
-      (f === 1 ? fits : misses).push(f === 1 ? WHEN_WORD[clues.when] : f > 0 ? `a day off ${WHEN_WORD[clues.when]}` : `not ${WHEN_WORD[clues.when]}`);
+      if (whenSure) sure.push(WHEN_WORD[clues.when]);
+      else if (f === 1) maybeFits.push(WHEN_WORD[clues.when]);
+      else maybeMisses.push(f > 0 ? `a day off ${WHEN_WORD[clues.when]}` : `not ${WHEN_WORD[clues.when]}`);
     }
     if (clues.room) {
       const f = e.room === clues.room ? 1 : 0;
+      if (roomSure && !f) continue;
       sum += f; weight += 1;
-      (f ? fits : misses).push(f ? `room ${clues.room}` : e.room ? `room ${e.room}, not ${clues.room}` : `no room`);
+      if (roomSure) sure.push(`room ${clues.room}`);
+      else if (f) maybeFits.push(`room ${clues.room}`);
+      else maybeMisses.push(e.room ? `room ${e.room}, not ${clues.room}` : "no room");
     }
     const raw = weight ? sum / weight : 1;
-    if (weight && raw < CLUE_MIN_FIT) continue;
     const marks = o.notIt?.[e.sig]?.n ?? 0;
     const fit = raw * NOT_IT_FACTOR ** marks;
     const prev = best.get(e.sig);
     if (prev && prev.fit >= fit) continue;
-    best.set(e.sig, { entry: e, fit, fits, misses, notIt: marks });
+    best.set(e.sig, { entry: e, fit, fits: [...sure, ...maybeFits], misses: maybeMisses, sure, maybeFits, maybeMisses, notIt: marks });
   }
   return [...best.values()]
     .sort((a, b) => b.fit - a.fit || b.entry.at - a.entry.at)

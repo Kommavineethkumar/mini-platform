@@ -1,9 +1,11 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
+import { wireCables } from "../state/cablesStore";
 import { labZoomOut, wireLabs } from "../state/labs";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
 import { wireCairn } from "../state/cairnStore";
 import { wireReceiptNote } from "../state/receiptNote";
 import { wireMise } from "../state/miseStore";
+import { wireNextThing } from "../state/nextThingStore";
 import { wireQuiet } from "../state/quietHour";
 import { wireSeasons } from "../state/seasonsStore";
 import { wireGlance } from "../state/glanceSafeStore";
@@ -73,12 +75,14 @@ import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } fro
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
 import { Glide } from "./Glide";
+import { windowBarKey } from "./palette/barPanes";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 /** The shell's reserved global shortcuts (@mini/types/shellKeys): pressed in the shell, or in an app frame and forwarded as `shell.key`. */
 function runShellKey(k: ShellKey) {
   if (k === "Mod+K") paletteOpen.value = !paletteOpen.value;
+  else if (k === "Mod+Shift+K") windowBarKey(); // with labs.bar the bar for the whole window; otherwise ⌘K (frame/palette/barPanes.ts)
   else if (k === "Mod+Shift+A") toggleLauncher();
   else if (k === "Mod+,") settingsKey(); // Settings, or with labs.point the part under the pointer (layoutEdit/pointGesture.ts)
   else if (k === "Mod+/") shortcutsOpen.value = !shortcutsOpen.value;
@@ -257,7 +261,7 @@ function useGlobalKeys() {
 export { Overlays };
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

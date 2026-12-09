@@ -5,9 +5,13 @@
 // running the action. A control with no real action (More, Customize, a sidebar row's own menu verbs, which go to the app's
 // frame as `sidebar.action` and have no command line) shows nothing: a line is never made up.
 //
+// `CallScope` does the same for controls another component draws (a widget's action buttons, drawn by the kit): it watches the
+// pointer, focus, ⌥C and ⌥ with a click on the controls inside it that match a selector, and asks its caller for each one's line.
+//
 // A leaf: it imports the kit, state/ modules and palette/call.ts only, so MoreActions.tsx (which theme frames reach) may use it.
 import { signal } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Portal, useOverlayHold, useOverlayReady } from "@mini/kit";
 import type { Manifest, TopbarAction } from "@mini/types";
 import { labCopyCall } from "../state/labSignals";
@@ -77,11 +81,16 @@ const CHIP_MAX = 420;
 export function CallChip({ line, anchor, id, title }: { line: string; anchor: DOMRect; id: string; title: string }) {
   useOverlayHold("menu");
   const ready = useOverlayReady();
-  const right = Math.max(8, window.innerWidth - anchor.right);
+  const max = Math.min(CHIP_MAX, window.innerWidth - 16);
+  // Right edge on the control's, unless that could run off the window's left (a control near the left, like a sidebar widget's
+  // button): then the left edge on the control's.
+  const place = anchor.right - max >= 8
+    ? { left: "auto", right: Math.max(8, window.innerWidth - anchor.right) }
+    : { left: Math.max(8, Math.min(anchor.left, window.innerWidth - max - 8)), right: "auto" };
   return (
     <Portal>
       <div class="mini-menu call-chip" role="group" aria-label={`Command line for ${title}`} data-ready={ready ? "1" : "0"} data-testid="call-chip"
-        style={{ left: "auto", right, top: anchor.bottom + 6, maxWidth: Math.min(CHIP_MAX, window.innerWidth - 16) }}
+        style={{ ...place, top: anchor.bottom + 6, maxWidth: max }}
         onMouseDown={(e) => e.preventDefault()}>
         <div class="lbl">Run it from a terminal</div>
         <div class="call-chip-row">
@@ -90,5 +99,65 @@ export function CallChip({ line, anchor, id, title }: { line: string; anchor: DO
         </div>
       </div>
     </Portal>
+  );
+}
+
+/** What a control in a `CallScope` runs: its line and the action's title (from the catalog, for the chip's label). */
+export interface ScopedCall { line: string; title: string }
+
+/**
+ * Copy as call for controls another component draws. While ⌥ is held, the control matching `selector` under the pointer, else
+ * the focused one, else the last of these (so the pointer can travel to Copy), shows the chip with the line `callFor` gives;
+ * ⌥C copies the focused control's line and ⌥ with a click copies instead of pressing it. A control `callFor` has no line for
+ * shows nothing and is pressed as usual. Draws a `display: contents` box, so the layout inside is unchanged. With the lab off
+ * it draws only its children.
+ */
+export function CallScope({ selector, callFor, id, children }: { selector: string; callFor: (el: HTMLElement) => ScopedCall | null; id: string; children: ComponentChildren }) {
+  if (!labCopyCall.value) return <>{children}</>;
+  return <CallScopeOn selector={selector} callFor={callFor} id={id}>{children}</CallScopeOn>;
+}
+
+function CallScopeOn({ selector, callFor, id, children }: { selector: string; callFor: (el: HTMLElement) => ScopedCall | null; id: string; children: ComponentChildren }) {
+  const held = useCallHeld();
+  const box = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<HTMLElement | null>(null);
+  const [focus, setFocus] = useState<HTMLElement | null>(null);
+  const sticky = useRef<HTMLElement | null>(null);
+  const control = (t: EventTarget | null): HTMLElement | null => {
+    const el = (t as HTMLElement | null)?.closest?.<HTMLElement>(selector) ?? null;
+    return el && box.current?.contains(el) ? el : null;
+  };
+  const live = hover ?? focus;
+  if (!held) sticky.current = null;
+  else if (live) sticky.current = live;
+  const target = held ? live ?? sticky.current : null;
+  const call = target?.isConnected ? callFor(target) : null;
+  // The kit draws the control, so the chip is tied to it here: its line becomes the control's description while it shows.
+  useEffect(() => {
+    if (!target || !call || target.hasAttribute("aria-describedby")) return;
+    target.setAttribute("aria-describedby", id);
+    return () => { if (target.getAttribute("aria-describedby") === id) target.removeAttribute("aria-describedby"); };
+  }, [target, call?.line, id]);
+  return (
+    <div ref={box} class="call-scope"
+      onMouseOver={(e) => setHover(control(e.target))}
+      onMouseLeave={() => setHover(null)}
+      onFocusCapture={(e) => setFocus(control(e.target))}
+      onBlurCapture={(e) => { const el = control(e.target); setFocus((f) => (f === el ? null : f)); }}
+      onKeyDown={(e) => {
+        if (!isCopyCallKey(e)) return;
+        const el = control(e.target);
+        const c = el ? callFor(el) : null;
+        if (c) { e.preventDefault(); copyCallLine(c.line); }
+      }}
+      onClickCapture={(e) => {
+        if (!e.altKey) return;
+        const el = control(e.target);
+        const c = el ? callFor(el) : null;
+        if (c) { e.preventDefault(); e.stopPropagation(); copyCallLine(c.line); }
+      }}>
+      {children}
+      {target && call && <CallChip line={call.line} anchor={target.getBoundingClientRect()} id={id} title={call.title} />}
+    </div>
   );
 }

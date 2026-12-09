@@ -12,10 +12,10 @@ import { CLICK_GUARD_MS } from "../state/trustModel";
 import { LEASH_LEVEL_LABEL, type LeashCell, type LeashLevel, type LeashProposal } from "../state/leash";
 
 /** The leash glyph: three beads, the level in words for screen readers and on hover. */
-export function LeashBeads({ level }: { level: LeashLevel }) {
+export function LeashBeads({ level, decorative = false }: { level: LeashLevel; /** Inside a control that names the level itself. */ decorative?: boolean }) {
   const label = `Leash: ${LEASH_LEVEL_LABEL[level]}`;
   return (
-    <span class="lp-beads" role="img" aria-label={label} title={label}>
+    <span class="lp-beads" {...(decorative ? { "aria-hidden": "true" } : { role: "img", "aria-label": label, title: label })}>
       {[1, 2, 3].map((i) => <i key={i} class={i <= level ? "on" : undefined} />)}
     </span>
   );

@@ -11,7 +11,7 @@ import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 import type { AgentRequest, Device } from "../types";
 import { defaultKind, jointToDecide, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
-import { PORTAL_OFFER_LABEL, noLineSentence, portalCard } from "../approvalCard";
+import { PORTAL_DECISION, PORTAL_OFFER_LABEL, decidedWords, noLineSentence, portalCard, type PortalOffer } from "../approvalCard";
 
 export function Approvals() {
   const s = useSession();
@@ -100,17 +100,23 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
   const sla = slaCountdown(r.createdAt, r.expiresAt, now);
   const needsAdmin = r.routedToRole === "admin" && !can(s.role, "members.manage");
   const who = r.user?.name ?? s.nameOf(r.userId);
-  // The card the person's Mac built, with a redacted preview (TRUST-SPEC.md 5.11). An admin allows this request once or not.
+  // The card the person's Mac built, with a redacted preview (TRUST-SPEC.md 5.11). An admin allows this request once, for the
+  // rest of its task where the card offers that, or not; never for good.
   const card = portalCard(r, who);
+  const taskOffered = card.offers.includes("task");
 
   const [err, setErr] = useState<string | null>(null);
-  const decide = (decision: "allow" | "deny") => wrap(async () => {
+  const decide = (offer: PortalOffer) => wrap(async () => {
     // Denying needs a reason the requester will read (the portal stores it as the decision's note); approving does not.
-    const e = reasonError(decision === "deny" ? "sendBack" : "approve", note);
+    const e = reasonError(offer === "deny" ? "sendBack" : "approve", note);
     setErr(e);
     if (e) return;
-    if (decision === "allow" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false }))) return;
-    await run({ done: decision === "allow" ? `Allowed once for ${who}` : `Not allowed for ${who}` }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
+    if (offer === "once" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false }))) return;
+    const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
+    // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
+    // (`decideAgentRequest` in portal.ts still types the body as allow or deny; the Portal API takes allow_task too.)
+    const decision = PORTAL_DECISION[offer] as "allow" | "deny";
+    await run({ done }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
   });
 
   return (
@@ -150,20 +156,22 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
         </div>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Timing</div>
-          <div style={{ fontSize: "var(--fs-body)" }}>{pending ? <>Waiting {waited(r.createdAt, now)}. {sla.level === "overdue" ? "It is past its SLA." : `Expires ${fmtTime(r.expiresAt)}.`}</> : <>Decided {r.decidedAt ? fmtTime(r.decidedAt) : ""}{r.decidedBy ? ` by ${s.nameOf(r.decidedBy)}` : ""}.</>}</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>{pending ? <>Waiting {waited(r.createdAt, now)}. {sla.level === "overdue" ? "It is past its SLA." : `Expires ${fmtTime(r.expiresAt)}.`}</> : <>{decidedWords(r)}. Decided {r.decidedAt ? fmtTime(r.decidedAt) : ""}{r.decidedBy ? ` by ${s.nameOf(r.decidedBy)}` : ""}.</>}</div>
         </div>
       </div>
 
       {pending ? (
         <>
           {needsAdmin && <Note icon="lock">This request is routed to admins. An owner or admin needs to decide it.</Note>}
-          <Note icon="info">{noLineSentence(who)}</Note>
+          <Note icon="info">{noLineSentence(who, taskOffered)}</Note>
           <Field label="Reason" value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={`${who} sees your decision and this reason.`} />
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
             <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>Decided by you · written to the audit log</span>
-            {card.offers.map((o) => o === "deny"
-              ? <Button key={o} disabled={busy || needsAdmin} onClick={() => decide("deny")}>{PORTAL_OFFER_LABEL.deny}</Button>
-              : <Button key={o} kind="primary" disabled={busy || needsAdmin} onClick={() => decide("allow")}>{PORTAL_OFFER_LABEL.once}</Button>)}
+            {card.offers.map((o) => (
+              <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin} onClick={() => decide(o)}>
+                {o === "task" ? card.taskLabel ?? PORTAL_OFFER_LABEL.task : PORTAL_OFFER_LABEL[o]}
+              </Button>
+            ))}
           </div>
         </>
       ) : r.note ? <div style={{ fontSize: "var(--fs-body)" }}><span class="muted">Note: </span>{r.note}</div> : null}

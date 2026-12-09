@@ -1,4 +1,5 @@
 import { Empty, Spinner } from "@mini/kit";
+import { CABLE_IN, CABLE_UNDO } from "./core/cable";
 import { mini } from "@mini/sdk";
 import "./ui/agent.css";
 import { render } from "preact";
@@ -8,6 +9,7 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { publishSidebar } from "./ui/sidebar";
+import { watchSeams } from "./seams";
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -87,6 +89,8 @@ async function boot() {
   } else {
     render(<Chat c={c} />, root);
   }
+  // Living seams (labs): what lands in the message box from another pane, by kind only.
+  watchSeams();
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
@@ -98,6 +102,9 @@ async function boot() {
   publishSidebar(mini, c);
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });
+  // Patch cables (labs, core/cable.ts): only the shell sends these; a cable's text is a draft in the message box, never sent.
+  mini.handle(CABLE_IN, async (input: unknown) => c.cableIn(input));
+  mini.handle(CABLE_UNDO, async (input: unknown) => c.cableUndo(input));
 }
 
 void boot();

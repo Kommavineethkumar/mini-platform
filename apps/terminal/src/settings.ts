@@ -28,6 +28,8 @@ export interface TermSettings {
   fileLinks: boolean;
   /** Mark each command's prompt (OSC 133) so you can jump between commands, and flag the ones that failed. */
   commandMarks: boolean;
+  /** Labs: Co-pilot terminal. Ghost suggestions from your own history and a built-in list, a plain line of what a command does, and a warning on destructive ones. */
+  labsCopilot: boolean;
 }
 
 export const FONT_MIN = 9;
@@ -52,6 +54,7 @@ export const DEFAULTS: TermSettings = {
   persistHistory: false,
   fileLinks: true,
   commandMarks: true,
+  labsCopilot: false,
 };
 
 export function osOf(platform = "", userAgent = ""): OsKind {
@@ -138,6 +141,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     persistHistory: typeof r.persistHistory === "boolean" ? r.persistHistory : DEFAULTS.persistHistory,
     fileLinks: typeof r.fileLinks === "boolean" ? r.fileLinks : DEFAULTS.fileLinks,
     commandMarks: typeof r.commandMarks === "boolean" ? r.commandMarks : DEFAULTS.commandMarks,
+    labsCopilot: typeof r.labsCopilot === "boolean" ? r.labsCopilot : DEFAULTS.labsCopilot,
   };
 }
 

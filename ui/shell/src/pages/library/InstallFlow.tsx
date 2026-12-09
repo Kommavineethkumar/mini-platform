@@ -246,7 +246,7 @@ export function ReviewDialog(props: {
         </div>
       </div>
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
-      {lab ? <CapabilityMap lines={mapLines} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
+      {lab ? <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
         <div>
           <div class="cap">Permissions</div>
           {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}

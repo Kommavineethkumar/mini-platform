@@ -21,8 +21,19 @@ export interface CustomsStop {
   room: string;
   /** Its name when the note was written; the person's own Room, so showing it is fine. Absent when not known. */
   roomName?: string;
-  /** The note the person may bring across. Kept on the step for the UI; never shown to the model. */
+  /**
+   * The note the person may bring across, or for `kind: "results"` the chat whose results they may let in. Kept on the
+   * step for the UI; never shown to the model.
+   */
   itemId: string;
+  /** Absent: one note. `results`: tool results this chat got in that Room (core/customs-results.ts), `count` of them. */
+  kind?: "results";
+  count?: number;
+}
+
+/** One stop per note, and one per other Room's results, in a run. */
+export function stopKey(stop: Pick<CustomsStop, "kind" | "room" | "itemId">): string {
+  return stop.kind === "results" ? `results:${stop.room}` : stop.itemId;
 }
 
 /** How far ahead (in recall score, 0 to about 1) a note in another Room must rank before the run is stopped for it. */
@@ -38,8 +49,19 @@ export function customsNote(stop: Pick<CustomsStop, "roomName">): string {
 }
 
 /** The chip's line under the step. */
-export function customsChipText(stop: Pick<CustomsStop, "roomName">): string {
+export function customsChipText(stop: Pick<CustomsStop, "roomName" | "kind" | "count">): string {
+  if (stop.kind === "results") {
+    const n = Math.max(1, stop.count ?? 1);
+    const what = n === 1 ? "1 tool result" : `${n} tool results`;
+    const where = stop.roomName ?? "another room";
+    return n === 1 ? `${what} read in ${where} stays there. The agent did not see it.` : `${what} read in ${where} stay there. The agent did not see them.`;
+  }
   return stop.roomName ? `Kept in ${stop.roomName}. The agent did not see it.` : "Kept in another room. The agent did not see it.";
+}
+
+/** The chip's first button. */
+export function bringLabel(stop: Pick<CustomsStop, "kind" | "count">): string {
+  return stop.kind === "results" && (stop.count ?? 1) > 1 ? "Bring them into this room" : "Bring it into this room";
 }
 
 const NOTE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -47,11 +69,15 @@ const NOTE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** A stop from untrusted storage (a run record read back). Anything malformed is no stop. */
 export function cleanStop(raw: unknown): CustomsStop | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const r = raw as { room?: unknown; roomName?: unknown; itemId?: unknown };
+  const r = raw as { room?: unknown; roomName?: unknown; itemId?: unknown; kind?: unknown; count?: unknown };
   if (typeof r.room !== "string" || !NOTE_ID.test(r.room) || typeof r.itemId !== "string" || !NOTE_ID.test(r.itemId)) return undefined;
+  if (r.kind !== undefined && r.kind !== "results") return undefined;
   // eslint-disable-next-line no-control-regex
   const name = typeof r.roomName === "string" ? r.roomName.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_ROOM_NAME) : "";
-  return { room: r.room, ...(name ? { roomName: name } : {}), itemId: r.itemId };
+  const base = { room: r.room, ...(name ? { roomName: name } : {}), itemId: r.itemId };
+  if (r.kind !== "results") return base;
+  const count = typeof r.count === "number" && Number.isInteger(r.count) && r.count > 0 ? Math.min(r.count, 9999) : 1;
+  return { ...base, kind: "results", count };
 }
 
 /**

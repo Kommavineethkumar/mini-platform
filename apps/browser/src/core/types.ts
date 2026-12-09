@@ -96,6 +96,9 @@ export interface Settings {
   labsTypeset: boolean;
   /** Labs, X-ray (core/xray.ts): site information lists the other sites this page sent requests to, as counts the engine keeps. Off by default. */
   labsXray: boolean;
+
+  /** Labs, Engine as a lens (engines/lens.ts): a colour ring on the address says which engine draws this tab, and its lens turns it, remembered per site. Off by default. */
+  labsLens: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -114,6 +117,8 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDownloads: false,
   labsTypeset: false,
   labsXray: false,
+
+  labsLens: false,
 };
 
 export const KV = {

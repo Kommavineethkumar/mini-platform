@@ -414,3 +414,27 @@ describe("members and links", () => {
 
 // The type checker sees the fake's shapes as the SDK's.
 export type _Shapes = [ChatMessage, Conversation, MailItem];
+
+it("sends the current Portal message only once and keeps text typed before confirmation", async () => {
+  let confirm!: (message: Message) => void;
+  const held = new Promise<Message>(resolve => { confirm = resolve; });
+  world.sendResult = () => held;
+  await mount();
+  await open(/^Direct message: Bea Lund/);
+  const field = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+  await type(field, "Old text");
+  const send = button(/^Send$/);
+  const input = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => {
+    input("The message I meant to send");
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    send.click();
+  });
+  try {
+    expect(world.calls.filter(([call]) => call === "send")).toEqual([["send", "c2", { body: "The message I meant to send" }]]);
+    await type(field, "My next draft");
+  } finally { await act(async () => { confirm(stored("c2", 2, { body: "The message I meant to send", from: me })); await held; }); }
+  await vi.waitFor(() => expect(items()).toContain("The message I meant to send"));
+  expect(field.value).toBe("My next draft");
+  expect(world.calls.filter(([call]) => call === "send")).toHaveLength(1);
+});
