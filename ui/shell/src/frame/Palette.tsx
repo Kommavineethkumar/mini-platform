@@ -344,11 +344,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const fullList = useRef<Promise<ActionInfo[]> | null>(null);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
-  useEffect(() => {
+  // When the host cannot be asked for the full list, the palette goes on with what the shell already knows and says so (a quiet
+  // line in its footer, with Retry): the results may be missing the actions' details, and the other apps' things.
+  const [incomplete, setIncomplete] = useState(false);
+  const loadFull = () => {
     const p = api.actions();
     fullList.current = p;
-    p.then(setFetched, () => {});
-  }, [catalogVersion.value, actionKey]);
+    p.then((list) => { if (fullList.current === p && mounted.current) { setFetched(list); setIncomplete(false); } }, () => { if (fullList.current === p && mounted.current) setIncomplete(true); });
+  };
+  useEffect(loadFull, [catalogVersion.value, actionKey]);
 
   const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value]);
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
@@ -862,7 +866,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </div>
           {detail}
         </div>
-        <div class="pal-foot" id="pal-hints">
+        <div class="pal-foot" id="pal-hints" data-incomplete={incomplete ? "" : undefined}>
+          {incomplete && (
+            <div class="pal-foot-note" role="status">
+              <Icon name="warn" size={13} />
+              <span class="pal-foot-text" title="Mini could not reach everything it needs, so some results may be missing.">Results may be incomplete</span>
+              <button type="button" class="pal-retry" onClick={loadFull}>Retry</button>
+            </div>
+          )}
           <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span><span><Kbd>⇥</Kbd> edit fields</span>
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> close</span>

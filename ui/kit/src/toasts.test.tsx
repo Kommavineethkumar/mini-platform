@@ -138,6 +138,17 @@ describe("ToastStack layout reads", () => {
       m.remove(); p.remove();
     });
 
+    it("steps aside for the command palette too, where a narrow window puts it over the stack", async () => {
+      rects({ ".mini-toast": [16, 600, 374, 700], ".palette": [8, 120, 382, 660] });
+      show([{ id: 1, text: "Synced" }]);
+      const p = menu("palette");
+      await frame();
+      expect(section().hasAttribute("data-yield")).toBe(true);
+      p.remove();
+      await frame();
+      expect(section().hasAttribute("data-yield")).toBe(false);
+    });
+
     it("steps aside for a menu that was already open when the toast arrived", async () => {
       rects({ ".mini-toast": [16, 600, 374, 700], ".mini-menu": [8, 48, 382, 650] });
       const m = menu();

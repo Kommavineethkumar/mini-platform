@@ -19,9 +19,9 @@ export interface StackToast {
 
 const GAP = 8;
 
-/** Menus and popovers (`.mini-menu`, `.collab-pop`) are what a person is using right now; a toast stack that has grown up over
+/** Menus, popovers and the command palette (`.mini-menu`, `.collab-pop`, `.palette`) are what a person is using right now; a toast stack that has grown up over
  * one of them, as it does on a narrow window over the last rows of a tall panel, steps aside until they close. */
-const OPEN_SURFACES = ".mini-menu, .collab-pop";
+const OPEN_SURFACES = ".mini-menu, .collab-pop, .palette";
 function yieldsToOpenSurface(stack: HTMLElement): boolean {
   const cards = [...stack.querySelectorAll<HTMLElement>(".mini-toast:not(.hidden)")].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
   if (!cards.length) return false;
