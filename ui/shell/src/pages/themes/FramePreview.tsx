@@ -52,7 +52,7 @@ export function FramePreview({ packId, mode, scale, offset, title, onPick }: Fra
   return (
     <div class="th-win" data-preview-box data-offset={offset} data-pack={packId}
       aria-hidden={offset !== 0 ? "true" : undefined}
-      style={{ width, height: h * scale, left: `calc(50% - ${width / 2}px)`, transform: `translateX(${offset * step}px)`, opacity: offset === 0 ? 1 : 0.4 }}>
+      style={{ width, height: h * scale, left: `calc(50% - ${width / 2}px)`, transform: `translateX(${offset * step}px)` }}>
       <iframe ref={frame} class="th-frame" src={src} title={title} tabIndex={-1} loading="eager"
         style={{ width: w, height: h, transform: `scale(${scale})` }}
         onLoad={() => { loaded.current = true; tell(mode); }} />

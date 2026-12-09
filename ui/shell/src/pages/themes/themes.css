@@ -8,6 +8,9 @@
   box-shadow: 0 28px 70px rgba(0, 0, 0, 0.28);
   transition: transform 0.55s var(--ease, ease), opacity 0.35s var(--ease, ease);
 }
+/* A neighbour stands back; it comes forward under the pointer, which says it can be picked. */
+.th-win:not([data-offset="0"]) { opacity: 0.4; }
+.th-win:has(.th-pick:hover) { opacity: 0.7; }
 :root[data-motion="reduced"] .th-win { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-win { transition: none; } }
 
@@ -70,14 +73,19 @@
 .th-txt:hover { background: var(--chip); color: var(--ink); }
 .th-seg { display: flex; border: 0; margin: 0; min-width: 0; gap: var(--sp-05); padding: 3px; border-radius: var(--r-pill); background: var(--chip); }
 .th-seg button { height: 30px; padding: 0 var(--sp-35); border-radius: var(--r-pill); color: var(--ink-2); font-size: calc(13px * var(--text-scale)); font-weight: var(--fw-medium); transition: background 0.15s, color 0.15s; }
+.th-seg button:not([aria-pressed="true"]):hover { background: var(--chip); color: var(--ink); }
 .th-seg button[aria-pressed="true"] { background: var(--btn); color: var(--on-btn); }
 
+/* Pressed: one more wash over the hover fill. */
+:is(.th-txt, .th-tab, .th-seg button:not([aria-pressed="true"])):active { background-image: linear-gradient(var(--chip), var(--chip)); }
 /* Under the middle window: the names, what the theme is about, and Use. */
 .th-info { position: absolute; top: var(--below); left: 0; right: 0; bottom: 0; overflow-y: auto; display: grid; align-content: start; justify-items: center; gap: var(--sp-25); padding: 0 var(--sp-6) var(--sp-4); text-align: center; }
 .th-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); }
 .th-tab { min-height: 40px; padding: 0 var(--sp-4); border-radius: var(--r-pill); color: var(--ink-2); font-size: calc(16px * var(--text-scale)); font-weight: var(--fw-medium); transition: background 0.15s, color 0.15s; }
-.th-tab:hover { color: var(--ink); }
+.th-tab:not([aria-selected="true"]):hover { color: var(--ink); background: color-mix(in srgb, var(--chip) 50%, transparent); }
 .th-tab[aria-selected="true"] { background: var(--chip); color: var(--ink); }
+/* The tabs are the first row of a box that scrolls, which cuts anything drawn above it: their ring is drawn inside the pill. */
+.th-tab:focus-visible { outline-offset: -2px; }
 /* The dot: the theme in use now. */
 .th-tab[data-used]::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: var(--sp-2); border-radius: var(--r-round); background: currentColor; vertical-align: middle; }
 .th-panel { display: grid; justify-items: center; gap: 0; }
