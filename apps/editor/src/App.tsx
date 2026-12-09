@@ -287,7 +287,7 @@ export function App() {
   }, [loadDir]);
 
   /** List the folder and every expanded one again. `fresh`: a change just happened here, so a listing already running is not enough. */
-  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; walked.current = null; }, [loadDir]);
+  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; }, [loadDir]);
   const refreshTree = useCallback(() => reloadTree(true), [reloadTree]);
   const expandedRef = useRef(expanded); expandedRef.current = expanded;
 
@@ -565,9 +565,10 @@ export function App() {
     setFind(null); setQuick(true);
     if (indexed.current) return;
     indexed.current = true;
+    const seq = contextSeq.current;
     setIndex((i) => ({ ...i, loading: true }));
-    const r = await indexFiles();
-    setIndex({ ...r, loading: false });
+    const r = await indexFiles(() => live(seq));
+    if (live(seq)) setIndex({ ...r, loading: false });
   }, []);
 
   const createFile = async () => {
@@ -754,7 +755,7 @@ export function App() {
       askSeq.current++;
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
-      setDirs({}); setExpanded(new Set()); indexed.current = false; walked.current = null; lastQuery.current = "";
+      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
