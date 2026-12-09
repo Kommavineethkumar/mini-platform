@@ -75,6 +75,10 @@ export interface Settings {
   askBeforeEngineSwitch: boolean;
   /** Labs, Visible hands (core/hands.ts): press the agent's cursor to pause the run, and a short trail of its last targets. Off by default. */
   labsHands: boolean;
+  /** Labs, Look again (core/lookAgain.ts): keep the Reader text of pages you visit on this device for 30 days. Off by default; off = nothing read or kept. */
+  labsLookAgain: boolean;
+  /** Labs, Ask from where it asked (core/prompts.ts): a permission is answered Allow once, Allow for this task or Don't allow, under the address. Off by default. */
+  labsAskWhere: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -86,6 +90,8 @@ export const DEFAULT_SETTINGS: Settings = {
   tabStrip: "auto",
   askBeforeEngineSwitch: true,
   labsHands: false,
+  labsLookAgain: false,
+  labsAskWhere: false,
 };
 
 export const KV = {

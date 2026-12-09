@@ -20,10 +20,12 @@ import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
+import { allowedForTask, endFinishedTasks } from "./askWhere";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { refreshFrame } from "./overlay";
+import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
@@ -1138,6 +1140,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   hidePageNow(tabId);
   bumpEpoch(tabId);
   inspectedTabs.delete(tabId);
+  forgetTabRead(tabId);
   const pending = pendingCommits.get(tabId);
   if (pending) {
     dropPending(tabId);
@@ -1448,6 +1451,8 @@ export function startPageEffects() {
   };
   return [
     timersStop,
+    // Look again (Labs): forget what was kept when the switch goes off.
+    startLookAgain(),
     effect(() => {
       const q = prompts.value;
       untracked(() => {
@@ -1494,6 +1499,8 @@ export function startPageEffects() {
       for (const id of [...trails.keys()]) if (!tabs.value.tabs.some((t) => t.id === id)) trails.delete(id);
       for (const id of Object.keys(blockedTabs.value)) if (!tabs.value.tabs.some((t) => t.id === id)) forgetBlocked(id);
       const open = new Set(tabs.value.tabs.map((t) => t.id));
+      // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
+      untracked(() => endFinishedTasks(tabs.value.tabs));
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),
@@ -1984,6 +1991,8 @@ function afterLoad(tabId: string) {
   if (!t || t.private) return;
   void fetchIcon(t.url, (s) => evalIn(tabId, s));
   scheduleThumb(tabId);
+  // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
+  noteLoaded(tabId, (s) => evalIn(tabId, s));
 }
 
 // ---------------------------------------------------------------- events
@@ -2113,6 +2122,12 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
   if (p.kind === "permission" && !tab.private && !tab.agent) {
     const known = rememberedAnswer(p.origin, p.permission, tab.profile);
     if (known) { quiet(wv.answerPermission(p.wvId, p.requestId, known === "allow")); return true; }
+  }
+  // Labs, Ask from where it asked: the person allowed this for the task that is still going on this tab (askWhere.ts).
+  if (p.kind === "permission" && allowedForTask(tab, p.origin, p.permission)) {
+    quiet(wv.answerPermission(p.wvId, p.requestId, true));
+    if (tab.agent) noteForAgent(tab.id, `The page asked to ${permissionPhrase(p.permission)} and was allowed, as the person said earlier in this task.`);
+    return true;
   }
   if (p.kind === "permission" && tab.agent && permitFor(tab.id, p.origin, p.permission)) {
     quiet(wv.answerPermission(p.wvId, p.requestId, true));

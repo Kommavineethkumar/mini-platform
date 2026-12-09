@@ -1,9 +1,10 @@
 // What a page asks the person, drawn in the Browser's own UI: permissions, HTTP sign-in, JavaScript dialogs and file choosers.
 // The engine pauses the page until each is answered (core/prompts.ts has the deadlines); every answer goes back through an op of
 // CONTRACT § 3.1.1. Nothing typed here is kept: the sign-in password lives in this component until it is sent.
-import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, MenuItem } from "@mini/kit";
-import { originLabel, permissionPhrase, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt } from "../core/prompts";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
+import { originLabel, originParts, permissionPhrase, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
+import { askWhereOn, forgetTaskAnswer, noteTaskAnswer, taskAnswersOf } from "../askWhere";
 import { authHost } from "../core/url";
 import { grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv } from "../webview";
@@ -15,8 +16,15 @@ const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span c
 
 const failed = (what: string) => (e: unknown) => mini.ui.toast(`${what} ${(e as Error).message ? "(" + (e as Error).message + ")" : ""}`.trim());
 
-/** A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. */
-export function PermissionBar({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
+/**
+ * A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. With the
+ * Labs switch `labsAskWhere` on it is the AskWhere card instead: three answers, under the address the request came from.
+ */
+export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab }) {
+  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} /> : <PermissionBarClassic {...props} />;
+}
+
+function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
   const [remember, setRemember] = useState(true);
   // A permission an agent run handed over is the person's yes for that task only: it is never remembered for the site.
   const forRun = !!prompt.waiting;
@@ -36,6 +44,119 @@ export function PermissionBar({ prompt, extra, privateTab, profile, canRemember 
       {canRemember && <label class="prompt-rem"><input type="checkbox" checked={remember} onChange={(e) => setRemember((e.target as HTMLInputElement).checked)} />Remember for this site</label>}
       <Button size="sm" onClick={() => void answer(false)}>Block</Button>
       <Button size="sm" kind="primary" onClick={() => void answer(true)}>Allow</Button>
+    </div>
+  );
+}
+
+export type AskAnswer = "once" | "task" | "deny";
+const ASK_OUTCOME: Record<AskAnswer, string> = { once: "allowed once", task: "allowed for this task", deny: "not allowed" };
+
+/** Where the card's pointer sits: under the start of the address field, measured against the Browser's own frame. */
+function useAddressAnchor(ref: { current: HTMLElement | null }) {
+  const [x, setX] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const frame = el?.parentElement;
+    const field = el?.closest(".br")?.querySelector(".omni");
+    if (!el || !frame || !field) return;
+    const measure = () => {
+      const left = field.getBoundingClientRect().left - frame.getBoundingClientRect().left;
+      setX(Number.isFinite(left) && left > 0 ? Math.round(left) : null);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    ro?.observe(frame);
+    return () => { window.removeEventListener("resize", measure); ro?.disconnect(); };
+  }, []);
+  return x;
+}
+
+/**
+ * Labs, Ask from where it asked (browse.html#ask-where): the permission request as a card that hangs from the address field, naming
+ * the asking site (its registrable domain in bold) and offering three answers, in this order for the keyboard:
+ *   Allow once           this request only.
+ *   Allow for this task  this request, and the same request again from the same origin while this tab stays on this site (and, on a
+ *                        tab an agent run drives, while that run drives it). Kept by the Browser (askWhere.ts), never stored.
+ *   Don't allow          this request only. Escape answers this. A lasting block is set from site information.
+ * The card takes focus itself, not a button, so a stray Enter allows nothing.
+ */
+export function AskWhere({ prompt, extra, tab }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+  const x = useAddressAnchor(ref);
+  const { lead, site } = originParts(prompt.origin);
+  const what = permissionPhrase(prompt.permission);
+  const taskTab: TaskTab = tab ?? { id: prompt.tabId, url: prompt.origin };
+  const answer = async (a: AskAnswer) => {
+    if (done.current) return;
+    done.current = true;
+    const allow = a !== "deny";
+    settlePrompt(prompt.requestId, ASK_OUTCOME[a]);
+    if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, prompt.permission, a === "task" ? "allow" : "deny");
+    await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
+  };
+  useEffect(() => {
+    const el = ref.current;
+    const focused = document.activeElement;
+    // Take focus only from nothing (the page or the body): never from a field the person is typing in.
+    if (el && (!focused || focused === document.body)) el.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const at = document.activeElement;
+      if (at && at !== document.body && !el?.contains(at)) return;
+      e.preventDefault();
+      void answer("deny");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  // The label names the full asking host (the bold part on screen is its registrable domain).
+  const label = `${originLabel(prompt.origin)} wants to ${what}`;
+  return (
+    <div ref={ref} class={`ask-where${x === null ? "" : " anchored"}`} style={x === null ? undefined : { "--ask-x": `${x}px` }} role="alertdialog" aria-label={label} aria-describedby={`ask-${prompt.requestId}`} tabIndex={-1} data-mini-region="permission-ask" data-mini-region-label="Permission request">
+      <div class="ask-head">
+        <span class="prompt-ic"><Icon name="shield" size={15} /></span>
+        <span class="ask-t"><span class="ask-origin">{lead && <span class="muted">{lead}</span>}<b>{site}</b></span> wants to {what}</span>
+      </div>
+      <div id={`ask-${prompt.requestId}`} class="ask-sub muted">
+        {prompt.waiting ? `${prompt.waiting.label} is waiting for your answer. ` : ""}“For this task” lasts while this tab stays on {site}{prompt.waiting || taskTab.agent ? " and this task runs" : ""}.{extra > 0 ? ` ${extra} more waiting.` : ""}
+      </div>
+      <div class="ask-acts">
+        <Button size="sm" kind="primary" onClick={() => void answer("once")}>Allow once</Button>
+        <Button size="sm" onClick={() => void answer("task")}>Allow for this task</Button>
+        <Button size="sm" onClick={() => void answer("deny")}>Don't allow</Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Site information, with the Labs switch on: what was answered for this tab's task. "Stop allowing" takes a task's yes back; "Always
+ * block" is the one place a lasting block is set from these answers (the person's own tabs only, as for remembered answers).
+ */
+export function TaskPermissions({ tab, name }: { tab: { id: string; url: string; private: boolean; agent: boolean; profile?: string }; name: (permission: string) => string }) {
+  if (!askWhereOn.value) return null;
+  const rows = taskAnswersOf(tab.id);
+  if (rows.length === 0) return null;
+  const canBlock = !tab.private && !tab.agent;
+  const block = (origin: string, permission: string) => { rememberAnswer(origin, permission, "deny", tab.profile); forgetTaskAnswer(tab.id, origin, permission); };
+  return (
+    <div class="ask-task">
+      <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>For this task</div>
+      {rows.map((r) => {
+        const who = originLabel(r.origin);
+        const what = `${name(r.permission)} for ${who}`;
+        return (
+          <div key={`${r.origin}|${r.permission}`} class="perm-row">
+            <span class="t" title={r.origin}>{what}</span>
+            <Pill kind={r.decision === "allow" ? "ok" : "warn"}>{r.decision === "allow" ? "Allowed" : "Not this time"}</Pill>
+            {r.decision === "allow" && <Button size="sm" kind="ghost" label={`Stop allowing ${what}`} onClick={() => forgetTaskAnswer(tab.id, r.origin, r.permission)}>Stop</Button>}
+            {canBlock && <Button size="sm" kind="ghost" label={`Always block ${what}`} onClick={() => block(r.origin, r.permission)}>Always block</Button>}
+          </div>
+        );
+      })}
+      <div class="ask-sub muted">These end when this tab closes or leaves {rows[0]!.site}.</div>
     </div>
   );
 }
