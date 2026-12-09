@@ -7,10 +7,10 @@
 import { computed, signal } from "@preact/signals";
 import type { TopbarAction } from "@mini/types";
 import { moveAction, normalizeStored, setActionShown, shortcutMatches, topbarSettingKey, topbarStripModel, type StoredTopbar, type StripModel } from "@mini/types/topbar";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { CORE } from "./layout";
 import { recordAction } from "./usage";
-import { appById, confirmDlg, eventTaps, focused, openView, paletteOpen, toast, winW } from "./store";
+import { appById, confirmDlg, eventTaps, focused, openView, paletteOpen, failToast, toast, winW } from "./store";
 import { lockedNow } from "./audience";
 import { planPress, stripCapacity } from "./topbarActionsModel";
 
@@ -73,7 +73,7 @@ async function save(appId: string, value: StoredTopbar | null): Promise<void> {
   const next = { ...before };
   if (value) next[key] = value; else delete next[key];
   storedSettings.value = next;
-  try { await api.saveCoreSettings({ [key]: value }); } catch (e) { storedSettings.value = before; toast(explain(e), { icon: "warn" }); }
+  try { await api.saveCoreSettings({ [key]: value }); } catch (e) { storedSettings.value = before; failToast(e); }
 }
 
 const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
@@ -111,7 +111,7 @@ export async function pressTopbarAction(appId: string, a: TopbarAction): Promise
       if (r.status === "pending") toast(`${app.manifest.name} needs your approval to ${a.title.toLowerCase()}. Open Requests to decide.`, { icon: "warn" });
       else if (r.status === "denied") toast(r.error.message || `${app.manifest.name} could not do that.`, { icon: "warn" });
     } catch (e) {
-      toast(explain(e), { icon: "warn" });
+      failToast(e);
     } finally {
       const next = new Set(running.value);
       next.delete(mark);

@@ -17,7 +17,7 @@ export function Vault(props: PageProps) {
   return (
     <>
       <SectionHead title="Vault" sub="Logins, keys and notes. Mini fills them in; the agent never sees them." />
-      {status.error && !st ? <ErrorState error={status.error} onRetry={status.reload} title="Mini cannot reach the vault" safe="Nothing in the vault was changed." />
+      {status.error && !st ? <ErrorState error={status.error} cause={status.cause} onRetry={status.reload} title="Mini cannot reach the vault" safe="Nothing in the vault was changed." />
         : !st ? <Loading rows={3} />
         : !st.initialized || st.locked ? <Unlock initialized={st.initialized} onDone={() => { void status.reload(); }} />
         : <Items {...props} count={st.itemCount} onChanged={() => void status.reload()} />}
@@ -64,7 +64,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
           <Button icon="plus" label="New item" onClick={() => setForm({ init: emptyItem(kind) })} />
         </div>
         <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }} items={KINDS.map((k) => ({ value: k.value, label: k.plural }))} />
-        {items.error && !items.data ? <ErrorState error={items.error} onRetry={items.reload} title="Mini cannot list the vault’s items" safe="Nothing in the vault was changed." />
+        {items.error && !items.data ? <ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot list the vault’s items" safe="Nothing in the vault was changed." />
           : items.loading && !items.data ? <Loading rows={3} />
           : shown.length === 0 ? <Empty icon="key" title={q ? "No match" : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`} sub={q ? "Try another search." : "Add one and Mini keeps it encrypted on this Mac."} action={!q && <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button>} />
           : shown.map((i) => (

@@ -34,6 +34,15 @@
     { "id": "collab.messages", "reason": "Read and send your channels, direct messages and mail in Messages" },
     { "id": "storage.kv", "reason": "Keep the messages you send offline until the portal can be reached" }
   ],
+  "settings": [
+    {
+      "key": "labsPolicyRead",
+      "type": "boolean",
+      "title": "Labs: Policy you can read",
+      "description": "Show your organisation's policy as plain sentences on Home, each with what it changes for you and where it comes from, and let admins read a policy draft the same way as they edit it. Only reads; nothing is saved, published or sent. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
   "widgets": [

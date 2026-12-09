@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -32,11 +32,12 @@ export const BROWSER_APP = "dev.mini.browser";
 export const CANVAS_APP = "dev.mini.canvas";
 export const BUILDER_APP = "dev.mini.builder";
 export const CREATIVE_APP = "dev.mini.creative";
+export const PORTAL_APP = "dev.mini.portal";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
 /** The apps that own a lab switch, by the name Mini shows them under. */
-const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder" };
+const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal" };
 
 /**
  * The app a lab needs that is not installed here, by name, or null. An app lab keeps its switch in that app's settings,
@@ -476,6 +477,39 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the people at the top of a session and the People list",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsDoorway" },
   },
+  // Start hub: Fifteen seconds (start.html#fifteen), built on setup's Quick start, Rooms and Seasons.
+  {
+    id: "fifteen",
+    name: "Fifteen seconds",
+    sentence: "Setup's first screen asks one sentence: what you mostly use Mini for, what the agent does before acting, and when your day starts. Mini turns it into a first room, a start page, quiet hours and a starting leash that is never looser than today's default, each shown as a plain sentence you can undo before anything is kept. Nothing leaves this device.",
+    where: "Setup's first screen: \"Or say it in one sentence\"",
+    switch: { kind: "core", key: "labs.fifteen" },
+  },
+  // Shell hub: Intent tiling (shell.html#intent-tiling). A small rule-based reader of your words, on this device.
+  {
+    id: "intenttile",
+    name: "Intent tiling",
+    sentence: "Type what you are about to do, like \"compare these two flights\" or \"write the reply while reading the thread\", and Mini arranges the panes for it, shows a because line for every choice before you press Arrange, and puts it all back with one undo. A small set of word rules on this device reads your words and the views you have open: no model is called, nothing leaves the device, and nothing is closed or run.",
+    where: "Arrange in the top band: \"Describe what you're about to do\"; the palette: \"Arrange for\"",
+    switch: { kind: "core", key: "labs.intenttile" },
+  },
+  // Portal hub: Policy you can read (portal.html#policy). Lives in the Portal app, so the switch is the Portal's own setting.
+  {
+    id: "policyread",
+    name: "Policy you can read",
+    sentence: "Your organisation's policy for Mini reads as plain sentences, each saying what it changes for you, where it comes from and who enforces it; admins see the same sentences rewrite themselves as they edit a policy, marked where the draft would be tighter or looser. It only reads: nothing is saved, published or sent.",
+    where: "Portal › Home, and Portal › Policies for admins",
+    switch: { kind: "app", app: PORTAL_APP, key: "labsPolicyRead" },
+  },
+  // Settings hub: Kind failures, the copy rules under Pre-mended (settings.html#kind). One catalogue of plain sentences
+  // (pages/common/kindFailures.ts) for the shell's error toasts (`failToast` in store.ts) and its error cards (ErrorState).
+  {
+    id: "kind",
+    name: "Kind failures",
+    sentence: "When something fails, Mini says in plain words what happened, what is still safe and the one thing to do, with a button for the fix it can make itself: try again, reload the window, or open the right settings. The error code moves behind Details.",
+    where: "Error notices and error cards across Mini",
+    switch: { kind: "core", key: "labs.kind" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -484,9 +518,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

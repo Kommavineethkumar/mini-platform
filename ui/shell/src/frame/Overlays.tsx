@@ -8,7 +8,7 @@ import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf 
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
-  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, toast,
+  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
 } from "../state/store";
 import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
@@ -81,7 +81,7 @@ function requestToasts(): StackToast[] {
     .map((r) => {
       const decide = async (d: Decision) => {
         try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
-        catch (e) { toast(decideRefusal(e)?.text ?? explain(e), { icon: "warn" }); }
+        catch (e) { const no = decideRefusal(e); if (no) toast(no.text, { icon: "warn" }); else failToast(e); }
       };
       const review = () => { reviewRequestId.value = r.id; };
       // High-risk requests and installs are only answered from the full review; a question is answered, never approved.

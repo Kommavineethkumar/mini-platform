@@ -321,3 +321,132 @@ shell test suite.
   justify rule, pieces, note placement), ui/Typeset.tsx, the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
   highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
   ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
+
+## Fifteen seconds (`start.html#fifteen`; CRITIQUE row: mad-libs onboarding forms, Arc's first-run)
+- Switch: Settings › Labs › Fifteen seconds (`labs.fifteen`), off by default. With it off, setup's Welcome is unchanged.
+- Built on the existing first run, not instead of it: Welcome keeps Get started and Quick start, and adds "Or say it in
+  one sentence": "I mostly use Mini for [shipping software / running a team / writing and research / just looking
+  around], I'd like the agent to [ask me / show me a plan / just read, never act] before acting, and my day starts at
+  [5:00 to 11:00]."
+- Set me up shows the four choices as plain sentences, each with its own Undo (Put back returns it), a small sketch of
+  the first room's panes at their widths, and the seconds so far. Changing a blank changes the choices on the spot and
+  says what changed. Nothing is written while choosing.
+  - First room: Shipping (Editor and Terminal, Editor wider), Team (Team Board and Notes), Writing (Notes and Browser) or
+    Looking around (Browser alone), placed at the top of Rooms and entered when setup finishes. Apps that are not in the
+    starter pack, or not installed by then, are left out.
+  - Start page: where you left off (so the room comes back) for shipping and writing, the Dashboard otherwise; never
+    where the organisation fixed it.
+  - Quiet hours: a "Quiet hours" season with Do Not Disturb from thirteen hours after the day starts until it starts
+    again, every day. Seasons asks before each change, as it always does; the line says when it turns Seasons on.
+  - Starting leash: `agent.mode` is the stricter of the answer (Ask, or Read) and what is set now, so it is never Full
+    and never looser than today's default; "show me a plan" also starts the Agent's composer in Plan when that is
+    stricter. A guard (`neverWider`) refuses any write that would widen either.
+- That's it saves the answers (`localStorage["mini.fifteen.v1"]`) and goes to setup's last step, which installs the
+  starter pack as Quick start does (no model is connected, no account made, no terms accepted). Its summary lists "From
+  your sentence:" lines; its button applies the kept choices and opens the room. A toast says how many seconds it took
+  and offers Put it back for ten minutes, which undoes exactly what was set (room off the list, season removed, start
+  page, mode, composer and the Seasons switch back as they were).
+- Missing: the hub's live rearranging of the real window behind the question per answer (setup's window has nothing
+  open yet; the sketch stands in for it), the model question ("with Ollama / my key / no model yet"), a per-answer
+  10-second undo timer (an Undo stays until That's it instead), and making the first room the first season. Not yet
+  looked at in a running Mini.
+- Code: ui/shell/src/state/fifteen.ts (model), fifteenStore.ts (apply, Put it back), pages/onboarding/Fifteen.tsx, the
+  Welcome and Done hooks in pages/onboarding/index.tsx, `leaveOnboardingInPlace` in pages/common/shell.ts, and two quiet
+  season helpers in seasonsStore.ts. Tests: state/fifteen.test.ts, state/fifteenStore.test.ts,
+  pages/tests/onboarding.fifteen.ui.test.ts.
+
+## Intent tiling (`shell.html#intent-tiling`)
+- Switch: Settings › Labs › Intent tiling (`labs.intenttile`), off by default.
+- Type what you are about to do ("compare these two flights", "write the reply while reading the thread", "debug with
+  agent below", "just the browser") in the field at the top of the band's Arrange menu, or in the palette ("Arrange for …",
+  shown only when the words read as an arrangement). The preview shows a glyph of the panes, one because sentence that
+  names the word behind each choice ("Because “write” gives Notes the most space and “thread” keeps Browser “Re: launch
+  thread” beside it."), the line-by-line reasons, and two alternatives (Even split, the other view leads). Nothing moves
+  until Arrange.
+- Local and deterministic: a small rule-based reader (no model, no network). Clauses split at while / with / beside /
+  and / commas. Each clause finds, in order: an open view whose title has your word (a named app keeps it to its own
+  views), "these two" / "both" / "this" (the columns on screen, the focused view), a named app, then the verb's usual app
+  (write → Notes, read → Browser, code → Editor, run → Terminal, ask → Agent, plan → Schedule). "compare" / "even" split
+  evenly, "just" leaves one view, "below" docks its clause; otherwise the view you write or code in leads at 2:1 and takes
+  the focus. A sentence that is a room's name ("the launch brief room") enters the room. Private panes are never matched
+  by title or quoted. No on-device model API exists in the shell, so there is no ranker.
+- Arrange is one undo step through `replaceLayout` (or `enterRoom`). Nothing is closed: views that do not fit stay open
+  as hidden columns (as Restore default layout does), the sidebar panel stays. At most three columns, fewer when the
+  window is narrow, each left-out view named. Undo arrangement: the toast, the palette for 10 minutes, and "Why it looks
+  like this" in the Arrange menu while the panes are still the ones the words made (a room is left first so its autosave
+  keeps the room as it was). It may open an app's view you named; it never runs the Agent, sends, edits or loads a page.
+- Missing: the "agent call only for fuzzy phrases" fallback from the hub (deliberately not built: it would send words off
+  the device), a vocabulary for left/right/above placement and sizes ("a third"), a pane's own content beyond its title,
+  pressing a because line to change that one decision, and the because record reused for agent-made changes (PRODUCT.md).
+- Code: ui/shell/src/state/intentTile.ts (pure), intentTileStore.ts, frame/IntentTile.tsx (in frame/LayoutPicker.tsx),
+  intentTile.css, frame/intentTileCommands.ts.
+
+## Policy you can read (`portal.html#policy`; CRITIQUE row: Intune/Okta policy descriptions, Cedar natural-language, Google Workspace admin)
+
+Labs id `policyread`, the Portal app's own setting `labsPolicyRead`, off by default. The hub marks this concept superseded by
+Dry-run the past; this builds its readable half (the sentences that Dry-run the past keeps as its draft), not the replay.
+
+- One sentence table (apps/portal/src/policyRead.ts) turns every key of every policy area in `FIELDS` (apps/portal/src/policy.ts)
+  into a plain sentence written to the person it applies to ("Mini opens on the Dashboard for everyone."), with "For you" where
+  the effect is not already plain ("Your start page is fixed by your organisation and shows a lock in Settings › General.") and
+  who enforces it from the existing `ENFORCEMENT` map ("Enforced by the app on members' devices." / "Not enforced yet."). Each
+  high-risk agent rule is its own sentence. A lock marks only what the organisation set away from Mini's default. A malformed
+  stored value reads as the default, as the editor does. A key without its own words still reads as "Title: value." (a test
+  checks every shipped key has words).
+- For every member, Portal › Home gains "What your organisation sets": the published policy (`GET /orgs/{o}/policy`, which any
+  member may read and Home already loaded) as sentences, only what differs from Mini's defaults unless "Show Mini's defaults too",
+  each with where it comes from ("Acme · Dashboard policy v3, published … by Priya Nair") and the enforcement line. Drafts are
+  never shown to members.
+- For admins, Portal › Policies gains "What members will read" above the form: the same sentences rebuilt on every keystroke from
+  the form on screen, each changed line marked Tighter, Looser, Changed or New against the version in force (or Mini's defaults
+  when nothing is published), with "Was: …" and a count; a removed rule stays as a "Removed: …" line so a loosening never just
+  vanishes. It reads only: it adds no request, and editing the form still changes only the form until the editor's existing Save
+  draft or Publish (unchanged; a UI test checks no request is sent while editing).
+- Not built: the hub's dot-grid of who a change reaches and the 30-day replay (that is Dry-run the past), sentences that compile
+  back to rules (the form stays the editor), the same reading in the shell's own Settings (Settings › Accounts and the locked rows
+  could show these sentences, but the table lives in the Portal app; sharing it would mean moving it to ui/kit), and wording for
+  per-app org settings (App settings). Not yet looked at in a running Mini.
+- Code: apps/portal/src/policyRead.ts, sections/PolicyRead.tsx, wired in sections/Home.tsx and sections/Policies.tsx; manifest
+  setting in apps/portal/manifest.json; Labs entry in ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in
+  pages/settings/search.ts. Tests: apps/portal/src/policyRead.test.ts, policyread-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+
+## Kind failures (`settings.html#kind`; CRITIQUE row: Apple HIG error copy, Stripe/Mailchimp voice, Windows Copilot "fix it" buttons)
+
+Labs switch: core setting `labs.kind` ("Kind failures"), off by default. With it off every error toast and card reads exactly
+as before (tested against the old text and markup, with Pre-mended on and off).
+
+- One catalogue for the whole shell, `ui/shell/src/pages/common/kindFailures.ts`: `kindFailure(e)` reads a HostError (code,
+  status, detail), a network TypeError, an Error, or the shell's own sentence for one (what `explain` and `humanError` say, so
+  pages that hand ErrorState only words still find the kind), and returns ① what happened in plain words, ② what is safe (only
+  where it holds for every failure of that kind, e.g. a refused session or a rule: "Nothing was changed."; never for a full disk
+  or a timeout), ③ the one thing to do, at most one fix, and the code with the system's own words for Details. 22 kinds: lost
+  session, host, offline, storage, locked, timeout, rate limit, rule, forbidden, grant, declined, expired, not found, conflict,
+  invalid, no model, key, upstream, app, unsupported, internal, unknown. A host or app message leads only when it is plain
+  (`plainEnough`: short, no code, path, stack, URL or "os error"); otherwise a sentence of ours leads and theirs goes behind
+  Details.
+- Extends Pre-mended rather than copying it: the full-disk / host-down / network patterns are now one `classifyMessage` in
+  fixPlanners.ts that both `failureNote` and the catalogue use, and a lost link on a card that retries by itself uses
+  `failureNote`'s exact words. A staged fix from a planner still comes first on a card.
+- The fixes, each only re-running, reconnecting or opening a page: Try again (only when the caller hands over its retry),
+  Reload the window (lost host session), open Settings at the section that decides (Models for no model or a refused key,
+  Agent and access for a rule, Diagnostics, System Monitor's doorway, for disk use), or the app's Library page for a grant
+  (only when the error names the app). Nothing spends, sends, signs in, deletes, changes a rule or security setting, or lets
+  the agent do more; the person makes any change on the page that opens. The shell registers how fixes run
+  (`wireKindFixes` → `runKindFix` in store.ts, called from Frame.tsx); an app drawing ErrorState on its own has no runner and
+  so offers only Try again.
+- Toasts: `failToast(e, { lead?, retry? })` in store.ts replaces the shell's 50 error toasts: 46 `toast(explain(e), { icon: "warn" })`
+  calls, three with a lead such as "Could not remember that: ", and the Overlays decide path. On: "Mini lost its connection to its own host on this
+  computer, so it could not do that. Nothing was changed. Reload the window to reconnect." with a "Reload the window" button.
+  The Overlays decide path still says `decideRefusal`'s words first.
+- Cards: ErrorState takes `cause` (useLoad now keeps the raw error beside its words, and the shell's pages pass it); with the
+  lab on it draws the kit's ErrorCard with the catalogue's words, `data-kind`, the blocked tone for rules, grants, forbidden and
+  locked, and the fix as the one action when trying again cannot help.
+- A portal 429 (Pre-mended's STA-18 "slow down" card): `classifyMessage` also reads `portalSlowDown`'s words (as "limit",
+  via `slowDownWait`), and the catalogue maps it, or a `rate_limited` HostError, to its rate-limit kind. With the lab on the
+  card is the same warning card as Pre-mended's: the catalogue's ① ("The service asked Mini to slow down for a moment."),
+  Pre-mended's ② and ③ with the countdown ("Mini will try again in 12 seconds."), and "Try again now"; `autoRetry={false}`
+  callers get no promise of a try of their own. Pages also keep Pre-mended's `safe=` beside `cause=`.
+- Not built: the ✦ agent offer ("I can save it to your Desktop") — it would need the model and would let the agent act; the
+  remaining STA flows that are not shell errors (Browser's own page-load errors, DNS pages inside apps); a copy review of the 22
+  kinds; and nothing has been looked at in a running Mini yet. Tests: pages/tests/kindFailures.test.ts,
+  pages/tests/errorState.kind.ui.test.ts, state/failToast.ui.test.ts.

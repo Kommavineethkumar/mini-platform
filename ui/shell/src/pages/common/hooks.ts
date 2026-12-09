@@ -6,6 +6,8 @@ import { visibleInterval } from "../../state/visibleInterval";
 export interface Loaded<T> {
   data: T | undefined;
   error: string | undefined;
+  /** The error itself, beside its plain words (`error`), for cards that read its code (ErrorState's `cause`). */
+  cause?: unknown;
   loading: boolean;
   reload: () => Promise<void>;
   set: (v: T) => void;
@@ -13,7 +15,7 @@ export interface Loaded<T> {
 
 /** Load async data on mount and when `deps` change. Late results from stale calls are dropped. */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []): Loaded<T> {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+  const [state, setState] = useState<{ data?: T; error?: string; cause?: unknown; loading: boolean }>({ loading: true });
   const seq = useRef(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
@@ -24,14 +26,14 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []): Loaded<T
       const data = await fnRef.current();
       if (id === seq.current) setState({ data, loading: false });
     } catch (e) {
-      if (id === seq.current) setState((s) => ({ data: s.data, error: humanError(e), loading: false }));
+      if (id === seq.current) setState((s) => ({ data: s.data, error: humanError(e), cause: e, loading: false }));
     }
   }, []);
   useEffect(() => {
     void run();
     return () => { seq.current++; };
   }, deps);
-  return { data: state.data, error: state.error, loading: state.loading, reload: run, set: (v: T) => setState({ data: v, loading: false }) };
+  return { data: state.data, error: state.error, cause: state.cause, loading: state.loading, reload: run, set: (v: T) => setState({ data: v, loading: false }) };
 }
 
 /** Run `cb` whenever `read()` (which reads one or more signals) changes. The first run is skipped. */

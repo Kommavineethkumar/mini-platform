@@ -216,6 +216,21 @@ export function addSeasonFromNow(name = ""): Season | null {
   announce(`Added the season ${season.name}.`);
   return season;
 }
+/** Fifteen seconds (state/fifteenStore.ts): add a season made elsewhere, quietly (its caller says so). False when it is refused. */
+export function addSeasonQuietly(season: Season): boolean {
+  const s = seasonsState.peek();
+  const next = addSeason(s, season);
+  if (next === s) return false;
+  commit(next);
+  return true;
+}
+/** Fifteen seconds' Put it back: remove a season it added, with no toast of its own. */
+export function removeSeasonQuietly(id: string): boolean {
+  const { state, removed } = removeSeason(seasonsState.peek(), id);
+  if (!removed) return false;
+  commit(state);
+  return true;
+}
 /** Work and Weekend to start from (only when there are none yet). */
 export function addStarterSeasons(): void {
   let s = seasonsState.peek();

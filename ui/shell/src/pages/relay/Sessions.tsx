@@ -14,7 +14,7 @@ export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: ()
   });
   return <Section title="Paired devices" sub="Revoking a session signs that device out, and forgets it if it was remembered. It must pair again to reconnect.">
     {load.error && !load.data
-      ? <ErrorState error={load.error} onRetry={load.reload} title="Mini cannot list paired devices" safe="No device was signed out or forgotten." />
+      ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot list paired devices" safe="No device was signed out or forgotten." />
       : <ErrorNote error={load.error} />}
     <ErrorNote error={action.error} />
     {!load.data && !load.error && <div class="muted">Loading paired devices…</div>}

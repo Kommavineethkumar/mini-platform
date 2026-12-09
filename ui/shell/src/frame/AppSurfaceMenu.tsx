@@ -4,9 +4,9 @@
 // member "Fill the window" or "Restore Pair split".
 import { useEffect } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
-import { explain, type ShellApp } from "../api/client";
+import { type ShellApp } from "../api/client";
 import { openApp } from "../state/launcher";
-import { openCore, toast } from "../state/store";
+import { openCore, failToast, toast } from "../state/store";
 import { labPair } from "../state/labSignals";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
@@ -14,7 +14,7 @@ import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces"
 export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y: number; onClose: () => void }) {
   useEffect(() => { wireSurfaces(); }, []);
   const rows = menuRows(surfaces.value.find((s) => s.appId === a.id));
-  const flip = (id: string, on: boolean) => { onClose(); void setSurface(a.id, id, { on: !on }).catch((e) => toast(explain(e), { icon: "warn" })); };
+  const flip = (id: string, on: boolean) => { onClose(); void setSurface(a.id, id, { on: !on }).catch((e) => failToast(e)); };
   const pairOn = labPair.value;
   const beside = pairOn ? pairChoices(a.id) : [];
   const member = pairOn ? pairMenuFor(a.id) : null;
