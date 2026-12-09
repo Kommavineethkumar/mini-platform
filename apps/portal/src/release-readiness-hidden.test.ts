@@ -154,7 +154,7 @@ it("records one release decision with the current reason and ignores stale decis
   });
   const button = (label: string) => {
     const value = [...screen.root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
-    if (!value) throw new Error("Missing " + label);
+    if (!value) throw new Error(`Missing ${label}`);
     return value;
   };
   const reason = (value: string) => {
@@ -172,7 +172,7 @@ it("records one release decision with the current reason and ignores stale decis
     await act(() => reason("Another draft"));
     const hold = button("Hold"), proceed = button("Proceed");
     await act(() => { reason("Latest fixture evidence changed"); hold.click(); proceed.click(); });
-    expect(writes()).toEqual([["alpha", "POST", detail + "/decision", {
+    expect(writes()).toEqual([["alpha", "POST", `${detail}/decision`, {
       version: 2, contentHash: latest.selected.contentHash, choice: "hold", reason: "Latest fixture evidence changed",
     }]]);
     await flush();
