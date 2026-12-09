@@ -34,4 +34,20 @@ describe("mini.room", () => {
     expect(heard).toEqual([{ id: "rm_birch001", name: "Client Birch" }, null]);
     expect(mini.room).toBeNull();
   });
+
+  it("takes the hallway (the lab on, no Room) as an empty id marked hallway, and tells each step in and out once", async () => {
+    const { shell, mini } = start({ room: { hallway: true } });
+    await mini.ready();
+    expect(mini.room).toEqual({ id: "", name: "", hallway: true });
+    await tick();
+    const heard: unknown[] = [];
+    mini.on("room", (r) => heard.push(r));
+    shell.send({ type: "room", room: { id: "rm_atlas001", name: "Client Atlas" } });
+    shell.send({ type: "room", room: { id: "", name: "", hallway: true } });
+    shell.send({ type: "room", room: { id: "", name: "", hallway: true } });
+    shell.send({ type: "room", room: { hallway: "yes" } });
+    await tick();
+    await tick();
+    expect(heard).toEqual([{ id: "rm_atlas001", name: "Client Atlas" }, { id: "", name: "", hallway: true }, null]);
+  });
 });

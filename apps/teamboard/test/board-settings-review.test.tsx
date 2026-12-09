@@ -86,12 +86,12 @@ it("explicitly disables exact review without disabling the review workflow", asy
   }));
 });
 
-const footerButton = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
+const footerButton = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement;
 
 it("saves the reviewed settings once despite a second Save and Cancel before repaint", async () => {
   const { put, close, saved } = mount(data({ ...board, exactReviewVersion: 1 }));
   await check();
-  await act(async () => { const commit = save()!; commit.click(); commit.click(); footerButton("Cancel").click(); });
+  await act(async () => { const commit = save() as HTMLButtonElement; commit.click(); commit.click(); footerButton("Cancel").click(); });
   expect(put).toHaveBeenCalledTimes(1);
   expect(saved).toHaveBeenCalledTimes(1);
   expect(close).toHaveBeenCalledTimes(1);
@@ -101,7 +101,7 @@ it("saves the reviewed settings once despite a second Save and Cancel before rep
 it("keeps the draft when Keep editing retires the old Discard", async () => {
   const { put, close } = mount(data({ ...board, exactReviewVersion: 1 }));
   await check();
-  await act(() => { const staleSave = save()!; footerButton("Cancel").click(); staleSave.click(); });
+  await act(() => { const staleSave = save() as HTMLButtonElement; footerButton("Cancel").click(); staleSave.click(); });
   await act(() => { const stale = footerButton("Discard"); footerButton("Keep editing").click(); stale.click(); });
   expect(close).not.toHaveBeenCalled();
   expect(put).not.toHaveBeenCalled();

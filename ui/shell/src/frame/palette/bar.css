@@ -74,6 +74,10 @@
 
 /* A risky action's confirm step (SRC-06), in place of the Run row. */
 .pal-confirm {
+  /* A fieldset where it groups the confirm step: no fieldset border, margin or min-content width. */
+  border: 0;
+  margin: 0;
+  min-width: auto;
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);

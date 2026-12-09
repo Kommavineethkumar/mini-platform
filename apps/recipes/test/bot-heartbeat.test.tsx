@@ -43,7 +43,7 @@ it.each([
   await act(() => render(<HeartbeatSheet onClose={() => {}} onSaved={() => {}} />, root));
   const picker = chatSelect(root)!;
   await act(() => { picker.value = "+create"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
-  const title = [...root.querySelectorAll("input")][1]!;
+  const title = [...root.querySelectorAll("input")][1] as HTMLInputElement;
   await act(() => { title.value = "Scout"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   const create = [...root.querySelectorAll("button")].find((b) => b.textContent === "Create Bot")!;
   await act(async () => { create.click(); await Promise.resolve(); });
@@ -147,12 +147,12 @@ it.each(["create", "close"] as const)("creates at most one Bot when %s happens b
   const buttons = () => [...root.querySelectorAll("button")];
   try {
     await act(() => render(<HeartbeatSheet onClose={close} onSaved={() => {}} />, root));
-    const picker = chatSelect(root)!;
+    const picker = chatSelect(root) as HTMLSelectElement;
     await act(() => { picker.value = "+create"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
-    const title = [...root.querySelectorAll("input")][1]!;
+    const title = [...root.querySelectorAll("input")][1] as HTMLInputElement;
     await act(() => { title.value = "Scout"; title.dispatchEvent(new Event("input", { bubbles: true })); });
-    const create = buttons().find(b => b.textContent === "Create Bot")!;
-    const leave = buttons().find(b => b.getAttribute("aria-label") === "Close")!;
+    const create = buttons().find(b => b.textContent === "Create Bot") as HTMLButtonElement;
+    const leave = buttons().find(b => b.getAttribute("aria-label") === "Close") as HTMLButtonElement;
     await act(() => {
       if (action === "create") create.click();
       else leave.click();

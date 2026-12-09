@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { KEY_PREFIX, byAgent, stampWriter, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words } from "./core";
+import { KEY_PREFIX, byAgent, stampWriter, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoText, undoTrash } from "./core";
 import { placeStateOf, spotKey } from "./place";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -312,14 +312,18 @@ const revs = {
   /**
    * Set the old text aside before it is overwritten. Ordinary edits can save if history fails. A restore must be
    * reversible. `always` keeps it however recently the last one was kept, without failing the edit (Baton: an agent's text).
+   * Answers the versions as they stand afterwards (for the change's undo), or null when they could not be read or kept.
    */
-  async keep(ctx: WorkerCtx, prev: Note, nextText: string, expectedWorkspace?: string, force = false, always = false) {
+  async keep(ctx: WorkerCtx, prev: Note, nextText: string, expectedWorkspace?: string, force = false, always = false): Promise<Revision[] | null> {
     try {
-      const next = recordRevision(await revs.get(ctx, prev.id, expectedWorkspace), prev, nextText, Date.now(), { force: force || always });
+      const list = await revs.get(ctx, prev.id, expectedWorkspace);
+      const next = recordRevision(list, prev, nextText, Date.now(), { force: force || always });
       if (next) await revs.set(ctx, prev.id, next, expectedWorkspace);
+      return next ?? list;
     } catch (e) {
       ctx.log("revision not kept", String((e as Error)?.message ?? e));
       if (force) throw new Error("Could not keep the current text in version history.");
+      return null;
     }
   },
 };
@@ -355,7 +359,7 @@ export default defineWorker<NotesActions>({
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
     if (note.pinned) await publishPinned(ctx);
-    return { id: note.id, note: view(note) };
+    return { id: note.id, note: view(note), undo: undoCreate(note) };
   },
 
   async "notes.list.v1"(input, ctx) {
@@ -385,13 +389,16 @@ export default defineWorker<NotesActions>({
       // Baton (labs): who wrote the text last, so an open pane can hold an agent's edit; and an agent's text that anyone
       // else writes over is always kept in History, so an edit a pane held and never took is not lost.
       const agent = byAgent(ctx.actor);
-      if (next.text !== cur.text) await revs.keep(ctx, cur, next.text, input.expectedWorkspace, false, cur.editedBy === "agent" && !agent);
+      const kept = next.text !== cur.text ? await revs.keep(ctx, cur, next.text, input.expectedWorkspace, false, cur.editedBy === "agent" && !agent) : null;
       next.updatedAt = Date.now();
       next = stampWriter(cur, next, agent);
       await kv.set(ctx, next, input.expectedWorkspace);
       // A pin is a place: unpinning ends it, so the kept spot goes with it.
       if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
       if (next.pinned || cur.pinned) await publishPinned(ctx);
+      // A change to the text alone can be taken back from the bar, when a kept version holds the text before it.
+      const undo = kept && next.pinned === cur.pinned ? undoText(kept, cur.text, next) : null;
+      if (undo) return { note: view(next), undo };
     }
     return { note: view(next) };
   },
@@ -421,16 +428,18 @@ export default defineWorker<NotesActions>({
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw new Error(`No note with id ${id}`);
     if (isTrashed(cur)) throw new Error(IN_TRASH);
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw new Error(CHANGED_SINCE);
     const rev = (await revs.get(ctx, id, input.expectedWorkspace)).find((r) => r.id === revisionId);
     if (!rev) throw new Error("That revision is no longer kept. Notes keeps the last 10 versions of each note.");
     if (rev.text === cur.text) return { note: view(cur), restored: false };
     // the text being replaced becomes a revision too, so a restore can itself be undone
-    await revs.keep(ctx, cur, rev.text, input.expectedWorkspace, true);
+    const kept = await revs.keep(ctx, cur, rev.text, input.expectedWorkspace, true);
     const next: Note = stampWriter(cur, { ...cur, text: rev.text, updatedAt: Date.now() }, byAgent(ctx.actor));
     await kv.set(ctx, next, input.expectedWorkspace);
     ctx.log("restored revision", id, revisionId);
     if (next.pinned) await publishPinned(ctx);
-    return { note: view(next), restored: true };
+    const undo = kept ? undoText(kept, cur.text, next) : null;
+    return undo ? { note: view(next), restored: true, undo } : { note: view(next), restored: true };
   },
 
   async "notes.delete.v1"(input, ctx) {
@@ -438,6 +447,8 @@ export default defineWorker<NotesActions>({
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) return { deleted: false };
+    // An undo from the bar names the note as the change left it: one edited since is left alone.
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw new Error(CHANGED_SINCE);
     if (input.expectedTrashedAt !== undefined) {
       const expected = input.expectedTrashedAt;
       if (input.permanent !== true || !Number.isSafeInteger(expected) || expected < 0) throw new Error("A reviewed deletion needs its original Trash timestamp.");
@@ -460,7 +471,7 @@ export default defineWorker<NotesActions>({
       await kv.set(ctx, { ...cur, trashedAt: Date.now() }, input.expectedWorkspace);
       ctx.log("trashed", id);
       if (cur.pinned) await publishPinned(ctx);
-      return { deleted: true };
+      return { deleted: true, undo: undoTrash(cur) };
     }
     await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: KEY_PREFIX + id, expectedWorkspace: input.expectedWorkspace });
     try { await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: REV_PREFIX + id, expectedWorkspace: input.expectedWorkspace }); }

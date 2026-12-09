@@ -83,7 +83,7 @@ describe("person sheet", () => {
   const input = (label: string) => root.querySelector(`#${[...root.querySelectorAll("label")].find((l) => l.textContent === label)!.getAttribute("for")}`) as HTMLInputElement;
 
   it("lets an admin pick a manager from everyone not below the person, and shows a loop the portal refuses", async () => {
-    await mount(session("dee", "admin"), people[0]!);
+    await mount(session("dee", "admin"), people[0] as Person);
     expect(root.textContent).toContain("Reports toNobody");
     expect([...select("Manager").options].map((o) => o.value)).toEqual(["", "dee"]);
     const { PortalError } = await import("./host");
@@ -105,7 +105,7 @@ describe("person sheet", () => {
   });
 
   it("saves the latest title and manager once when input, Enter and Save arrive before repaint", async () => {
-    const saved = await mount(session("dee", "admin"), people[0]!);
+    const saved = await mount(session("dee", "admin"), people[0] as Person);
     act(() => {
       const field = input("Title");
       const manager = select("Manager");
@@ -129,7 +129,7 @@ describe("person sheet", () => {
   });
 
   it("does not save a stale enabled button after Close or after entering an invalid title", async () => {
-    await mount(session("dee", "admin"), people[0]!);
+    await mount(session("dee", "admin"), people[0] as Person);
     const typeTitle = (value: string) => {
       const field = input("Title");
       field.value = value;
