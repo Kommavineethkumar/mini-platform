@@ -9,7 +9,7 @@
 // Loaded on first use (frame/Overlays.tsx `QuickStyleMount`).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useFocusScope, useOverlayReady, type MotionPref, type TextSize } from "@mini/kit";
+import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useFocusScope, useOverlayReady, type MotionPref, type TextSize, Range } from "@mini/kit";
 import "./quickStyle.css";
 import { LayoutGlyph, SavedGlyph } from "./LayoutPicker";
 import { occlude } from "../state/occlusion";
@@ -300,7 +300,7 @@ export function QuickStylePanel() {
             </Row>}
             {vibrantMac && can("transparency") && (
               <Row label="Glass">
-                <input class="qs-range" type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} />
+                <Range ariaLabel="Sidebar transparency" min={0} max={100} step={1} value={transparency} onInput={setSidebarTransparency} showValue={false} />
                 <span class="qs-val">{transparency}%</span>
               </Row>
             )}
