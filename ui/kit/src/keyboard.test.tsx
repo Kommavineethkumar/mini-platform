@@ -78,6 +78,51 @@ describe("menu typeahead", () => {
   });
 });
 
+describe("one menu row lit at a time", () => {
+  const menu = () => act(() => {
+    render(<Popover x={10} y={10} onClose={() => {}} label="Actions"><input aria-label="Filter" /><MenuItem>Open</MenuItem><MenuItem disabled>Save</MenuItem><MenuItem>Share</MenuItem></Popover>, root);
+  });
+  const el = () => document.querySelector<HTMLElement>(".mini-menu")!;
+  const item = (name: string) => [...el().querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === name)!;
+  const move = (target: Element, x: number, y: number) => act(() => { target.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: x, clientY: y })); });
+
+  it("the row the pointer moves over takes focus; a pointer that has not moved takes nothing", () => {
+    menu();
+    act(() => item("Open").focus());
+    move(item("Share"), 40, 80); // the first report only says where the pointer is
+    expect(focused()).toBe("Open");
+    move(item("Share"), 40, 80);
+    expect(focused()).toBe("Open");
+    move(item("Share"), 41, 81);
+    expect(focused()).toBe("Share");
+  });
+
+  it("a key hands the lead to the keyboard, and the pointer takes it back by moving", () => {
+    menu();
+    act(() => item("Open").focus());
+    move(item("Share"), 40, 80);
+    key("ArrowDown");
+    expect(el().hasAttribute("data-keys")).toBe(true);
+    move(item("Share"), 40, 80);
+    expect(el().hasAttribute("data-keys")).toBe(true);
+    move(item("Open"), 44, 60);
+    expect(el().hasAttribute("data-keys")).toBe(false);
+    expect(focused()).toBe("Open");
+  });
+
+  it("leaves a disabled row and a filter field the person is typing in alone", () => {
+    menu();
+    act(() => item("Open").focus());
+    move(item("Save"), 40, 70);
+    move(item("Save"), 41, 71);
+    expect(focused()).toBe("Open");
+    const field = el().querySelector<HTMLInputElement>("input")!;
+    act(() => field.focus());
+    move(item("Share"), 50, 90);
+    expect(document.activeElement).toBe(field);
+  });
+});
+
 describe("Table rows from the keyboard", () => {
   type P = { id: string; name: string };
   const people: P[] = [{ id: "a", name: "Ada" }, { id: "b", name: "Bo" }, { id: "c", name: "Cy" }];

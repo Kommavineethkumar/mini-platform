@@ -807,11 +807,26 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
   }, [ready]);
+  // One row is lit at a time (tokens.css, `.mi:hover`). A key press hands the lead to the keyboard: the row under a resting
+  // pointer stops being lit. The pointer takes it back only by moving (a menu that opens under a still pointer, or scrolls under
+  // it, has not been pointed at), and the row it moves over takes focus, so the next arrow key goes on from there. A filter field
+  // inside the menu keeps focus: the person is typing in it.
+  const at = useRef<{ x: number; y: number } | null>(null);
+  const keysLead = (e: KeyboardEvent) => { if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) ref.current?.setAttribute("data-keys", ""); };
+  const pointerLeads = (e: PointerEvent) => {
+    const was = at.current;
+    at.current = { x: e.clientX, y: e.clientY };
+    if (!was || (was.x === e.clientX && was.y === e.clientY)) return;
+    ref.current?.removeAttribute("data-keys");
+    const row = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(`[role="${role === "listbox" ? "option" : "menuitem"}"]:not(:disabled)`);
+    if (row && row !== document.activeElement && ref.current?.contains(row) && !isEditable(document.activeElement)) row.focus({ preventScroll: true });
+  };
   return (
     <>
       {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu" or "listbox" and both take a label; the check cannot read a role held in a variable */}
-      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width }}>{children}</div>
+      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width }}
+        onKeyDown={keysLead} onPointerMove={pointerLeads}>{children}</div>
     </>
   );
 }
