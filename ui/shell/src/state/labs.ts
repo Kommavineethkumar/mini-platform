@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "leash";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -284,6 +284,14 @@ export const LABS: readonly Lab[] = [
     sentence: "Review a board together like a live prototype: edit any shape right on the canvas, and pin comments to the exact shape they are about.",
     where: "Canvas › Inspect",
     switch: { kind: "app", app: CANVAS_APP, key: "labsReviewRound" },
+  },
+  // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
+  {
+    id: "porthole",
+    name: "Porthole",
+    sentence: "A card for each Agent run: its plan ticking off, a small window onto the page or app it is working in, where it has been, and a Stop that halts it.",
+    where: "Agent, over the message box",
+    switch: { kind: "app", app: AGENT_APP, key: "labsPorthole" },
   },
   // TRUST-SPEC.md 6.12 (step 9c). The host reads the core setting `labs.leash` and only then offers proposals; shortening
   // (a rewind, Not now, an end) works whether it is on or off. Off by default: it is the one lab that can widen a yes.

@@ -19,6 +19,7 @@ import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "
 import { lazyModule } from "./lazy";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { runningPlaceholder } from "./shades";
+import { PortholeCard, usePorthole } from "./Porthole";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -562,6 +563,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const running = s.session.running;
   // Labs: Shades (off by default): the box changes with the run (Shades.tsx).
   const shades = useShades(c);
+  // Labs: Porthole (off by default): a card for the run, with its plan, where it acts, and Stop (Porthole.tsx).
+  const porthole = usePorthole(c);
   const dict = useDictation((t) => {
     edits.current++;
     setText(t);
@@ -837,7 +840,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, []);
   const notes = (
     <>
-      <TodoList items={c.todoItems()} />
+      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
@@ -925,7 +928,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         <div ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
-          {shades && <NowStrip c={c} s={s} />}
+          {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span></div>}
           {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
