@@ -19,6 +19,7 @@ import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
 import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
+import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
@@ -215,6 +216,8 @@ export const COMMANDS: Record<string, () => void> = {
 
   // Rehearsal: "Getting started" (labs.rehearse; frame/rehearseCommands.ts).
   ...REHEARSE_COMMANDS,
+  // Say it, see it: the command bar's spoken mode (labs.sayit; frame/sayItCommands.ts).
+  ...SAYIT_COMMANDS,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -286,6 +289,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
 
 
   ...RIM_PALETTE_COMMANDS,
+  ...SAYIT_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */

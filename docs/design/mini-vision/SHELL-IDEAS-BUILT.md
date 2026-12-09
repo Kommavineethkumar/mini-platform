@@ -956,3 +956,35 @@ sentence and keeps every number one press away.
 - Code: ui/shell/src/state/deskHour.ts (model), deskHourStore.ts, frame/DeskHour.tsx, frame/deskHour.css; the empty pane in
   frame/Panes.tsx (`EmptySlot`); `nextThingWanted` in state/nextThingStore.ts. Tests: state/deskHour.test.ts,
   frame/deskHour.ui.test.ts.
+
+## Say it, see it (`command.html#chips`)
+- Switch: Settings › Labs › Say it, see it (`labs.sayit`), off by default. Core, because the words land in the command bar; it needs
+  the Voice app and builds on it rather than beside it: Voice still holds the microphone and recognises speech exactly as before
+  (Web Speech, or a recording sent to the speech provider the person already chose). Nothing new is sent anywhere.
+- Open it with the microphone at the right of the command bar's field, or "Say a command" in the command bar. The bar becomes its
+  spoken mode in the same shape: the words show as Voice hears them (live with Web Speech; with a recording they come when you
+  stop), and under them, as they come, what Mini understood as one action: "Open Notes beside Browser", "Start a 25-minute focus
+  block", one of Mini's own commands ("Undo layout change") or an app's action. The parts Mini filled in are chips you can change
+  (app, where, length, which command); a part Mini guessed (not said, or a near tie) has a wavy underline and says so to a screen
+  reader. A dashed panel while it forms, solid once the words are final.
+- Nothing runs until the person confirms: "do it" (or "go ahead", "yes") said in the next turn (the bar listens on for it), Return,
+  or the button. "Cancel" / "never mind" closes it. Anything that would reach another person, spend, delete, send data out or is
+  one of the Agent's own actions never runs from here: confirming opens it in the command bar's own review (its form, its second
+  press for what sends or deletes, then the host's approval). Words nothing in Mini fits become a draft in the Agent's message box
+  ("Ask the Agent: …"), never sent. A local action with nothing to fill in (the Focus block) goes through the palette's action path,
+  so the host still asks where its rules say to.
+- Voice side: a new shell command `voice.sayit {on}` (sdk/types/sayIt.ts). While on, Voice publishes the words as `heard` in its
+  `voice.session` state and rests in "ready": no Agent hand-off, no headless ask, nothing said aloud. Off again when the bar closes,
+  and forgotten when Voice's session ends, so ordinary voice goes to the Agent as before. Only the Voice app's own session frame is
+  told; the retired Voice Island app (which would send the words on) never is.
+- Matching is a few word rules on this device (state/sayIt.ts): number words and "half an hour", "open/launch/show <app> [beside/
+  next to <pane>]", focus phrases, then Mini's command list and the apps' actions scored by how much of what was said their names
+  explain. Talk and point (`labs.talkpoint`) is unchanged; marks made during a spoken command are dropped, not sent.
+- Missing: the hub's "Undo for 10 minutes" (commands keep their own undo, such as Undo layout change); verbs that need an object in an
+  app ("move the standup note to Friday's folder", "remind me…") until apps publish such forms; a hands-free auto-run for sure,
+  harmless plans; Set up by talking (`labs.setuptalk`) is a typed Builder chat and is not voice, so nothing is shared with it. Not
+  yet looked at in a running Mini with a real microphone.
+- Code: sdk/types/sayIt.ts; apps/voice/src/controller.ts (`setSayIt`), apps/voice/src/session/boot.ts; ui/shell/src/state/sayIt.ts
+  (pure model), state/sayItStore.ts (runtime, followed through state/islandWire.ts), frame/SayItBar.tsx + sayIt.css,
+  frame/sayItRun.ts (real catalog and steps, wired in Frame.tsx), frame/sayItCommands.ts, the microphone in frame/Palette.tsx.
+  Tests: apps/voice/test/sayit.test.ts, state/sayIt.test.ts, frame/sayIt.ui.test.ts, state/labs.ui.test.ts.

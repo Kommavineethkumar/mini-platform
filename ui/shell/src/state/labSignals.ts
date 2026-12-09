@@ -84,3 +84,6 @@ export const labLanes = signal(false);
 
 /** The desk at this hour (labs.deskhour): the start page as a quiet desk in the light of the hour, the next thing on it. */
 export const labDeskHour = signal(false);
+
+/** Say it, see it (labs.sayit): a spoken command shows in the command bar as the action Mini understood, editable, and waits for a yes. */
+export const labSayIt = signal(false);
