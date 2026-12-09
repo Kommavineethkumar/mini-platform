@@ -39,7 +39,7 @@ function MaterialPreview({ material }: { material: GlassMaterial }) {
     tinted: { background: "var(--ground)" },
   };
   return (
-    <span aria-hidden="true" data-material-preview={material} style={{ position: "relative", display: "inline-block", width: 56, height: 32, borderRadius: 6, overflow: "hidden", border: "1px solid var(--hair)", background: "repeating-linear-gradient(135deg, var(--accent) 0 6px, var(--ground) 6px 12px)" }}>
+    <span aria-hidden="true" data-material-preview={material} style={{ position: "relative", display: "inline-block", width: 56, height: 32, borderRadius: "var(--r-sm)", overflow: "hidden", border: "1px solid var(--hair)", background: "repeating-linear-gradient(135deg, var(--accent) 0 6px, var(--ground) 6px 12px)" }}>
       <span style={{ position: "absolute", inset: "0 50% 0 0", borderRight: "1px solid var(--hair)", ...panel[material] }} />
     </span>
   );
@@ -64,8 +64,8 @@ function ContrastMeter({ ratio }: { ratio: number }) {
   return (
     <div style={ROW}>
       <div role="meter" aria-label="Sidebar text contrast" aria-valuemin={1} aria-valuemax={21} aria-valuenow={shown} aria-valuetext={`${shown} to 1`}
-        style={{ position: "relative", width: 120, height: 6, borderRadius: 3, background: "var(--wash)" }}>
-        <span style={{ position: "absolute", inset: 0, right: "auto", width: at(ratio), borderRadius: 3, background: ok ? "var(--ok-ink)" : "var(--warn-ink)" }} />
+        style={{ position: "relative", width: 120, height: 6, borderRadius: "var(--r-2xs)", background: "var(--wash)" }}>
+        <span style={{ position: "absolute", inset: 0, right: "auto", width: at(ratio), borderRadius: "var(--r-2xs)", background: ok ? "var(--ok-ink)" : "var(--warn-ink)" }} />
         <span aria-hidden="true" title="4.5 to 1" style={{ position: "absolute", top: -3, bottom: -3, left: at(TEXT_MIN), width: 2, background: "var(--ink)" }} />
       </div>
       <span class="mono">{shown.toFixed(1)}:1</span>

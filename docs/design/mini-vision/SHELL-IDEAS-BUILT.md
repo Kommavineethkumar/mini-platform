@@ -1,0 +1,46 @@
+# Hub ideas outside Labs: what is built
+
+The design hub's app-level and shell ideas that are not in the Labs ranking queue (BUILD.md). Each section says what works,
+where its switch is, and what is still missing. Nothing here has been run in a live Mini yet; checks are typecheck and the
+shell test suite.
+
+## Cairn, with Hand-off as its settings page (`mobile.html#cairn`, `settings.html#handoff`)
+- Switch: Settings › Labs › Cairn (`labs.cairn`), off by default.
+- Mini drafts a dashed two-line stone when you leave a pane (30 s on it, then 20 s away), when that pane closes, or when
+  the window hides. Template sentences, no model. Private, locked and Presenting rows never draft.
+- Stones list from the palette ("Stones", "Leave a stone here") or a sidebar chip: Keep, Edit, a time (in an hour,
+  6 this evening, 9 tomorrow), Not what I was doing, Take this stone down, Reopen. Reopen dissolves the stone; "Put the
+  stone back" works for 10 minutes. Drafts go at midnight.
+- Settings › Hand-off: Keep my stones (`cairn.keepStones`, off), the kept stones, Mini Relay's paired devices with Revoke.
+- Missing: sending a kept stone to the phone (no channel yet, the page says stones stay on this Mac), "when something
+  happens" triggers, scroll position inside a pane (ROOMS-SPEC gap G2).
+- Code: ui/shell/src/state/cairn.ts, cairnStore.ts, frame/Cairn.tsx, pages/settings/Handoff.tsx.
+
+## Journal (`sidebar.html#journal`)
+- Switch: Settings › Labs › Journal (`labs.journal`), off by default. Once on, "Mini · Journal" is a sidebar layout.
+- Entries come from room switches, arrangement changes, views opening and pane titles, one per room visit; a stop under
+  20 s is dropped; a private pane leaves a gap. Addresses keep origin and path only. Local, per workspace.
+- Reopen, Redo, Into a note (the Notes app's Create a note action, or copy), Keep (1, 7 or 30 days), Not this (with Draft
+  again). Drafts dissolve at midnight. Keep my entries (off) in the header and in Settings › Privacy and data.
+- Missing: Reopen restores the room as it is now, not as it was; no per-pane diaries; no scroll positions.
+- Code: ui/shell/src/state/journal.ts, journalStore.ts, frame/sidebar/Journal.tsx, pages/settings/PrivacyJournal.tsx.
+
+## Shortcuts page and the Hyper key (`settings.html#hyper`, SET-04)
+- Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
+  resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
+  `shortcuts`; the frame's key handler reads them first. System, text editing and Browser keys are explained, never taken.
+- Hyper is behind Settings › Labs › Hyper key (`labs.hyper`), off: a Hyper layer (Hyper+1 to 6 for panes and more), Caps
+  Lock is Hyper inside the window, and the Hyper map that lights each chord on the part it acts on.
+- Missing: system-wide capture on any OS, keys while focus is inside an app frame, apps' own actions beyond "Open <app>".
+- Code: ui/shell/src/state/shortcutsModel.ts, shortcuts.ts, frame/HyperMap.tsx, pages/settings/Shortcuts.tsx.
+
+## Glass where it is real, and Dusk (`settings.html#looks`, SET-10)
+- On by default (information and a safety floor only). Appearance › Look shows "Glass on this machine": true glass,
+  frosted sidebar, Mica or a tinted solid, with the reason when Reduce transparency or a low battery forces tinted. Mini's
+  own Reduce transparency and a low battery now turn Liquid Glass off, as the system setting already did.
+- Fog (`appearance.glass.fog`, auto) and a live contrast meter for the faintest chrome text. Fog clears or thickens each
+  chrome panel to keep 4.5:1 once the desktop sends a wallpaper sample (`backdrop` grid); until then glass stays at
+  today's worst-case floor.
+- Dusk (apps/theme-dusk) is recoloured to plum with a sea glass teal accent in both themes, never amber.
+- Missing: the native wallpaper sampler, Glass as a choice on machines without macOS 26, Dusk's floating rail and pill band.
+- Code: ui/shell/src/state/glassCapability.ts, glassFog.ts, pages/settings/LiquidGlass.tsx.
