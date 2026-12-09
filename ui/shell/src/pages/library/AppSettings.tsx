@@ -4,14 +4,14 @@ import type { ContextsTree, SettingDef } from "@mini/types";
 import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
-import { CapabilityMap } from "../common/CapabilityMap";
-import { grantsToRevoke, heldLines, tileName } from "../common/touchMap";
+import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
+import { heldLines, lastUsedByAgent } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labPremended } from "../../state/labSignals";
 import { appSettingError, planFix } from "../common/fixPlanners";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
-import { apps as appsSignal } from "../../state";
+import { apps as appsSignal, toast as notify } from "../../state";
 import { scopeLabel, scopeParam } from "../common/scopes";
 import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page, useStagedFix } from "../common/ui";
 import { Screenshots } from "./Screenshots";
@@ -38,6 +38,12 @@ export function AppSettings(props: {
   const updatePolicy = useAction();
 
   const a = app.data;
+  // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
+  const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
+  // "Last used" on lit tiles: the host logs capability calls made by an agent only (kind capability.call), so that is
+  // what the line says. A host or app without such rows shows no line.
+  const lastUse = useLoad(() => (labTouch.value ? api.activity({ app: props.appId, q: "capability.call", limit: 1000 }).then(lastUsedByAgent).catch(() => undefined) : Promise.resolve(undefined)),
+    [props.appId, labTouch.value, a?.grants.length]);
   const defs: SettingDef[] = a?.manifest.settings ?? [];
   useEffect(() => {
     if (!a) return;
@@ -118,12 +124,11 @@ export function AppSettings(props: {
         <Section title="Granted" sub="Revoking takes effect immediately.">
           {labTouch.value && (
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
-              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} busy={revoke.busy} onRevoke={async (id) => {
-                const ok = await revoke.run(async () => { for (const g of grantsToRevoke(a.grants, id)) await api.revokeGrant(g.id); return true; });
-                if (ok !== undefined) { props.toast(`${m.name} can no longer reach ${tileName(id)}`); void app.reload(); }
-              }} />
+              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} busy={revoke.busy || mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+                recent={mapRevoke.recent} lastUsed={lastUse.data} />
             </div>
           )}
+          {labTouch.value && <ErrorNote error={mapRevoke.error} />}
           <ErrorNote error={revoke.error} />
           <Table
             empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
