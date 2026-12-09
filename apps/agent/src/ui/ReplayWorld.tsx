@@ -27,6 +27,8 @@ export interface ReplayWorldProps {
   runs: unknown;
   /** The turn the scrubber previews (1-based). */
   turn: number;
+  /** A step a step row of the run view opened Replay at (`WorldStep.id`); a new `n` picks it again. */
+  focusStep?: { turn: number; id: string; n: number };
 }
 
 /** "Rewrote it · changed src/a.ts", for a step's button and screen readers. */
@@ -81,9 +83,10 @@ function FileThen({ f, id }: { f: WorldFile; id: string }) {
 }
 
 /** The world at the previewed turn, or at one of its steps: files as they were, the change since, and the steps so far. */
-export function ReplayWorld({ c, conv, runs, turn }: ReplayWorldProps) {
+export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps) {
   // A picked step belongs to the turn it was picked in; a new turn starts at its end.
-  const [picked, setPicked] = useState<{ turn: number; id: string } | undefined>(undefined);
+  const [picked, setPicked] = useState<{ turn: number; id: string } | undefined>(focusStep ? { turn: focusStep.turn, id: focusStep.id } : undefined);
+  useEffect(() => { if (focusStep) setPicked({ turn: focusStep.turn, id: focusStep.id }); }, [focusStep?.n]);
   const step = picked?.turn === turn ? picked.id : undefined;
   const setStep = (id: string | undefined) => setPicked(id ? { turn, id } : undefined);
   const [world, setWorld] = useState<WorldAt | undefined>(undefined);

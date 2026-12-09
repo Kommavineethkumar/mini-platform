@@ -3,9 +3,10 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { labPremended } from "../../state/labSignals";
+import { labKind, labPremended } from "../../state/labSignals";
 import { humanError } from "./errors";
-import { failureNote, reconnectDelay, type StagedFix } from "./fixPlanners";
+import { failureNote, horizonWords, reconnectDelay, UNDO_HORIZON_MS, type FixPart, type StagedFix, type TrialResult } from "./fixPlanners";
+import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
 /** Root of a page: fills the pane, positions sheets. */
@@ -35,6 +36,23 @@ export function Loading({ rows = 4 }: { rows?: number }) {
 /** Where a staged fix stands: staged (Fix it), running, applied (Undo), or undoing. */
 export type FixPhase = "staged" | "applying" | "applied" | "undoing";
 
+/** One change of a fix that changes several things, with its tick and, after a try on a copy, its result. */
+export interface HeldPart extends FixPart {
+  ticked: boolean;
+  result?: { pass: boolean; note: string };
+}
+
+/** "Try it on a copy" for a fix with several changes: where the try stands for the ticks as they are now. */
+export interface HeldTrial {
+  /** none: not tried with these ticks; running; passed or failed: tried with exactly these ticks. */
+  state: "none" | "running" | "passed" | "failed";
+  /** The ticks changed after the last try, so it no longer counts. */
+  stale: boolean;
+  /** The try's own sentence (or why it could not run). */
+  said?: string;
+  run: () => void;
+}
+
 /** A staged fix with its state, from `useStagedFix`, for ErrorState's `fix`. */
 export interface HeldFix {
   fix: StagedFix;
@@ -43,35 +61,112 @@ export interface HeldFix {
   phase: FixPhase;
   /** Why the last apply or undo did not work, in plain words. */
   error?: string;
+  /** The changes, when the fix has several: every one with its tick while staged, then only the ones that ran. */
+  parts?: HeldPart[];
+  /** Tick or untick a change (only while staged). */
+  toggle: (key: string, on: boolean) => void;
+  /** Given for a fix with several changes and a way to try them: Fix it waits until the ticked changes work on a copy. */
+  trial?: HeldTrial;
+  /** Fix it may run: something is ticked and, where there is a trial, it passed with these very ticks. */
+  canApply: boolean;
+  /** What changed, in one sentence, for the changes that ran. */
+  done: string;
+  /** How long Undo stays after the fix ran, in milliseconds; 0 when it cannot be undone. */
+  undoFor: number;
+  /** The fix ran and Undo is no longer possible: its time passed (or it never had any). */
+  undoGone: boolean;
   apply: () => void;
   undo: () => void;
 }
 
 /** Holds a planner's staged fix (Pre-mended, fixPlanners.ts) and runs it. While it runs and after it ran, the card keeps the
- *  fix it applied even though the error, and so the plan, are gone, so Undo stays within the card; after Undo the newest
- *  plan shows again (or none, if nothing is wrong any more). Pass undefined when the lab is off. */
+ *  fix it applied even though the error, and so the plan, are gone, so Undo stays within the card for the fix's horizon
+ *  (`undoFor`, 10 minutes by default), then goes; after Undo the newest plan shows again (or none, if nothing is wrong any
+ *  more). A fix with several changes keeps a tick for each (all on at first) and applies only the ticked ones; with a
+ *  `trial`, Fix it waits until "Try it on a copy" passed with exactly the ticks as they are. Fix it is always the person's
+ *  press: nothing here applies anything by itself. Pass undefined when the lab is off. */
 export function useStagedFix(plan: StagedFix | undefined, message: string | undefined): HeldFix | undefined {
-  const [s, setS] = useState<{ phase: FixPhase; fix?: StagedFix; message?: string; error?: string; for?: string }>({ phase: "staged" });
+  const [s, setS] = useState<{ phase: FixPhase; fix?: StagedFix; message?: string; error?: string; for?: string; picked?: readonly string[]; until?: number }>({ phase: "staged" });
+  const [off, setOff] = useState<{ for: string; keys: readonly string[] }>();
+  const [tr, setTr] = useState<{ for: string; sig: string; running: boolean; result?: TrialResult; failed?: string }>();
+  const [, setTick] = useState(0);
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
   const set = (v: typeof s) => { if (live.current) setS(v); };
+  const setTrial = (v: typeof tr) => { if (live.current) setTr(v); };
+  // Undo's horizon: draw again the moment it passes, so Undo goes and the card says so.
+  useEffect(() => {
+    if (s.phase !== "applied" || s.until === undefined) return undefined;
+    const t = setTimeout(() => { if (live.current) setTick((n) => n + 1); }, Math.max(0, s.until - Date.now()));
+    return () => clearTimeout(t);
+  }, [s.phase, s.until]);
   const fix = s.phase === "staged" ? plan : s.fix;
   const said = (s.phase === "staged" ? message : s.message) ?? "";
   if (!fix) return undefined;
+  const staged = s.phase === "staged";
+  const ran = s.phase === "applied" || s.phase === "undoing";
+  const all = fix.parts && fix.parts.length > 1 ? fix.parts : undefined;
+  const unticked = off?.for === fix.id ? off.keys : [];
+  const picked = all ? all.filter((p) => !unticked.includes(p.key)).map((p) => p.key) : undefined;
+  const sig = picked ? picked.join("\n") : "";
+  const mine = tr?.for === fix.id ? tr : undefined;
+  const same = mine?.sig === sig;
+  const result = same && !mine?.running ? mine?.result : undefined;
+  const trial: HeldTrial | undefined = all && fix.trial ? {
+    state: mine?.running && same ? "running" : result ? (result.pass ? "passed" : "failed") : same && mine?.failed ? "failed" : "none",
+    stale: !!mine && !same && !mine.running,
+    said: result?.said ?? (same ? mine?.failed : undefined),
+    run: () => {
+      if (!staged || !picked?.length || (mine?.running && same) || !fix.trial) return;
+      const id = fix.id, at = sig;
+      setTrial({ for: id, sig: at, running: true });
+      fix.trial(picked).then(
+        (r) => setTrial({ for: id, sig: at, running: false, result: r }),
+        (e) => setTrial({ for: id, sig: at, running: false, failed: `The copy could not be tried: ${humanError(e)}` }),
+      );
+    },
+  } : undefined;
+  const canApply = staged && (!picked || picked.length > 0) && (!trial || trial.state === "passed");
+  const undoFor = Math.max(0, fix.undoFor ?? UNDO_HORIZON_MS);
+  const ranPicked = ran ? s.picked : undefined;
+  const parts: HeldPart[] | undefined = all && (ran
+    ? all.filter((p) => !ranPicked || ranPicked.includes(p.key)).map((p) => ({ ...p, ticked: true }))
+    : all.map((p) => {
+      const r = result?.parts.find((x) => x.key === p.key);
+      return { ...p, ticked: !unticked.includes(p.key), result: r && { pass: r.pass, note: r.note } };
+    }));
   return {
     fix,
     message: said,
     phase: s.phase,
     error: s.for === fix.id ? s.error : undefined,
+    parts,
+    toggle: (key, on) => {
+      if (!staged || !all) return;
+      const keys = unticked.filter((k) => k !== key);
+      setOff({ for: fix.id, keys: on ? keys : [...keys, key] });
+    },
+    trial,
+    canApply,
+    done: ranPicked && fix.doneFor ? fix.doneFor(ranPicked) : fix.done,
+    undoFor,
+    undoGone: s.phase === "applied" && (undoFor === 0 || (s.until !== undefined && Date.now() >= s.until)),
     apply: () => {
-      if (s.phase !== "staged") return;
-      set({ phase: "applying", fix, message: said });
-      fix.apply().then(() => set({ phase: "applied", fix, message: said }), (e) => set({ phase: "staged", error: humanError(e), for: fix.id }));
+      if (!canApply) return;
+      set({ phase: "applying", fix, message: said, picked });
+      fix.apply(picked).then(
+        () => set({ phase: "applied", fix, message: said, picked, until: Date.now() + undoFor }),
+        (e) => set({ phase: "staged", error: humanError(e), for: fix.id }),
+      );
     },
     undo: () => {
-      if (s.phase !== "applied") return;
-      set({ phase: "undoing", fix, message: said });
-      fix.undo().then(() => set({ phase: "staged" }), (e) => set({ phase: "applied", fix, message: said, error: humanError(e), for: fix.id }));
+      if (s.phase !== "applied" || undoFor === 0 || (s.until !== undefined && Date.now() >= s.until)) return;
+      const back = s;
+      set({ ...back, phase: "undoing" });
+      fix.undo(back.picked).then(
+        () => { set({ phase: "staged" }); setTrial(undefined); },
+        (e) => set({ ...back, phase: "applied", error: humanError(e), for: fix.id }),
+      );
     },
   };
 }
@@ -141,6 +236,29 @@ function useSecondsLeft(at: number | undefined): number | undefined {
   return at === undefined ? undefined : Math.max(1, Math.ceil((at - now) / 1000));
 }
 
+/** The staged fix's changing line (ErrorCard's polite status): where a try on a copy stands, and how long Undo stays, or that
+ *  it is gone. Plain words; nothing here is a promise the card does not keep. */
+function fixStatus(f: HeldFix): ComponentChildren {
+  const span = f.undoFor > 0 ? horizonWords(f.undoFor) : "";
+  if (f.phase === "applied" || f.phase === "undoing") {
+    if (f.undoFor === 0) return <span class="mini-fix-horizon">This one cannot be undone.</span>;
+    return f.undoGone
+      ? <span class="mini-fix-horizon">Undo is no longer available. It stays for {span} after a fix runs, and that time has passed.</span>
+      : <span class="mini-fix-horizon">Undo stays on this card for {span}.</span>;
+  }
+  const horizon = <span class="mini-fix-horizon">{f.undoFor === 0 ? "Once it runs, it cannot be undone." : `Once it runs, Undo stays on this card for ${span}.`}</span>;
+  const none = f.parts && !f.parts.some((p) => p.ticked);
+  const t = f.trial;
+  const trial = none ? "Nothing is ticked, so there is nothing to fix."
+    : !t ? undefined
+    : t.state === "running" ? "Trying the ticked changes on a copy…"
+    : t.state === "passed" ? `${t.said ?? ""} Fix it makes the ticked changes for real.`
+    : t.state === "failed" ? `${t.said ?? ""} Fix it stays off. Untick what fails and try again, or leave it as it is.`
+    : t.stale ? "You changed the ticks, so the last try no longer counts. Try it on a copy again."
+    : "Fix it turns on once the ticked changes work on a copy.";
+  return <>{trial && <span class="mini-fix-trial">{trial} </span>}{horizon}</>;
+}
+
 /** X1 "Page failed to load": icon tile, what happened, one sentence of why, one primary action.
  *  With the Pre-mended lab on (labs.premended), the kit's three-part ErrorCard instead: What happened (`error`), What is safe
  *  (`safe`, drawn only when the caller passes it, because only the caller knows it is true) and One thing to do (`todo`, or
@@ -150,10 +268,19 @@ function useSecondsLeft(at: number | undefined): number | undefined {
  *  `failureNote` where the caller gave none, and for the first the card tries `onRetry` again by itself until it works (so
  *  `onRetry` must be a reload of what failed to load, as it is for every caller). A portal that asked Mini to slow down (429,
  *  errors.ts `portalSlowDown`) gets a warning card that counts its wait down, tries once the wait is over, and offers
- *  "Try again now". With the lab off the markup is exactly
- *  the old state; `safe`, `todo`, `details` and `fix` are not drawn, and nothing is retried. */
-export function ErrorState({ error, onRetry, title = "Mini cannot load this", safe, todo, details, fix, autoRetry = true }: {
+ *  "Try again now". A fix with several changes draws a tick by each (Fix it applies only the ticked ones) and, when its
+ *  planner can try it, "Try it on a copy": Fix it stays off until the ticked changes passed on the copy, each with its own
+ *  result. Every fix says how long Undo stays, and once that passes Undo goes with a plain line. With the lab off the markup is exactly
+ *  the old state; `safe`, `todo`, `details` and `fix` are not drawn, and nothing is retried.
+ *  With Kind failures on (labs.kind), the same card, and its words come from the shared catalogue (kindFailures.ts) read
+ *  from `cause` (the error itself) or else from `error`: ① says what happened in plain words, the code and the system's
+ *  words go behind Details, ② and ③ fill in where the caller gave none, and when trying again cannot help the one action is
+ *  the fix Mini can make (reload the window, open the Settings row that decides). A staged fix still comes first. A portal
+ *  429 is the catalogue's rate-limit kind, on the same warning card with the same countdown and "Try again now". */
+export function ErrorState({ error, cause, onRetry, title = "Mini cannot load this", safe, todo, details, fix, autoRetry = true }: {
   error: string;
+  /** The error itself, when the caller has it (`useLoad`'s `cause`), so Kind failures can read its code. */
+  cause?: unknown;
   onRetry?: () => void;
   /** Let the card run `onRetry` by itself for a host it cannot reach or a portal 429 (the default). False where a retry is
    *  costly or remounts the card (an app frame's reload): the card then promises no try of its own, and Try again stays. */
@@ -170,17 +297,57 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this", sa
 }) {
   // Pre-mended: a host or network it cannot reach, or a full disk, gets true words from `failureNote` (no fix exists); for the
   // first, this card tries again by itself, which is what lets it say so. Only with the lab on.
-  const note = labPremended.value && !fix ? failureNote(error, { canRetry: !!onRetry && autoRetry }) : undefined;
+  const kind = labKind.value;
+  const note = (labPremended.value || kind) && !fix ? failureNote(error, { canRetry: !!onRetry && autoRetry }) : undefined;
   // A portal 429 (STA-18): the wait it asked for, then one try; a try turned away again says how long anew (`key`).
   const limit = note?.kind === "limit" ? note.waitMs : undefined;
   const auto = useRetryUntilBack(note?.retries ? onRetry : undefined, limit !== undefined ? { delay: () => limit, onOnline: false, key: error } : {});
   const left = useSecondsLeft(limit !== undefined ? auto.nextAt : undefined);
-  if (labPremended.value) {
+  // After a try on a copy, focus goes to what comes next: Fix it when the copy passed, the try again when it did not.
+  const box = useRef<HTMLDivElement>(null);
+  const tried = labPremended.value ? fix?.trial?.state : undefined;
+  useEffect(() => {
+    if (tried !== "passed" && tried !== "failed") return;
+    const acts = box.current?.querySelector(".mini-fail-acts");
+    const b = tried === "passed" ? acts?.querySelector<HTMLButtonElement>("button.primary") : acts?.querySelector<HTMLButtonElement>("button:not(.primary)");
+    (b && !b.disabled ? b : undefined)?.focus();
+  }, [tried]);
+  const retryIn = limit !== undefined && note?.retries
+    ? <span class="mini-retry-in" aria-live="off">{left !== undefined ? `Mini will try again in ${left} ${left === 1 ? "second" : "seconds"}.` : "Mini is trying again."}</span>
+    : undefined;
+  if (kind && !fix) {
+    const f = kindFailure(cause ?? error, { canRetry: !!onRetry, autoRetry: !!note?.retries });
+    const retry = onRetry && (note?.retries
+      ? { label: auto.busy ? "Trying again…" : limit !== undefined ? "Try again now" : "Try again", icon: "refresh", onClick: auto.now, disabled: auto.busy }
+      : { label: "Try again", icon: "refresh", onClick: onRetry });
+    // Where trying again cannot help, the one action is the fix Mini can make (unless the caller said its own ③).
+    const made = !f.retryHelps && !todo && f.fix && f.fix.id !== "retry" ? fixAction(f.fix) : undefined;
+    const action = made ? { label: made.label, icon: f.fix?.id === "reload" ? "refresh" : "right", onClick: made.run } : retry;
+    // A failure the catalogue does not know keeps the caller's words, when they are plain enough to lead.
+    const happened = f.known || !plainEnough(error) ? f.happened : error;
+    return (
+      <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+        <div style={{ width: "100%", maxWidth: 520 }}>
+          <ErrorCard
+            title={title}
+            tone={f.kind === "rule" || f.kind === "forbidden" || f.kind === "grant" || f.kind === "locked" ? "blocked" : f.kind === "rate" || limit !== undefined ? "warn" : "error"}
+            happened={happened}
+            safe={retryIn ? <>{safe ?? f.safe ?? note?.safe} {retryIn}</> : safe ? (note?.retries ? <>{safe} {note.also}</> : safe) : f.safe}
+            todo={todo ?? f.todo ?? (onRetry ? "Try again." : undefined)}
+            action={action}
+            details={details ?? f.details}
+            attrs={{ "data-kind": f.kind, ...(made ? { "data-kind-fix": f.fix!.id } : {}), ...(note ? { "data-failure": note.kind } : {}) }}
+          />
+        </div>
+      </div>
+    );
+  }
+  if (labPremended.value || kind) {
     const ran = fix && (fix.phase === "applied" || fix.phase === "undoing");
     const busy = fix && (fix.phase === "applying" || fix.phase === "undoing");
     const failed = fix?.error && <span class="mini-fix-failed"> It did not work: {fix.error}</span>;
     return (
-      <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+      <div class="mini-error-state" ref={box} style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
         <div style={{ width: "100%", maxWidth: 520 }}>
           {fix ? (
             <ErrorCard
@@ -188,20 +355,29 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this", sa
               tone={ran ? "ok" : "error"}
               happened={error}
               safe={safe}
-              staged={{ change: <>{ran ? fix.fix.done : fix.fix.summary}{failed}</>, diff: fix.fix.diff }}
-              labels={ran ? { staged: "What changed" } : undefined}
-              action={ran ? onRetry && { label: "Try again", icon: "refresh", onClick: onRetry } : { label: fix.phase === "applying" ? "Fixing…" : "Fix it", icon: "check", onClick: fix.apply, disabled: busy }}
-              undo={ran ? { label: fix.phase === "undoing" ? "Undoing…" : "Undo", onClick: fix.undo, disabled: busy } : undefined}
+              staged={{
+                change: <>{ran ? fix.done : fix.fix.summary}{failed}</>,
+                diff: fix.parts ? fix.parts.map((p) => ({
+                  text: `− ${p.label}: ${p.from}`, then: `+ ${p.label}: ${p.to}`, checked: p.ticked,
+                  result: p.result && (p.result.pass ? "pass" as const : "fail" as const), note: p.result?.note,
+                })) : fix.fix.diff,
+                onToggleLine: fix.parts && !ran ? (i, on) => { const p = fix.parts?.[i]; if (p) fix.toggle(p.key, on); } : undefined,
+                status: fixStatus(fix),
+              }}
+              labels={ran ? { staged: "What changed" } : fix.parts ? { diff: "Changes in this fix" } : undefined}
+              action={ran ? onRetry && { label: "Try again", icon: "refresh", onClick: onRetry } : { label: fix.phase === "applying" ? "Fixing…" : "Fix it", icon: "check", onClick: fix.apply, disabled: busy || !fix.canApply }}
+              secondary={fix.trial && !ran ? { label: fix.trial.state === "running" ? "Trying on a copy…" : "Try it on a copy", icon: "copy", onClick: fix.trial.run, disabled: busy || fix.trial.state === "running" || !fix.parts?.some((p) => p.ticked) } : undefined}
+              undo={ran && !fix.undoGone ? { label: fix.phase === "undoing" ? "Undoing…" : "Undo", onClick: fix.undo, disabled: busy } : undefined}
               details={details}
-              attrs={{ "data-fix": fix.fix.id, "data-fix-phase": fix.phase }}
+              attrs={{ "data-fix": fix.fix.id, "data-fix-phase": fix.phase, "data-trial": fix.trial?.state, "data-undo": ran ? (fix.undoGone ? "gone" : "open") : undefined }}
             />
           ) : (
             <ErrorCard
               title={title}
               tone={limit !== undefined ? "warn" : "error"}
               happened={error}
-              safe={limit !== undefined && note?.retries
-                ? <>{safe ?? note.safe} <span class="mini-retry-in" aria-live="off">{left !== undefined ? `Mini will try again in ${left} ${left === 1 ? "second" : "seconds"}.` : "Mini is trying again."}</span></>
+              safe={retryIn
+                ? <>{safe ?? note?.safe} {retryIn}</>
                 : note?.retries && safe ? <>{safe} {note.also}</> : safe ?? note?.safe}
               todo={todo ?? note?.todo ?? (onRetry ? "Try again." : undefined)}
               action={onRetry && (note?.retries

@@ -151,6 +151,9 @@ function pruneBranches(conv: Conversation): void {
     if (oldest < 0) break;
     list.splice(oldest, 1);
   }
+  // Replay's undo record names the branches it switches between: once either is dropped, it can no longer be undone.
+  const u = conv.replayUndo;
+  if (u && !(list.some((b) => b.id === u.branchId) && list.some((b) => b.id === u.parentBranchId))) delete conv.replayUndo;
 }
 
 /**

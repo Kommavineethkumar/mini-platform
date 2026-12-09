@@ -12,6 +12,11 @@
 // carries `place` (the room's pane it went to) and `from` (the room it came from), and state/paperRooms*.ts do the moving.
 // Passes to a person stay a preview.
 //
+// Round three, still on this device: a lend can also go to another window that is in no Room (`window`, holder `win:<id>`),
+// and the side that passed a pane can ask for it back (`askedAt`). Only the holder's own press answers an ask: they give it
+// back (a lend ends as given back; a give goes back to the room it came from, `givenBackAt` and `back`) or keep it for now
+// (`keptAt`). Nothing is taken back without that press, except End lend by the owner, which ends a lend at once.
+//
 // Everything above the "store" line is pure and tested in passingPaper.test.ts.
 import { computed, signal } from "@preact/signals";
 
@@ -29,12 +34,19 @@ export const ROOM_PREFIX = "room:";
 export const roomHolder = (room: { id: string; name: string }): Holder => ({ userId: ROOM_PREFIX + room.id, name: room.name });
 export const isRoomHolder = (h: Pick<Holder, "userId">) => h.userId.startsWith(ROOM_PREFIX);
 export const holderRoomId = (h: Pick<Holder, "userId">) => (isRoomHolder(h) ? h.userId.slice(ROOM_PREFIX.length) : null);
+export const WINDOW_PREFIX = "win:";
+/** Another window of this Mini, on this device, as a holder. */
+export const windowHolder = (w: { windowId: string; name: string }): Holder => ({ userId: WINDOW_PREFIX + w.windowId, name: w.name });
+export const isWindowHolder = (h: Pick<Holder, "userId">) => h.userId.startsWith(WINDOW_PREFIX);
+export const holderWindowId = (h: Pick<Holder, "userId">) => (isWindowHolder(h) ? h.userId.slice(WINDOW_PREFIX.length) : null);
 
 /**
  * On this device: the room's pane the pass put the pane in. `grew`: the room gained a column for it; `newDock`: the room had no
  * dock before. Both let taking it back leave the room as it was. `cleared`: it has been taken out of the room again.
  */
 export interface PanePlace { roomId: string; key: string; appId: string; viewId: string; grew?: true; newDock?: true; cleared?: true }
+/** On this device: the window a lend went to (a window in no Room). */
+export interface WindowPlace { windowId: string; appId: string; viewId: string }
 /** On this device: where the pane came from. `roomId` and `key` only when it was in a room (a lend then follows that pane). */
 export interface PaneFrom { name: string; roomId?: string; key?: string }
 
@@ -67,6 +79,15 @@ export interface PanePass {
   /** On this device: where it went, and where it came from. */
   place?: PanePlace;
   from?: PaneFrom;
+  /** On this device, a lend only: the window it went to, in place of a room. */
+  window?: WindowPlace;
+  /** On this device: when the side that passed it asked for it back (a lend or a give). */
+  askedAt?: number;
+  /** When the holder answered the last ask with "Keep it for now". */
+  keptAt?: number;
+  /** Give only: when the holder gave it back on an ask, and where in the room it came from it went. */
+  givenBackAt?: number;
+  back?: PanePlace;
 }
 
 export type EndReason = "ended" | "expired" | "returned" | "undone";
@@ -101,7 +122,7 @@ const clip = (s: string, n = MAX_TEXT) => (s.length > n ? `${s.slice(0, n - 1)}â
 // ---------------------------------------------------------------- reading a record
 /** Whether the holder can still see it at `now`. A lend ends when revoked or at its end time; a give or a copy does not end. */
 export function holderSees(p: PanePass, now: number): boolean {
-  if (p.mode === "give") return p.undoneAt === undefined || p.undoneAt > now;
+  if (p.mode === "give") return (p.undoneAt === undefined || p.undoneAt > now) && (p.givenBackAt === undefined || p.givenBackAt > now);
   if (p.mode !== "lend") return true;
   if (p.revokedAt !== undefined && p.revokedAt <= now) return false;
   return p.until === undefined || now < p.until;
@@ -136,6 +157,23 @@ export function placedLive(p: PanePass, now: number): boolean {
   return !!p.place && holderSees(p, now);
 }
 
+/** Whether the pass went somewhere on this device (a room or a window), so an ask for it back can reach the holder. */
+export const onDevice = (p: PanePass) => !!(p.place || p.window);
+
+/** An ask for it back that the holder has not answered yet, while they still have it. */
+export function askPending(p: PanePass, now: number): boolean {
+  return p.askedAt !== undefined && (p.keptAt === undefined || p.keptAt < p.askedAt) && holderSees(p, now);
+}
+
+/**
+ * Whether "Ask for it back" can be offered: a pass on this device that the holder still has, with no ask waiting. A copy is
+ * theirs and never asked back; a give only when it came from a room, so it has somewhere to go back to.
+ */
+export function canAskBack(p: PanePass, now: number): boolean {
+  if (!onDevice(p) || p.mode === "copy" || !holderSees(p, now) || askPending(p, now)) return false;
+  return p.mode === "lend" || !!p.from?.roomId;
+}
+
 // ---------------------------------------------------------------- passing
 export interface PassInput {
   pane: PaneRef;
@@ -152,6 +190,8 @@ export interface PassInput {
   /** On this device: the room's pane it goes to (state/paperRooms.ts `placeInRoom`), and the room it comes from. */
   place?: PanePlace;
   from?: PaneFrom;
+  /** On this device, a lend only: the window it goes to. */
+  window?: WindowPlace;
 }
 
 export type PassResult = { ok: true; state: PaperState; pass: PanePass } | { ok: false; state: PaperState; message: string };
@@ -181,6 +221,9 @@ export function passPane(s: PaperState, input: PassInput, now: number, newId: ()
   if (given) return fail(`You gave this pane to ${given.holder.name}. It is theirs now.`);
   if (lend && input.mode !== "copy") return fail(`Already lent to ${lend.holder.name}. End the lend first.`);
   if (input.mode === "lend" && input.until !== undefined && !(input.until > now)) return fail("The end time has to be later than now.");
+  const win = cleanWindow(input.window);
+  if (input.window && !win) return fail("That window is no longer open.");
+  if (win && input.mode !== "lend") return fail("Only a lend can go to another window.");
 
   const title = clip(input.pane.title.trim() || "Untitled pane");
   const pass: PanePass = {
@@ -197,6 +240,7 @@ export function passPane(s: PaperState, input: PassInput, now: number, newId: ()
   const place = cleanPlace(input.place), from = cleanFrom(input.from);
   if (place) pass.place = place;
   if (from) pass.from = from;
+  if (win) pass.window = win;
   const entry: CrossedEntry = { id: newId(), passId: pass.id, what: title, to: pass.holder.name, mode: pass.mode, canEdit: pass.canEdit, at: now };
   return { ok: true, pass, state: capped({ passes: [...s.passes, pass], log: [entry, ...s.log] }, now) };
 }
@@ -210,6 +254,12 @@ function cleanPlace(v: unknown): PanePlace | undefined {
   if (o.newDock === true) p.newDock = true;
   if (o.cleared === true) p.cleared = true;
   return p;
+}
+function cleanWindow(v: unknown): WindowPlace | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  if (!str(o.windowId) || !str(o.appId) || !str(o.viewId)) return undefined;
+  return { windowId: clip(o.windowId, 80), appId: clip(o.appId), viewId: clip(o.viewId) };
 }
 function cleanFrom(v: unknown): PaneFrom | undefined {
   if (!v || typeof v !== "object") return undefined;
@@ -245,6 +295,37 @@ export function undoGive(s: PaperState, passId: string, now: number): RevokeResu
   if (p.undoneAt !== undefined) return { changed: false, state: s, message: "That give was already undone." };
   const passes = s.passes.map((x) => (x.id === passId ? { ...x, undoneAt: now } : x));
   const log = s.log.map((e) => (e.passId === passId && e.endedAt === undefined ? { ...e, endedAt: now, ended: "undone" as const } : e));
+  return { changed: true, state: { passes, log } };
+}
+
+/** Ask for it back (the side that passed it, on this device). Changes nothing for the holder until they answer. */
+export function askBack(s: PaperState, passId: string, now: number): RevokeResult {
+  const p = s.passes.find((x) => x.id === passId);
+  if (!p) return { changed: false, state: s, message: "That pass is no longer on record." };
+  if (p.mode === "copy") return { changed: false, state: s, message: `A copy is ${p.holder.name}'s own. Nothing stays linked, so it cannot be asked back.` };
+  if (!onDevice(p)) return { changed: false, state: s, message: "Asking a person for it back needs a network. Nothing was sent." };
+  if (!holderSees(p, now)) return { changed: false, state: s, message: `${p.holder.name} no longer has it.` };
+  if (askPending(p, now)) return { changed: false, state: s, message: `You already asked ${p.holder.name}. It is their answer now.` };
+  if (p.mode === "give" && !p.from?.roomId) return { changed: false, state: s, message: "It came from no room, so there is nowhere for it to go back to." };
+  return { changed: true, state: { ...s, passes: s.passes.map((x) => (x.id === passId ? { ...x, askedAt: now } : x)) } };
+}
+
+/** The holder keeps it for now: the ask is answered, and nothing moves. The owner can still end a lend, or ask again. */
+export function keepIt(s: PaperState, passId: string, now: number): RevokeResult {
+  const p = s.passes.find((x) => x.id === passId);
+  if (!p || !askPending(p, now)) return { changed: false, state: s, message: "Nobody is asking for it back." };
+  return { changed: true, state: { ...s, passes: s.passes.map((x) => (x.id === passId ? { ...x, keptAt: now } : x)) } };
+}
+
+/** The holder of a give gives it back (on this device), to `back` in the room it came from. Only a give they still have. */
+export function returnGive(s: PaperState, passId: string, now: number, back: PanePlace): RevokeResult {
+  const p = s.passes.find((x) => x.id === passId);
+  if (!p || p.mode !== "give") return { changed: false, state: s, message: "There is no give to hand back." };
+  if (!holderSees(p, now)) return { changed: false, state: s, message: "That pane has already gone back." };
+  const place = cleanPlace(back);
+  if (!place) return { changed: false, state: s, message: "There is nowhere for it to go back to." };
+  const passes = s.passes.map((x) => (x.id === passId ? { ...x, givenBackAt: now, back: place } : x));
+  const log = s.log.map((e) => (e.passId === passId && e.endedAt === undefined ? { ...e, endedAt: now, ended: "returned" as const } : e));
   return { changed: true, state: { passes, log } };
 }
 
@@ -336,6 +417,9 @@ function readPass(v: unknown): PanePass | null {
   const place = cleanPlace(o.place), from = cleanFrom(o.from);
   if (place) p.place = place;
   if (from) p.from = from;
+  if (o.mode === "lend") { const w = cleanWindow(o.window); if (w) p.window = w; }
+  if (o.mode !== "copy" && num(o.askedAt)) { p.askedAt = o.askedAt; if (num(o.keptAt)) p.keptAt = o.keptAt; }
+  if (o.mode === "give" && num(o.givenBackAt)) { const b = cleanPlace(o.back); if (b) { p.givenBackAt = o.givenBackAt; p.back = b; } }
   if ((o.mode === "copy" || p.keptCopy) && o.snapshot && typeof o.snapshot === "object") {
     const sn = o.snapshot as Record<string, unknown>;
     p.snapshot = snapshotOf(typeof sn.title === "string" ? clip(sn.title) : p.pane.title, sn.params, num(sn.at) ? sn.at : p.at);
@@ -431,6 +515,27 @@ export function settlePaper(now = Date.now()): void { commit(sweep(paper.peek(),
 
 /** Record that a pass's pane is out of its room again. */
 export function clearPlace(passId: string): void { commit(markCleared(paper.peek(), passId)); }
+
+/** "Ask for it back", on this device. Nothing moves until the holder answers. */
+export function askForBack(passId: string, now = Date.now()): RevokeResult {
+  const r = askBack(sweep(paper.peek(), now), passId, now);
+  if (r.changed) commit(r.state);
+  return r;
+}
+
+/** The holder's "Keep it for now". */
+export function keepForNow(passId: string, now = Date.now()): RevokeResult {
+  const r = keepIt(sweep(paper.peek(), now), passId, now);
+  if (r.changed) commit(r.state);
+  return r;
+}
+
+/** The holder hands a give back (state/paperRoomsStore.ts places it in the room it came from first). */
+export function recordGiveBack(passId: string, back: PanePlace, now = Date.now()): RevokeResult {
+  const r = returnGive(sweep(paper.peek(), now), passId, now, back);
+  if (r.changed) commit(r.state);
+  return r;
+}
 
 /** The record behind a log line. */
 export const passById = (id: string): PanePass | undefined => paper.peek().passes.find((p) => p.id === id);

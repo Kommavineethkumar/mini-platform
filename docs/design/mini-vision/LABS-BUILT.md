@@ -2,12 +2,12 @@
 
 After Rooms and the approval card + Trust ledger merged (PR 7), the next four ideas in the hub's final ranking (CRITIQUE.md §8.3) were built on branch `claude/project-thread-ho08o6`. Each is the first PR-sized step from the build queue in [BUILD.md](BUILD.md), and each sits behind its own switch in **Settings › Labs**. From round three, Vinny let labs that work fully be on by default: seven are (marked below), because they work end to end with nothing waiting on the host and never let the Agent do more without asking. The rest are off, and with a switch off Mini behaves exactly as before.
 
-Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round built ranks 5 to 8 and 10, and a third built Pre-mended (rank 9) and the next five queue rows that need no Rust work (see Round two and Round three below). X-ray, queue row 9, needs request observation in crates/mini-desktop, so it waits.
+Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round built ranks 5 to 8 and 10, and a third built Pre-mended (rank 9) and the next five queue rows that need no Rust work (see Round two and Round three below). X-ray, queue row 9, needed request observation in the engines; its first step is under X-ray (first step) below.
 
 | Lab | Switch | Where it shows | Default |
 |---|---|---|---|
 | Stain | Agent app setting `labsStain` | The Agent's run steps and the approval card | Off: wash and vouching not built; a routine that quotes a page would stop on every run |
-| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page | Off: native pages need engine work |
+| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page (native and off-screen pages) | Off: native pages wait on a check in a running Mini |
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout | **On** |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
 | Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed"; a lent pane's band | Off: passes to people are a preview; passes between rooms are real but not yet seen in a running Mini |
@@ -34,6 +34,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
 | First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
 | Typeset Reader | Browser app setting `labsTypeset` | Browser, in Reader | Off: figures, container queries and hyphenation need a check in a running Mini |
+| X-ray | Browser app setting `labsXray` | Browser, in Site information | Off: first step only (counts, no blocking); not yet seen in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -48,11 +49,13 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 ## Visible hands (rank 2)
 
-- The agent cursor on native pages is drawn by the engine inside the web page and ignores the pointer (CONTRACT §3.1.1), so the Browser cannot catch a press there or draw over it.
-- So it is built where the Browser paints the page itself: off-screen engine pages (the Chromium pack). `apps/browser/src/ui/HandsLayer.tsx` puts a focusable button on the cursor ("The agent's cursor. Press to pause the agent."): click, Enter or Space pauses through the control bar's own Pause, and a status line "Paused. Resume or take over" sits by the cursor for 4 seconds. A trail of the last three targets fades behind it, never under reduced motion.
-- Pure rules in `apps/browser/src/core/hands.ts`. With the switch off nothing is recorded, nothing is drawn, and the arguments sent to the engine are identical (tested).
-- For native pages, the engine needs optional overlay arguments `trail` and `grab`, and an `overlayGrab` event the Browser routes to `grabCursor(tab)`. That is `crates/` work.
-- Defaults taken: the hint is text only, pointing at the control bar's buttons; the trail shows only while the agent drives; no global shortcut.
+- Two surfaces, one behaviour. Pages the Browser paints itself (off-screen engines, the Chromium pack) get `apps/browser/src/ui/HandsLayer.tsx`: a focusable button on the cursor ("The agent's cursor. Press to pause the agent."), click, Enter or Space pauses through the control bar's own Pause, and "Paused. Resume or take over" sits by the cursor for 4 seconds.
+- Native pages (the built-in engine on each platform) sit above the Browser's own document, so the engine draws it in the page's isolated world (CONTRACT §3.1.1 `overlay` `trail`, `grab`, `hint` and the `overlayGrab` event; `assets/automation/page-agent.js`). The Browser (`overlay.ts`) sends the trail with each step, takes the press target down while the agent acts and puts it back between actions, routes `overlayGrab` to the same grab as the off-screen layer, and has the engine draw the hint for 4 seconds.
+- The press target sits on the cursor's body, never on its tip where the agent clicks; the engine also steps it aside for 1.5 s whenever the agent measures or acts, and hit tests look beneath it. It is mouse and touch only on native pages: a tab stop inside someone else's page would change the page, and the control bar's Pause is the keyboard path.
+- A press travels from the isolated world under a per-launch secret name (page hooks on the built-in engines, the page agent's binding on the Chromium pack), and the host drops it unless the overlay asked for presses. A forged press could at most pause the agent.
+- The overlay's host element now covers the viewport (pointer events still off) instead of being a 0×0 box with paint containment, which would clip the layer to nothing.
+- A trail of the last three targets fades behind the cursor, only while the agent drives, never under reduced motion. Pure rules in `apps/browser/src/core/hands.ts`. With the switch off nothing is recorded, nothing is drawn, and the arguments sent to the engine are identical (tested).
+- Defaults taken: the hint is text only, pointing at the control bar's buttons; no global shortcut.
 
 ## Kin (rank 3)
 
@@ -68,7 +71,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - `ui/shell/src/frame/layoutEdit/partRegistry.ts`: 16 shell parts (top bar and its parts, docked band, sidebar and its parts, pane header, pane body), each naming 2 to 5 Settings rows. Tests check that every pair is a real Settings row that Settings search lands on.
 - The palette command "Change it by pointing" (only with the lab on) starts pointing mode: hovering outlines the innermost part with its name, Tab and the arrows move in reading order, Enter or a click opens a popover of that part's settings with "Open in Settings", which opens the section and lights the row. The first Esc closes the popover, the second leaves. It holds native-page occlusion like the Lasso layer.
 - Settings in place (next step): the popover is now a small panel by the part (a non-modal dialog named after the part, as in "Sidebar settings"). A row that is a plain choice is a live control, the same one Settings uses and through the same setter (`frame/layoutEdit/pointControls.ts`: theme, text size, accent, density, reduce transparency, increase contrast, sidebar layout, sidebar, hover reveal, sidebar color), so the change applies at once and is saved and synced as from Settings. Undo (a button, and ⌘Z or Ctrl+Z while the panel is open) takes the panel's changes back one row at a time; arrowing along one control is one step. Rows that are more than a choice (Look, the island, My layout, alerts, per-app looks) still open Settings on their row. Tab stays inside the panel, Esc or a press outside goes back to pointing and keeps what changed, changes and undos are announced.
-- Not built: the ⌘, gesture, parts inside app frames, touch long-press. Unchecked in a running Mini: whether the native Edit menu takes ⌘Z before the panel (the Undo button works either way).
+- The gesture (next step, `frame/layoutEdit/pointGesture.ts`): ⌘, (Ctrl+, off a Mac) over a part opens only that part's panel, in place, from the shell or forwarded from an app frame as `shell.key`. It counts as pointing only while the pointer moved over the window in the last 4 seconds and its last act was not a click; otherwise (resting where you type, left the window, lab off, a runtime window) ⌘, opens Settings as before. ⌘, again while the panel is open opens Settings on the part's first row; one Esc or a press outside closes a gesture's panel and gives focus back. On touch, the spec's two-finger long press (550 ms, 10 px slop) opens the part between the fingers, and the lifting fingers press nothing. Over an app the part is the pane: the shell sees only the pointer entering the frame.
+- Not built: parts inside app frames (the frame bridge's region messages run only inside a layout edit session, there is no hover or hit-test message, the manifest has no field tying an app region to its settings, and the shell cannot open an app's settings on one row); touch long-press over a pane's body (touches inside frames never reach the shell). Unchecked in a running Mini: whether the native Edit menu takes ⌘Z before the panel (the Undo button works either way), whether the native Settings menu takes ⌘, before the page, and a two-finger hold on a real touchscreen.
 
 ## Round two
 
@@ -398,7 +402,9 @@ Change it by pointing (settings in place), Look again (marks in the page) and Cu
 
 - A pinned tab keeps the page it was pinned on as its place (`apps/browser/src/core/place.ts`, `Tab.home`). Following a link away shows "Away from …" on the entry, with "Back to …" and "Pin this page instead" in its menu; in the favourites grid a small pin in the tile's corner takes it back in one press (`ui/shell/src/state/places.ts`, `frame/sidebar/Arc.tsx`). Pinned tabs never sink.
 - The shell's corner pin rides on Gravity's switch (on); the Browser's line and menu entries show for every pinned tab, since they only add a way back and act only on a press.
-- Not built: remembered scroll and selection, a "moved" state, a Places section, places in Notes, Editor or PDF.
+- The spot (next step, `core/place.ts` `Spot`, `placeSpot.ts`): pinning from the sidebar, "Pin this page instead" and "Remember this spot" keep where the person is on the page (scroll offset, the selected passage with a few words before it, and the block at the top of the view) on the place, in the tab list on this device only. "Back to …" brings the page back there once it loads, and "Back to where you were" does it on the page as it is: the passage is found again by its text and selected, else the top block is put back, else the offset. A page that lost it is "moved" ("Your spot here moved", with "Forget the moved spot"). Nothing of the spot is in the published entry.
+- Places (`frame/sidebar/Places.tsx`, rides on Gravity's switch): a folded section in the Browser layout listing every pinned place with "Spot kept", "Away" or "Spot moved"; a press opens the place where the person was, and the remove button unpins the tab (it stays open).
+- Not built: places in Notes, Editor or PDF (Notes publishes pinned notes as items but answers no `sidebar.activate` or `sidebar.action` and keeps no heading anchor; Editor publishes no sidebar entries), two places on one page, a spot kept from the Browser's own tab menus.
 
 ### Tide (queue row 18), Missed notices finished
 
@@ -430,6 +436,41 @@ Passing paper (a real pass between Rooms on this device), Copy as call (top-bar 
 - An app notice whose action is not an Undo keeps only its label ("Reply is done in the app, not from here."); the tray never runs an app action other than its own Undo.
 - Urgency: errors first, then actions still to do, then information; kept rows stay first; the count's colour follows the most urgent notice and its label says how many need you. Still off by default.
 
+## Round ten
+
+Six more steps, built in parallel. Pointing, Gravity's places and Pre-mended ride their existing on switches; Look again, Replay and Passing paper stay off.
+
+### Look again (queue row 7), in place of Reload
+
+- With the lab on, the toolbar's Reload becomes Look again when the page has a kept earlier reading (a small dot on the icon). The press, or ⌘R, reloads, waits for the page to be read again, then opens the diff and marks the changes, or says "Nothing changed since 10:00.", that the page changes on every visit, or that Mini couldn't read it again (`lookAgainReload.ts`). Option-click only reloads; a private or Agent tab, or nothing kept, is plain Reload.
+- The kept text now includes open shadow roots and same-origin frames (`core/lookAgainCompose.ts`), and the marks reach them too, styled inside each shadow root. An old reading starts again once so text that was always inside a component is not shown as added.
+- Not built: the shell's top-band Reload in hosted mode stays plain (needs a toolbar field in sdk/types); closed shadow roots and frames from other sites.
+
+### Replay (queue row 17), from a step, and Undo after a reload
+
+- A tool step in the run view opens to "See the world here" (the scrubber at that turn, the step picked in the world view) and "Rewind to here" (the scrubber at that turn with focus on its own Rewind button; nothing changes until it is pressed). The newest turn offers only the world view; a running run says "Wait for the run to finish first." (`ui/ReplayStepEntry.tsx`).
+- The undo record is kept with the chat (`Conversation.replayUndo`) until the next message, so Undo still works after a reload; when it is no longer possible the toast says why. A file with no kept copy left is named as skipped.
+- Not built: a fresh read of the disk for "now", a step entry in the run inspector's trace.
+
+### Passing paper (rank 6), Lent to and Ask for it back
+
+- The owner's pane shows a dashed strip while it is lent ("Lent to Client Birch · view only · until 17:00") with Ask for it back and End lend; a lend to a person is marked "a preview" with End lend only.
+- Ask for it back reaches the holder's band, where "Give it back" or "Keep it for now" is their press; nothing moves without it, and End lend still ends a lend at once. A give handed back returns to the room it came from. A copy, a pass to a person and a give from no room cannot be asked back.
+- A lend can go to another open window that is in no Room; it opens beside that window's panes, view only unless "Can edit", and leaves when the lend ends.
+- Not built: asks and window lends to a person (need a network), give or copy to a window; a lend to a browser tab is lost when that tab reloads.
+
+### Pre-mended (rank 9), try it on a copy
+
+- A staged fix with two or more route changes (a stale route, a task sent to a provider with no key) has a tick per change and "Try it on a copy": the ticked changes are made on an in-memory copy of the routing as the host has it, the check that found the failure runs again, and each change shows Passed or Failed. Fix it waits until the copy passes with the ticks as they are, applies only the ticked changes, and Undo reverts only those.
+- Every fix says how long Undo stays ("Once it runs, Undo stays on this card for 10 minutes."), and after that the card says so in place of the button; a fix with no undo says "This one cannot be undone."
+- Not built: ticks for single-change fixes, Undo kept past leaving the page, planners for the other STA states.
+
+## X-ray (queue row 9), first step
+
+- Both engines count, per top-level document, the other origins the page's own requests reached: a count, how many failed and the kinds (script, image, fetch and so on). Origins and counts only, held in memory, reset on each new document, capped at 200 origins with the rest folded into "other". New engine op `origins {id}` (CONTRACT §3.1.1); the built-in engine counts from its network log, Chromium packs from the requests the host already reads.
+- With the lab on, the Browser's Site information shows "Other sites this page reached": sites grouped by registrable domain, the page's own site left out, the five busiest first with Show all, and a line when the engine may have missed some requests.
+- Not built: blocking (BRW-20), the hold-a-key view over the page, per-frame breakdown, anything kept after the page closes.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -446,6 +487,7 @@ Passing paper (a real pass between Rooms on this device), Copy as call (top-bar 
 - Round seven: `pnpm typecheck` and `lint:style` pass. Shell 4490 pass with the same `storeRemoteLayout.test.ts` failure; Kit 818, Browser 1657 and SDK 1377 pass; Agent pass apart from `bot-face-sites.test.tsx` and the composer paste test in `ui-wave2.test.tsx`, which both fail on main too.
 - Round eight: `pnpm typecheck` and `lint:style` pass. Shell 4701 pass with the same `storeRemoteLayout.test.ts` failure; Kit 824, Browser 1700, SDK 1401, Notes 227 and Editor 170 pass; Agent 3224 pass with the same `bot-face-sites.test.tsx` failure.
 - Round nine: `pnpm typecheck` and `lint:style` pass. Shell 4896 pass with the same `storeRemoteLayout.test.ts` failure and the two slow import tests (`importOrder.ui`, `palettePrefetch.ui`), which time out on the base commit too; Kit 841, Browser 1773 and SDK 1403 pass; Agent 3228 pass with the same `bot-face-sites.test.tsx` failure.
+- Round ten: `pnpm typecheck` and `lint:style` pass. Shell pass apart from `storeRemoteLayout.test.ts` and three slow UI tests (`importOrder.ui`, `palettePrefetch.ui`, `packPreview`) that time out on the base commit too; Kit 843, Browser 1841 and SDK 1403 pass; Agent 3246 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
 - Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.

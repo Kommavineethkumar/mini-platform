@@ -69,7 +69,7 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { worldAt, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
-import { previewReplay, replayOn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
+import { forgetRewind, previewReplay, replayOn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { rootRunId, sentRecipients, stainItems, stainOn, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashRecord } from "../core/stain-wash";
@@ -3861,6 +3861,18 @@ export class Controller {
   /** Take the last rewind back (until a message is sent): the turns it set aside and the files as the runs left them. */
   undoRewind(): Promise<UndoOutcome> {
     return undoRewind(this.replayHost());
+  }
+
+  /** Forget the open chat's rewind record: Undo is no longer offered for it (the set-aside turns stay in its branches). */
+  forgetRewind(): Promise<void> {
+    return forgetRewind(this.replayHost());
+  }
+
+  /** Open Replay's scrubber at a turn of the open chat (from a step row), at one of its steps; it only looks. */
+  focusReplay(focus: { turn: number; step?: string; rewind?: boolean }): void {
+    const conv = this.state.conv;
+    if (!conv || !this.replayEnabled()) return;
+    this.set({ replayFocus: { convId: conv.id, ...focus, n: (this.state.replayFocus?.n ?? 0) + 1 } });
   }
 
   /** Replay's "world at this step": the chat's files as they were at a turn or step, read from the kept copies only. */

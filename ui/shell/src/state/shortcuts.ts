@@ -3,14 +3,14 @@
 // whether the Hyper map is lit. Only keys change here: a chord runs the same command the bar runs, under the same rules.
 import { computed, signal } from "@preact/signals";
 import { platformKind } from "@mini/kit";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { runCommandSoon } from "../frame/commandsLoader";
 import { labHyper } from "./labs";
 import {
   bindings, chordFromEvent, dispatchFor, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
   bindingOf, canonical, type Binding, type Os, type ShortcutPrefs,
 } from "./shortcutsModel";
-import { eventTaps, openView, readSetting, toast } from "./store";
+import { eventTaps, openView, readSetting, failToast, toast } from "./store";
 
 export const shortcutOs: Os = osOf(platformKind());
 
@@ -45,7 +45,7 @@ export async function saveShortcutPrefs(p: ShortcutPrefs): Promise<boolean> {
   const before = shortcutPrefs.peek();
   shortcutPrefs.value = p;
   try { await api.saveCoreSettings({ [SHORTCUTS_KEY]: serializePrefs(p) }); return true; }
-  catch (e) { shortcutPrefs.value = before; toast(explain(e), { icon: "warn" }); return false; }
+  catch (e) { shortcutPrefs.value = before; failToast(e); return false; }
 }
 
 /** Run what a chord is bound to: a shell command, or `open:<appId>` to open that app. */

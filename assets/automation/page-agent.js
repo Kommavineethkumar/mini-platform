@@ -40,8 +40,14 @@
  *                                args {ref?|point?, text?, key?, values?, delta?, to?, modifiers?, clear?}
  *                                -> {ok, trusted:false}
  *   overlay(args)             -> {ok}  {cursor?:{x,y}, highlight?:ref, label?:string, frame?:"agent"|"person"|null,
- *                                clear?:true}. Drawn inside a closed shadow root, ignores pointer events, is
- *                                removed with the document (navigation) or by `clear`.
+ *                                clear?:true, trail?:[{x,y,box?:{x,y,w,h}}]|null, grab?:boolean, grabEvent?:string,
+ *                                hint?:string|null}. Drawn inside a closed shadow root, ignores pointer events, is
+ *                                removed with the document (navigation) or by `clear`. Visible hands (Labs): `trail`
+ *                                draws up to 3 fading marks where the cursor pointed before; `grab: true` puts a press
+ *                                target on the cursor's body (never on its tip, where the agent acts) that dispatches the
+ *                                DOM event `grabEvent` (a host secret) on a trusted press, and steps aside for a moment
+ *                                whenever the agent measures or acts (rect, scrollIntoView, scriptInput); `hint` is a
+ *                                short line drawn by the cursor. The press target is the only part that takes presses.
  *   watch(leaseMs, event)     -> {ok, armed}  while a wait is pending: a MutationObserver (only while armed) that
  *                                dispatches the DOM event `event` (a host secret) at most every 50 ms, coalesced;
  *                                disarms after `leaseMs` (max 120000), by watch(0), or with the document.
@@ -663,6 +669,13 @@
   }
   function deepElementFromPoint(x, y) {
     var el = document.elementFromPoint(x, y);
+    // The overlay's press target (Visible hands) is the agent's own layer, never what the agent aims at: look beneath it.
+    var oh = overlayHost();
+    if (oh && el === oh) {
+      var all = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(x, y) : [];
+      el = null;
+      for (var ai = 0; ai < all.length; ai++) if (all[ai] !== oh) { el = all[ai]; break; }
+    }
     var guard = 0;
     while (el && (tagOf(el) === 'iframe' || tagOf(el) === 'frame') && guard++ < 16) {
       var d = frameDoc(el);
@@ -691,12 +704,13 @@
   }
 
   function scrollIntoView(ref) {
+    quietGrab();
     return withEl(ref, (el) => {
       try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (_e) { el.scrollIntoView(); }
       return rectResult(el);
     });
   }
-  function rect(ref) { return withEl(ref, rectResult); }
+  function rect(ref) { quietGrab(); return withEl(ref, rectResult); }
   function resolve(ref) {
     return withEl(ref, (el) => { var role = roleOf(el); return { ok: true, role: role, name: clip(nameFrom(el, false, []), MAX_NAME), tag: tagOf(el) }; });
   }
@@ -1079,6 +1093,7 @@
   }
 
   function scriptInput(action, args) {
+    quietGrab();
     try {
       args = args && typeof args === 'object' ? args : {};
       var mods = modsOf(args.modifiers);
@@ -1203,13 +1218,20 @@
 
   // ------------------------------------------------------------------------------------ overlay
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  // Visible hands (Labs): the trail keeps the cursor's last few targets, each fainter than the one before.
+  var TRAIL_MAX = 3;
+  var TRAIL_FADE = [0.55, 0.35, 0.18];
+  // How long the press target stays away after the agent measured or acted, so the agent's own input never lands on it.
+  var GRAB_QUIET_MS = 1500;
+  var HINT_MAX = 80;
   function ensureOverlay() {
     if (overlayState?.host.isConnected) return overlayState;
     var root = document.documentElement;
     if (!root) return null;
     var host = document.createElement('div');
     host.setAttribute('aria-hidden', 'true');
-    host.style.cssText = 'all:initial;position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;contain:strict;';
+    // The host covers the viewport and takes no presses; no paint containment, which would clip the fixed layer to it.
+    host.style.cssText = 'all:initial;position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;pointer-events:none;contain:layout style;';
     var shadow = host.attachShadow({ mode: 'closed' });
     var style = document.createElement('style');
     style.textContent =
@@ -1219,17 +1241,37 @@
       '.hl{position:fixed;display:none;box-sizing:border-box;border:2px solid #6d5efc;background:rgba(109,94,252,.12);border-radius:4px;pointer-events:none}' +
       '.lb{position:absolute;left:-2px;bottom:100%;margin-bottom:3px;background:#6d5efc;color:#fff;font:600 12px/1.3 system-ui,sans-serif;padding:2px 7px;border-radius:5px;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}' +
       '.lb.low{bottom:auto;top:100%;margin:3px 0 0}' +
-      '.cu{position:fixed;display:none;width:22px;height:22px;pointer-events:none;transition:left .18s ease,top .18s ease;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}';
+      '.cu{position:fixed;display:none;width:22px;height:22px;pointer-events:none;transition:left .18s ease,top .18s ease;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}' +
+      '.tr{position:fixed;pointer-events:none;box-sizing:border-box;border:2px dashed #6d5efc;border-radius:5px;transition:opacity .3s ease}' +
+      '.tr.dot{width:8px;height:8px;border:0;border-radius:50%;background:#6d5efc}' +
+      '.gb{position:fixed;display:none;width:22px;height:22px;margin:0;padding:0;border:0;border-radius:50%;background:transparent;cursor:grab;pointer-events:auto;outline:none}' +
+      '.gb:hover{background:rgba(109,94,252,.18);box-shadow:0 0 0 2px rgba(109,94,252,.45)}' +
+      '.hn{position:fixed;display:none;pointer-events:none;background:#1f1d2b;color:#fff;font:500 12px/1.3 system-ui,sans-serif;padding:3px 8px;border-radius:6px;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 4px rgba(0,0,0,.35)}';
     var fr = document.createElement('div'); fr.className = 'fr';
     var hl = document.createElement('div'); hl.className = 'hl';
     var lb = document.createElement('div'); lb.className = 'lb'; hl.appendChild(lb);
+    var tw = document.createElement('div');
     var cu = document.createElementNS(SVG_NS, 'svg'); cu.setAttribute('class', 'cu'); cu.setAttribute('viewBox', '0 0 22 22');
     var path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', 'M3 2l14 7.5-6 1.8-2.2 6.2z'); path.setAttribute('fill', '#6d5efc'); path.setAttribute('stroke', '#fff'); path.setAttribute('stroke-width', '1.5'); path.setAttribute('stroke-linejoin', 'round');
     cu.appendChild(path);
-    shadow.appendChild(style); shadow.appendChild(fr); shadow.appendChild(hl); shadow.appendChild(cu);
+    var gb = document.createElement('button');
+    gb.className = 'gb'; gb.type = 'button'; gb.tabIndex = -1; gb.title = 'Grab to pause the agent';
+    var hn = document.createElement('div'); hn.className = 'hn';
+    shadow.appendChild(style); shadow.appendChild(fr); shadow.appendChild(hl); shadow.appendChild(tw); shadow.appendChild(cu); shadow.appendChild(gb); shadow.appendChild(hn);
     root.appendChild(host);
-    overlayState = { host: host, fr: fr, hl: hl, lb: lb, cu: cu, ref: null, listening: false };
+    overlayState = { host: host, fr: fr, hl: hl, lb: lb, cu: cu, tw: tw, gb: gb, hn: hn, ref: null, listening: false, cursor: null, grab: false, grabEvent: '', quietUntil: 0, quietTimer: 0 };
+    // The page sees none of the press: it is the person talking to Mini, not to the page.
+    var swallow = (e) => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); };
+    ['pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'touchstart', 'touchend'].forEach((n) => { gb.addEventListener(n, swallow); });
+    gb.addEventListener(globalThis.PointerEvent ? 'pointerdown' : 'mousedown', (e) => {
+      swallow(e);
+      var st = overlayState;
+      if (!st || !e.isTrusted || !grabLive(st)) return;
+      st.grab = false;
+      placeGrab();
+      try { globalThis.dispatchEvent(new Event(st.grabEvent)); } catch (_e) { /* ignore */ }
+    });
     return overlayState;
   }
   function placeHighlight() {
@@ -1242,6 +1284,60 @@
     s.hl.style.left = `${b.x}px`; s.hl.style.top = `${b.y}px`; s.hl.style.width = `${b.w}px`; s.hl.style.height = `${b.h}px`;
     s.lb.className = b.y < 28 ? 'lb low' : 'lb';
   }
+  /** Whether the press target is up: asked for, with an event to send, a cursor to sit on, and not stepping aside. */
+  function grabLive(s) { return !!(s.grab && s.grabEvent && s.cursor && Date.now() >= s.quietUntil); }
+  /** The press target sits on the cursor's body, down and right of its tip: the tip is where the agent clicks. */
+  function placeGrab() {
+    var s = overlayState;
+    if (!s) return;
+    if (!grabLive(s)) {
+      s.gb.style.display = 'none';
+      // Stepping aside: come back once the agent has been quiet for a moment.
+      var wait = s.quietUntil - Date.now();
+      if (s.grab && wait > 0) { clearTimeout(s.quietTimer); s.quietTimer = setTimeout(() => { if (overlayState === s) placeGrab(); }, wait + 10); }
+      return;
+    }
+    s.gb.style.display = 'block';
+    s.gb.style.left = `${s.cursor.x + 4}px`;
+    s.gb.style.top = `${s.cursor.y + 5}px`;
+  }
+  function placeHint() {
+    var s = overlayState;
+    if (!s?.hn.textContent) return;
+    var x = s.cursor ? s.cursor.x + 18 : 12;
+    var y = s.cursor ? s.cursor.y + 18 : 12;
+    s.hn.style.left = `${Math.max(0, Math.min(x, (globalThis.innerWidth || 0) - 40))}px`;
+    s.hn.style.top = `${Math.max(0, y)}px`;
+  }
+  /** The agent is measuring or acting: the press target steps aside, and comes back when the agent goes quiet. */
+  function quietGrab() {
+    var s = overlayState;
+    if (!s) return;
+    s.quietUntil = Date.now() + GRAB_QUIET_MS;
+    placeGrab();
+  }
+  function finiteBox(b) { return !!b && Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.w) && Number.isFinite(b.h) && b.w > 0 && b.h > 0; }
+  function drawTrail(list) {
+    var s = overlayState;
+    while (s.tw.firstChild) s.tw.removeChild(s.tw.firstChild);
+    if (!Array.isArray(list)) return;
+    var n = 0;
+    for (var i = 0; i < list.length && n < TRAIL_MAX; i++) {
+      var t = list[i];
+      if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.y)) continue;
+      var m = document.createElement('div');
+      m.style.opacity = String(TRAIL_FADE[n]);
+      if (finiteBox(t.box)) {
+        m.className = 'tr';
+        m.style.left = `${t.box.x - 4}px`; m.style.top = `${t.box.y - 4}px`; m.style.width = `${t.box.w + 8}px`; m.style.height = `${t.box.h + 8}px`;
+      } else {
+        m.className = 'tr dot';
+        m.style.left = `${t.x - 4}px`; m.style.top = `${t.y - 4}px`;
+      }
+      s.tw.appendChild(m);
+      n++;
+    }
+  }
   function onViewChange() { placeHighlight(); }
   function clearOverlay() {
     var s = overlayState;
@@ -1250,6 +1346,7 @@
       globalThis.removeEventListener('scroll', onViewChange, true);
       globalThis.removeEventListener('resize', onViewChange, true);
     }
+    clearTimeout(s.quietTimer);
     try { s.host.remove(); } catch (_e) { /* ignore */ }
     overlayState = null;
   }
@@ -1257,13 +1354,18 @@
     try {
       args = args && typeof args === 'object' ? args : {};
       if (args.clear === true) { clearOverlay(); return { ok: true }; }
+      if (args.grab === true && (typeof args.grabEvent !== 'string' || !args.grabEvent || args.grabEvent.length > 200)) {
+        return fail('bad_args', 'grab needs the event to send on a press.');
+      }
       var s = ensureOverlay();
       if (!s) return fail('unsupported', 'The page has no document to draw on yet.');
       if (args.cursor && isFinite(args.cursor.x) && isFinite(args.cursor.y)) {
+        s.cursor = { x: Number(args.cursor.x), y: Number(args.cursor.y) };
         s.cu.style.display = 'block';
         s.cu.style.left = `${args.cursor.x - 3}px`;
         s.cu.style.top = `${args.cursor.y - 2}px`;
       } else if (args.cursor === null) {
+        s.cursor = null;
         s.cu.style.display = 'none';
       }
       if (args.highlight !== undefined) {
@@ -1288,6 +1390,13 @@
       }
       if (args.frame === 'agent' || args.frame === 'person') s.fr.className = `fr ${args.frame}`;
       else if (args.frame === null) s.fr.className = 'fr';
+      if (args.trail !== undefined) drawTrail(args.trail);
+      if (args.grab === true) { s.grab = true; s.grabEvent = args.grabEvent; }
+      else if (args.grab === false) s.grab = false;
+      if (typeof args.hint === 'string') { s.hn.textContent = clip(norm(args.hint), HINT_MAX); s.hn.style.display = s.hn.textContent ? 'block' : 'none'; }
+      else if (args.hint === null) { s.hn.textContent = ''; s.hn.style.display = 'none'; }
+      placeGrab();
+      placeHint();
       return { ok: true };
     } catch (e) {
       return fail('internal', String(e?.message || e));

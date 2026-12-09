@@ -8,7 +8,7 @@ import { api, explain } from "../api/client";
 import { announce } from "./announce";
 import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, sameWork, targetOf, toItems, unreadCount, type InboxItem, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { resolveContext, sameContext } from "./contextSwitch";
-import { contexts, eventTaps, openView, toast } from "./store";
+import { contexts, eventTaps, openView, failToast, toast } from "./store";
 import { visibleInterval } from "./visibleInterval";
 
 export const inboxOpen = signal(false);
@@ -79,7 +79,7 @@ export async function markInboxRead(key: string): Promise<void> {
   for (const k of back.keys()) locallyRead.delete(k);
   inboxItems.value = inboxItems.peek().map((i) => back.get(i.key) ?? i);
   const why = results.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason;
-  toast(`Could not mark it read. ${explain(why)}`, { icon: "warn" });
+  failToast(why, { lead: "Could not mark it read. " });
 }
 
 /**

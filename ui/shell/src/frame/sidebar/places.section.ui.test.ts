@@ -1,0 +1,111 @@
+// @vitest-environment happy-dom
+// Pins as places, the Places section (design hub sidebar.html#places, row 12): every pinned tab that keeps a place, with what
+// it remembers, opened where the person was in one press and removed (unpinned) in one press. The Browser decides all of it and
+// offers it as actions (apps/browser/src/core/place.spot.test.ts); the shell only reads them. Rides on Gravity's switch.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { SbEntry } from "../../state/sidebarModel";
+
+const state = vi.hoisted(() => ({ entries: null as unknown as { value: SbEntry[] }, folded: null as unknown as { value: ReadonlySet<string> } }));
+vi.mock("../../state/sidebar", async () => {
+  const { signal: sig } = await import("@preact/signals");
+  state.entries = sig<SbEntry[]>([]);
+  state.folded = sig<ReadonlySet<string>>(new Set());
+  return {
+    entries: state.entries, folded: state.folded, now: sig(1_000_000), appName: (a: string) => a,
+    toggleFold: (k: string) => { const s = new Set(state.folded.value); if (s.has(k)) s.delete(k); else s.add(k); state.folded.value = s; },
+  };
+});
+vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null) }));
+
+import { placeLabel, placeOf, placesOf, placeStatus } from "../../state/places";
+import { labGravity } from "../../state/labSignals";
+import { sidebarCommand } from "./commands";
+import { PlacesSection } from "./Places";
+
+const base = [{ id: "unpin", label: "Unpin tab" }, { id: "close", label: "Close tab", destructive: true }];
+const tab = (id: string, extra: Partial<SbEntry> = {}, ...acts: { id: string; label: string }[]): SbEntry =>
+  ({ appId: "browser", id, kind: "tab", title: `Page ${id}`, url: `https://${id}.example/`, pinned: true, actions: [...acts, ...base], ...extra });
+const atPlace = (id: string) => tab(id, {}, { id: "spot", label: "Remember this spot" });
+const kept = (id: string) => tab(id, { title: "Bulk API" }, { id: "place", label: "Back to where you were" }, { id: "spot", label: "Remember this spot" });
+const away = (id: string) => tab(id, { title: "A forum thread", subtitle: "Away from Bulk API" }, { id: "home", label: "Back to Bulk API" }, { id: "rehome", label: "Pin this page instead" });
+const moved = (id: string) => tab(id, { title: "Changelog", subtitle: "Your spot here moved" }, { id: "spot", label: "Remember this spot" }, { id: "forgetSpot", label: "Forget the moved spot" });
+
+describe("reading a place", () => {
+  it("says what it remembers and what opening it does", () => {
+    expect(placeOf(kept("k"))).toMatchObject({ name: "Bulk API", away: false, spot: true, moved: false, open: "place", removable: true });
+    expect(placeOf(away("w"))).toMatchObject({ name: "Bulk API", away: true, open: "home" });
+    expect(placeOf(moved("m"))).toMatchObject({ name: "Changelog", moved: true, spot: false, open: null });
+    expect(placeOf(atPlace("p"))).toMatchObject({ name: "Page p", spot: false, open: null });
+    expect([kept("k"), away("w"), moved("m"), atPlace("p")].map((e) => placeStatus(placeOf(e)!))).toEqual(["Spot kept", "Away", "Spot moved", ""]);
+    expect(placeLabel(placeOf(away("w"))!)).toBe("Open Bulk API, away, A forum thread is open now");
+    expect(placeLabel(placeOf(atPlace("p"))!)).toBe("Open Page p");
+  });
+
+  it("is nothing for an unpinned tab, a tab the app keeps no place for, a placeholder or a private row", () => {
+    expect(placeOf({ ...kept("k"), pinned: false })).toBeNull();
+    expect(placeOf(tab("x"))).toBeNull();
+    expect(placeOf({ ...kept("k"), redacted: true })).toBeNull();
+    expect(placeOf({ ...kept("k"), private: true })).toBeNull();
+    expect(placesOf([kept("k"), tab("x"), away("w")]).map((p) => p.entry.id)).toEqual(["k", "w"]);
+  });
+});
+
+describe("the Places section", () => {
+  let root: HTMLElement;
+  const show = () => act(() => { render(h(PlacesSection, {}), root); });
+  const head = () => root.querySelector<HTMLButtonElement>(".sb-sechead");
+  beforeEach(() => {
+    root = document.createElement("div"); document.body.appendChild(root);
+    vi.mocked(sidebarCommand).mockClear(); labGravity.value = true; state.folded.value = new Set();
+    state.entries.value = [kept("k"), away("w"), moved("m"), atPlace("p"), { ...tab("x"), pinned: false }];
+  });
+  afterEach(() => { render(null, root); root.remove(); });
+
+  it("is folded at first, with the count, since the favourites already show the pins", async () => {
+    await show();
+    expect(head()!.textContent).toContain("Places");
+    expect(head()!.textContent).toContain("4");
+    expect(head()!.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector(".sb-place")).toBeNull();
+    await act(async () => { head()!.click(); });
+    expect([...root.querySelectorAll(".sb-place .t")].map((n) => n.textContent)).toEqual(["Bulk API", "Bulk API", "Changelog", "Page p"]);
+    expect([...root.querySelectorAll(".sb-place-status")].map((n) => n.textContent)).toEqual(["Spot kept", "Away", "Spot moved"]);
+    expect(root.querySelector('[data-moved] .sb-place-status')!.classList.contains("moved")).toBe(true);
+  });
+
+  it("opening a place shows the tab, then brings it back where the person was", async () => {
+    state.folded.value = new Set(["open:places"]);
+    await show();
+    const rows = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-r");
+    await act(async () => { rows[0]!.click(); });
+    await act(async () => { rows[1]!.click(); });
+    await act(async () => { rows[2]!.click(); });
+    expect(vi.mocked(sidebarCommand).mock.calls).toEqual([
+      [expect.objectContaining({ id: "k" }), "activate"], [expect.objectContaining({ id: "k" }), "action", { action: "place" }],
+      [expect.objectContaining({ id: "w" }), "activate"], [expect.objectContaining({ id: "w" }), "action", { action: "home" }],
+      [expect.objectContaining({ id: "m" }), "activate"], // moved: nothing to go back to, the tab is shown as it is
+    ]);
+  });
+
+  it("removing a place unpins its tab, and only on its own press", async () => {
+    state.folded.value = new Set(["open:places"]);
+    await show();
+    expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+    const x = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-x")[1]!;
+    expect(x.getAttribute("aria-label")).toBe("Remove Bulk API from places");
+    await act(async () => { x.click(); });
+    expect(vi.mocked(sidebarCommand).mock.calls).toEqual([[expect.objectContaining({ id: "w" }), "action", { action: "unpin" }]]);
+  });
+
+  it("shows nothing with Gravity off, or with no places", async () => {
+    labGravity.value = false;
+    await show();
+    expect(root.innerHTML).toBe("");
+    labGravity.value = true;
+    state.entries.value = [tab("x"), { ...kept("k"), private: true }];
+    await show();
+    expect(root.innerHTML).toBe("");
+  });
+});

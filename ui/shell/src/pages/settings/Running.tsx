@@ -53,7 +53,7 @@ export function Running(props: { toast: PageProps["toast"] }) {
         <Setting id="running-how" title="When they run" sub="While Mini is running. Apps from outside Mini stay off until you turn them on."
           help="They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini." />
         {/* STA-14: a failed read is never drawn as "Loading..." or as an empty list; the page reads again every few seconds too. */}
-        {!list && load.error && <ErrorState error={load.error} onRetry={load.reload} title="Mini cannot list what is running" safe="Nothing was paused, stopped or started. Mini was only reading the list." />}
+        {!list && load.error && <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot list what is running" safe="Nothing was paused, stopped or started. Mini was only reading the list." />}
         {rows.length === 0 && !(!list && load.error) && <EmptyPanel size="compact" icon={null} title={list ? "Nothing here works in the background yet." : "Loading..."} body={list ? "An app that does shows up here after you install it." : undefined} />}
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {rows.map((r) => <Row key={r.appId} r={r} now={now} paused={paused} busy={act.busy} onPress={(id) => void press(r, id)} />)}

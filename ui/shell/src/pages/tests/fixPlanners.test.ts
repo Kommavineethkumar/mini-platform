@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SettingDef } from "@mini/types";
 import {
-  appSettingError, choiceDefault, failureNote, keyless, mcpStartError, modelKeyError, planFix, reconnectDelay, routeProvider, routingError, staleChoices, staleRoutes,
+  appSettingError, choiceDefault, failureNote, horizonWords, keyless, UNDO_HORIZON_MS, mcpStartError, modelKeyError, planFix, reconnectDelay, routeProvider, routingError, staleChoices, staleRoutes,
   type KeyFixProvider, type McpFixServer, type ModelKeyFixContext, type RoutingFixContext,
 } from "../common/fixPlanners";
 
@@ -265,5 +265,87 @@ describe("no fix, only true words", () => {
 
   it("waits 2, 4, 8, 16 seconds, then every 30", () => {
     expect([0, 1, 2, 3, 4, 5, 9].map(reconnectDelay)).toEqual([2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+  });
+});
+
+// Fourth step: a fix that changes several things lists its changes (each gets a tick), applies and undoes only the ticked
+// ones, tries them on a copy of the routing as it is now (nothing real changes), and says how long Undo stays.
+describe("several changes: ticks, a try on a copy, and the undo horizon", () => {
+  it("a fix with one change has no parts and no trial; every fix keeps Undo for 10 minutes", () => {
+    const { ctx } = routingCtx({ chat: "gpt-4o" });
+    const fix = planFix(routingError(ctx)!, ctx)!;
+    expect(fix.parts).toBeUndefined();
+    expect(fix.trial).toBeUndefined();
+    expect(fix.undoFor).toBe(UNDO_HORIZON_MS);
+    expect(horizonWords(UNDO_HORIZON_MS)).toBe("10 minutes");
+    expect([horizonWords(1000), horizonWords(30_000), horizonWords(60_000), horizonWords(3_600_000)]).toEqual(["1 second", "30 seconds", "1 minute", "1 hour"]);
+  });
+
+  it("stale routes: one part per task, apply and undo only the ticked ones, and the result says which", async () => {
+    const { ctx, store } = routingCtx({ chat: "gpt-4o", code: "gone/model", agent: "claude-sonnet-4-5" });
+    const fix = planFix(routingError(ctx)!, ctx)!;
+    expect(fix.parts).toEqual([
+      { key: "chat", label: "Chat and quick answers", from: "gpt-4o", to: "Provider default" },
+      { key: "code", label: "Code and review", from: "gone/model", to: "Provider default" },
+    ]);
+    await fix.apply(["code"]);
+    expect(store.current).toEqual({ chat: "gpt-4o", agent: "claude-sonnet-4-5" });
+    expect(fix.doneFor!(["code"])).toBe("Sent Code and review back to the provider default. The others are as they were.");
+    expect(fix.doneFor!(["chat", "code"])).toBe("These tasks now use the provider default.");
+    await fix.undo(["code"]);
+    expect(store.current).toEqual({ chat: "gpt-4o", code: "gone/model", agent: "claude-sonnet-4-5" });
+    // No keys: everything, as before.
+    await fix.apply();
+    expect(store.current).toEqual({ agent: "claude-sonnet-4-5" });
+  });
+
+  it("the try reads the routing as it is now, changes only a copy, and judges each ticked task with the page's own check", async () => {
+    const { ctx, store } = routingCtx({ chat: "gpt-4o", code: "gone/model" });
+    const read = vi.fn(async () => ({ ...store.current }));
+    const fix = planFix(routingError(ctx)!, { ...ctx, read })!;
+    const r = await fix.trial!(["chat"]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(ctx.update).not.toHaveBeenCalled();
+    expect(store.current).toEqual({ chat: "gpt-4o", code: "gone/model" });
+    expect(r).toEqual({
+      pass: true,
+      parts: [{ key: "chat", pass: true, note: "Chat and quick answers would use the provider default, which a connected provider answers." }],
+      said: "Tried on a copy of your routing: the ticked change works. The change you left out stays as it is and still fails when it runs.",
+    });
+    // Someone set a route to another model no provider offers since: on the copy that task still fails, so the try fails.
+    store.current = { chat: "gpt-4o", code: "also/gone" };
+    const bad = await fix.trial!(["chat", "code"]);
+    expect(bad.pass).toBe(false);
+    expect(bad.parts.map((p) => [p.key, p.pass])).toEqual([["chat", true], ["code", false]]);
+    expect(bad.parts[1].note).toBe("Code and review is still routed to “also/gone”, which no connected provider offers.");
+    expect(bad.said).toBe("Tried on a copy of your routing: 1 of 2 ticked changes still fail.");
+    // Nothing ticked never passes.
+    expect((await fix.trial!([])).pass).toBe(false);
+  });
+
+  it("a provider with no key: one part per task, the copy checks each moved task reaches a provider that is set up", async () => {
+    const anthropic: KeyFixProvider = { id: "anthropic", kind: "anthropic", models: ["claude-sonnet-4-5"] };
+    const openai: KeyFixProvider = { id: "openai", kind: "openai", models: ["gpt-5"], apiKeyItem: "vault-1" };
+    const store = { current: { agent: "claude-sonnet-4-5", code: "anthropic/claude-sonnet-4-5" } as Record<string, string> };
+    const ctx: ModelKeyFixContext = {
+      routing: { ...store.current }, providers: [anthropic, openai], inOrg: false,
+      update: vi.fn(async (change) => { store.current = change({ ...store.current }); }),
+      read: async () => ({ ...store.current }),
+    };
+    const fix = planFix(modelKeyError(ctx)!, ctx)!;
+    expect(fix.parts?.map((p) => [p.key, p.from, p.to])).toEqual([
+      ["agent", "claude-sonnet-4-5 (Anthropic)", "gpt-5 (OpenAI)"],
+      ["code", "anthropic/claude-sonnet-4-5 (Anthropic)", "gpt-5 (OpenAI)"],
+    ]);
+    const r = await fix.trial!(["agent", "code"]);
+    expect(r.pass).toBe(true);
+    expect(r.parts[0].note).toBe("Agent tasks would go to gpt-5 on OpenAI, which is set up.");
+    expect(r.said).toBe("Tried on a copy of your routing: all 2 ticked changes work.");
+    expect(ctx.update).not.toHaveBeenCalled();
+    await fix.apply(["agent"]);
+    expect(store.current).toEqual({ agent: "gpt-5", code: "anthropic/claude-sonnet-4-5" });
+    expect(fix.doneFor!(["agent"])).toBe("Moved Agent tasks to gpt-5 on OpenAI. The others still go to Anthropic.");
+    await fix.undo(["agent"]);
+    expect(store.current).toEqual({ agent: "claude-sonnet-4-5", code: "anthropic/claude-sonnet-4-5" });
   });
 });

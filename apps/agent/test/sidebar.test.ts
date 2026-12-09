@@ -28,6 +28,8 @@ describe("sidebar entries", () => {
     expect(e[2]!.state?.active).toBe(true);
     expect(e[1]!.state).toEqual({ agent: true, loading: true });
     expect(e[4]!.state).toEqual({ agent: true, loading: false });
+    // A run row names its chat, for lists that show it flat rather than nested.
+    expect([e[1]!.subtitle, e[4]!.subtitle]).toEqual(["Summarise PRs", "New chat"]);
     expect(e[0]!.actions?.map((action) => action.id)).not.toContain("delete");
   });
   it("rejects stale shell delete actions without deleting the chat", async () => {

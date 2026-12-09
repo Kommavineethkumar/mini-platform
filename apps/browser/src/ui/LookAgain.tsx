@@ -11,18 +11,65 @@
 // Clear marks) then sits in the panel, or beside the chip when the panel is closed; [ and ] step, Escape clears the marks (a second
 // Escape closes the panel). Each step is said to screen readers ("Change 2 of 4, added: …") and the current change is marked in the
 // panel's list too. Removed paragraphs are not on the page, so they are never marked.
+//
+// Look again in place of Reload (src/lookAgainReload.ts): ReloadControl is the toolbar's Reload button. On a page with a kept earlier
+// reading it reads "Look again" (a small dot on the reload icon says it is not a plain reload) and its press reloads and then shows
+// what changed; Option-click only reloads. While the page is read again, and when there was nothing to show, a short status
+// stands where the chip would be.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
 import { changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
 import { markablePassages, stepLine } from "../core/lookAgainMarks";
-import { changePanel, closeChanges, keepSiteAgain, marksFor, neverKeepSite, neverNotice, noteFor, openChanges, type PageMarks } from "../lookAgain";
+import {
+  changePanel, closeChanges, hasKeptReading, keepSiteAgain, lookingAgainFor, marksFor, neverKeepSite, neverNotice, noteFor, openChanges,
+  type LookingAgain, type PageMarks,
+} from "../lookAgain";
 import { clearMarks, showMarks, stepMarks } from "../lookAgainMarks";
+import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
 import type { Tab } from "../core/types";
 
 /** Most changes listed in the panel; the rest are counted. */
 export const MAX_SHOWN = 40;
 
 type PageTab = Pick<Tab, "id" | "url"> | null | undefined;
+type ReloadTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined;
+
+/** The Reload button's name and tooltip when it looks again. */
+export const LOOK_AGAIN_LABEL = "Look again: reload and show what changed since you last looked";
+const LOOK_AGAIN_TITLE = "Look again (⌘R): reload and show what changed. Option-click to only reload.";
+
+/**
+ * The toolbar's Reload control. Loading: Stop loading. On a page with a kept earlier reading (and the switch on): Look again, which
+ * reloads and then shows what changed; Option-click only reloads. Otherwise plain Reload, as always.
+ */
+export function ReloadControl({ tab, loading, disabled, reload, stop, onError }: {
+  tab: ReloadTab; loading: boolean; disabled?: boolean;
+  reload: (tabId: string) => Promise<unknown>; stop: (tabId: string) => Promise<unknown>; onError: (e: unknown) => void;
+}) {
+  if (loading) return <IconButton icon="x" label="Stop loading" onClick={() => { if (tab) stop(tab.id).catch(onError); }} disabled={disabled} />;
+  if (!tab || disabled || !hasKeptReading(tab)) return <IconButton icon="refresh" label="Reload" onClick={() => { if (tab) reload(tab.id).catch(onError); }} disabled={disabled} />;
+  return (
+    <span class="la-rl">
+      <IconButton icon="refresh" label={LOOK_AGAIN_LABEL} title={LOOK_AGAIN_TITLE}
+        onClick={(e) => { reloadOrLookAgain(tab.id, reload, e.altKey).catch(onError); }} />
+      <span class="la-rl-dot" aria-hidden="true" />
+    </span>
+  );
+}
+
+/** What a Look again says where the chip would be: reading, or why there is nothing to show. */
+function LookingStatus({ tabId, look, now }: { tabId: string; look: LookingAgain; now: number }) {
+  const text = look.state === "reading" ? "Looking again…"
+    : look.state === "same" ? `Nothing changed since ${sinceWord(look.since, now)}.`
+    : look.state === "churn" ? "This page changes on every visit, so Mini doesn’t show its changes."
+    : "Mini couldn’t read this page again, so it can’t say what changed.";
+  return (
+    <span class="la-done la-looking" role="status">
+      <span class="la-done-t" title={text}>{text}</span>
+      {look.state !== "reading" && <IconButton icon="x" label="Dismiss" onClick={() => dismissLookAgain(tabId)} />}
+    </span>
+  );
+}
 
 const chipOf = () => document.querySelector<HTMLElement>(".la-chip");
 const undoOf = () => document.querySelector<HTMLElement>(".la-done button");
@@ -106,6 +153,8 @@ export function LookAgainChip({ tab, now = Date.now }: { tab: PageTab; now?: () 
   const note = noteFor(tab);
   const done = neverNotice.value;
   if (tab && done && done.tabId === tab.id && siteOf(tab.url) === done.host) return <NeverDone tabId={tab.id} host={done.host} />;
+  const look = lookingAgainFor(tab);
+  if (tab && look) return <LookingStatus tabId={tab.id} look={look} now={now()} />;
   if (!note || !tab) return null;
   const label = changeLabel(note, now());
   const open = changePanel.value === tab.id;

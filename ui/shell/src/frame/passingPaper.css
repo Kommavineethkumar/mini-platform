@@ -12,3 +12,6 @@
 .pp-device { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--raised); color: var(--muted); line-height: 1.4; }
 .pp-band { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-bottom: 1px dashed var(--hair2, var(--hair)); background: var(--private-wash); color: var(--private); font-size: var(--fs-sm); }
 .pp-band .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The owner's side (round three): the dashed "Lent to" strip on a pane that is lent now (frame/PassingPaper.tsx `LentToStrip`). */
+.pp-strip { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 1px dashed var(--private); border-radius: var(--r-sm); margin: var(--sp-1) var(--sp-15) 0; color: var(--private); font-size: var(--fs-sm); }
+.pp-strip .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

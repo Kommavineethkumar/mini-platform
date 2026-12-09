@@ -83,7 +83,7 @@ export function ActivityPage(props: PageProps) {
           <Button icon="download" disabled={!rows.length} onClick={doExport}>Export JSON</Button>
         </div>
 
-        {events.error && !events.data ? <ErrorState error={events.error} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
+        {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
           : <Table<ActivityEvent> rows={rows} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)}
               empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}

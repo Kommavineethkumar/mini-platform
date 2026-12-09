@@ -8,7 +8,7 @@ export function publishOutcome(res: unknown): PublishOutcome {
   if (s === "approved") return { status: "approved", text: "Approved. It is now in the catalog for that scope." };
   if (s === "pending") return { status: "pending", text: "Sent for approval. It appears in the catalog once an approver accepts it." };
   if (s === "rejected" || s === "blocked") return { status: "rejected", text: "An approver declined it." + (listing.note ? ` ${String(listing.note)}` : "") };
-  return { status: "unknown", text: "Published. The portal did not report a status." };
+  return { status: "unknown", text: "Portal did not confirm the status. Check My listings before trying to publish again." };
 }
 
 // My listings (BLD-14, minimal): the caller's own portal submissions, with the status chips and their counts.

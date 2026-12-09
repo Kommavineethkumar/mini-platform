@@ -20,7 +20,7 @@ import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
-import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
+import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
 import { protection } from "../state/lock";
 import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
@@ -55,6 +55,7 @@ import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneR
 import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
+import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
@@ -136,7 +137,7 @@ export const COMMANDS: Record<string, () => void> = {
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeThisWindow(),
   lockMini: () => {
-    void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => toast(explain(e), { icon: "warn" }));
+    void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e));
   },
   openShortcuts: () => { shortcutsOpen.value = true; },
   openSettings: () => openCore("settings"),
@@ -284,6 +285,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...PALETTE_COMMANDS,
     // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
     ...misePaletteCommands(),
+    // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
+    ...intentTilePaletteCommands(),
     // Seasons (labs.seasons; frame/seasonsCommands.ts): change season, go back one step, edit seasons.
     ...seasonsPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
@@ -312,6 +315,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(RECALL_PREFIX)) return runRecallCommand(name);
   // Mise en place (labs.mise; frame/miseCommands.ts): set a desk up, or put the panes back.
   if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
+  // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): arrange for the words typed, or undo that.
+  if (name.startsWith(TILE_PREFIX) || name === TILE_UNDO || name === TILE_OPEN) return runIntentTileCommand(name);
   // Seasons (labs.seasons; frame/seasonsCommands.ts).
   if (name.startsWith(SEASON_PREFIX) || name === SEASON_BACK || name === SEASON_EDIT) return runSeasonsCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
@@ -408,6 +413,6 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
       } else {
         toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
       }
-    }).catch((e) => toast(explain(e), { icon: "warn" }));
+    }).catch((e) => failToast(e));
   }
 }

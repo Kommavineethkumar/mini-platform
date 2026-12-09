@@ -35,7 +35,7 @@ export function MapPage(props: PageProps) {
   };
 
   if (tree.loading || !tree.data) return <Page><Body><Loading /></Body></Page>;
-  if (tree.error) return <Page><Body><ErrorState error={tree.error} onRetry={tree.reload} title="Mini cannot load the map" safe="Nothing was changed. Mini was only reading your workspaces." /></Body></Page>;
+  if (tree.error) return <Page><Body><ErrorState error={tree.error} cause={tree.cause} onRetry={tree.reload} title="Mini cannot load the map" safe="Nothing was changed. Mini was only reading your workspaces." /></Body></Page>;
   const groups = [...new Set(frames.map((f) => f.group))];
   const curTiles = current ? tilesOf(layouts.data?.[current.id], names) : [];
 

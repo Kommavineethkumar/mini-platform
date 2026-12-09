@@ -24,8 +24,9 @@ import { allowedForTask, endFinishedTasks } from "./askWhere";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
-import { refreshFrame } from "./overlay";
+import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
+import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
@@ -192,6 +193,8 @@ async function place(id: string, b: Bounds, scale?: number) {
   await (scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b)).catch(() => { sentBounds.delete(id); });
 }
 const isOff = (info?: PageInfo) => info?.adapter === "offscreen";
+// Visible hands (overlay.ts): the engine draws it in place on native pages; off-screen pages get the Browser's own layer.
+setEngineHandsCheck((wvId) => { const tabId = wvToTab.get(wvId); return !!tabId && pages.value[tabId]?.adapter === "native"; });
 const boundsOf = (info: PageInfo) => (isOff(info) ? lastLocal : lastBounds);
 const scaleOf = (info: PageInfo) => (isOff(info) ? dpr() : undefined);
 
@@ -2005,6 +2008,8 @@ function afterLoad(tabId: string) {
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
   noteLoaded(tabId, (s) => evalIn(tabId, s));
+  // Pins as places: "Back to …" waits for the place's page to bring it back to the kept spot.
+  notePlaceLoaded(tabId, (s) => evalIn(tabId, s));
 }
 
 // ---------------------------------------------------------------- events
@@ -2073,6 +2078,7 @@ function onEvent(e: WebviewEvent) {
       break;
     }
     case "cursor": setCursor(e.id, e.cursor); break;
+    case "overlayGrab": void onEngineGrab(e.id, tab); break;
     case "audible": handleAudible(e.id, tabId, e, tab.muted); break;
     case "muteState": handleMuteState(e.id, e); break;
     case "newWindow":
