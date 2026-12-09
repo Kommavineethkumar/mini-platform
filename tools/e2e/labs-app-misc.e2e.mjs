@@ -68,6 +68,8 @@ async function session(browser, host, { quickStart = true } = {}) {
   };
   const install = async (...ids) => {
     for (const id of ids) {
+      // Quick start and earlier phases may already have brought the app in; a second install is a 409.
+      if (JSON.stringify(await call("GET", "/api/v1/apps")).includes(`"${id}"`)) continue;
       const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: join(packages, `${id}.minipkg`) } });
       if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
       else assert.equal(r.status, "installed", `${id}: ${JSON.stringify(r).slice(0, 200)}`);
