@@ -301,8 +301,14 @@ export function Frame() {
     const over = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
     const root = shell.current;
     if (!root) return;
+    // Only what this effect made inert is released again: a frame keeps its own closed drawer or card inert (Pencil, Tint on a
+    // narrow window), and clearing that here put a drawer nobody can see back in the Tab order.
+    const cover = (el: Element, on: boolean) => {
+      if (on) { if (!el.hasAttribute("inert")) { el.setAttribute("inert", ""); el.setAttribute("data-covered", ""); } }
+      else if (el.hasAttribute("data-covered")) { el.removeAttribute("data-covered"); el.removeAttribute("inert"); }
+    };
     const apply = () => {
-      for (const el of root.children) if (!el.matches(COVER_KEEPS)) el.toggleAttribute("inert", over);
+      for (const el of root.children) if (!el.matches(COVER_KEEPS)) cover(el, over);
       // Inside the stage everything but the page's own chain of boxes: the other panes, the resume strip and dock, and the strip
       // or header a frame draws on the covering page's own pane (its split and menu buttons).
       const stage = [...root.children].find((c) => c.matches(".main")) ?? null;
@@ -310,7 +316,7 @@ export function Frame() {
       const keep = new Set<Element>();
       for (let el: Element | null = desk ?? null; el && el !== stage; el = el.parentElement) keep.add(el);
       const inside = stage ? [...[...stage.children].filter((c) => c.matches(".resume-strip, .banddock")), ...stage.querySelectorAll(".phead, .pane, .pane > *")] : [];
-      for (const el of inside) el.toggleAttribute("inert", over && !keep.has(el));
+      for (const el of inside) cover(el, over && !keep.has(el));
     };
     apply();
     // A frame can mount its chrome late (a drawer, a strip that waits for the layout): it is covered the moment it appears.

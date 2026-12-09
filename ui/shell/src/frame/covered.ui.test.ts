@@ -38,3 +38,16 @@ it("makes every frame's chrome inert while Themes is open, and not the stage, fr
   expect(shell.classList.contains("is-covered")).toBe(false);
   expect(shell.querySelectorAll("[inert]").length).toBe(0);
 });
+
+it("leaves a frame's own closed drawer inert: at rest, and after Themes opens and closes", () => {
+  const shell = root.querySelector<HTMLElement>(".shell")!;
+  // A frame keeps its closed drawer inert itself (Pencil's leaf, Tint's card on a narrow window).
+  const drawer = document.createElement("nav"); drawer.className = "x-drawer"; drawer.setAttribute("inert", ""); shell.appendChild(drawer);
+  act(() => { layout.value = withItems({ id: "n1", appId: "notes", viewId: "main", slot: "pane" }); });
+  expect(drawer.hasAttribute("inert")).toBe(true);
+  act(() => { layout.value = withItems(themes); });
+  expect(drawer.hasAttribute("inert")).toBe(true);
+  act(() => { layout.value = emptyLayout(); });
+  expect(drawer.hasAttribute("inert")).toBe(true);
+  expect(shell.querySelectorAll("[data-covered]").length).toBe(0);
+});
