@@ -139,6 +139,7 @@ function Entry({ e, now, lit, keepFor }: { e: JournalEntry; now: number; lit: bo
           <button type="button" class="jr-b" onClick={() => notThisEntry(e.id)} title={e.roomName ? `Remove, and stop drafting about ${e.roomName}` : "Remove, and stop drafting about this arrangement"}>Not this</button>
         </div>
         {asking && (
+          // biome-ignore lint/a11y/useSemanticElements: a panel of the entry, not a form; a fieldset brings a form's box and disabled semantics
           <div class="jr-asit" role="group" aria-label={`Reopen the ${clock(e.at)} desk as it was`}>
             <p class="jr-asit-o">{asking.opens}</p>
             <p class="jr-asit-n"><span class="jr-asit-h">Not restored:</span> {asking.notRestored.join(" ")}</p>

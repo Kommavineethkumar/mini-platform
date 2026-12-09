@@ -10,8 +10,9 @@ import { MAX_ITEMS } from "../src/core/doc";
 import type { Doc, Instance, WidgetDecl } from "../src/core/types";
 
 const DAY = 86_400_000;
+const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 const NOW = new Date(2026, 11, 9, 10, 0).getTime();
-const decl = (appId: string, id: string, title: string, over: Partial<WidgetDecl> = {}): WidgetDecl => ({ appId, appName: appId.split(".").pop()!, id, title, action: `${appId}.${id}.v1`, sizes: ["s", "m"], defaultSize: "m", refreshSec: 60, ...over });
+const decl = (appId: string, id: string, title: string, over: Partial<WidgetDecl> = {}): WidgetDecl => ({ appId, appName: must(appId.split(".").pop(), "app name"), id, title, action: `${appId}.${id}.v1`, sizes: ["s", "m"], defaultSize: "m", refreshSec: 60, ...over });
 const hint = (app: string, because: string, score = 10, over: Partial<DashWriteHint> = {}): DashWriteHint => ({ app, appName: app, because, evidence: ["Opened today at 9:00"], signals: ["opens"], score, ...over });
 const inst = (id: string, ref: Instance["ref"]): Instance => ({ id, ref, size: "m" });
 const doc = (...items: Instance[]): Doc => ({ v: 1, items, customs: {}, edited: true, seeded: [] });
@@ -28,7 +29,7 @@ describe("reading the shell's hints", () => {
   });
   it("cuts a because line to 80 characters", () => {
     const [h] = parseHints([{ app: "a", appName: "A", because: "x".repeat(200) }]);
-    expect(Array.from(h!.because).length).toBe(80);
+    expect(Array.from(must(h, "hint").because).length).toBe(80);
   });
 });
 
@@ -81,8 +82,8 @@ describe("remove proposals", () => {
   it("offers a tile nobody pressed for three weeks while the Dashboard was in use", () => {
     const [p] = propose(input({ doc: doc({ ...pinned, title: "Pinned notes" }), ledger: ledger() }));
     expect(p).toMatchObject({ kind: "remove", id: removeId("p"), inst: "p", title: "Pinned notes" });
-    expect(p!.because).toBe(`Not pressed in 3 weeks, on ${SEEN_DAYS} days you had the Dashboard open`);
-    expect(p!.evidence[0]).toMatch(/^Not pressed since Mini started counting on /);
+    expect(p?.because).toBe(`Not pressed in 3 weeks, on ${SEEN_DAYS} days you had the Dashboard open`);
+    expect(p?.evidence[0]).toMatch(/^Not pressed since Mini started counting on /);
   });
   it("waits while the Dashboard was hardly opened, the tile was pressed lately, or it is new to the count", () => {
     expect(propose(input({ doc: doc(pinned), ledger: ledger({ days: days(SEEN_DAYS - 1) }) }))).toEqual([]);
@@ -97,7 +98,7 @@ describe("remove proposals", () => {
   it("counts days from the last press", () => {
     const pressed = old - 2 * DAY;
     const [p] = propose(input({ doc: doc(pinned), ledger: ledger({ tiles: { p: { since: old - 30 * DAY, press: pressed } } }) }));
-    expect(p!.evidence[0]).toMatch(/^Last pressed /);
+    expect(p?.evidence[0]).toMatch(/^Last pressed /);
   });
   it("respects Not now", () => {
     expect(propose(input({ doc: doc(pinned), ledger: notNow(ledger(), removeId("p"), NOW) }))).toEqual([]);

@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, KV, type Settings } from "../core/types";
 import type { Article } from "../core/reader";
+const must = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 vi.mock("../state", () => ({ settings }));
@@ -230,8 +231,8 @@ describe("zoom", () => {
   };
   beforeEach(() => { width = 0; observers.clear(); vi.stubGlobal("ResizeObserver", FakeResizeObserver); });
   afterEach(() => { vi.unstubAllGlobals(); });
-  const pageEl = () => root.querySelector<HTMLElement>(".ts-page")!;
-  const vars = () => root.querySelector<HTMLElement>(".reader.typeset")!.style;
+  const pageEl = () => must(root.querySelector<HTMLElement>(".ts-page"), "typeset page");
+  const vars = () => must(root.querySelector<HTMLElement>(".reader.typeset"), "typeset reader").style;
 
   it("scales the whole type scale with the tab's zoom and keeps the measure in characters", async () => {
     await show({ pageZoom: 1.5 });
@@ -251,7 +252,7 @@ describe("zoom", () => {
     await show({ pageZoom: 1.5 });
     expect(pageEl().classList.contains("ts-wide")).toBe(false);
     // The notes are still there, under their paragraph.
-    expect(root.querySelector(".ts-blk .ts-side")!.textContent).toContain("Written at Walden Pond, 1845.");
+    expect(must(root.querySelector(".ts-blk .ts-side"), "note under its paragraph").textContent).toContain("Written at Walden Pond, 1845.");
     await resize(1400);
     expect(pageEl().classList.contains("ts-wide")).toBe(true);
     await show({ pageZoom: 0.8 });
@@ -266,7 +267,7 @@ describe("zoom", () => {
     await press("Add a margin note");
     const box = root.querySelector<HTMLTextAreaElement>(".ts-mine textarea");
     expect(box).not.toBeNull();
-    expect(box!.closest(".ts-blk")!.querySelector('[data-b="1"]')).not.toBeNull();
+    expect(must(must(box, "margin note box").closest(".ts-blk"), "margin note's block").querySelector('[data-b="1"]')).not.toBeNull();
   });
 
   it("with Pinch to shorten on, offers the article's length and shortens it; the full page keeps its notes", async () => {
@@ -275,16 +276,16 @@ describe("zoom", () => {
     await show({ zoom: { condenser, private: false } });
     expect(root.querySelector(".ts-zoom")).not.toBeNull();
     expect(root.querySelector(".ts-side")).not.toBeNull();
-    const short = [...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Short")!;
+    const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Short"), "Short button");
     await act(async () => { short.click(); });
     await settle();
     expect(asked).toEqual(["short"]);
     expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toBe("Simplify the essential facts of life.");
-    const full = [...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Full")!;
+    const full = must([...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Full"), "Full button");
     await act(async () => { full.click(); });
     await settle();
     expect(root.querySelector(".zoom-text")).toBeNull();
-    expect(root.querySelector(".ts-side")!.textContent).toContain("Written at Walden Pond, 1845.");
+    expect(must(root.querySelector(".ts-side"), "margin notes").textContent).toContain("Written at Walden Pond, 1845.");
   });
 
   it("without Pinch to shorten there is no length switch", async () => {
@@ -297,7 +298,7 @@ describe("zoom", () => {
     const asked: string[] = [];
     const condenser = { text: async (req: { text: string; level: "short" | "line" }) => { asked.push(req.level); return { text: "x", level: req.level, words: 1, sourceWords: 80, unchanged: false }; } };
     await show({ page: undefined, zoom: { condenser, private: true } });
-    const short = [...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Short")!;
+    const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Short"), "Short button");
     await act(async () => { short.click(); });
     await settle();
     expect(asked).toEqual([]);

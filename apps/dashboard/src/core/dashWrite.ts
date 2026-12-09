@@ -156,7 +156,8 @@ function widgetFor(h: DashWriteHint, i: ProposeInput, have: Set<string>): Widget
 
 /** The tile to offer for removal, if one has gone unpressed long enough while the Dashboard was in use. */
 function staleTile(i: ProposeInput): Proposal | null {
-  const doc = i.doc!;
+  const doc = i.doc;
+  if (!doc) return null;
   const from = i.now - IDLE_DAYS * DAY;
   let best: { inst: Instance; last: number; seen: number; since: number; press?: number } | null = null;
   for (const inst of doc.items) {

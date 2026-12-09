@@ -116,8 +116,9 @@ export class DashWriter {
   remove(p: Extract<Proposal, { kind: "remove" }>): boolean {
     const doc = this.store.doc.peek();
     const index = doc?.items.findIndex((i) => i.id === p.inst) ?? -1;
-    if (!doc || index < 0 || this.store.fixed.peek()) return false;
-    const inst = structuredClone(doc.items[index]!);
+    const found = doc && index >= 0 ? doc.items[index] : undefined;
+    if (!doc || !found || this.store.fixed.peek()) return false;
+    const inst = structuredClone(found);
     const custom = inst.ref.t === "custom" ? structuredClone(doc.customs[inst.ref.id]) : undefined;
     this.store.remove(inst.id);
     this.store.say(`${p.title} removed.`);

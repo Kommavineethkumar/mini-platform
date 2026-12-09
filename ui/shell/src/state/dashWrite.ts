@@ -125,7 +125,7 @@ export function opensPart(app: DwApp, opens: readonly OpenRec[], now: number, ti
   const days = firstOfDays(mine);
   if (days.length < MIN_DAYS) return null;
   const parts = new Map<DayPart, Set<string>>();
-  for (const t of mine) { const p = partOf(t); if (!parts.has(p)) parts.set(p, new Set()); parts.get(p)!.add(dayKey(t)); }
+  for (const t of mine) { const p = partOf(t); let set = parts.get(p); if (!set) { set = new Set(); parts.set(p, set); } set.add(dayKey(t)); }
   let best: { part: DayPart; days: number } | null = null;
   for (const [part, set] of parts) if (!best || set.size > best.days) best = { part, days: set.size };
   const week = days.filter((t) => t > now - 7 * DAY).length;
@@ -209,7 +209,7 @@ export function dashHints(i: DashWriteInput): DashWriteHint[] {
     if (g) parts.push(g);
     if (!parts.length) continue;
     parts.sort((a, b) => b.score - a.score);
-    const because = cleanReason(cap(parts[0]!.because));
+    const because = cleanReason(cap(parts[0].because));
     if (!because) continue;
     out.push({
       app: app.id, appName: app.name, because,

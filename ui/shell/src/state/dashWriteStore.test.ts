@@ -21,6 +21,7 @@ import { recordOpen, usageInfo } from "./usage";
 const DAY = 86_400_000;
 const app = (id: string, name: string, widgets: string[] = ["next"]) => ({ id, enabled: true, manifest: { name, views: [], actions: [], widgets: widgets.map((w) => ({ id: w, title: w })) } }) as never;
 const last = () => sent.filter((m) => m.type === "dashwrite").at(-1);
+const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -59,8 +60,8 @@ describe("noticing opens", () => {
     openOnMornings("dev.mini.schedule", 4);
     recordOpen("dev.mini.dashboard");
     expect(dashWriteState.value.opens.map((o) => o.app)).toEqual(Array(4).fill("dev.mini.schedule"));
-    expect(JSON.parse(localStorage.getItem(DASHWRITE_KEY)!).opens).toHaveLength(4);
-    const msg = last()!;
+    expect(JSON.parse(must(localStorage.getItem(DASHWRITE_KEY), "saved tally")).opens).toHaveLength(4);
+    const msg = must(last(), "dashwrite message");
     expect(msg.on).toBe(true);
     expect((msg.hints as { app: string; because: string }[]).map((h) => [h.app, h.because])).toEqual([["dev.mini.schedule", "You open Schedule most mornings"]]);
   });
@@ -106,7 +107,7 @@ describe("Schedule and forgetting", () => {
     labDashWrite.value = true;
     await pullDashEvents();
     expect(dashEvents.value).toEqual([Date.now() + 3_600_000, Date.now() + 7_200_000]);
-    const h = dashWriteHints.value.find((x) => x.app === "dev.mini.schedule")!;
+    const h = must(dashWriteHints.value.find((x) => x.app === "dev.mini.schedule"), "Schedule hint");
     expect(h.because).toBe("You have 2 events on Schedule today");
     expect(JSON.stringify(h)).not.toContain("Board review");
   });

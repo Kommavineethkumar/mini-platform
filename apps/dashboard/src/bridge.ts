@@ -53,10 +53,12 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
         lastCards = data.cards; haveCards = true;
         suggL.forEach((f) => f(data.cards));
         break;
-      case "dashwrite":
-        lastDw = { on: data.on, hints: data.hints };
-        dwL.forEach((f) => f(lastDw!));
+      case "dashwrite": {
+        const dw = { on: data.on, hints: data.hints };
+        lastDw = dw;
+        for (const f of dwL) f(dw);
         break;
+      }
       case "widgets.library":
         lastLib = data.widgets; haveLib = true;
         libL.forEach((f) => f(data.widgets));

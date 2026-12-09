@@ -17,11 +17,12 @@ import type { HostApi } from "../src/client";
 import type { Doc, WidgetDecl } from "../src/core/types";
 
 const DAY = 86_400_000;
+const must = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 const root = document.createElement("div");
 document.body.append(root);
 afterEach(() => { render(null, root); audience.value = {}; });
 
-const decl = (appId: string, id: string, title: string, o: Partial<WidgetDecl> = {}): WidgetDecl => ({ appId, appName: appId.split(".").pop()!.replace(/^./, (c) => c.toUpperCase()), id, title, action: `${id}.read`, sizes: ["s", "m"], defaultSize: "m", refreshSec: 60, placements: ["dashboard", "sidebar"], preview: { kind: "list", items: [{ title: "Standup" }, { title: "Review" }] }, ...o });
+const decl = (appId: string, id: string, title: string, o: Partial<WidgetDecl> = {}): WidgetDecl => ({ appId, appName: must(appId.split(".").pop(), "app name").replace(/^./, (c) => c.toUpperCase()), id, title, action: `${id}.read`, sizes: ["s", "m"], defaultSize: "m", refreshSec: 60, placements: ["dashboard", "sidebar"], preview: { kind: "list", items: [{ title: "Standup" }, { title: "Review" }] }, ...o });
 const SCHED = decl("dev.mini.schedule", "next", "Up next"), NOTES = decl("dev.mini.notes", "pinned", "Pinned notes");
 const hint = (over: Partial<DashWriteHint> = {}): DashWriteHint => ({ app: SCHED.appId, appName: "Schedule", because: "You open Schedule most mornings", evidence: ["Opened yesterday at 9:04", "Opened Monday at 8:58", "4 opens on 4 days, noticed on this device"], signals: ["opens"], score: 40, ...over });
 
@@ -29,7 +30,7 @@ function host(): HostApi {
   return {
     async widgets() { return { decls: [SCHED, NOTES], source: "widgets" }; }, async actions() { return []; },
     async invokeRead() { return {}; }, async invokePerson() { return {}; },
-    widgetRead: vi.fn(async (app: string, widget: string) => ({ status: "ok", data: { kind: "list", items: [] }, updatedAt: 1 })) as never,
+    widgetRead: vi.fn(async () => ({ status: "ok", data: { kind: "list", items: [] }, updatedAt: 1 })) as never,
     async activity() { return []; }, async requests() { return { ok: true, requests: [] }; },
     async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },
     appIconUrl: () => "", openView: vi.fn(), async askAgent() { return "intent"; }, toast: vi.fn(),
@@ -55,7 +56,7 @@ async function mount(items: Doc["items"] = [], ledger?: DwLedger) {
   await settle();
   return { s, w, kv, cleared, advance: (ms: number) => { t += ms; s.minute.value = t; } };
 }
-const tiles = (s: Store) => s.doc.value!.items.map((i) => (i.ref.t === "app" ? `${i.ref.app}/${i.ref.widget}` : i.ref.t === "builtin" ? i.ref.id : i.ref.t));
+const tiles = (s: Store) => must(s.doc.value, "dashboard doc").items.map((i) => (i.ref.t === "app" ? `${i.ref.app}/${i.ref.widget}` : i.ref.t === "builtin" ? i.ref.id : i.ref.t));
 
 describe("Written for you", () => {
   it("shows nothing, and keeps no tally, while the lab is off", async () => {
@@ -77,7 +78,7 @@ describe("Written for you", () => {
     expect(ghost?.textContent).toContain("Add Up next?");
     expect(ghost?.textContent).toContain("Because You open Schedule most mornings");
     expect(ghost?.querySelector(".dw-pv")?.getAttribute("aria-hidden")).toBe("true");
-    expect([...ghost!.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Add", "Not now", "Why?"]);
+    expect([...must(ghost, "ghost widget").querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Add", "Not now", "Why?"]);
     expect(tiles(s)).toEqual(["clock"]);
   });
 
@@ -141,7 +142,7 @@ describe("Written for you", () => {
     expect(tiles(s)).toEqual(["clock", "links"]);
     await click("Undo");
     expect(tiles(s)).toEqual(["clock", `${NOTES.appId}/pinned`, "links"]);
-    expect(s.doc.value!.items[1]!.title).toBe("My pins");
+    expect(must(must(s.doc.value, "dashboard doc").items[1], "second tile").title).toBe("My pins");
   });
 
   it("a press in a tile keeps it off the removal list", async () => {

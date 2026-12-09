@@ -14,6 +14,7 @@ const app = (id: string, name: string, widgets = 1, enabled = true): DwApp => ({
 const apps = (...a: DwApp[]) => new Map(a.map((x) => [x.id, x]));
 const SCHED = app("dev.mini.schedule", "Schedule"), NOTES = app("dev.mini.notes", "Notes"), BROWSER = app("dev.mini.browser", "Browser");
 const opensOf = (appId: string, ts: number[]): OpenRec[] => ts.map((t) => ({ app: appId, at: t }));
+const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
 describe("parts of the day and days", () => {
   it("names the part of the day by the hour", () => {
@@ -86,10 +87,10 @@ describe("dashHints", () => {
       counted: [{ app: NOTES.id, opens: 9 }],
     });
     expect(hints.map((h) => h.app)).toEqual([SCHED.id, NOTES.id]);
-    expect(hints[0]!.because).toBe("You open Schedule most mornings");
-    expect(hints[0]!.signals).toEqual(["opens", "schedule"]);
-    expect(hints[0]!.evidence.length).toBeLessThanOrEqual(6);
-    expect(hints[1]!.signals).toEqual(["counted"]);
+    expect(hints[0]?.because).toBe("You open Schedule most mornings");
+    expect(hints[0]?.signals).toEqual(["opens", "schedule"]);
+    expect(must(hints[0], "first hint").evidence.length).toBeLessThanOrEqual(6);
+    expect(hints[1]?.signals).toEqual(["counted"]);
   });
   it("skips disabled apps, apps with no widget and the ones it is told to skip", () => {
     const hints = dashHints({
@@ -102,7 +103,7 @@ describe("dashHints", () => {
   it("keeps every because line to 80 characters", () => {
     const long = app("x", "An app with a really very extraordinarily long name indeed, yes");
     const [h] = dashHints({ ...base, apps: apps(long), opens: opensOf("x", [at(1, 9), at(8, 15), at(12, 20)]) });
-    expect(Array.from(h!.because).length).toBeLessThanOrEqual(80);
+    expect(Array.from(must(h, "hint").because).length).toBeLessThanOrEqual(80);
   });
   it("sends at most eight hints", () => {
     const many = Array.from({ length: 12 }, (_, i) => app(`a${i}`, `App ${i}`));
@@ -123,7 +124,7 @@ describe("the record", () => {
     let st = { opens: Array.from({ length: MAX_OPENS }, (_, i) => ({ app: "a", at: NOW - 1000 + i / 10 })) };
     st = noteOpen(st, "b", NOW);
     expect(st.opens).toHaveLength(MAX_OPENS);
-    expect(st.opens.at(-1)!.app).toBe("b");
+    expect(st.opens.at(-1)?.app).toBe("b");
   });
   it("prunes old and future opens, and returns the same record when nothing changes", () => {
     const st = { opens: [{ app: "a", at: NOW - (KEEP_DAYS + 2) * DAY }, { app: "b", at: NOW - DAY }, { app: "c", at: NOW + DAY }] };

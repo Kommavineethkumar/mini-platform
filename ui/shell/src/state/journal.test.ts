@@ -15,6 +15,7 @@ const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane", extra: Parti
 const e = (appId: string, id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId, id, kind: "tab", title: `${appId} ${id}`, ...extra });
 const NAMES: Record<string, string> = { docs: "Docs", mail: "Mail", browser: "Browser", term: "Terminal" };
 const T0 = new Date(2026, 11, 9, 11, 25).getTime();
+const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 const clock = (t: number) => { const d = new Date(t); return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const env = (o: Partial<Parameters<typeof snapshotOf>[2]> = {}) => ({ maxCols: 3 as const, now: T0, appName: (a: string) => NAMES[a] ?? a, ...o });
 const prefs: JournalPrefs = defaultPrefs();
@@ -303,7 +304,7 @@ describe("Reopen as it was", () => {
   });
 
   it("tells one arrangement from another by views and columns, not sizes", () => {
-    const a = snap().layout!;
+    const a = must(snap().layout, "snapshot layout");
     expect(sameArrangement(a, { ...a, weights: [0.7, 0.3] })).toBe(true);
     expect(sameArrangement(a, snap({}, { mode: 2, items: [v("m", "mail"), v("d", "docs")] }).layout)).toBe(false);
     expect(sameArrangement(a, undefined)).toBe(false);

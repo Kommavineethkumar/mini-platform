@@ -20,6 +20,7 @@ let root: HTMLElement;
 let tabId: string;
 let sequence = 0;
 const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
 beforeEach(async () => {
   vi.mocked(fetchArticle).mockReset();
@@ -55,9 +56,9 @@ it("leaves Reader as it was with the switch off", async () => {
 it("scales the typeset page with the tab's zoom, as Cmd + does", async () => {
   settings.value = { ...settings.peek(), labsTypeset: true };
   vi.mocked(fetchArticle).mockResolvedValueOnce(article);
-  await act(async () => { button("Reader mode")!.click(); });
+  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
-  const base = () => root.querySelector<HTMLElement>(".reader.typeset")!.style.getPropertyValue("--ts-base");
+  const base = () => must(root.querySelector<HTMLElement>(".reader.typeset"), "typeset page").style.getPropertyValue("--ts-base");
   expect(base()).toBe("19px");
   await act(async () => { await dispatch({ type: "update", id: tabId, patch: { zoom: 1.5 } }); });
   await vi.waitFor(() => expect(base()).toBe("28.5px"));
@@ -68,7 +69,7 @@ it("scales the typeset page with the tab's zoom, as Cmd + does", async () => {
 it("gives the typeset page Pinch to shorten when that switch is on too", async () => {
   settings.value = { ...settings.peek(), labsTypeset: true, labsZoom: true };
   vi.mocked(fetchArticle).mockResolvedValueOnce(article);
-  await act(async () => { button("Reader mode")!.click(); });
+  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
   expect(root.querySelector(".reader.typeset .ts-zoom")).not.toBeNull();
   settings.value = { ...settings.peek(), labsZoom: false };

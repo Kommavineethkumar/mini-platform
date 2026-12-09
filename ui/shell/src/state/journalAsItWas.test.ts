@@ -21,6 +21,7 @@ const pane = (app: string, appName: string, address?: string): JournalPane => ({
 const AT = new Date(2026, 11, 9, 9, 22).getTime();
 const flush = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const cols = () => columns(layout.value).map((i) => i.appId);
+const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
 function put(e: Partial<JournalEntry> & { panes: JournalPane[] }) {
   const entry: JournalEntry = {
@@ -49,7 +50,7 @@ describe("Journal › Reopen as it was", () => {
   it("reading the line changes nothing on screen", () => {
     put({ panes: [pane(BROWSER_APP, "Browser", "https://github.com/mini/pull/12"), pane("notes", "Notes")] });
     const before = layout.value;
-    const plan = asItWasFor("j1")!;
+    const plan = must(asItWasFor("j1"), "plan");
     expect(plan.opens).toMatch(/^Opens the .+ desk: Browser at github\.com\/mini\/pull\/12 and Notes side by side\.$/);
     expect(plan.notRestored).toContain("Private tabs and windows are never reopened.");
     expect(layout.value).toBe(before);
@@ -60,11 +61,11 @@ describe("Journal › Reopen as it was", () => {
     put({ panes: [pane(BROWSER_APP, "Browser", "https://github.com/mini/pull/12"), pane("notes", "Notes")] });
     expect(reopenAsItWas("j1")).toBe(true);
     expect(cols()).toEqual([BROWSER_APP, "notes"]);
-    expect(columns(layout.value)[0]!.params).toEqual({ url: "https://github.com/mini/pull/12" });
-    const t = toasts.value.at(-1)!;
+    expect(columns(layout.value)[0]?.params).toEqual({ url: "https://github.com/mini/pull/12" });
+    const t = must(toasts.value.at(-1), "toast");
     expect(t.text).toMatch(/^Reopened the desk as it was at /);
     expect(t.action).toBe("Undo");
-    t.onAction!();
+    t.onAction?.();
     expect(cols()).toEqual(["term"]);
     expect(canUndoLayoutChange.value).toBe(false);
   });
@@ -79,31 +80,31 @@ describe("Journal › Reopen as it was", () => {
 
   it("enters a room that still keeps the arrangement", () => {
     layout.value = { mode: 2, items: [v("e", "ed"), v("n", "notes")] };
-    const room = saveAsRoom({ name: "Writing" })!;
+    const room = must(saveAsRoom({ name: "Writing" }), "room");
     leaveRoom();
     layout.value = { mode: 1, items: [v("t", "term")] };
     put({ roomId: room.id, roomName: "Writing", panes: [pane("ed", "Editor"), pane("notes", "Notes")] });
-    expect(asItWasFor("j1")!.via).toBe("room");
+    expect(asItWasFor("j1")?.via).toBe("room");
     expect(reopenAsItWas("j1")).toBe(true);
     expect(currentRoomId.value).toBe(room.id);
     expect(cols()).toEqual(["ed", "notes"]);
-    expect(toasts.value.at(-1)!.text).toBe("Reopened Writing as it was at " + new Date(AT).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".");
+    expect(toasts.value.at(-1)?.text).toBe(`Reopened Writing as it was at ${new Date(AT).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`);
   });
 
   it("a room arranged differently since is left as it is: the desk opens outside it", async () => {
     layout.value = { mode: 2, items: [v("e", "ed"), v("n", "notes")] };
-    const room = saveAsRoom({ name: "Writing" })!;
+    const room = must(saveAsRoom({ name: "Writing" }), "room");
     expect(currentRoomId.value).toBe(room.id);
-    const kept = JSON.stringify(roomsState.value.rooms[0]!.layout.panes);
+    const kept = JSON.stringify(must(roomsState.value.rooms[0], "saved room").layout.panes);
     put({ roomId: room.id, roomName: "Writing", panes: [pane("term", "Terminal"), pane("notes", "Notes")] });
-    const plan = asItWasFor("j1")!;
+    const plan = must(asItWasFor("j1"), "plan");
     expect(plan.via).toBe("journal");
     expect(plan.notRestored).toContain("Writing stays as you have arranged it since; this desk opens outside the room.");
     expect(reopenAsItWas("j1")).toBe(true);
     expect(cols()).toEqual(["term", "notes"]);
     expect(currentRoomId.value).toBeNull();
     await flush(800);
-    expect(JSON.stringify(roomsState.value.rooms[0]!.layout.panes)).toBe(kept);
+    expect(JSON.stringify(must(roomsState.value.rooms[0], "saved room").layout.panes)).toBe(kept);
   });
 
   it("uses the Tape's moment while Tape is on: what each view was given comes back, a private pane stays empty", () => {
@@ -113,15 +114,15 @@ describe("Journal › Reopen as it was", () => {
     }] }));
     put({ panes: [pane("notes", "Notes"), pane("ed", "Editor")] });
     // Off: the Tape is not read, and the entry is the source.
-    expect(asItWasFor("j1")!.via).toBe("journal");
+    expect(asItWasFor("j1")?.via).toBe("journal");
     labTape.value = true;
-    const plan = asItWasFor("j1")!;
+    const plan = must(asItWasFor("j1"), "plan");
     expect(plan.via).toBe("tape");
     expect(plan.opens).toMatch(/desk: Notes\.$/);
     expect(plan.notRestored[0]).toBe("A pane that was private stays empty, and private tabs and windows are never reopened.");
     expect(reopenAsItWas("j1")).toBe(true);
     expect(cols()).toEqual(["notes"]);
-    expect(columns(layout.value)[0]!.params).toEqual({ doc: "n1" });
+    expect(columns(layout.value)[0]?.params).toEqual({ doc: "n1" });
   });
 
   it("never reopens a private window's gap, and opens nothing when nothing can open here", () => {
@@ -130,9 +131,9 @@ describe("Journal › Reopen as it was", () => {
     expect(asItWasFor("g1")).toBeNull();
     expect(reopenAsItWas("g1")).toBe(false);
     put({ panes: [pane("gone.app", "Gone")] });
-    expect(asItWasFor("j1")!.ok).toBe(false);
+    expect(asItWasFor("j1")?.ok).toBe(false);
     expect(reopenAsItWas("j1")).toBe(false);
     expect(layout.value).toBe(before);
-    expect(toasts.value.at(-1)!.text).toMatch(/^Nothing from the .+ desk can be opened here\.$/);
+    expect(toasts.value.at(-1)?.text).toMatch(/^Nothing from the .+ desk can be opened here\.$/);
   });
 });

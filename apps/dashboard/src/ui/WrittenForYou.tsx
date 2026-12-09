@@ -57,7 +57,7 @@ function Ghost({ writer, p }: { writer: DashWriter; p: Proposal }) {
 }
 
 export function WrittenForYou({ store, writer }: { store: Store; writer?: DashWriter }) {
-  if (!writer || !writer.on.value) return null;
+  if (!writer?.on.value) return null;
   const a = audience.value;
   if (a.locked || a.presenting || store.editing.value) return null;
   const shelf = new Set(cards.value.flatMap((c) => (c.kind === "add" && c.widget ? [`${c.app}/${c.widget}`] : [])));
