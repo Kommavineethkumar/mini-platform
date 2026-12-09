@@ -10,6 +10,7 @@ import { parseModelKey } from "../core/tools";
 import { BotFace } from "./BotFace";
 import { deadLetterEvidence, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
+import type { BotWake } from "../core/bot-wakes";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
 import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotConfig, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
@@ -550,6 +551,42 @@ function SchedulesCard({ conv, list, busy, edit }: { conv: Conversation; list: B
   );
 }
 
+/** Labs (Wake me later): the wake-ups the bot set itself, when each fires and what it noted, and a way to cancel each. */
+function WakeupsCard({ c, conv }: { c: Controller; conv: Conversation }) {
+  const [shown, setShown] = useState<{ on: boolean; list: BotWake[] } | undefined>();
+  const [reads, setReads] = useState(0);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    // a stand-in controller (tests, older builds) without wake-ups shows nothing
+    if (typeof c.getBotWakes !== "function") return;
+    void c.getBotWakes(conv.id).then((v) => { if (live) setShown(v); }, (e) => { if (live) setError(errText(e)); });
+    return () => { live = false; };
+  }, [conv.id, reads]);
+  if (!shown?.on) return null;
+  const cancel = async (id: string) => {
+    setError("");
+    try { await c.cancelBotWake(conv.id, id); } catch (e) { setError(errText(e)); }
+    setReads((n) => n + 1);
+  };
+  return (
+    <section class="bs-card" aria-label="Wake-ups it set">
+      <div class="bs-card-title">Wake-ups it set</div>
+      {shown.list.length ? shown.list.map((w) => (
+        <div class="bs-handoff-row" key={w.id}>
+          <Icon name="clock" size={13} />
+          <span class="bd-text">
+            <span class="bd-t">{new Date(w.at).toLocaleString()}</span>
+            <span class="bd-s">{w.note}</span>
+          </span>
+          <IconButton icon="trash" label={`Cancel the wake-up at ${new Date(w.at).toLocaleString()}`} onClick={() => void cancel(w.id)} />
+        </div>
+      )) : <EmptyPanel size="compact" icon={null} title="No wake-ups waiting." body={<>{conv.title} can set its own next run while it works. It runs under the same rules and limits as its schedules.</>} />}
+      {error && <div role="alert" class="bs-error">{error}</div>}
+    </section>
+  );
+}
+
 const HOPS = [1, 2, 3].filter((x) => x >= BOT_BOUNDS.maxHops.min && x <= BOT_BOUNDS.maxHops.max).map((x) => ({ value: String(x), label: `${x} handoff${x === 1 ? "" : "s"} in a row` }));
 
 function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Conversation; list: BotHandoffRule[]; busy: boolean; edit: EditHandoffs }) {
@@ -645,6 +682,7 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
       <div class="bs-grid">
         <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
         <SchedulesCard conv={conv} list={triggers} busy={busy} edit={editTriggers} />
+        <WakeupsCard c={c} conv={conv} />
         {open ? <Responsibilities c={c} s={s} conv={conv} /> : (
           <section class="bs-card" aria-label="Responsibilities">
             <div class="bs-card-title">Responsibilities</div>

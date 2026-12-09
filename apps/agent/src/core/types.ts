@@ -1796,6 +1796,10 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 export interface RunOptions {
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
+  /** Labs (off by default, app setting `labsWakeLater`): a bot run gets the tools to set its own next run (core/bot-wakes.ts). */
+  labsWakeLater?: boolean;
+  /** Called after a bot run set or cancelled a wake-up, so Mini's host scheduler takes the change. */
+  onBotWakesChanged?: () => Promise<void>;
 }
 export interface Step {
   /** Labs (Stain): this call would send text read from a web page out of Mini. Set before the call; the host's request for it is `request`. */

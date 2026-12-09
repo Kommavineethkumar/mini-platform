@@ -1,4 +1,5 @@
 import { parseAddress } from "@mini/types";
+import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
 import { costPlatform, CostLimit, addCost, validateCostOptions } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
@@ -230,6 +231,7 @@ const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
+  WAKE_SET, WAKE_LIST, WAKE_CANCEL,
 ]);
 /** Checkpoints kept per chat, files per checkpoint, and characters of inline file previews over all of a chat's checkpoints. */
 const MAX_CHECKPOINTS = 10;
@@ -1264,8 +1266,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, and the ones earlier turns of the chat showed it.
   const knownOutputRefs = new Set<string>(outputRefsIn(conv.history));
+  // Labs (Wake me later, off by default): a bot's own run may set its next one (core/bot-wakes.ts).
+  const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv!.goal })].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv!.goal }), ...(wakeTools ? wakeToolSpecs() : [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   const goalId = !isSub ? input.resume?.resume?.goalState?.id ?? conv.goal?.id : undefined;
   let goalAccountedAt = sessionStartedAt;
@@ -1721,6 +1725,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       thinkSeg = undefined;
       await saveRun();
       return res(`Switched to the primary model. Reason: ${reason}`);
+    }
+    if (WAKE_TOOLS.has(tu.name)) {
+      if (!wakeTools) return res("Wake-ups are only available to a bot's own run with Labs: Wake me later turned on.", true);
+      // a dry run or a Test Bench run sets nothing real (its memory copy is in-memory too)
+      const r = await execWakeTool(tu.name, tu.input, botMem, conv!.id, { now: now(), newId, runId });
+      if (r?.changed && !botMemSandboxed) await opts.onBotWakesChanged?.().catch(() => undefined);
+      return r ? res(botMemSandboxed && r.changed ? `${r.content} (Dry run: nothing was saved.)` : r.content, r.isError) : undefined;
     }
     if (BOT_MEMORY_TOOLS.has(tu.name)) {
       if (!conv!.bot) return res("This tool is only available to Bot conversations.", true);

@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "wakelater";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -134,6 +134,13 @@ export const LABS: readonly Lab[] = [
     sentence: "When a site asks for a permission, answer under its address: allow once, allow for this task, or don't allow.",
     where: "Browser permission prompts",
     switch: { kind: "app", app: BROWSER_APP, key: "labsAskWhere" },
+  },
+  {
+    id: "wakelater",
+    name: "Wake me later",
+    sentence: "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules.",
+    where: "Agent bots",
+    switch: { kind: "app", app: AGENT_APP, key: "labsWakeLater" },
   },
 ];
 
