@@ -129,7 +129,15 @@ export type BandVariant = "filled" | "bare";
  */
 export type BandPart = "all" | "nav" | "address";
 
-export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: Fit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
+/** A fit plus `reload`: false when the strip has no room for the reload button (a phone-width pane), so More lists it with Forward. */
+export type BandFit = Fit & { reload?: boolean };
+
+/** Which of the navigation buttons a fit takes out of the strip: they appear as items in More, exactly then. */
+export function navInMenu(fit: BandFit | null): ("forward" | "reload")[] {
+  return [...(fit && !fit.forward ? ["forward" as const] : []), ...(fit && fit.reload === false ? ["reload" as const] : [])];
+}
+
+export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
   const s = view.state;
   const [open, setOpen] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -154,7 +162,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
           <>
             <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
             {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
-            <ReloadButton view={view} />
+            {fit?.reload !== false && <ReloadButton view={view} />}
           </>
         )}
         {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
@@ -346,7 +354,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
 }
 
 /** `pane`: the view when it is alone on the stage, so its pane has no header and its own controls (pop out, view options) live in More. */
-export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fit | null; hidden: boolean; pane: ViewItem | null }) {
+export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: BandFit | null; hidden: boolean; pane: ViewItem | null }) {
   const s = view.state;
   const placed = placedFor(view);
   const more = useRef<HTMLButtonElement>(null);
@@ -356,7 +364,9 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fi
   if (!placed) return null;
   const shown = fit?.shown ?? placed.band;
   const overflow = [...(fit?.overflow ?? []), ...placed.menu];
-  const forwardInMenu = fit ? !fit.forward : false;
+  const hiddenNav = navInMenu(fit ?? null);
+  const forwardInMenu = hiddenNav.includes("forward");
+  const reloadInMenu = hiddenNav.includes("reload");
   const close = () => setAt(null);
   return (
     <>
@@ -371,10 +381,11 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fi
       {at && (
         <Popover x={at.x} y={at.y} width={260} label="More" onClose={close}>
           {forwardInMenu && <MenuItem icon="right" disabled={!s.web || !s.canForward} onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
+          {reloadInMenu && <MenuItem icon={s.loading ? "x" : "refresh"} disabled={!s.web} onClick={() => { close(); press(view, s.loading ? "stop" : "reload"); }}>{s.loading ? "Stop loading" : "Reload"}</MenuItem>}
           {overflow.map((it) => (
             <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text} disabled={it.disabled} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
           ))}
-          {(forwardInMenu || overflow.length > 0) && s.menu.length > 0 && <MenuSep />}
+          {(hiddenNav.length > 0 || overflow.length > 0) && s.menu.length > 0 && <MenuSep />}
           {s.menu.map((e) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />)}
           <MenuSep />
           <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>

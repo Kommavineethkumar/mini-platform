@@ -28,7 +28,9 @@ const generic = (label: string) => !label.trim() || /^(system|built-?in|default)
 export function engineTitle(e: EngineInfo, platform: Platform): string {
   if (e.builtIn) {
     if (/^built-?in/i.test(e.label)) return e.label;
-    return `Built-in · ${generic(e.label) ? nameOfBuiltIn[platform] : e.label}`;
+    // The host may already say so ("WebKit (built in)"): "Built-in · WebKit", not "built in" twice.
+    const label = e.label.replace(/\s*\(built[- ]?in\)\s*$/i, "");
+    return `Built-in · ${generic(label) ? nameOfBuiltIn[platform] : label}`;
   }
   if (e.family === "chromium") return "Chromium · developer preview";
   if (e.family === "webkit") return /webkit/i.test(e.label) ? e.label : "WebKit";

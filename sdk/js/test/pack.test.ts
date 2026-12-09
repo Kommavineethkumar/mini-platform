@@ -31,6 +31,11 @@ describe("parsePackTokens", () => {
     })).toEqual({});
   });
 
+  it("takes the accent-text lightness bounds as plain numbers from 0 to 1, and nothing else under those names", () => {
+    expect(parsePackTokens({ "accent-text-max": ".44", "accent-text-min": "0.82" })).toEqual({ "accent-text-max": ".44", "accent-text-min": "0.82" });
+    expect(parsePackTokens({ "accent-text-max": "2", "accent-text-min": "var(--x)", "accent-text-mid": ".5" })).toEqual({});
+  });
+
   it("is null for no pack, and undefined for anything that is not a map", () => {
     expect(parsePackTokens(null)).toBeNull();
     for (const bad of [undefined, "night", 3, true, ["ground"]]) expect(parsePackTokens(bad), String(bad)).toBeUndefined();

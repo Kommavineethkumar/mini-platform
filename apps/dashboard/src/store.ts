@@ -740,8 +740,8 @@ export class Store {
   }
 
   async loadPulse(): Promise<void> {
-    const [requests, activity] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(200).catch(() => null)]);
-    this.pulse.value = { requests, activity, at: this.now() };
+    const [requests, activity, runs] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(200).catch(() => null), this.cachedAgentRuns(20).catch(() => null)]);
+    this.pulse.value = { requests, activity, at: this.now(), runs: (runs as { runs?: unknown[] } | null)?.runs ?? null };
   }
 
   dispose(): void { this.scheduler.dispose(); if (this.saveTimer) clearTimeout(this.saveTimer); }

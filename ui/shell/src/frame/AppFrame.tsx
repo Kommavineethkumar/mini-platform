@@ -1,8 +1,8 @@
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
-import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
+import { AppIcon, Button, Icon, Spinner, StatePanel, getMotion } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
@@ -10,6 +10,7 @@ import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
 import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
+import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
@@ -21,7 +22,7 @@ import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
 import { roomFor, roomWire } from "./customsRoom";
-import { lookMessages } from "../state/appLooks";
+import { appearanceMessage, lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
@@ -55,6 +56,17 @@ export function frameSrc(app: ShellApp, viewId: string, instance: string): strin
   if (!entry || !SAFE_PATH.test(entry) || entry.includes("..") || entry.startsWith("/")) return null;
   const version = app.source !== "dev" && app.sha256 ? `${app.version}~${app.sha256}` : app.version;
   return `${hostUrl()}/apps/${enc(app.id)}/${enc(version)}/${entry}?view=${enc(viewId)}&instance=${enc(instance)}`;
+}
+
+/**
+ * The scheme and the pack's colours the frame will be told in `init`/`pack`, as the `mb` query of its address, so the app's
+ * boot script (sdk/js/src/vite.ts, `mini-boot.js`) can set them before the page's first paint. The SDK writes the same values
+ * when the messages arrive, so nothing changes then. Read when the frame is opened (a reload takes the current ones).
+ */
+export function withBoot(url: string, appId: string): string {
+  const theme = resolvedTheme.peek();
+  const tokens = lookMessages(appId, theme).pack.tokens;
+  return `${url}&mb=${enc(JSON.stringify({ d: theme === "dark" ? 1 : 0, t: tokens }))}`;
 }
 
 const GRANT_PATH = /^\/_grant\/[^\s?#\\]+$/;
@@ -97,10 +109,16 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [err, setErr] = useState("");
   const [attempt, setAttempt] = useState(0);
+  // The app's page threw after it loaded (`app.error`, sent by the SDK runtime). While it still shows something it gets a quiet
+  // notice over the page, which stays; a page left blank gets the error state. Dismissing the notice silences the page until it is reloaded.
+  const [fault, setFault] = useState<{ blank: boolean; message: string } | null>(null);
+  const faultQuiet = useRef(false);
   // Apps that never say hello (no SDK) still lose the boot placeholder a moment after their page loaded.
   const [loaded, setLoaded] = useState(false);
   const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views[0];
   const src = view ? frameSrc(app, view.id, item.id) : null;
+  // Fixed for this document: a theme change reaches an open frame as messages, and must not navigate it.
+  const bootSrc = useMemo(() => (src ? withBoot(src, app.id) : undefined), [src, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   // Decided once for this frame: wait for the token and open on the grant path it names, or open on `src` at once.
   // (Changing the iframe's `src` attribute later would load the app a second time.)
   const [viaGrant] = useState(expectsEntryUrl);
@@ -149,6 +167,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let rectOn = false;
     let raf = 0;
     let gone = false;
+    faultQuiet.current = false; setFault(null);
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
     // False while the iframe still waits for its address (`viaGrant`): the empty document's `load` is not the app's.
     let opened = !viaGrant;
@@ -193,7 +212,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const granted = grantedFrameSrc(issued.entryUrl, app.id, view.id, item.id);
           if (!granted) entryUrlMissing();
           opened = true;
-          iframe.src = granted ?? src;
+          iframe.src = withBoot(granted ?? src, app.id);
         }
       }
       return issued;
@@ -261,7 +280,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!repeat) handoffDoc = { doc: msg.doc };
           const thisDoc = handoffDoc!;
           // Until this document has its init, the old document's `ready` no longer holds.
-          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); }
+          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); faultQuiet.current = false; setFault(null); }
           try {
             const prefetchedSettings = initialSettingsP;
             initialSettingsP = null;
@@ -281,7 +300,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const hiddenNow = live.current.hidden;
             const visibleNow = !hiddenNow && document.visibilityState === "visible";
             const connectedNow = connection.value === "online";
-            const motionNow = getMotion();
+            const motionNow = appMotion(getMotion());
             const sidebarNow = sidebarShown.value;
             const audienceNow = audienceContext.value;
             const roomNow = roomFor(a.id);
@@ -291,7 +310,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
               context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
-                look: lookMessages(a.id, resolvedTheme.value), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow,
+                look: lookMessages(a.id, resolvedTheme.value), appearance: appearanceMessage(), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow,
                 sidebarVisible: sidebarNow, audience: audienceNow, eventsConnected: connectedNow,
                 // While the layout editor is open the frame gets `layoutEdit.enter` (frame/layoutEdit/frameLink.ts), not what is saved.
                 layoutOverrides: framesEditing.peek() ? undefined : appliedAppOverrides(a.id),
@@ -309,7 +328,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             post(reg.ctx, { type: "visibility", visible: visibleNow });
             post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hiddenNow) });
             // A frame that loads after the setting or the layout changed still starts from the right values.
-            post(reg.ctx, { type: "motion", motion: motionNow });
+            post(reg.ctx, { type: "motion", motion: motionNow, ...(getMotion() === "off" ? { off: true } : {}) });
             post(reg.ctx, { type: "sidebar", visible: sidebarNow });
             post(reg.ctx, { type: "audience", audience: audienceNow });
             if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
@@ -349,7 +368,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         }
         case "toast":
-          toast(msg.text, { from: a.manifest.name, action: msg.action, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
+          toast(msg.text, { from: a.manifest.name, action: msg.action, icon: msg.tone === "error" ? "warn" : undefined, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
           break;
         case "focus":
           if (!hid) focusView(it.id);
@@ -431,6 +450,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         }
         case "collab.status":
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers });
+          break;
+        case "app.error":
+          if (!faultQuiet.current) setFault((cur) => (cur?.blank ? cur : { blank: msg.blank, message: msg.message }));
           break;
         case "announce": // a hidden view does not speak; a visible one at most once per 500 ms
           if (!hid) announceFromFrame(it.id, msg.text, msg.priority);
@@ -529,7 +551,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   return (
     <>
       <iframe
-        key={`${src}:${attempt}`} ref={ref} src={viaGrant ? undefined : src} data-item={item.id}
+        key={`${src}:${attempt}`} ref={ref} src={viaGrant ? undefined : bootSrc} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
@@ -537,6 +559,19 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote app={app} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
+      {phase === "ready" && fault && !fault.blank && !faultQuiet.current && (
+        <div class="mini-toast frame-fault" role="status">
+          <span class="ti"><Icon name="warn" size={15} /></span>
+          <span class="tt" title={fault.message || undefined}>{app.manifest.name} ran into a problem<span class="ts">Reload if something looks wrong.</span></span>
+          <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>
+          <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => { faultQuiet.current = true; setFault(null); }}><Icon name="x" size={13} /></button>
+        </div>
+      )}
+      {phase === "ready" && fault?.blank && (
+        <div class="frame-note">
+          <StatePanel kind="error" title={`${app.manifest.name} stopped working`} message={fault.message || "Its page ran into a problem and has nothing left to show."} action={{ label: "Reload", onClick: () => setAttempt((n) => n + 1) }} />
+        </div>
+      )}
       {phase === "error" && labPremended.value && (
         // Pre-mended (STA-11): the three-part card. The frame never got its token or its init, so the app had no way to
         // reach Mini and could not change anything; the other frames are separate documents and keep running.
@@ -551,10 +586,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         </div>
       )}
       {phase === "error" && !labPremended.value && (
+        // The kit's error state, as on every page: the same icon tile, title, reason and retry in every theme.
         <div class="frame-note" role="alert">
-          <Icon name="warn" size={20} />
-          <div style={{ maxWidth: 320 }}>{app.manifest.name} could not start. {err}</div>
-          <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+          <StatePanel kind="error" title={`${app.manifest.name} could not start`} message={err} action={{ label: "Try again", onClick: () => setAttempt((n) => n + 1) }} />
         </div>
       )}
     </>

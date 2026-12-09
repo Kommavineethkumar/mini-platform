@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { App, CURRENT_ID, filesTitle, rewindItems } from "../src/App";
+import { App, CURRENT_ID, filesTitle, middleEllipsis, rewindItems } from "../src/App";
 import { contentHash } from "../src/core";
 
 const apiMocks = vi.hoisted(() => ({
@@ -480,6 +480,11 @@ describe("Files chrome in and out of Mini's shell", () => {
     expect(filesTitle("", null)).toEqual(["Workspace", "Files"]);
     expect(filesTitle("docs/specs", null)).toEqual(["specs", "Files · docs/specs"]);
     expect(filesTitle("docs", "docs/plan.md")).toEqual(["plan.md", "Files · docs"]);
+    const long = `${"a-very-long-name-".repeat(8)}final.md`;
+    const [title, subtitle] = filesTitle(`docs/${"deep/".repeat(20)}x`, `docs/${long}`);
+    expect(title.length).toBeLessThanOrEqual(40); expect(title.endsWith("final.md")).toBe(true); expect(title).toContain("…");
+    expect(subtitle.length).toBeLessThanOrEqual(64);
+    expect(middleEllipsis("short.md", 40)).toBe("short.md");
   });
 
   it("standalone keeps the folder toolbar and breadcrumb rows", async () => {
@@ -498,7 +503,7 @@ describe("Files chrome in and out of Mini's shell", () => {
     expect(bar).toBeTruthy();
     expect(host.querySelector(".location")).toBeNull();
     expect(bar.querySelector('nav[aria-label="Breadcrumbs"]')).toBeTruthy();
-    expect(bar.querySelector('[aria-label="Workspace folder"]')).toBeTruthy();
+    expect(bar.querySelector(".root-switch button")).toBeTruthy();
     expect(bar.querySelector('[aria-label="Open checkpoints"]')).toBeTruthy();
     expect(bar.textContent).toContain("1 items");
   });

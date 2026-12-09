@@ -9,5 +9,5 @@
 .lw-bar:nth-child(2n) { width: 62%; }
 .lw-glance { font-size: var(--fs-body); font-weight: 550; color: var(--ink); font-variant-numeric: tabular-nums; }
 .lw-glance[data-tint="ok"] { color: var(--ok-ink); } .lw-glance[data-tint="warn"] { color: var(--warn-ink); } .lw-glance[data-tint="danger"] { color: var(--danger-ink); }
-.lw-glance[data-tint="accent"] { color: var(--accent); } .lw-glance[data-tint="agent"] { color: var(--agent-ink); }
+.lw-glance[data-tint="accent"] { color: var(--accent-text); } .lw-glance[data-tint="agent"] { color: var(--agent-ink); }
 .lw-note { font-size: var(--fs-meta); color: var(--muted); }

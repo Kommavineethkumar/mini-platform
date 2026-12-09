@@ -4,6 +4,7 @@
 import { useOverlayHold } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { NO_PACK_PREVIEW } from "../../state/packPreview";
+import { focusOrigin, releaseFocus, returnFocus } from "../../frame/focusReturn";
 import { closeView, layout, resolvedTheme } from "../../state/store";
 import { switchPack, switchTheme } from "../../state/themeWipeShell";
 import { installedPacks, isUserPack, BUILTIN_PACKS, themePackPref, userPacks } from "../../state/themePack";
@@ -11,6 +12,11 @@ import type { PageProps } from "../common/shell";
 import { FramePreview, useWindowSize } from "./FramePreview";
 import { belowFor, galleryList, scaleFor, stepIndex, usedIndex } from "./themesModel";
 import "./themes.css";
+
+/** What Tab stops at on the desk: the tab list answers through its selected tab, a neighbour's window through that list. */
+const STOPS = 'button:not([disabled]):not([tabindex="-1"])';
+/** Layers that open over the desk and keep their own focus: the palette, a dialog, a menu, a toast. */
+const ABOVE = '[aria-modal="true"], [role="dialog"], .mini-menu, .palette, .toasts';
 
 export function ThemesPage({ toast }: PageProps) {
   useOverlayHold("themes");
@@ -26,6 +32,7 @@ export function ThemesPage({ toast }: PageProps) {
   const scale = scaleFor(w, h);
   const below = belowFor(h, scale);
   const tabs = useRef<HTMLDivElement>(null);
+  const desk = useRef<HTMLElement>(null);
 
   const focusTab = (i: number) => {
     const id = list[i]?.tabId;
@@ -50,11 +57,49 @@ export function ThemesPage({ toast }: PageProps) {
     const item = layout.value.items.find((i) => i.appId === "core" && i.viewId === "themes");
     if (item) closeView(item.id);
   };
+  // The desk covers the whole window, so everything else in the shell is out of sight under it. Focus comes onto the desk when it
+  // opens, comes back to it if it lands on something underneath, and returns to where it was when the desk closes. Tab goes round
+  // the desk's own controls and Escape is Done, both only while the desk has the keys: a layer above it keeps its own.
+  const doneRef = useRef(done);
+  doneRef.current = done;
+  useEffect(() => {
+    const el = desk.current;
+    if (!el) return;
+    const from = focusOrigin();
+    const home = () => el.querySelector<HTMLElement>('.th-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+    if (!el.contains(document.activeElement)) home();
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target;
+      if (!(t instanceof Element) || el.contains(t) || t.closest(ABOVE) || !el.getClientRects().length) return;
+      home();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !el.getClientRects().length) return;
+      const a = document.activeElement;
+      const onPage = !a || a === document.body;
+      if (!onPage && !el.contains(a)) return;
+      if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); doneRef.current(); return; }
+      if (e.key !== "Tab") return;
+      const stops = [...el.querySelectorAll<HTMLElement>(STOPS)];
+      const first = stops[0], last = stops[stops.length - 1];
+      if (!first || !last) return;
+      if (onPage) { e.preventDefault(); home(); }
+      else if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("keydown", onKey);
+      if (!releaseFocus()) returnFocus(from);
+    };
+  }, []);
   // A pack that just became the one in use leaves the person where they were: on the same tab.
   useEffect(() => { if (picked === used) setPicked(null); }, [picked, used]);
 
   return (
-    <section class="th-desk" aria-label="Themes" style={{ "--below": `${below}px` }}>
+    <section ref={desk} class="th-desk" aria-label="Themes" style={{ "--below": `${below}px` }}>
       <header class="th-top">
         <h1>Themes</h1>
         <fieldset class="th-seg" aria-label="Light or dark">
@@ -82,8 +127,7 @@ export function ThemesPage({ toast }: PageProps) {
         <span id="themes-used" class="th-sr">In use</span>
         <div id="themes-panel" role="tabpanel" class="th-panel" aria-labelledby={cur.tabId}>
           <p class="th-idea">{cur.idea}</p>
-          <p class="th-meta">{[cur.frame, isUsed && "In use"].filter(Boolean).join(" · ")}</p>
-          <button type="button" class="th-use" disabled={isUsed} onClick={use}>{isUsed ? "In use" : `Use ${cur.name}`}</button>
+                    <button type="button" class="th-use" disabled={isUsed} onClick={use}>{isUsed ? "In use" : `Use ${cur.name}`}</button>
         </div>
       </div>
     </section>

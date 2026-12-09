@@ -90,7 +90,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       setText("");
       mini.ui.toast("Task added.");
       void load();
-    } catch (e) { if (scope.active) mini.ui.toast(explain(e)); }
+    } catch (e) { if (scope.active) mini.ui.toastError(explain(e)); }
     finally { submission.current = false; setAdding(false); }
   };
 

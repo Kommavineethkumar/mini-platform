@@ -2,6 +2,7 @@
 // (the layout, Needs you's requests, recent activity). No extra capability: nothing here asks the host for more.
 import type { ActivityRow, RequestsResult } from "../client";
 import type { Doc } from "./types";
+import { runsNeedingYou } from "./needs";
 
 /** Kept in `storage.kv` (per workspace). Dismissed hides the checklist for good. */
 export const SETUP_DISMISSED_KEY = "dashboard.setupChecklist.dismissed";
@@ -19,12 +20,12 @@ export function readSetup(dismissed: unknown, progress: unknown): SetupFlags {
 export type SetupStepId = "ask" | "widgets" | "customize" | "requests";
 export interface SetupStep { id: SetupStepId; title: string; detail: string; done: boolean; actionLabel: string }
 
-export interface SetupInput { flags: SetupFlags; doc: Doc; fixed: boolean; requests: RequestsResult | null }
+export interface SetupInput { flags: SetupFlags; doc: Doc; fixed: boolean; requests: RequestsResult | null; /** Agent runs, so the step counts what the Needs you widget counts. */ runs?: unknown[] | null }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Three or four steps, each something the person can do here now. A fixed (org-set) layout drops the layout steps. */
-export function setupSteps({ flags, doc, fixed, requests }: SetupInput): SetupStep[] {
+export function setupSteps({ flags, doc, fixed, requests, runs }: SetupInput): SetupStep[] {
   const steps: SetupStep[] = [
     { id: "ask", title: "Ask the agent something", detail: "Type a question in the box on your dashboard, or open the Agent.", done: flags.asked, actionLabel: "Ask" },
   ];
@@ -37,14 +38,16 @@ export function setupSteps({ flags, doc, fixed, requests }: SetupInput): SetupSt
   // Only when Dashboard may read requests: a step the person could never tick would be noise.
   if (requests?.ok) {
     const n = requests.requests.length;
-    steps.push({ id: "requests", title: "Clear what needs you", detail: n ? `${plural(n, "request")} waiting for your decision.` : "Nothing is waiting for your decision.", done: n === 0, actionLabel: "Review" });
+    const r = runsNeedingYou(runs).length;
+    const parts = [n ? plural(n, "request") : "", r ? plural(r, "agent run") : ""].filter(Boolean).join(" and ");
+    steps.push({ id: "requests", title: "Clear what needs you", detail: parts ? `${parts} waiting for you.` : "Nothing is waiting for your decision.", done: n + r === 0, actionLabel: "Review" });
   }
   return steps;
 }
 
 // ---------------------------------------------------------------- pulse
 
-export interface PulseData { requests: RequestsResult | null; activity: ActivityRow[] | null; at: number }
+export interface PulseData { requests: RequestsResult | null; activity: ActivityRow[] | null; at: number; /** `agent.runs.list.v1`'s runs, when the Agent is there. */ runs?: unknown[] | null }
 export interface PulsePart { label: string; value: number; share: number }
 export interface PulseMetric { id: "needs" | "widgets" | "activity"; label: string; value: number | null; status: "ok" | "warn" | "danger" | "agent" | "neutral"; parts: PulsePart[]; note: string }
 
@@ -62,10 +65,13 @@ export function pulseMetrics(doc: Doc, pulse: PulseData | null, now: number): Pu
     const list = req.requests;
     const questions = list.filter((r) => QUESTION_KINDS.has(r.kind)).length;
     const high = list.filter((r) => r.risk === "high").length;
+    // The same count as the Needs you widget: requests plus agent runs that need you (core/needs.ts).
+    const runs = runsNeedingYou(pulse?.runs).length;
+    const total = list.length + runs;
     out.push({
-      id: "needs", label: "Needs you", value: list.length, status: high ? "danger" : list.length ? "warn" : "ok",
-      parts: list.length ? parts([["Approvals", list.length - questions], ["Questions", questions], ["High risk", high]], list.length) : [],
-      note: list.length ? "Requests waiting for your decision." : "Nothing is waiting for you.",
+      id: "needs", label: "Needs you", value: total, status: high ? "danger" : total ? "warn" : "ok",
+      parts: total ? parts([["Approvals", list.length - questions], ["Questions", questions], ["Agent runs", runs], ["High risk", high]], total) : [],
+      note: total ? (runs && !list.length ? "Agent runs waiting for you." : "Requests and runs waiting for you.") : "Nothing is waiting for you.",
     });
   } else {
     out.push({ id: "needs", label: "Needs you", value: null, status: "neutral", parts: [], note: req && !req.ok ? req.message : "Loading requests…" });

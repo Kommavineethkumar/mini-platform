@@ -11,7 +11,7 @@
 // on the press of Hand across; the Copy pane opens what the app made ("Copy of Queue notes"), with Undo on its notice. An app that
 // makes none keeps today's Copy, and its notice says that it opens the same item.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useOverlayHold } from "@mini/kit";
+import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import "./passingPaper.css";
@@ -118,6 +118,7 @@ function PassDialog() {
     const t = setTimeout(() => { findPeople(q).then((p) => { if (live) setPeople(p); }, () => { if (live) setPeople([]); }); }, 200);
     return () => { live = false; clearTimeout(t); };
   }, [q]);
+  useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => { box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(); }, []);
 
   const here = currentRoomId.value;
@@ -187,13 +188,13 @@ function PassDialog() {
             <div class="sl-h">Ends</div>
             <div class="sl-people" role="radiogroup" aria-label="When the lend ends">
               {([["never", "When I end it"], ["hour", "In one hour"], ["today", "At the end of today"]] as const).map(([v, l]) => (
-                <label key={v} class="sl-opt"><input type="radio" name="pp-ends" checked={ends === v} onChange={() => setEnds(v)} />{l}</label>
+                <Radio key={v} name="pp-ends" checked={ends === v} onChange={() => setEnds(v)} label={l} />
               ))}
             </div>
           </>
         )}
         {mode === "give" && (
-          <label class="sl-opt"><input type="checkbox" checked={keepCopy} onChange={() => setKeepCopy(!keepCopy)} />Keep a copy for me</label>
+          <Checkbox checked={keepCopy} onChange={() => setKeepCopy(!keepCopy)} label="Keep a copy for me" />
         )}
 
         <div class="sl-h">Rooms on this device</div>
@@ -229,10 +230,10 @@ function PassDialog() {
         <input class="lp-input" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
         <div class="sl-people" role="radiogroup" aria-label="People">
           {people.map((p) => (
-            <label key={p.userId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === p.userId} onChange={() => { setWho(p); setMsg(null); }} />{p.name}</label>
+            <Radio key={p.userId} name="pp-who" checked={who?.userId === p.userId} onChange={() => { setWho(p); setMsg(null); }} label={p.name} />
           ))}
           {offerName && (
-            <label class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === LOCAL_PREFIX + typed} onChange={() => setWho({ userId: LOCAL_PREFIX + typed, name: typed })} />{typed}<small>just a name, for this preview</small></label>
+            <Radio name="pp-who" checked={who?.userId === LOCAL_PREFIX + typed} onChange={() => setWho({ userId: LOCAL_PREFIX + typed, name: typed })} label={typed} sub="just a name, for this preview" />
           )}
           {!people.length && !offerName && <div class="lp-empty">No one found. Type a name to try it out.</div>}
         </div>
@@ -285,6 +286,7 @@ function CrossedPanel() {
   const close = () => { crossedOpen.value = false; };
   const backdrop = useBackdrop(close);
   useOverlayHold("what-crossed");
+  useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => {
     paperNow.value = Date.now();
     const t = setInterval(() => { paperNow.value = Date.now(); }, 30_000);

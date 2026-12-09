@@ -163,7 +163,7 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 // ---------------------------------------------------------------- blocks
 
 const cell: JSX.CSSProperties = { padding: "5px var(--sp-25)", borderBottom: "1px solid var(--hair)", verticalAlign: "top" };
-const badge: JSX.CSSProperties = { position: "absolute", top: 10, right: 40, fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.6, pointerEvents: "none", userSelect: "none" };
+const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
 function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   const blocks: ComponentChildren[] = [];
@@ -181,8 +181,10 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       blocks.push(
         <div key={k++} class="md-pre-wrap">
           <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
-          {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
-          <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
+          <div class="md-pre-tools">
+            {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
+            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
+          </div>
         </div>,
       );
       continue;

@@ -65,7 +65,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   return (
     <div class="blockers" role="group" aria-label="Blocked by">
       <div class="cap">{open.length || blockers.length === 0 ? "Blocked by" : "Was blocked by"}</div>
-      {blockers.length === 0 && <EmptyPanel size="inline" icon={null} title="Nothing is holding this task up." />}
+      {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
       {blockers.length > 0 && (
         <ul class="dep-list">
           {blockers.map((b) => (
@@ -90,7 +90,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
               ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
                   <li key={m.id}><button type="button" class="dep-opt" disabled={busy === m.id} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
                 ))}</ul>
-              : <EmptyPanel size="inline" icon={null} title="No other task matches." />
+              : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches." />
           )}
         </div>
       )}

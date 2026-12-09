@@ -415,7 +415,7 @@ pub fn visible_installs(state: &HostState, ctx: &Context) -> MiniResult<Vec<(Str
         }
     }
     for (_, v) in groups.iter_mut() {
-        v.sort_by(|a, b| run_rank(b).cmp(&run_rank(a)));
+        v.sort_by_key(|a| std::cmp::Reverse(run_rank(a)));
     }
     Ok(groups)
 }

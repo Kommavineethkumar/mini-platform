@@ -11,7 +11,7 @@ export function PromoteDialog({title, onClose, onShare}: {title: string; onClose
     <form onSubmit={e => { e.preventDefault(); void onShare(shareTitle, notes).then(ok => { if (ok) onClose(); }); }}>
       <label>Title to share<input required value={shareTitle} onInput={e => setTitle(e.currentTarget.value)}/></label>
       <label>Notes to share<textarea value={notes} onInput={e => setNotes(e.currentTarget.value)}/></label>
-      <button>Share</button><button type="button" onClick={onClose}>Cancel</button>
+      <button class="primary">Share</button><button type="button" onClick={onClose}>Cancel</button>
     </form>
   </dialog>;
 }

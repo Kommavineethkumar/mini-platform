@@ -5,9 +5,10 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { contrastRatio } from "@mini/kit";
-import { BUILTIN_PACKS, PACK_LS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, allPacks, applyThemePack, dropUserPack, installedPacks, isUserPack, packById, readInstalledPacks, reloadThemePacksForTests, setInstalledPacks, packFile, parseThemePack, setThemePack, packFrame, themePackCss, themePackPref, userPacks, USER_PACKS_LS, type ThemePack } from "./themePack";
+import { blendOver, contrastRatio, parseColor } from "@mini/kit";
+import { BUILTIN_PACKS, PACK_LS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, allPacks, applyThemePack, dropUserPack, installedPacks, isUserPack, packById, readInstalledPacks, reloadThemePacksForTests, setInstalledPacks, packFile, parseThemePack, setThemePack, packFrame, themePackCss, packContrastMore, packTokens, KIT_CONTRAST_MORE, themePackPref, userPacks, USER_PACKS_LS, type ThemePack } from "./themePack";
 import { FRAME_OPTIONS } from "./frameOptions";
+import { must } from "../testSupport";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const nightFile = (): { kind: string; theme: Record<string, unknown> & { tokens: Record<"light" | "dark", Record<string, string>> & Record<string, Record<string, string>> } } =>
@@ -232,14 +233,14 @@ describe("reading Tint", () => {
     for (const t of ["--x-ink-bg:#17161d", "--x-ink-fg:#f3f2f7", "--x-ink-faint:#f3f2f785", "--x-agent:#a94817"]) expect(light).toContain(t);
     for (const t of ["--x-ink-bg:#2b2a34", "--x-agent:#f0894e"]) expect(dark).toContain(t);
     // The greys sit in their own rule (they are left out under Increase contrast), the accent in another.
-    for (const t of ["--muted:#666474;--faint:#666374", "--sys-accent:#5b4bdb", "--muted:#9a98a7;--faint:#9795a2", "--sys-accent:#a99dff"]) expect(css).toContain(t);
+    for (const t of ["--muted:#5d5c6a;--faint:#5e5b6b", "--sys-accent:#5b4bdb", "--muted:#aeadb9;--faint:#aeadb7", "--sys-accent:#a99dff"]) expect(css).toContain(t);
   });
 
   it("keeps every pair readable: it is accepted by the contrast check in both modes", () => {
     const f = tintFile() as { theme: { tokens: Record<string, Record<string, string>> } };
     f.theme.tokens.light.faint = "#a09eac"; // the mock's own faint grey, 2.06:1 on the tint
     expect(errors(f).join(" ")).toMatch(/faint/);
-    f.theme.tokens.light.faint = "#666374";
+    f.theme.tokens.light.faint = "#5e5b6b";
     f.theme.tokens.dark.faint = "#6c6a79"; // 2.53:1 on the dark mint tint
     expect(errors(f).join(" ")).toMatch(/faint/);
   });
@@ -267,7 +268,17 @@ describe("the stylesheet", () => {
 
   it("leaves the greys to Increase contrast", () => {
     expect(rule(':root.dark[data-theme-pack="night"]:not([data-contrast="more"])')).toBe(':root.dark[data-theme-pack="night"]:not([data-contrast="more"]){--muted:#a7aebf;--faint:#838b9e}');
-    expect(css.match(/--muted/g)).toHaveLength(2);
+    // Each mode names its greys three times: as drawn, under Mini's Increase contrast, and while the system asks for it.
+    expect(css.match(/--muted/g)).toHaveLength(6);
+  });
+
+  it("gives Increase contrast the kit's stronger greys and a stronger hairline, chosen in Mini or asked for by the system", () => {
+    const more = "--muted:#c4c6ce;--faint:#a3a5ae;--hair:#e1e5ee33";
+    expect(rule(':root.dark[data-theme-pack="night"][data-contrast="more"]')).toBe(`:root.dark[data-theme-pack="night"][data-contrast="more"]{${more}}`);
+    expect(css).toContain(`@media (prefers-contrast: more){:root.dark[data-theme-pack="night"]:not([data-contrast="more"]){${more}}}`);
+    // A pack with no hairline of its own is given none: the kit's applies.
+    const bare = themePackCss(pack(changed((f) => { for (const m of ["light", "dark"] as const) delete f.theme.tokens[m].hair; })));
+    expect(bare).toContain(':root.dark[data-theme-pack="night"][data-contrast="more"]{--muted:#c4c6ce;--faint:#a3a5ae}');
   });
 
   it("keeps its surfaces out of the glass only when the pack allows any material", () => {
@@ -281,6 +292,49 @@ describe("the stylesheet", () => {
     expect(css.split("\n")[0]).toBe(':root[data-theme-pack="night"]{--r-xs:4px;--r-sm:6px;--r-md:8px;--r-lg:10px;--r-xl:12px;--r-2xl:14px}');
     expect(themePackCss(pack(changed((f) => { f.theme.radius = 0; }))).split("\n")[0]).toContain("--r-xs:0px;--r-sm:0px");
     expect(themePackCss(pack(changed((f) => { f.theme.radius = 0.35; }))).split("\n")[0]).toContain("--r-md:2.8px");
+  });
+});
+
+describe("Increase contrast in every built-in pack", () => {
+  const tokensCss = readFileSync(join(here, "../../../kit/src/tokens.css"), "utf8");
+  const SURFACES = ["ground", "raised", "raised2", "desk", "side", "wash", "field"] as const;
+  /** A colour that may be see-through, as it is drawn on an opaque surface. */
+  const drawn = (c: string, bg: string) => { const p = must(parseColor(c)); return blendOver(p.rgb, p.alpha, must(parseColor(bg)).rgb); };
+  const worst = (c: string, p: ThemePack["light"]) => Math.min(...SURFACES.map((s) => contrastRatio(drawn(c, p[s]), must(parseColor(p[s])).rgb)));
+
+  it("starts from the kit's own values", () => {
+    const light = tokensCss.split("\n").find((l) => l.startsWith(':root[data-contrast="more"], :root[data-contrast="more"] .mini {')) ?? "";
+    const dark = tokensCss.split("\n").find((l) => l.startsWith(':root[data-contrast="more"].dark,')) ?? "";
+    for (const [line, k, white] of [[light, KIT_CONTRAST_MORE.light, 0], [dark, KIT_CONTRAST_MORE.dark, 255]] as const) {
+      expect(line).toContain(`--muted: ${k.muted};`);
+      expect(line).toContain(`--faint: ${k.faint};`);
+      expect(line).toContain(`--hair: rgba(${white},${white},${white},${String(k.hair).replace(/^0/, "")});`);
+    }
+  });
+
+  it("never lowers the contrast of the greys or the hairline, and reaches the kit's where the pack's own is weaker", () => {
+    for (const pk of BUILTIN_PACKS) for (const mode of ["light", "dark"] as const) {
+      const p = pk[mode], more = packContrastMore(p, mode), kit = KIT_CONTRAST_MORE[mode], at = `${pk.id} ${mode}`;
+      for (const g of ["muted", "faint"] as const) {
+        expect(worst(must(more[g]), p), `${at} ${g}`).toBeGreaterThanOrEqual(worst(p[g], p));
+        expect(worst(must(more[g]), p), `${at} ${g}`).toBeGreaterThanOrEqual(worst(kit[g], p));
+      }
+      expect(worst(must(more.muted), p), `${at} muted`).toBeGreaterThanOrEqual(7);
+      expect(worst(must(more.faint), p), `${at} faint`).toBeGreaterThanOrEqual(4.5);
+      if (p.hair) expect(worst(must(more.hair), p), `${at} hair`).toBeGreaterThanOrEqual(worst(p.hair, p));
+      else expect(more, at).not.toHaveProperty("hair");
+    }
+  });
+
+  it("sends an app frame a pack's own grey only where it is stronger than the kit's", () => {
+    for (const pk of BUILTIN_PACKS) for (const mode of ["light", "dark"] as const) {
+      const p = pk[mode], more = packContrastMore(p, mode), sent = packTokens(pk, mode, { liquid: false, contrastMore: true });
+      for (const g of ["muted", "faint"] as const) {
+        if (more[g] === p[g] && p[g] !== KIT_CONTRAST_MORE[mode][g]) expect(sent[g], `${pk.id} ${mode} ${g}`).toBe(p[g]);
+        else if (more[g] !== p[g]) expect(sent, `${pk.id} ${mode} ${g}`).not.toHaveProperty(g);
+      }
+      expect(packTokens(pk, mode, { liquid: false, contrastMore: false })).toMatchObject({ muted: p.muted, faint: p.faint });
+    }
   });
 });
 

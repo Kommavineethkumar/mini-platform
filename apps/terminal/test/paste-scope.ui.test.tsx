@@ -14,6 +14,7 @@ const fixture = vi.hoisted(() => ({
     { id: "two", customName: "Second terminal", status: "running" },
   ],
   toast: vi.fn<(message: string) => void>(),
+  toastError: vi.fn<(message: string) => void>(),
   snapshot: vi.fn<(id: string) => Promise<{ text: string }>>(),
   visible: null as null | ((value: boolean) => void),
 }));
@@ -38,7 +39,7 @@ vi.mock("@mini/sdk", () => ({
         ? fixture.kill(id)
         : Promise.resolve(removeFixtureSession(id)) },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
-    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast },
+    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: fixture.toastError },
     updateSettings: fixture.settings,
   },
 }));
@@ -73,7 +74,7 @@ afterEach(async () => {
   root.remove();
   fixture.panes.clear();
   fixture.settings.mockClear();
-  fixture.toast.mockClear();
+  fixture.toast.mockClear(); fixture.toastError.mockClear();
   fixture.snapshot.mockReset();
   fixture.spawn.mockReset();
   fixture.kill.mockReset();
@@ -235,7 +236,7 @@ it("reports unavailable scrollback without exporting a blank file and permits a 
   try {
     await act(async () => { fixture.panes.get("one")!.onShortcut?.("export"); });
     expect(download).not.toHaveBeenCalled();
-    expect(fixture.toast).toHaveBeenCalledExactlyOnceWith("Could not read terminal output. Try exporting again.");
+    expect(fixture.toastError).toHaveBeenCalledExactlyOnceWith("Could not read terminal output. Try exporting again.");
     expect(fixture.snapshot).toHaveBeenCalledExactlyOnceWith("one");
     await act(async () => { fixture.panes.get("one")!.onShortcut?.("export"); });
     expect(fixture.snapshot).toHaveBeenCalledTimes(2);

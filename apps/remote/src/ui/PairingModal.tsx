@@ -1,7 +1,7 @@
 // Pair a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, ConnectionPill, Icon, Spinner, ago } from "@mini/kit";
+import { Button, Checkbox, ConnectionPill, Icon, Spinner, ago } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
 import { encodeQr, qrPath } from "../qr";
@@ -156,7 +156,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
             <div class="pair-start">
               <label class="field">Access scope<select aria-label="Access scope" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full Access</option><option value="read_only">Read Only</option><option value="approvals_only">Approvals Only</option><option value="selected_apps">Selected Apps</option></select></label>
               <label class="field">Session duration<select aria-label="Session duration" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}><option value={30}>30 minutes</option><option value={240}>4 hours</option><option value={720}>12 hours</option><option value={1440}>24 hours</option></select></label>
-              {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><label key={app.id} style={{display:"block"}}><input type="checkbox" checked={selectedApps.includes(app.id)} onChange={e=>setSelectedApps(ids=>e.currentTarget.checked?[...ids,app.id]:ids.filter(id=>id!==app.id))}/>{app.name}</label>)}</fieldset>}
+              {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><Checkbox key={app.id} checked={selectedApps.includes(app.id)} onChange={on=>setSelectedApps(ids=>on?[...ids,app.id]:ids.filter(id=>id!==app.id))} label={app.name}/>)}</fieldset>}
               <h3>Direct Link <span class="muted">Same network</span></h3>
               <p class="muted">Connect your phone to the same LAN or Wi-Fi as this Mini.</p>
               <Button kind="primary" size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Start Direct Link Pairing"}</Button>

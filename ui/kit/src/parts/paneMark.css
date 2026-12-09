@@ -47,7 +47,7 @@ button.mini-pane-mark:hover { box-shadow: 0 0 0 var(--bw) var(--hair2), var(--ho
 .mini-pane-pos { display: inline-grid; place-items: center; flex: none; color: var(--muted); }
 .mini-pane-pos svg { stroke-width: var(--bw); }
 .mini-pane-pos-slot { fill: currentColor; stroke: none; }
-.mini-pane-pos[data-focused] { color: var(--accent); }
+.mini-pane-pos[data-focused] { color: var(--accent-text); }
 .mini-pane-pos[data-position="dock"] .mini-pane-pos-slot { fill: var(--agent); }
 
 :root[data-motion="reduced"] .mini-pane-mark,

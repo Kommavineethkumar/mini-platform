@@ -65,7 +65,7 @@ describe("an organisation board's bot task", () => {
     expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.bots.list.v1")).toBe(false);
     expect(document.body.textContent).toContain("Waits for its owner");
     // Alice edits the due date of the task Bob gave her bot, and saves
-    const due = document.querySelector("#ts-due") as HTMLInputElement;
+    const due = document.querySelector('[aria-label="Due"]') as HTMLInputElement;
     due.value = "2026-12-01";
     await act(async () => { due.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { btn("Save")!.click(); });

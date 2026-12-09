@@ -4,7 +4,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 .canvas-app { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); }
 .canvas-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-15) var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
-.canvas-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
+.canvas-app .bar .group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); max-width: 100%; }
 .canvas-app .bar .grow { flex: 1; }
 .canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
 
@@ -94,6 +94,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-choice input { width: auto; }
 .canvas-app .wk-row { display: grid; grid-template-columns: 1fr; gap: var(--sp-1); padding-bottom: var(--sp-15); border-bottom: 1px dashed var(--hair); }
 .canvas-app .wk-facilitate { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
+
+/* A select drawn like the kit's Select: no native arrow or popup chrome, a quiet chevron from tokens. */
+.canvas-app .wk-field select, .canvas-app .wk-row select { appearance: none; -webkit-appearance: none; padding-right: var(--sp-8); background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - var(--sp-4)) 50%, calc(100% - var(--sp-3)) 50%; background-size: var(--sp-1) var(--sp-1); background-repeat: no-repeat; }
+
+/* Ghost text buttons sit in running text: pull their label back to the text edge, not their padding edge. */
+.canvas-app .btn.flush { margin-inline-start: calc(-1 * var(--sp-2)); }
+.canvas-app .wk-body > .btn.flush, .canvas-app .wk-section > .btn.flush { margin-inline-start: calc(var(--sp-3) - var(--sp-2)); }
+.canvas-app .wk-field .btn.flush { margin-inline-start: 0; align-self: center; }
+.canvas-app .wk-section > ul:not(.wk-list) { margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-8); }
+.canvas-app .wk-form .chat-note { padding-inline: 0; }
+/* A narrow pane: the action groups give their buttons to the bar, so they wrap one by one and the status pills share the last row. */
+@media (max-width: 560px) { .canvas-app .bar .group:not(:first-child) { display: contents; } .canvas-app .workshop { width: auto; } }
+/* A composer grows with what is typed (up to six rows) instead of cutting the third line in half. */
+.canvas-app .chat-input textarea, .canvas-app .wk-field textarea { field-sizing: content; max-height: calc(6 * var(--row)); overflow-y: auto; }
 /* Tag a bot on the board (Labs, `labsTagBots`) */
 .canvas-app .fb-bots { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); }
 .canvas-app .fb-bots-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
