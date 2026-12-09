@@ -473,6 +473,22 @@ async function assertLeafClose(page, narrow) {
   return problems;
 }
 
+/** Pencil: an app's row opens its context menu from the keyboard (the menu key or Shift+F10), and Escape puts focus back on the row. */
+async function leafRowMenuFromKeyboard(page) {
+  const row = page.locator('.leaf-sec[data-kind="app"] .leaf-hit').first();
+  await row.focus();
+  await page.keyboard.press('Shift+F10');
+  const menu = await page.waitForSelector('[role="menu"]', { timeout: 2000 }).then(() => true).catch(() => false);
+  if (!menu) return 'Shift+F10 on an app row did not open its menu';
+  const inView = await page.evaluate(() => { const b = document.querySelector('[role="menu"]').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; });
+  await page.keyboard.press('Escape');
+  const back = await page.evaluate(() => ({ menu: !!document.querySelector('[role="menu"]'), row: document.activeElement?.classList.contains('leaf-hit') ?? false }));
+  if (!inView) return "an app row's menu runs past the window edge";
+  if (back.menu) return "Escape did not close an app row's menu";
+  if (!back.row) return "focus is not back on the app row after its menu closes";
+  return null;
+}
+
 CASES.leaf = async (page, width) => {
   const problems = [];
   const coarse = await isCoarse(page);
@@ -565,6 +581,7 @@ CASES.leaf = async (page, width) => {
       return { open: !!n?.hasAttribute('data-open') && !n.hasAttribute('inert'), expanded: b?.getAttribute('aria-expanded') };
     });
     if (!open.open || open.expanded !== 'true') problems.push('the strip button did not open the drawer');
+    { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
     // ── Pencil ── The open drawer lies over the page and says so with a soft edge shadow to its right, dark in both schemes: the page
     // behind it must not read as a second column, and a shadow drawn in the ink would be a pale glow on the dark ground.
     {
@@ -631,6 +648,7 @@ CASES.leaf = async (page, width) => {
   } else {
     const leaf = await boxOf(page, '.leaf');
     if (!leaf || !near(leaf.width, LEAF.width)) problems.push(`the leaf is ${leaf?.width}px wide, not ${LEAF.width}`);
+    { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
     if (cover && cover.width > 0) problems.push('the strip button shows at a wide width');
     { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
     const rowH = coarse ? 44 : 32;
