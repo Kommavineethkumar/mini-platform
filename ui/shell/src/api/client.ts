@@ -668,6 +668,8 @@ export const api = {
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
   mcpAction: (name: string, action: "start" | "stop" | "enable" | "disable") => req<McpServer>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/${action}`),
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
+  /** The host's copy of the policy in force in one workspace (the same `GET /api/v1/policy`, for a context other than the current one). */
+  policyIn: (c: { account?: string; org?: string; workspace: string }) => req<OrgPolicyInfo>("GET", `/api/v1/policy${q({ account: c.account, org: c.org, workspace: c.workspace })}`),
   /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
   proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
