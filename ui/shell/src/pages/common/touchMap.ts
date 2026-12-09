@@ -56,6 +56,10 @@ export interface TouchLine {
   on: boolean;
   /** New in this update. */
   isNew?: boolean;
+  /** With isNew: "wider" when the installed version already asked for it and this one reaches further. */
+  change?: "new" | "wider";
+  /** An update review: the installed version asked for it and this one does not (drawn out of reach, marked Dropped). */
+  dropped?: boolean;
   autoGranted?: boolean;
   perUse?: boolean;
 }
@@ -67,6 +71,10 @@ export interface TouchTile extends TouchTileDef {
   /** Sensitive and lit: drawn amber. */
   amber: boolean;
   isNew: boolean;
+  /** New in this update because it reaches further than before (isNew is also set). */
+  wider: boolean;
+  /** Asked for by the installed version, not by this update. */
+  dropped: boolean;
   autoGranted: boolean;
   perUse: boolean;
   reason?: string;
@@ -84,24 +92,28 @@ const infoFor = (l: TouchLine | undefined, id: string): CapInfo =>
 export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {
   const byId = new Map(lines.map((l) => [l.id, l]));
   const tile = (d: TouchTileDef): TouchTile => {
-    const l = byId.get(d.id);
+    const raw = byId.get(d.id);
+    // A dropped line is not asked for: it draws as out of reach, only marked.
+    const l = raw?.dropped ? undefined : raw;
     const info = infoFor(l, d.id);
     const state: TileState = !l ? "dim" : l.on ? "lit" : "off";
-    return { ...d, state, amber: state === "lit" && info.sensitive, isNew: Boolean(l?.isNew), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, info, asked: Boolean(l) };
+    const isNew = Boolean(l?.isNew);
+    return { ...d, state, amber: state === "lit" && info.sensitive, isNew, wider: isNew && l?.change === "wider", dropped: Boolean(raw?.dropped), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, info, asked: Boolean(l) };
   };
   const areas: TouchArea[] = TOUCH_AREAS.map((a) => ({ id: a.id, name: a.name, tiles: a.tiles.map(tile) }));
-  const other = lines.filter((l) => !KNOWN.has(l.id));
+  const other = lines.filter((l) => !KNOWN.has(l.id) && !l.dropped);
   if (other.length) areas.push({ id: "other", name: "Other", tiles: other.map((l) => tile({ id: l.id, name: infoFor(l, l.id).title, icon: "box" })) });
   return areas;
 }
 
 /** The words a screen reader hears for a tile after its name and sentence. */
 export function tileStatus(t: TouchTile, mode: "review" | "installed"): string {
-  if (t.state === "dim") return "Out of reach.";
+  if (t.state === "dim") return t.dropped ? "Out of reach. This version no longer asks for it." : "Out of reach.";
   const parts: string[] = [];
   if (t.state === "off") parts.push("Off: it will not get this.");
   if (t.amber) parts.push("Sensitive.");
-  if (t.isNew) parts.push("New in this update.");
+  if (t.wider) parts.push("Reaches further in this update.");
+  else if (t.isNew) parts.push("New in this update.");
   if (t.perUse) parts.push("Asks you each time.");
   if (t.autoGranted) parts.push("Automatic.");
   if (t.reason) parts.push(`Why: ${t.reason.replace(/[.\s]+$/, "")}.`);
@@ -137,6 +149,68 @@ export const grantsToRevoke = <G extends Pick<Grant, "id" | "capability" | "deci
 
 /** The tile name for a capability id (for toasts and labels). */
 export const tileName = (id: string): string => TOUCH_AREAS.flatMap((a) => a.tiles).find((t) => t.id === id)?.name ?? capabilityInfo(id).title;
+
+// ---------------------------------------------------------------- what an update adds (LIB-09)
+
+/**
+ * An update review's lines with the installed version's own asks folded in: what the old version asked for and this one
+ * does not comes back as a dropped line (drawn out of reach, marked). `previous` is the installed manifest's capability
+ * ids; without it (an older host or an app not in the list) nothing is marked dropped.
+ */
+export function withDropped(lines: readonly TouchLine[], previous?: readonly string[]): TouchLine[] {
+  if (!previous) return [...lines];
+  const asked = new Set(lines.map((l) => l.id));
+  const gone = [...new Set(previous)].filter((id) => !asked.has(id) && id !== "shell.sidebar");
+  return [...lines, ...gone.map((id) => ({ id, on: false, dropped: true }))];
+}
+
+/** What an update changes, by tile name: new access, access that reaches further, what it keeps, what it no longer asks. */
+export interface UpdateDiff { added: string[]; wider: string[]; kept: string[]; dropped: string[] }
+
+export function updateDiff(lines: readonly TouchLine[]): UpdateDiff {
+  const d: UpdateDiff = { added: [], wider: [], kept: [], dropped: [] };
+  for (const l of lines) {
+    const name = inSentence(tileName(l.id));
+    if (l.dropped) d.dropped.push(name);
+    else if (l.isNew && l.change === "wider") d.wider.push(name);
+    else if (l.isNew) d.added.push(name);
+    else d.kept.push(name);
+  }
+  return d;
+}
+
+/** A tile name inside a sentence: "Its own storage" reads "its own storage"; names like "AI models" keep their case. */
+const inSentence = (name: string): string => (/^Its own /.test(name) ? `i${name.slice(1)}` : name);
+
+/** "Vault", "Vault and Files", "Vault, Files and Git". */
+export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/**
+ * The diff in plain sentences, for above the map: "1.0.0 adds Vault and Browser data. Network reaches further. It already
+ * asked for Files and Terminal. It no longer asks for Git." `from` is the installed version, when known.
+ */
+export function diffSentences(d: UpdateDiff, to: string, from?: string): string[] {
+  const out: string[] = [];
+  const v = to ? `${to} ` : "This update ";
+  if (d.added.length) out.push(`${v}adds ${andList(d.added)}.`);
+  if (d.wider.length) out.push(`${andList(d.wider)} ${d.wider.length === 1 ? "reaches" : "reach"} further than before.`);
+  if (!d.added.length && !d.wider.length) out.push(`${v}asks for nothing new.`);
+  if (d.kept.length) out.push(`${from ? `${from} already asked for` : "It already asked for"} ${andList(d.kept)}.`);
+  if (d.dropped.length) out.push(`It no longer asks for ${andList(d.dropped)}.`);
+  return out;
+}
+
+/** What "Keep current" leaves behind, said once the review closes. `stays`: the offer came from Updates and is still listed there. */
+export function keepCurrentText(from: string | undefined, to: string, stays: boolean): string {
+  const still = from ? `Still on ${from}. Nothing was installed.` : "Nothing was installed.";
+  return stays ? `${still} ${to || "The update"} stays in Updates until you accept it.` : still;
+}
+
+/** The ready screen's line on what a just-installed app can reach, by tile name. */
+export function reachSentence(ids: readonly string[]): string {
+  const names = [...new Set(ids.filter((id) => id !== "shell.sidebar"))].map((id) => inSentence(tileName(id)));
+  return names.length ? `It can reach ${andList(names)}. Nothing else.` : "It reaches nothing outside itself.";
+}
 
 // ---------------------------------------------------------------- revoke from the map, and its undo (round three)
 

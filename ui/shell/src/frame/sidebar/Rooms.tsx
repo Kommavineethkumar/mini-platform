@@ -10,7 +10,7 @@ import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin } from "../../state/labs";
-import { hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
+import { hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
   roomEntries, roomFromStack, rooms, saveAsRoom, suggestion, toggleKin, unplaceRoom,
@@ -22,6 +22,7 @@ import { focusedId, layout, maxPanes } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
+import { canOpenBeside, openKinBeside } from "./kinBeside";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
@@ -73,6 +74,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const shownKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
   const thread = shownKey && graph ? graph.thread(shownKey) : [];
   const kinBy = new Map(thread.map((r) => [r.key, r] as const));
+  // Spec 3.8: a relative on screen in a pane gets a ring on its cell in the big miniature.
+  const ring = shownKey ? panesShowing(l, live, new Set(thread.filter((r) => r.entry && !r.private).map((r) => r.key)), maxCols) : undefined;
   const menuFor = (m: MenuAt) => {
     const k = keyOf(m.e);
     if (graph?.of(k).length) onMenu({ ...m, kin: { run: () => { toggleKin(k); }, shown: shownKey === k } });
@@ -135,7 +138,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         {cur.zoom && <span class="rm-badge">One pane</span>}
         <button type="button" class="rm-ghost" onClick={leaveRoom} aria-label={`Leave ${cur.name}, keep the panes on screen`}>Leave</button>
       </header>
-      <Miniature room={cur} size="big" focusKey={focusKey} />
+      <Miniature room={cur} size="big" focusKey={focusKey} ring={ring} />
     </section>
   ) : loose ? (
     <section class="rm-here loose" aria-label="Loose">
@@ -143,7 +146,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <span class="rm-name static">Loose</span>
         <button type="button" class="rm-save" onClick={saveAndName}><Icon name="plus" size={12} />Save as room</button>
       </header>
-      <Miniature room={loose} size="big" loose focusKey={focusKey} />
+      <Miniature room={loose} size="big" loose focusKey={focusKey} ring={ring} />
     </section>
   ) : null;
 
@@ -343,7 +346,8 @@ const KIN_INDENT_MAX = 4;
  * The thread one row sits on, listed under it: the chain it was opened from, starting where it started, then what was opened
  * from it, each with how it is related ("opened it", "opened Durable queues", "opened from it"). When the thread is longer
  * than one step the row itself is shown in its place, and each step is indented a little. Arrow keys move between them,
- * Enter opens one that is still open, Escape (or Done) puts everything back.
+ * Enter opens one that is still open, Escape (or Done) puts everything back. An open Browser relative also has "Open
+ * beside" (kinBeside.ts): the person's press puts it and the row in two panes, with Undo.
  */
 function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -354,7 +358,9 @@ function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[];
     if (!el) return;
     const onKey = (ev: KeyboardEvent) => {
       const items = [...el.querySelectorAll<HTMLElement>(".rm-kin-item")];
-      const at = items.indexOf(document.activeElement as HTMLElement);
+      // From an item's "Open beside" button, the arrows move on from that item.
+      const a = document.activeElement as HTMLElement | null;
+      const at = items.indexOf((a?.classList.contains("rm-kin-beside") ? a.closest("li")?.querySelector<HTMLElement>(".rm-kin-item") : a) as HTMLElement);
       const go = (i: number) => { items[Math.max(0, Math.min(items.length - 1, i))]?.focus(); };
       if (ev.key === "ArrowDown") { ev.preventDefault(); go(at + 1); }
       else if (ev.key === "ArrowUp") { ev.preventDefault(); go(at - 1); }
@@ -388,6 +394,12 @@ function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[];
           </span>
           {away && <span class="rm-dot" style={{ background: roomColor(away) }} aria-hidden="true" />}
         </button>
+        {canOpenBeside(entry, r) && (
+          <button type="button" class="rm-kin-beside" title={`Open beside ${entry.title}`} aria-label={`Open ${kinName(r)} beside ${entry.title}`}
+            onClick={() => { openKinBeside(entry, r); }}>
+            <Icon name="beside" size={13} />
+          </button>
+        )}
       </li>
     );
   };

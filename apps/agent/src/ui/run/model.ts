@@ -37,7 +37,11 @@ const FAMILY_ORDER: StepFamily[] = ["read", "edit", "command", "mcp", "subagent"
 /** "3 reads, 2 edits, 1 command": steps counted by family. */
 export function familySummary(steps: readonly Step[]): string {
   const n = new Map<StepFamily, number>();
-  for (const s of steps) n.set(stepFamily(s), (n.get(stepFamily(s)) ?? 0) + 1);
+  for (const s of steps) {
+    const f = stepFamily(s);
+    // One call that fans out to sub-agents is that many sub-tasks, not one.
+    n.set(f, (n.get(f) ?? 0) + (f === "subagent" && s.children?.length ? s.children.length : 1));
+  }
   return FAMILY_ORDER.filter((f) => n.has(f)).map((f) => `${n.get(f)} ${FAMILY_NOUN[f][n.get(f) === 1 ? 0 : 1]}`).join(", ");
 }
 

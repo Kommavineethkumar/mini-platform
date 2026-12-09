@@ -2132,8 +2132,11 @@ function onEvent(e: WebviewEvent) {
 function autoAnswer(p: Prompt, tab: Tab): boolean {
   const quiet = (what: Promise<unknown>) => { void what.catch(() => {}); };
   if (p.kind === "permission" && !tab.private && !tab.agent) {
-    const known = rememberedAnswer(p.origin, p.permission, tab.profile);
-    if (known) { quiet(wv.answerPermission(p.wvId, p.requestId, known === "allow")); return true; }
+    // A request for several permissions at once (camera and microphone) is answered for all of them: it is allowed only when every
+    // one was allowed, refused when any was blocked, and asked otherwise, so a remembered yes never covers more than it said.
+    const known = (p.includes && p.includes.length > 1 ? p.includes : [p.permission]).map((x) => rememberedAnswer(p.origin, x, tab.profile));
+    const decided = known.includes("deny") ? "deny" : known.every((k) => k === "allow") ? "allow" : null;
+    if (decided) { quiet(wv.answerPermission(p.wvId, p.requestId, decided === "allow")); return true; }
   }
   // Labs, Ask from where it asked: the person allowed this for the task that is still going on this tab (askWhere.ts).
   if (p.kind === "permission" && allowedForTask(tab, p.origin, permissionKey(p))) {

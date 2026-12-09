@@ -14,6 +14,7 @@
 .cmap-key[data-k="lit"] { background: color-mix(in srgb, var(--sys-accent) 40%, transparent); }
 .cmap-key[data-k="amber"] { background: var(--warn-ink); }
 .cmap-key[data-k="new"] { background: var(--sys-accent); }
+.cmap-key[data-k="wider"] { background: none; outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 .cmap-areas { display: flex; flex-direction: column; gap: var(--sp-25); }
 .cmap-area-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); margin: 0 0 var(--sp-1) var(--sp-05); }
 .cmap-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cmap-tile-min), 1fr)); gap: var(--sp-15); }
@@ -34,12 +35,16 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-tags { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
 .cmap-tag { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; }
 .cmap-tag[data-k="new"] { background: var(--sys-accent); color: var(--on-accent); }
+/* Wider: it asked for this before and now reaches further. Outlined, so it reads apart from brand new access. */
+.cmap-tag[data-k="wider"] { background: none; color: var(--sys-accent); box-shadow: inset 0 0 0 1px var(--sys-accent); }
+.cmap-tag[data-k="dropped"] { background: none; box-shadow: inset 0 0 0 1px var(--hair); }
 
 .cmap-tile[data-state="lit"] { background: var(--cmap-lit-fill); color: var(--ink); box-shadow: inset 0 0 0 1px var(--cmap-lit-line); }
 .cmap-tile[data-state="lit"][data-amber] { background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--cmap-amber-line); }
 .cmap-tile[data-state="lit"][data-amber] .cmap-top svg { color: var(--warn-ink); }
 /* New in this update: a second ring in the accent outside the tile, so it reads as new whether or not it is amber. */
 .cmap-tile[data-state="lit"][data-new] { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
+.cmap-tile[data-state="lit"][data-wider] { outline-style: dashed; }
 /* Off: asked for, but switched off in the review. It stays readable and keeps a dashed outline. */
 .cmap-tile[data-state="off"] { color: var(--muted); box-shadow: none; outline: 1px dashed var(--line); outline-offset: -1px; }
 .cmap-tile[data-state="off"] .cmap-name { text-decoration: line-through; }

@@ -31,7 +31,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
 
   const data = load.data;
   if (load.unavailable) return <Section title="Mini Relay"><div class="muted">Manage Mini Relay from the local shell on the host computer. Relay management is unavailable in this session.</div></Section>;
-  if (!data) return load.error ? <ErrorState title="Mini Relay is unavailable" error={load.error} onRetry={load.reload} /> : <Loading />;
+  if (!data) return load.error ? <ErrorState title="Mini Relay is unavailable" error={load.error} onRetry={load.reload} safe="Paired devices and Relay’s settings were not changed." /> : <Loading />;
   const { status, capabilities } = data;
   const config = { ...data.config, ...draft };
   const active = status.state === "running" || status.state === "starting";

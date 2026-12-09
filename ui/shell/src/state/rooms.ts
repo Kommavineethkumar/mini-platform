@@ -760,6 +760,34 @@ export function kinAnnouncement(list: readonly KinRelative[]): string {
   return `Showing ${list.length} related: ${[...counts].map(([l, n]) => `${n} ${l}`).join(", ")}`;
 }
 
+/** The row a pane is showing now (its active entry), or null when the pane shows none or is not on screen. */
+export function frontEntryOf(l: ShellLayout, viewItemId: string | null | undefined, entries: readonly SbEntry[], maxCols: Mode = l.mode): SbEntry | null {
+  const key = viewItemId ? paneKeyOf(l, viewItemId, maxCols) : null;
+  const first = key ? paneEntries(l, key, entries, maxCols)[0] : undefined;
+  return first?.state?.active ? first : null;
+}
+
+/**
+ * The panes on screen whose front row is one of `keys` (Kin: while a thread is shown, the cells of the big miniature that
+ * show a relative get a ring). A private row never counts.
+ */
+export function panesShowing(l: ShellLayout, entries: readonly SbEntry[], keys: ReadonlySet<string>, maxCols: Mode = l.mode): Set<PaneKey> {
+  const out = new Set<PaneKey>();
+  if (!keys.size) return out;
+  for (const key of PANE_KEYS) {
+    const v = viewAt(l, key, maxCols);
+    const front = v ? frontEntryOf(l, v.id, entries, maxCols) : null;
+    if (front && !isPrivate(front) && keys.has(keyOf(front))) out.add(key);
+  }
+  return out;
+}
+
+/** Opening a relative beside a row: the one further back on the thread goes on the left, the one further on on the right. */
+export function besideOrder<T>(row: T, rel: { entry: T | null; dir: KinDir }): [T, T] | null {
+  if (!rel.entry) return null;
+  return rel.dir === "from" ? [rel.entry, row] : [row, rel.entry];
+}
+
 /** The kin mark's words: "Opened from Ring buffers" when the opener is known, else "3 related". */
 export function kinMarkLabel(list: readonly KinRelative[]): string {
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);

@@ -32,7 +32,7 @@ export function WidgetsPage(props: PageProps) {
         </div>
         <SidebarShelf widgets={g.widgets} />
         <SuggestedShelf />
-        {g.error ? <ErrorState error={g.error} onRetry={g.reload} title="Mini cannot load the gallery" />
+        {g.error ? <ErrorState error={g.error} onRetry={g.reload} title="Mini cannot load the gallery" safe="Your widgets were not changed." />
           : g.loading ? <Loading rows={4} />
           : <GalleryGrid widgets={shown} tree={g.tree} toast={props.toast} onPlaced={() => void g.reload()}
               empty={{ title: q || where !== "all" ? "No widgets match" : "No widgets yet", sub: q || where !== "all" ? "Try another search." : "Apps that offer widgets show up here, installed or not." }} />}

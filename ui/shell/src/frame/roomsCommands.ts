@@ -1,10 +1,35 @@
 // Rooms in the palette (ROOMS-SPEC.md 4.8): palette-only in v1, no new chords. Spread into frame/commands.ts.
-import { currentRoom, leaveRoom, rooms, saveAsRoom, stepRoom } from "../state/roomsStore";
+import type { Mode } from "../state/layout";
+import { labKin } from "../state/labs";
+import { frontEntryOf, kinGraph } from "../state/rooms";
+import { currentRoom, hideKin, kinShown, leaveRoom, roomEntries, rooms, roomsState, saveAsRoom, stepRoom, toggleKin } from "../state/roomsStore";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
-import { layout, paletteOpen } from "../state/store";
+import { keyOf } from "../state/sidebarModel";
+import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
 
 const hasPanes = () => layout.value.items.some((i) => i.slot === "pane" || i.slot === "dock");
 const close = () => { paletteOpen.value = false; };
+
+/**
+ * Kin (labs.kin, ROOMS-SPEC.md 3.8): the row the focused pane shows, when it has kin to show in the Rooms sidebar. Null with
+ * the lab off, in another sidebar layout, or when that row has no relatives.
+ */
+export function kinTarget(): string | null {
+  if (!labKin.value || sidebarLayout.value !== "rooms") return null;
+  const live = roomEntries.value;
+  const front = frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode);
+  if (!front) return null;
+  const k = keyOf(front);
+  return kinGraph(live, roomsState.value.rooms).thread(k).length ? k : null;
+}
+/** "Show kin for this tab": the sidebar comes into view (as a sheet when it is hidden) and the row's thread is listed. */
+function showKinForFront() {
+  close();
+  const k = kinTarget();
+  if (!k || kinShown.peek() === k) return;
+  if (!sidebarShown.peek()) sidebarSheet.value = true;
+  toggleKin(k);
+}
 
 export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.save": () => { close(); if (sidebarLayout.value !== "rooms") setSidebarLayout("rooms", "window"); saveAsRoom(); },
@@ -13,6 +38,8 @@ export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.leave": () => { close(); leaveRoom(); },
   "rooms.use": () => { close(); setSidebarLayout("rooms", "window"); },
   "rooms.classic": () => { close(); setSidebarLayout("thread", "window"); },
+  "rooms.kin": showKinForFront,
+  "rooms.kinHide": () => { close(); hideKin(); },
 };
 
 export const ROOMS_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
@@ -22,4 +49,6 @@ export const ROOMS_PALETTE_COMMANDS: { name: string; title: string; sub: string;
   { name: "rooms.leave", title: "Leave this room", sub: "Keep the panes on screen without a room", keywords: ["room", "rooms", "leave", "loose"], icon: "columns", available: () => !!currentRoom.value },
   { name: "rooms.use", title: "Show Rooms in the sidebar", sub: "Your pane arrangements as tiny screens", keywords: ["room", "rooms", "sidebar", "layout", "spaces"], icon: "columns", available: () => sidebarLayout.value !== "rooms" },
   { name: "rooms.classic", title: "Back to Classic sidebar", sub: "Thread + Lens: today's stacks on a timeline", keywords: ["classic", "thread", "lens", "sidebar", "layout", "rooms"], icon: "branch", available: () => sidebarLayout.value === "rooms" },
+  { name: "rooms.kin", title: "Show kin for this tab", sub: "Where the tab in front came from and what was opened from it, in the sidebar", keywords: ["kin", "thread", "related", "opened from", "where", "came from", "provenance", "tab", "rooms"], icon: "branch", available: () => { const k = kinTarget(); return !!k && kinShown.value !== k; } },
+  { name: "rooms.kinHide", title: "Hide kin", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && sidebarLayout.value === "rooms" && kinShown.value !== null },
 ];

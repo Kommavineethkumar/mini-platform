@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { apps, eventTaps } from "../../state/store";
 import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRows, appsPatch, notificationsOf, patchFor, platformLine } from "../../state/notificationsLogic";
 import { useAction, useLoad } from "../common/hooks";
+import { ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { TopbarAlerts } from "./TopbarAlerts";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -41,6 +42,8 @@ export function Notifications(props: PageProps) {
 
   return (
     <Section title="Notifications" sub="Hear about what needs you when Mini is not in front of you">
+      {/* STA-14: settings Mini could not read are not drawn as "Off". */}
+      {!info && load.error ? <ErrorState error={load.error} onRetry={load.reload} title="Mini cannot read its notification settings" safe="Your notification settings were not changed." /> : <>
       <SettingGroup id="notifications">
         <Setting id="show-notifications" title="Show notifications on this computer"
           sub={off && info ? NOT_DESKTOP : info?.enabled ? "On: requests and finished tasks reach you outside Mini." : "Off: nothing shows outside Mini's window."}
@@ -74,8 +77,9 @@ export function Notifications(props: PageProps) {
           ))}
         </SettingGroup>
       )}
+      </>}
       <TopbarAlerts />
-      <ErrorNote error={act.error ?? load.error} />
+      <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
     </Section>
   );
 }
