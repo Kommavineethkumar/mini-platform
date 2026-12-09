@@ -175,7 +175,7 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
           onKeyDown={onKey} />
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
-        {tab && !focused && <TaskMarks tabId={tab.id} onOpen={onSite} />}
+        {tab && !focused && <TaskMarks tabId={tab.id} tab={tab} onOpen={onSite} />}
         {/* Labs, X-ray: how many sites are cut on this page's site, as a mark that opens site information. */}
         {tab && !focused && <CutMark tab={tab} onOpen={onSite} />}
         {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />

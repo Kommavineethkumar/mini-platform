@@ -738,7 +738,8 @@ export type BridgeMessage =
   | { mini: 1; type: "toast"; text: string; action?: string }
   | { mini: 1; type: "focus" }
   // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.
-  | { mini: 1; type: "shell.key"; combo: ShellKey }
+  // With "Mod+," an app that named its parts adds `point` (./pointParts `ShellKeyPoint`): whether the pointer points here, and the named part under it.
+  | { mini: 1; type: "shell.key"; combo: ShellKey; point?: { here: boolean; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null } }
   // A Hyper chord (./shellKeys `hyperCodeOf`) pressed while this frame had keyboard focus: the physical key's code only.
   | { mini: 1; type: "shell.hyper"; code: string }
   // Shell → app: which held chords the shell keeps for itself right now. `glide` is Control+Tab (the lab `labs.glide`); sent
@@ -752,6 +753,11 @@ export type BridgeMessage =
   // Typing or reading in this frame, at most once a second per kind, or a way back to the band (F6, a tap of Alt) pressed
   // here (./shellKeys `ChromeAct`): the kind only, never a key or anything on the page.
   | { mini: 1; type: "shell.busy"; act: ChromeAct }
+  // Shell → app: Circle it (the lab `labs.circleit`, ./ink) wants this frame's pen strokes; sent once that is on, and again
+  // (`on: false`) when it goes off. While it is on the frame forwards each pen stroke as `ink.stroke`.
+  | { mini: 1; type: "ink.watch"; on: boolean }
+  // A pen stroke in this frame while Circle it is on (./ink `parseInkStroke`): points in the frame's viewport, nothing else.
+  | { mini: 1; type: "ink.stroke"; phase: "start" | "move" | "end" | "cancel"; pts: [number, number][] }
   | { mini: 1; type: "requestRect"; id?: string }
   | { mini: 1; type: "theme"; theme: "light" | "dark" }
   // shell → app frames (never native pages): the accent chosen in Mini for the current theme, `#rgb`/`#rrggbb`/`rgb(r, g, b)`

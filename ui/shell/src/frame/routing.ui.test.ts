@@ -134,9 +134,14 @@ describe("multiple Browser panes", () => {
     await sidebarCommand(note, "action", { action: "place" });
     expect(focusedId.value).toBe("a");
     expect(call).toHaveBeenCalledWith(registrations[0]!.ctx, "sidebar.action", { id: "n_1", action: "place" }, 5000);
-    // Any other action leaves the focus where it was.
+    // Another place on a pinned page ("Back to Bulk API, halfway down") shows the app first too.
+    focusedId.value = null;
+    await sidebarCommand(note, "action", { action: "place:p1" });
+    expect(focusedId.value).toBe("a");
+    // Any other action leaves the focus where it was, forgetting a place included.
     focusedId.value = "b";
     await sidebarCommand(note, "action", { action: "spot" });
+    await sidebarCommand(note, "action", { action: "forgetPlace:p1" });
     expect(focusedId.value).toBe("b");
   });
   it("falls back for a stale or hidden owner", async () => {

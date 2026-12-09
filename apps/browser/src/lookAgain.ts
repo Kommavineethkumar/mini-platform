@@ -337,11 +337,12 @@ function settleRead(tabId: string, r: ReadResult, load = Infinity) {
  * Wait for the reading of the tab's next load (one that begins after this call): whether its page was kept. Answers
  * `{url: null, kept: false}` when the tab goes, and `kept: false` when the page may not be kept or nothing comes in `timeoutMs`.
  */
-export function nextRead(tabId: string, timeoutMs = 30_000): Promise<ReadResult> {
+export function nextRead(tabId: string, timeoutMs = 30_000, firstLoad = false): Promise<ReadResult> {
   return new Promise((resolve) => {
     let over = false;
     const finish = (r: ReadResult) => { if (over) return; over = true; clearTimeout(t); resolve(r); };
-    const entry = { after: loadCounts.get(tabId) ?? 0, done: finish };
+    // `firstLoad`: a tab just opened takes the reading of its first load, even one that began before this call.
+    const entry = { after: firstLoad ? 0 : loadCounts.get(tabId) ?? 0, done: finish };
     const t = setTimeout(() => {
       const list = waiters.get(tabId)?.filter((w) => w !== entry) ?? [];
       if (list.length) waiters.set(tabId, list); else waiters.delete(tabId);

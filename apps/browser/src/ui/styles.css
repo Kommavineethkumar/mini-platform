@@ -195,6 +195,13 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .ask-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); cursor: pointer; }
 .ask-mark:hover { color: var(--ink); background: var(--hover); }
 .ask-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Round twenty-three: the mark a site's lasting answers leave. A permission not allowed is struck through; for a few seconds after
+   one of them settled a request without a card, the mark says so in a word or two in the info tint. */
+.ask-mark-p { position: relative; display: inline-flex; }
+.ask-mark-p.no { opacity: .7; }
+.ask-mark-p.no::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
+.ask-mark-note { font-size: var(--fs-meta); white-space: nowrap; }
+.ask-mark-site.as-before { color: var(--info-ink); background: var(--info-wash); }
 .cut-mark { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 
 .dl-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-2); font-size: var(--fs-body); }
@@ -238,6 +245,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hist-row .lnk { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; min-height: 24px; text-align: left; display: flex; align-items: center; gap: var(--sp-2); overflow: hidden; }
 .hist-row .lnk .ti { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-row .lnk .ho { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+.hist-row .lnk .hist-changes { flex: none; margin-left: var(--sp-1); }
 
 /* Quick-access tiles: compact 8px-radius on --raised with 1px hairline and monochrome initial badge */
 .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: var(--sp-2); }

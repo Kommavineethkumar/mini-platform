@@ -8,13 +8,18 @@
 // panel is open, ⌘, again opens Settings on that part's first row, so the whole window is one more press away.
 //
 // Inside an app frame the shell sees no pointer moves (frames are cross-origin), only the pointer entering the frame, and the frame
-// forwards ⌘, as `shell.key` (@mini/types/shellKeys). So over an app the part is the pane itself here; once pointing is on, an app
-// that names its parts (pointFrame.ts) is asked what is under the pointer, and ⌘, in such a part's panel opens the app's settings.
+// forwards ⌘, as `shell.key` (@mini/types/shellKeys). An app that names its parts adds `point` to it (round twenty-three,
+// @mini/types/pointParts `ShellKeyPoint`): whether its own pointer is pointing there and the named part under it. Then ⌘, opens that
+// part's panel ("Notes list · Notes") straight away, as over a shell part, and the frame's word decides, so a pointer that has moved
+// about inside the app for a while still counts and one that pressed there does not. An app that says nothing is the pane, as before.
+import { POINT_HOVER_FRESH_MS, type ShellKeyPoint } from "@mini/types/pointParts";
+import type { FrameCtx } from "../bridge";
 import { openCore } from "../../state/store";
-import { canPoint, openAppSettings, openFramePart, openPart, openPartByGesture, openSetting, partOf, pointPhase, pointTarget, stopPointing, targetAt } from "./point";
+import { canPoint, openAppSettings, openFramePart, openPart, openPartByGesture, openSetting, partOf, pointPhase, pointTarget, pointTargets, stopPointing, targetAt } from "./point";
+import { clearFramePart, framePartOf, paneItemOf, showFramePart } from "./pointFrame";
 
-/** How long a hover counts as pointing after the pointer last moved. */
-export const HOVER_FRESH_MS = 4000;
+/** How long a hover counts as pointing after the pointer last moved (the same rule inside an app frame). */
+export const HOVER_FRESH_MS = POINT_HOVER_FRESH_MS;
 /** A two-finger long press: how long both fingers rest, and how far either may drift. */
 export const LONG_PRESS_MS = 550;
 export const PRESS_SLOP_PX = 10;
@@ -68,6 +73,27 @@ export function settingsKey(): "part" | "settings" {
   if (pointPhase.peek() !== "off") stopPointing();
   openCore("settings");
   return "settings";
+}
+
+/**
+ * ⌘, forwarded from an app frame (`shell.key`). With `point` the frame says whether its pointer is pointing there and at which named
+ * part: with the lab on and nothing open, that part's panel opens at once (or the pane's, when no named part is under it), and a frame
+ * that says its pointer is not pointing there opens Settings rather than its pane. Without `point` (an app that names no parts, an
+ * older SDK), or while pointing is already on, it is ⌘, as in the shell. What it did, for tests.
+ */
+export function settingsKeyFromFrame(ctx: FrameCtx, point: ShellKeyPoint | undefined): "part" | "settings" {
+  if (!point || pointPhase.peek() !== "off" || !canPoint()) return settingsKey();
+  const body = pointTargets().find((el) => paneItemOf(el) === ctx.itemId) ?? null;
+  if (!point.here) {
+    // The shell saw the pointer go into this frame, but the frame says it rests or pressed there since: not pointing at the pane.
+    if (body && hoveredPart() === body) hover = null;
+    return settingsKey();
+  }
+  const fp = body && point.part ? framePartOf(ctx, point.part) : null;
+  if (fp) showFramePart(fp);
+  if (body && openPartByGesture(body)) { hover = null; return "part"; }
+  clearFramePart();
+  return settingsKey();
 }
 
 /** Clamp a point into an element's box, a little inside its edge (the pointer entering an app frame is reported at the edge). */

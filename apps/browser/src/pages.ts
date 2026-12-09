@@ -20,7 +20,7 @@ import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
-import { allowedForTask, endFinishedTasks } from "./askWhere";
+import { allowedForTask, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { endPageMarks } from "./askPageMarks";
 import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
@@ -2159,7 +2159,12 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
     // one was allowed, refused when any was blocked, and asked otherwise, so a remembered yes never covers more than it said.
     const known = (p.includes && p.includes.length > 1 ? p.includes : [p.permission]).map((x) => rememberedAnswer(p.origin, x, tab.profile));
     const decided = known.includes("deny") ? "deny" : known.every((k) => k === "allow") ? "allow" : null;
-    if (decided) { quiet(wv.answerPermission(p.wvId, p.requestId, decided === "allow")); return true; }
+    if (decided) {
+      quiet(wv.answerPermission(p.wvId, p.requestId, decided === "allow"));
+      // Labs, Ask from where it asked: the mark in the address says it was settled as before (shown only, after the answer).
+      noteAnsweredAsBefore(tab, p.origin, p.includes && p.includes.length > 1 ? p.includes : [p.permission], decided);
+      return true;
+    }
   }
   // Labs, Ask from where it asked: the person allowed this for the task that is still going on this tab (askWhere.ts).
   if (p.kind === "permission" && allowedForTask(tab, p.origin, permissionKey(p))) {

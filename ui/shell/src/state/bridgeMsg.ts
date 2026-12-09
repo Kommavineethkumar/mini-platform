@@ -13,8 +13,9 @@ import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoR
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
-import { parsePointPartMessage, parsePointPartsMessage, type PointPartMessage, type PointPartsMessage } from "@mini/types/pointParts";
+import { parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
+import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -41,12 +42,15 @@ export type AppMessage =
   | { type: "toast"; text: string; action?: string; tone?: "error" }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
-  | { type: "shell.key"; combo: ShellKey }
+  // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
+  | { type: "shell.key"; combo: ShellKey; point?: ShellKeyPoint }
   | { type: "shell.hyper"; code: string }
   // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
   | { type: "shell.glide"; act: GlideAct }
   // Chrome on demand (labs.chromeond): typing or reading in the frame, or a way back to the band pressed there; the kind only (@mini/types/shellKeys).
   | { type: "shell.busy"; act: ChromeAct }
+  /** Circle it (labs.circleit): part of a pen stroke in the frame, points in its viewport only (`@mini/types/ink`, CONTRACT § 5 "Ink"). */
+  | InkStrokeMessage
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
@@ -244,14 +248,19 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return typeof d.complete === "boolean" ? { type: "handoff.mode", complete: d.complete } : null;
     case "focus":
       return { type: "focus" };
-    case "shell.key":
-      return isShellKey(d.combo) ? { type: "shell.key", combo: d.combo } : null;
+    case "shell.key": {
+      if (!isShellKey(d.combo)) return null;
+      const point = d.combo === "Mod+," ? parseShellKeyPoint(d.point) : null;
+      return point ? { type: "shell.key", combo: d.combo, point } : { type: "shell.key", combo: d.combo };
+    }
     case "shell.hyper":
       return isHyperCode(d.code) ? { type: "shell.hyper", code: d.code } : null;
     case "shell.glide":
       return isGlideAct(d.act) ? { type: "shell.glide", act: d.act } : null;
     case "shell.busy":
       return isChromeAct(d.act) ? { type: "shell.busy", act: d.act } : null;
+    case "ink.stroke": // Circle it (labs): a pen stroke's points, checked here, read only with the lab on (state/circleitStore.ts)
+      return parseInkStroke(d);
     case "requestRect":
       return { type: "requestRect", id };
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)

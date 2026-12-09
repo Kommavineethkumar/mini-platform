@@ -1590,3 +1590,176 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   sdk/js/src/shellKeys.ts and mini.ts. Labs entry in state/labs.ts, signal in state/labSignals.ts, search words in
   pages/settings/search.ts. Tests: state/chromeOnDemandModel.test.ts, frame/ChromeSeam.ui.test.ts, state/bridgeMsg.test.ts,
   frame/bridgeTypes.test.ts, state/labs.ui.test.ts, sdk/js/test/shellKeys.test.ts.
+
+## Circle it: ink commands (`mobile.html`, "Ink commands"; core Labs `circleit`, off by default)
+- Switch: core lab `labs.circleit` (signal `labCircleIt`, Settings › Labs › Circle it), off by default. Arrows and scribbles
+  build on Patch cables (`alsoNeeds: "cables"`); with cables off Settings says "Arrows and scribbles need Patch cables on too,
+  which is off; the rest works.", and loops and strikes still work.
+- What it does: a pen stroke is read as a command on the structure under it, never as drawing. A loop around a paragraph or list
+  item in Notes asks "Pick this paragraph?"; a strike through one asks "Cut this list item?"; an arrow that starts on a Notes
+  block and ends on another pane asks "Plug “…” into Agent?" (a live Patch cable from Notes' Selected text to that pane's input,
+  with the block carried across once); a scribble back and forth across a seam asks "Unplug this cable?". Nothing acts before
+  Do it; Not that, Escape or OK leaves everything as it was. A cut, a plug and an unplug each offer Undo (uncut, unplug and
+  take the crossing back, plug back in). A stroke Mini cannot read says "Not read as a command" for a moment and changes nothing.
+- The classifier (ui/shell/src/state/circleit.ts) is small, deterministic and on the device. It checks the start and the end
+  first (which pane, which seam), then the shape: a stroke that ends on another pane is always an arrow, however flat; a scribble
+  turns along the seam axis at least three times while crossing it; a loop closes near its start, winds at least 1.6π and
+  encloses at least 40% of its box; a strike is flat and wide within one pane; anything else is nothing.
+- Pen only: the SDK (sdk/js/src/ink.ts) listens only while the shell has sent `ink.watch {on: true}`, only for trusted
+  `pointerType: "pen"` presses with the main button, and never on a control (buttons, links, fields other than a textarea,
+  roles, `data-ink="off"`); it forwards points only, batched, as `ink.stroke`. A short pen tap on a field still places the caret.
+  Mouse and touch are never read. The shell's own window has the same rule (frame/CircleIt.tsx).
+- Without a pen: the command bar offers "Pick the paragraph at the cursor" and "Cut the paragraph at the cursor" while a Notes
+  pane is focused, which ask the same question with the same Do it. Each prompt names its typed twin.
+- The prompt: a non-modal dialog (role dialog, labelled and described), announced (assertive while it asks), keyboard focus on
+  Do it while it asks and on Undo after, Escape is Not that, focus goes back to the pane after. Reduced motion and forced
+  colors handled; the trace is aria-hidden.
+- Notes (apps/notes/src/ink.ts, inkView.ts): blocks mirror the preview's markdown blocks (paragraph, item, heading, code, table,
+  quote, rule), found by point in the preview (`data-block-line`) or the editor (line bands), or at the cursor. A cut goes
+  through the same path as typing, refuses on a view-only note, in Trash or during a conflict, and refuses when the block changed
+  since it was read; uncut puts it back only in the same note.
+- Wire: `ink.watch` and `ink.stroke` (sdk/types), and the shell-only commands `ink.at`, `ink.pick`, `ink.cut`, `ink.uncut`
+  (docs/CONTRACT.md "Ink commands"). No Rust change, no host op. Nothing leaves the device; nothing widens what an app or the
+  Agent may do; a cable plugged by an arrow is the same as one plugged by the ports and keeps every cable rule.
+- Missing: not yet tried with a real pen against a running Mini, and pen behaviour per engine is unverified (WebKit's stylus
+  scrolling, Chromium's pen text selection); the tap-through caret uses `caretPositionFromPoint` where it exists; blocks only in
+  Notes (other apps' structure is not read); the arrow carries a Selected text cable, not one that follows the block as it
+  changes; the Browser takes no input, so an arrow into it only says so; pages the Browser draws natively sit above the trace;
+  ⌘Z does not undo an ink command (Undo in the prompt does); no palm rejection beyond pen-only; a loop cannot yet ask the Agent
+  about the block.
+- Code: sdk/types/ink.ts (messages, parser, control selector), sdk/types/index.ts, sdk/js/src/ink.ts and mini.ts;
+  apps/notes/src/ink.ts, inkView.ts, markdown.tsx (`data-block-line`), App.tsx (handlers); ui/shell/src/state/circleit.ts
+  (classifier), circleitStore.ts (prompt, proposals, `wireCircleIt`), frame/CircleIt.tsx and circleIt.css, circleItCommands.ts,
+  commands.ts, Frame.tsx, AppFrame.tsx (`ink.watch` at init), state/bridgeMsg.ts, labs.ts (`alsoNeedsFor`), labSignals.ts,
+  pages/settings/Labs.tsx, pages/settings/search.ts.
+- Tests: sdk/js/test/ink.test.ts; apps/notes/test/ink.test.ts and ink.ui.test.tsx; ui/shell/src/state/circleit.test.ts,
+  circleitStore.ui.test.ts, frame/CircleIt.ui.test.ts, state/labs.ui.test.ts, frame/bridgeTypes.test.ts.
+
+## Baton (`moonshots.html`, the grounded set: one writer per pane with agent edits held and rebased; core Labs `baton`, off by default)
+
+While the person types in a note they hold the pen. An edit the Agent makes to that same note is held beside it instead of
+landing under their cursor; a marker says how many wait; when they stop typing for a moment (1.5 s) or press the marker, the held
+edits are rebased onto what they wrote since. Edits that still fit are listed to Take one at a time or Take all; edits that touch
+lines they changed are shown as clashes with both versions ("Yours" and "The Agent's", Keep mine or Use the Agent's), never merged
+on their own. One Undo puts back the last take. "Hand to the Agent" is an explicit press: the Agent's edits then go straight into
+the open note; the person's first keystroke takes the pen back.
+
+- Where it lives: Notes only, for notes on this device (a personal workspace). A team note already settles a second writer through
+  the room's conflict notice. The Editor is left out: an agent's file change already arrives as a proposed diff that is approved in
+  the Agent (review.ts), and edits made outside the Editor reach it as "changed on disk" with no way to tell the Agent from a
+  terminal, so there is nothing to hold cleanly.
+- How the pane knows it was the Agent: the Notes worker stamps a note `editedBy: "agent"` when `notes.update.v1` (or a revision
+  restore) is called with `ctx.actor` of kind `agent` or `external`, and drops the stamp for anyone else's write. The open pane
+  follows `storage.changed` for that note's key (and checks again when the window gets focus), reads the note with `mini.kv.get`,
+  and acts only on a stamped text it has not seen. Its own saves and other writers' are left as before.
+- Held, not applied: the person's text is saved back over the Agent's at once, so the note is theirs; the worker always keeps an
+  agent's text in History when anyone else writes over it (it skips the usual one-revision-per-burst gap), so an edit that was
+  held and never taken is not lost, even if the pane closes. The held list itself is in memory only, per open note, at most 40.
+- Rebase: line-based. Each Agent write is diffed against the text it was most likely made on (of the pane's last save and the
+  Agent's own last write here, the one it differs from least), giving hunks; each hunk is laid onto the person's latest text by
+  diffing that same base against it. A hunk whose lines the person left alone is clean and placed where those lines are now; one
+  that shares a line with the person's change, or inserts at either edge of it, is a clash; one the note already says is dropped
+  quietly. Taking applies through the same path as typing, so it saves like any edit.
+- What it never does: nothing the Agent could not already do becomes possible (it already writes notes through
+  `notes.update.v1`); Baton only holds and orders its edits. Nothing is sent anywhere: the shell only tells Notes frames the
+  switch, as the command `baton.state { on }` (with `init` while the lab is on, and to every Notes frame when it changes).
+- Missing: the Agent is not told that its edit is being held (it sees the note as the person left it); the review is by lines, so
+  two edits to different words of one line clash; the held list does not survive a reload (History keeps the text, not the list);
+  no Editor support (see above). Not yet tried in a running desktop window with a live Agent run.
+- Code: apps/notes/src/baton.ts (diff, rebase, take, the baton's state, words), batonLab.ts (the switch, listened for from
+  main.tsx before the first render), BatonPanel.tsx (the strip and the review), App.tsx (holding, the revert save, the pause, the
+  presses), styles.css; core.ts (`editedBy`, `byAgent`, `stampWriter`) and worker.ts (the stamp and the kept revision). Shell:
+  ui/shell/src/state/baton.ts (`wireBaton` in Frame.tsx, `postBatonTo` in AppFrame.tsx), Labs entry in state/labs.ts, signal in
+  state/labSignals.ts, search words in pages/settings/search.ts. Tests: apps/notes/test/baton.test.ts, baton.ui.test.tsx,
+  ui/shell/src/state/baton.test.ts, state/labs.ui.test.ts.
+
+## Tab for the desk (`moonshots.html`, the grounded set: "Tab for the desk, finish what you just did across apps")
+- Switch: Settings › Labs › Tab for the desk (`labs.desktab`), off by default. Core, because the move it repeats can cross apps
+  (a page in one pane, a line in Notes) and only the shell sees both.
+- When the person has just done the same move twice, Mini shows the third as a faint ghost (dashed, italic, half-tone) at the foot
+  of the pane it would land in: "Tab for the desk", the step in words with the value that moves on ("Add a line with “Row 5”",
+  "Open ex.com/issues/43 in Browser"), "Tab to finish, Esc to ignore", Finish and Ignore buttons, and "One move, then it stops.
+  It repeats only what you did, and never sends, deletes, posts or approves." Tab does exactly one move, visibly ("Done: …" stands
+  where the ghost was for 2.5 s before the next ghost may appear), and stops. A held Tab does nothing more: a key repeat is
+  ignored and Tab must come up before it counts again, so each move is its own press. Esc ignores that move for good (a new move
+  is offered again). Keys are taken only while a ghost shows, without modifiers, and never while the command bar, a dialog or a
+  text field has the keyboard; when the keyboard is in a pane (the app keeps its keys) the hint says to use the buttons, and the
+  command bar lists "Finish the repeated move" and "Ignore the repeated move".
+- What a move is: the shortest run of 1 to 3 steps that the last steps show twice in a row, the same apps' same actions with the
+  same fields and pages in the same Browser pane, the second time within 5 minutes and both within 15. A value is carried on only
+  the way the person carried it, by local rules and no model: the same again; a number by the same step; a day (YYYY-MM-DD) by the
+  same number of days; the one number inside a text or an address (`Row 9`, `Row 10`; `/issues/41`, `/issues/42`; `?page=2`),
+  leading zeros kept; or the next row of a list the shell already shows (an app's sidebar rows, by address or title, never a
+  private or redacted row), and nothing past its end. Anything else, or a move where nothing moved on, is not offered.
+- Where it learns from: the shell's own record, not a recorder of its own. Recipes by doing's hook for actions run from the
+  command bar (`noteRecdoAction`) now hands every action to taps (`tapActionsSeen`), and its desk watcher (which pages opened in
+  which Browser pane) is now a factory (`createDeskWatch`) that both use; both are the same `RecEvent`s, so a password, card or
+  code field, a private tab or view and an address's sign-in part never reach it (a step that held a secret, or that did not run,
+  breaks the move). Only `ok` runs count. The log is the last 12 steps, in memory only: gone with the window, forgotten when the
+  lab goes off, when Mini locks and while presenting; nothing is written to storage. No pop-out windows.
+- Never suggested (state/deskTab.ts `refusal`, checked when the move is found and again just before each step runs): an action
+  whose side effect is `external` or `destructive`, or whose id or title says send, mail, message, reply, forward, share, post,
+  publish, comment, delete, remove, trash, clear, archive, approve, allow, grant, accept, confirm, sign, submit, pay, buy, order,
+  subscribe, invite, merge, deploy, install and the like; a page whose path or query reads like one of those, or that is not
+  http(s). A move with any such step is not offered at all.
+- Doing it: an action goes through the host's ordinary action path (`api.invoke`), so rules and approvals apply; one that waits for
+  approval stops the move there with a Review toast. A page opens in the same Browser pane through the shell's own open path
+  (`openView` with that pane as `instance` and `{url}`), the way the palette's links do. "In panes you already used": a page
+  needs its Browser pane still on the desk and not private, an action needs a pane of its app on the desk.
+- Over a native page (a Browser web view) the ghost is a small liftable box (`desk-tab` in `LIFTABLE_REASONS`, `.desktab` in
+  `OVERLAY_BOX_SELECTOR`) and holds occlusion by Living seams' at-rest rule: only where the desktop lifts the shell over live
+  pages (macOS), never while something that needs pictures holds, so a page is never frozen into a picture for as long as a ghost
+  shows.
+- Missing: copy and paste between panes (the shell sees only that a crossing happened, never what, so "copy a row's value, paste
+  it into the next line" works only when both halves are app actions run from the command bar); actions done inside an app's own
+  screen (the same gap as Recipes by doing); top-bar action buttons as steps; letters and weekdays as sequences; Undo of a
+  finished move; on Windows and Linux a ghost over a native page sits under the page (use the command bar). Not yet looked at in
+  a running Mini (happy-dom tests only).
+- Code: ui/shell/src/state/deskTab.ts (pure model), state/deskTabStore.ts (log, taps, the press, `wireDeskTab` in Frame.tsx),
+  frame/DeskTab.tsx + deskTab.css (the ghost, mounted in FrameOverlays.tsx), frame/deskTabCommands.ts (command bar rows,
+  registered in commands.ts); `tapActionsSeen` and `createDeskWatch` in state/recdoStore.ts; Labs entry in state/labs.ts, signal
+  in state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/deskTab.test.ts, frame/deskTab.ui.test.ts,
+  state/labs.ui.test.ts, frame/popups.audit.test.ts (the ghost registered), and the Recipes by doing tests unchanged.
+
+## Standing in the Commons, the flat fallback (`frontier.html#standing-room`; the hub's "Bets worth placing": prove it flat first)
+- Switch: Settings › Labs › Standing in the Commons (`labs.commons`, signal `labCommons`), off by default. Shell only: no Rust,
+  no headset, no new storage key, no network. The palette's "Stand in the Commons" opens it (listed only while the lab is on and
+  the shell is not in a focused layout mode); "Back to the panes", Escape (unless a field, menu, dialog or drag owns it) and
+  the lab going off or Mini locking close it. "Commons: stand the cards in an Arc" (a Ring, a Wall) opens it standing that way.
+- What it is: the stage shows the panes on screen (the visible columns left to right, then the dock; hidden columns are not on
+  screen, so not here) as cards standing around you, and where you face is the focused pane. It is not a second layout: Panes
+  draws `frame/Commons.tsx` in place of the columns and only reads `layout`; turning calls `focusView`, the shell's one focus
+  signal that ⌘K, pane commands and everything "in this pane" already follow. Going back draws the columns from the same,
+  untouched layout (the test checks the layout object is the same one), with the pane you last faced still focused.
+- The pane in front is live: it is the real `Pane` (header, Ambient rim, Focus dims, lent band, locks), so its app frame is
+  placed over it by the frame layer like any pane's, and native Browser pages follow its box. The other panes are named cards
+  on the dial (app icon, app, the tab's live title), not pictures: their frames stay mounted and running out of sight, as a
+  hidden column's do, and come back as they were. The legend says so.
+- Arrangements (state/commons.ts): an Arc (40° apart), a Wall (14° apart) or a Ring (the whole turn shared), centred on
+  straight ahead; changing it keeps the focused pane in front. You face a card within half the gap to its neighbour (at most
+  24°); past that you stand between cards, and the line says the focus stays on the pane that had it (the shell always has
+  one, so nothing claims the agent is listening to no pane). The dial flattens the space: the middle is in front of you, a
+  Ring's edges are behind you, an Arc and a Wall spread over the part in front (±120°, ±60°) with a card further round waiting
+  at the edge. Nearer cards are larger and brighter; cards behind you are dashed and say "behind you".
+- Turning: the Turn slider (1°), Left/Right (or Up/Down) on the dial to the next card (an Arc or a Wall stops at its ends, a
+  Ring goes round), Shift+arrow 5°, Home/End, a click on a card, or a drag across the dial that pulls the world round (a card
+  under the pointer stays under it) and settles on the nearest card when you let go. Each card is a pressed/unpressed button
+  named with its bearing ("Browser, 40° to your right"); the slider's value text names the card faced. Focus moved from
+  elsewhere (a click in the live pane, the palette, an app) turns you to face that pane.
+- Motion: cards swing to their places with the kit's slow duration; while dragging, across the seam behind you, and with motion
+  reduced (Mini's setting or the system's) they jump. Forced colours draw cards with system borders.
+- Who else is here: only what the shell already knows on this device. Other open windows of this Mini that said they are in
+  the same Room (Passing paper's window record, `mini.passingPaper.windows.v1`, so only while Passing paper is on and you are in
+  a Room) and your own phone's cursor while it is moving (Phone as a remote hand). Shown as chips, "Also here: Main window and
+  Your phone · Pixel"; nothing when no one is known. Pair and Doorway carry no presence the shell can read (Doorway lives in
+  Canvas), so they add nothing; no network is invented.
+- Missing: the headset view and pane textures (the hub's bet: webviews as textures at 90 fps) are not attempted; cards are not
+  pictures of their pages (Zoom out to the desk's pictures are taken only while its overlay is up); a split pair does not turn
+  together as a diptych; the arrangement and turn are kept in memory for this window only (not per Room); there is no key of its
+  own (palette only); the dial is a flat projection, not a perspective scene; "the agent listens" is only as true as the focused
+  pane already is for each feature. Not yet looked at in a running Mini: the live frame's placement in the stage, the dial and
+  the swing are unseen.
+- Code: ui/shell/src/state/commons.ts (pure), state/commonsStore.ts, frame/Commons.tsx, frame/commons.css,
+  frame/commonsCommands.ts; the switch in frame/Panes.tsx; palette in frame/commands.ts; Labs entry in state/labs.ts, signal in
+  state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/commons.test.ts, frame/commons.ui.test.ts,
+  state/labs.ui.test.ts.
