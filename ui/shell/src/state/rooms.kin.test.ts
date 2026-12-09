@@ -228,3 +228,45 @@ describe("kin on screen, and side by side", () => {
     expect(besideOrder("row", { entry: null, dir: "to" })).toBeNull();
   });
 });
+
+describe("found by the Agent and cited by Notes (the shapes those apps publish)", () => {
+  const A = "dev.mini.agent", N = "dev.mini.notes";
+  // apps/agent/src/ui/sidebar.ts `foundEntries`: a row under the chat with `found` from the chat's own row (same app).
+  const chat: SbEntry = { appId: A, id: "c1", kind: "chat", title: "Ring buffers chat", lastActiveAt: 900 };
+  const found: SbEntry = { appId: A, id: "found:r1:p0", kind: "item", title: "Durable queues", url: "https://example.com/queues", parentId: "c1", lastActiveAt: 950, from: [{ rel: "found", id: "c1" }] };
+  // apps/notes/src/core.ts `sidebarEntries`: a pinned note with `cites` to the pinned notes it links with [[…]].
+  const plan: SbEntry = { appId: N, id: "plan", kind: "item", title: "Plan", lastActiveAt: 990, from: [{ rel: "cites", id: "dq" }] };
+  const dq: SbEntry = { appId: N, id: "dq", kind: "item", title: "Queue notes", lastActiveAt: 980 };
+
+  it("shows a found row as found by its chat, and the chat as having found it", () => {
+    const g = kinGraph([chat, found], []);
+    const ofChat = g.of(K("c1", A));
+    expect(ofChat.map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("found:r1:p0", A), "found by it"]]);
+    expect(g.of(K("found:r1:p0", A)).map((r) => [r.key, kinRelLabel(r), r.title])).toEqual([[K("c1", A), "found it", "Ring buffers chat"]]);
+    expect(kinMarkLabel(g.of(K("found:r1:p0", A)))).toBe("Found by Ring buffers chat");
+    expect(kinAnnouncement(ofChat)).toBe("Showing 1 related: 1 found by it");
+  });
+
+  it("shows a citing note's relative as cited by it, and the cited note's as citing it", () => {
+    const g = kinGraph([plan, dq], []);
+    expect(g.of(K("plan", N)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("dq", N), "cited by it"]]);
+    expect(g.of(K("dq", N)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("plan", N), "cites it"]]);
+    expect(kinMarkLabel(g.of(K("plan", N)))).toBe("Cites Queue notes");
+    // A closed or unnamed one is only counted.
+    expect(kinMarkLabel(kinGraph([plan], []).of(K("plan", N)))).toBe("1 related");
+  });
+
+  it("one thread runs across apps: the chat found a page, a note cites it", () => {
+    const cite: SbEntry = { ...plan, from: [{ rel: "cites", id: "found:r1:p0", appId: A }] };
+    const t = kinGraph([chat, found, cite], []).thread(K("plan", N));
+    expect(t.map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("c1", A), "found Durable queues"], [K("found:r1:p0", A), "cited by it"]]);
+  });
+
+  it("with the lab off nothing is drawn; a redacted note (Presenting, locked) keeps no links and is never named", () => {
+    expect(kinEntries([chat, found, plan, dq], false).some((e) => e.from)).toBe(false);
+    const hidden = { ...dq, redacted: true };
+    const live = kinEntries([plan, hidden], true);
+    expect(live.find((e) => e.id === "plan")!.from).toBeUndefined();
+    expect(kinLinksOf({ ...plan, redacted: true })).toEqual([]);
+  });
+});

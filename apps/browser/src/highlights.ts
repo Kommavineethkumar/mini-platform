@@ -4,7 +4,7 @@
 import { computed, signal } from "@preact/signals";
 import {
   addHighlight, clearPage, highlightId, pageKey, readStore, recolor, removeHighlight, setNote,
-  type Highlight, type HighlightColor, type HighlightPart, type HighlightStore,
+  type Highlight, type HighlightColor, type HighlightPart, type HighlightStore, type PageSource,
 } from "./core/highlights";
 import { KV } from "./core/types";
 import { mini } from "./mini";
@@ -77,8 +77,11 @@ function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boole
   return p;
 }
 
-/** Where a highlight is made: the Reader's article in a tab. */
-export interface HighlightPage { url: string; title: string; private?: boolean }
+/**
+ * Where a highlight is made: the Reader's article in a tab. `from` is the tab's Kin opener (the tab it was opened from), given
+ * only when that is known, a web page and neither tab is private; the page keeps the first one it is marked with.
+ */
+export interface HighlightPage { url: string; title: string; private?: boolean; from?: PageSource }
 
 const allowed = (page: HighlightPage) => (gatheredOn.peek() || typesetOn.peek()) && !page.private;
 

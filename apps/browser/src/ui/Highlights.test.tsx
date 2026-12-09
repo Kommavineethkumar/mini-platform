@@ -49,8 +49,8 @@ let root: HTMLElement;
 let kv: ReturnType<typeof memKv>;
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const openedPages: [string, string][] = [];
-const show = async (gather: { url: string; title: string } | undefined, a: Article & { url: string } = article) => {
-  await act(async () => { render(h(ReaderView, { article: a, prefs: DEFAULT_READER, gather, onOpenPage: (u: string, id: string) => { openedPages.push([u, id]); } }), root); });
+const show = async (gather: { url: string; title: string; from?: { url: string; title: string } } | undefined, a: Article & { url: string } = article) => {
+  await act(async () => { render(h(ReaderView, { article: a, prefs: DEFAULT_READER, gather, onOpenPage: (u: string, id?: string) => { openedPages.push([u, id ?? ""]); } }), root); });
   await settle();
 };
 const block = (i: number) => root.querySelector<HTMLElement>(`[data-b="${i}"]`)!;
@@ -370,5 +370,91 @@ describe("with the switch off, or a private tab", () => {
     settings.value = { ...DEFAULT_SETTINGS };
     expect(await S.highlight({ url: article.url, title: "" }, parts, "yellow")).toBeNull();
     expect(kv.m.size).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------- recolouring from the keyboard, and where a page came from
+
+describe("recolouring a highlight from the keyboard", () => {
+  const status = () => root.querySelector('.hl-rail [role="status"]')?.textContent;
+  const quote = () => must(card()?.querySelector<HTMLButtonElement>(".hl-quote"), "The passage in the rail");
+
+  it("focus a passage in the rail, then 1 to 4 pick a colour and C steps on; the new colour is said out loud", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8); await mouseup(block(1)); await press("Highlight yellow");
+    expect(quote().getAttribute("aria-keyshortcuts")).toBe("1 2 3 4 C Shift+C");
+    const hint = must(root.querySelector(`[id="${quote().getAttribute("aria-describedby")}"]`), "The keyboard hint");
+    expect(hint.textContent).toBe("Press 1 to 4 for yellow, blue, pink or green, or C for the next colour.");
+    quote().focus();
+    await key(quote(), "3");
+    expect(root.querySelector("mark.hl")?.className).toContain("hl-pink");
+    expect(card()?.className).toContain("hl-pink");
+    expect(status()).toBe("Pink highlight");
+    expect((kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[article.url]?.items[0]?.color).toBe("pink");
+    await key(quote(), "c");
+    expect(root.querySelector("mark.hl")?.className).toContain("hl-green");
+    expect(status()).toBe("Green highlight");
+    await key(quote(), "C", true);
+    expect(root.querySelector("mark.hl")?.className).toContain("hl-pink");
+    // The same colour again is said, not saved; focus stays on the passage the whole time.
+    await key(quote(), "3");
+    expect(status()).toBe("Already pink");
+    expect(document.activeElement).toBe(quote());
+  });
+
+  it("other keys do nothing, and Enter still jumps to the passage", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8); await mouseup(block(1)); await press("Highlight blue");
+    await key(quote(), "x");
+    await key(quote(), "7");
+    await act(async () => { quote().dispatchEvent(new KeyboardEvent("keydown", { key: "2", ctrlKey: true, bubbles: true })); }); await settle();
+    expect(root.querySelector("mark.hl")?.className).toContain("hl-blue");
+    expect(status()).toBe("");
+  });
+
+  it("recolours a passage kept on another page from All reading", async () => {
+    const other = "https://example.org/queues";
+    kv.m.set(KV.highlights, { [other]: kept(other, "Durable queues", [{ id: "q1", text: "A ring buffer keeps latency flat." }], 50) });
+    await show({ url: article.url, title: article.title });
+    await act(async () => { tab("All reading")?.click(); }); await settle();
+    await key(byLabel("Open “A ring buffer keeps latency flat.” in Durable queues"), "2");
+    expect((kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[other]?.items[0]?.color).toBe("blue");
+    expect(root.querySelector(".hl-card")?.className).toContain("hl-blue");
+    expect(status()).toBe("Blue highlight");
+    expect(openedPages).toEqual([]);
+  });
+});
+
+describe("where a gathered page came from", () => {
+  const from = { url: "https://example.org/ring-buffers", title: "Ring buffers" };
+  const source = () => root.querySelector(".hl-from");
+
+  it("is kept with the page's first highlight and shown on it, a press opening that page", async () => {
+    await show({ url: article.url, title: article.title, from });
+    expect(source()).toBeNull(); // nothing marked yet, nothing kept
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight green");
+    expect(source()?.textContent).toBe("Opened from Ring buffers");
+    expect((kv.m.get(KV.highlights) as Record<string, { from?: unknown }>)[article.url]?.from).toEqual(from);
+    await press("Open Ring buffers, the page this one was opened from");
+    expect(openedPages).toEqual([[from.url, ""]]);
+  });
+
+  it("is shown on the page in All reading, and stays after the tab that opened it is gone", async () => {
+    const other = "https://example.org/queues";
+    kv.m.set(KV.highlights, { [other]: { ...kept(other, "Durable queues", [{ id: "q1", text: "Back pressure." }], 50), from: { url: "https://news.example/", title: "" } } });
+    await show({ url: article.url, title: article.title });
+    await act(async () => { tab("All reading")?.click(); }); await settle();
+    const page = must(root.querySelector('[aria-label="Durable queues"]'), "The kept page");
+    expect(page.querySelector(".hl-from")?.textContent).toBe("Opened from news.example");
+    await act(async () => { page.querySelector<HTMLButtonElement>("button.hl-from-link")?.click(); }); await settle();
+    expect(openedPages).toEqual([["https://news.example/", ""]]);
+  });
+
+  it("is not kept when unknown, nor from a private tab", async () => {
+    await show({ url: article.url, title: article.title });
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight green");
+    expect(source()).toBeNull();
+    expect(await S.highlight({ url: "https://example.com/p", title: "", private: true, from }, [{ block: 0, start: 0, end: 6, text: "I went" }], "yellow")).toBeNull();
+    expect(Object.keys(kv.m.get(KV.highlights) as object)).toEqual([article.url]);
   });
 });

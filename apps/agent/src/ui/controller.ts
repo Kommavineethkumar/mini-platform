@@ -70,12 +70,13 @@ import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
-import { worldAt, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
-import { forgetRewind, previewReplay, replayOn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
+import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
+import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
-import { rootRunId, sentRecipients, stainItems, stainOn, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashRecord } from "../core/stain-wash";
-import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
+import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
+import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
@@ -1009,7 +1010,7 @@ export class Controller {
             if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
-            if (shown && this.state.conv?.id === id) this.applyLaunch(launch);
+            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
         } else if (launch.source === "customs") {
@@ -1667,6 +1668,9 @@ export class Controller {
     }
     if (this.state.conv?.id === id) this.newChat();
     this.forgetChatUnsent(id);
+    // Stain (labs): the chat's kept washes and vouches go with it.
+    if (this.state.stainKept?.some((e) => e.conversationId === id)) this.set({ stainKept: forgetStainKeptChat(this.state.stainKept, id) });
+    else if (!this.state.stainKept) forgetStainKeptChat(readStainKept(Date.now()), id);
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -3015,14 +3019,36 @@ export class Controller {
     if (next) this.set({ stainSent: next });
   }
 
-  /** Stain (labs): forget one kept address, or every kept address of this workspace. Only from the memory sheet. */
+  /**
+   * Stain (labs): forget one kept address, or every kept address of this workspace. Only from the memory sheet. A wash the
+   * person pressed because they had allowed a send to that address is taken back too, so the value is marked again.
+   */
   forgetStainSent(address?: string): void {
-    this.set({ stainSent: forgetStainSent(this.stainSentList(), this.mini.context?.workspace, address) });
+    const ws = this.mini.context?.workspace;
+    this.set({ stainSent: forgetStainSent(this.stainSentList(), ws, address) });
+    const a = address === undefined ? undefined : stainAddress(address) ?? address;
+    for (const e of this.stainKeptList()) {
+      if (e.workspace === ws && e.how === "wash" && e.source === "sent" && (a === undefined || e.key === a)) this.takeBackStain(e.runId, e.key, "wash");
+    }
   }
 
-  /** The run's presses (a sub-agent's are its lead run's). */
+  /**
+   * Stain (labs): the presses kept on this device (ui/stainKept.ts), read once per view; the ones still in force come back
+   * for their own runs, unless this session already has presses for that run.
+   */
+  stainKeptList(): StainKeptEntry[] {
+    if (!this.state.stainKept) {
+      const kept = readStainKept(Date.now());
+      this.state = { ...this.state, stainKept: kept, stainWashes: { ...keptRecords(kept), ...this.state.stainWashes } };
+    }
+    return this.state.stainKept ?? [];
+  }
+
+  /** The run's presses still in force (a sub-agent's are its lead run's). Nothing with the lab off. */
   stainRecord(runId: string): WashRecord | undefined {
-    return this.state.stainWashes?.[rootRunId(runId, this.state.runs)];
+    if (!stainOn(this.mini.settings)) return undefined;
+    this.stainKeptList();
+    return liveWashes(this.state.stainWashes?.[rootRunId(runId, this.state.runs)], Date.now());
   }
 
   /** The stained value `key` of a step, read from the step the run recorded, never from anything the model wrote since. */
@@ -3032,8 +3058,37 @@ export class Controller {
     return step?.stain ? stainItems(step.stain).find((i) => washKey(i.value) === key) : undefined;
   }
 
+  /** Record the run's presses, and keep them on this device with the run's chat and workspace (a day each, ui/stainKept.ts). */
   private keepStain(runId: string, rec: WashRecord) {
-    this.set({ stainWashes: { ...this.state.stainWashes, [rootRunId(runId, this.state.runs)]: rec } });
+    const kept = this.stainKeptList();
+    const root = rootRunId(runId, this.state.runs);
+    const run = this.state.runs[root];
+    const conversationId = run?.rootConversationId ?? run?.conversationId;
+    const workspace = (run?.context as { workspace?: string } | undefined)?.workspace ?? this.mini.context?.workspace;
+    const stainKept = conversationId && workspace ? keepRunStain(kept, { runId: root, conversationId, workspace }, rec, Date.now()) : kept;
+    this.set({ stainWashes: { ...this.state.stainWashes, [root]: rec }, stainKept });
+  }
+
+  /**
+   * Stain (labs): take back one kept press, from the memory sheet: a wash for its run, a vouch for its one step. The value
+   * is marked again. Taking back only ever marks more, so it is allowed at any time.
+   */
+  takeBackStain(runId: string, key: string, how: WashEntry["how"], stepId?: string): boolean {
+    if (!stainOn(this.mini.settings)) return false;
+    const kept = this.stainKeptList();
+    const rec = this.state.stainWashes?.[runId];
+    const entry = kept.find((e) => e.runId === runId && e.key === key && e.how === how && (how === "wash" || e.stepId === stepId));
+    if (!entry && !rec?.entries.some((e) => e.key === key && e.how === how)) return false;
+    const next = takeBackWash(rec, key, how, stepId);
+    const stainKept = entry ? keepRunStain(kept, { runId, conversationId: entry.conversationId, workspace: entry.workspace }, next, Date.now()) : kept;
+    this.set({ stainWashes: { ...this.state.stainWashes, [runId]: next }, stainKept });
+    return true;
+  }
+
+  /** Stain (labs): take back every kept press of this workspace. Only from the memory sheet. */
+  takeBackAllStain(): void {
+    const ws = this.mini.context?.workspace;
+    for (const e of this.stainKeptList().filter((x) => x.workspace === ws)) this.takeBackStain(e.runId, e.key, e.how, e.stepId);
   }
 
   /**
@@ -3954,6 +4009,32 @@ export class Controller {
   replayWorld(conv: Conversation, cut: WorldCut, cache?: WorldCache): Promise<WorldAt> {
     const store = this.platform.store;
     return worldAt({ get: store.get.bind(store) }, conv, this.state.runs, cut, cache ? { cache } : {});
+  }
+
+  /**
+   * Replay's "Read the file now": read one file the chat changed again, through the app's own read action in Read mode,
+   * and say whether the disk still matches how the runs left it. Only reads get through; nothing is written.
+   */
+  replayReadNow(conv: Conversation, label: string, cache?: WorldCache): Promise<DiskRead> {
+    const p = this.platform;
+    const store = p.store;
+    return readOnDisk({ invoke: p.invoke.bind(p), ...(typeof p.listTools === "function" ? { listTools: p.listTools.bind(p) } : {}), store: { get: store.get.bind(store) } }, conv, label, cache ? { cache } : {});
+  }
+
+  /**
+   * Opened from a step of the run inspector's trace (view params `conversationId` and `replay`): Replay's scrubber at that
+   * step of the open chat, as a step row of the run view would open it. It only looks; a rewind still needs the
+   * scrubber's own press. Says why when it can't (a run going, the step no longer in this chat's turns).
+   */
+  applyReplayParams(params: unknown): void {
+    const l = parseReplayLaunch(params);
+    if (!l || !this.replayEnabled()) return;
+    const conv = this.state.conv;
+    if (!conv || conv.id !== (params as { conversationId?: unknown }).conversationId) return;
+    const at = replayStepIn(conv, this.state.runs[l.runId], l.stepId);
+    if (!at) { this.set({ error: "That step is no longer in this chat's turns, so Replay can't open at it." }); return; }
+    if (replayLocked(this.state)) { this.set({ error: "Wait for the run to finish first." }); return; }
+    this.focusReplay({ turn: at.turn, step: at.step, ...(l.rewind && !at.last ? { rewind: true } : {}) });
   }
 
   // ---------------------------------------------------------------- v2: pinned context, rules, templates, mentions

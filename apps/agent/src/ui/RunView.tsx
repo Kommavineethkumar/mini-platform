@@ -2,6 +2,7 @@ import { costLabel } from "../core/pricing";
 // A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
 import type { ActivityEvent } from "@mini/types";
 import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Fragment } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
 import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
@@ -18,12 +19,16 @@ import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { PlaybookRunPanel } from "./Playbooks";
 import { marksFor } from "./trustMark";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
+import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 
 function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
-function Trace({ run }: { run: Run }) {
+function Trace({ c, run }: { c: Controller; run: Run }) {
+  // Replay (labs): a tool step's row opens to "See the world here" and "Rewind to here", like a step of the run view.
+  const replay = useTraceReplay(c, run);
+  const [opened, setOpened] = useState<string | undefined>(undefined);
   const t0 = run.startedAt;
   const end = run.endedAt ?? Math.max(Date.now(), ...run.steps.map((s) => s.endedAt ?? s.startedAt));
   const span = Math.max(1, end - t0);
@@ -45,15 +50,29 @@ function Trace({ run }: { run: Run }) {
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
         const took = dur((s.endedAt ?? end) - s.startedAt);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
+        const at = s.kind === "model" ? undefined : replay?.(s.id);
+        const open = !!at && opened === s.id;
+        const named = <>{label}{s.title && s.title !== label && <span class="visually-hidden"> ({s.title})</span>}</>;
         return (
-          <div role="row" key={s.id} style={{ display: "contents" }}>
-            <span class="lab" role="cell">{label}{s.title && s.title !== label && <span class="visually-hidden"> ({s.title})</span>}</span>
+          <Fragment key={s.id}>
+          <div role="row" style={{ display: "contents" }}>
+            <span class="lab" role="cell">{at
+              ? <button type="button" class="trace-step" aria-expanded={open} aria-controls={open ? `trace-replay-${s.id}` : undefined} title="Open this step in Replay"
+                  onClick={() => setOpened(open ? undefined : s.id)}
+                  style={{ display: "block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: 0, border: 0, background: "transparent", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer", textDecoration: "underline dotted" }}>{named}</button>
+              : named}</span>
             <span class="lane" role="cell">
               <span class={`bar ${cls}`} aria-hidden="true" style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} />
               <span class="visually-hidden">starts {dur(Math.max(0, s.startedAt - t0))} in{s.status === "error" ? ", failed" : s.status === "denied" ? ", not allowed" : ""}</span>
             </span>
             <span class="num muted" role="cell" style={{ textAlign: "right", fontSize: "var(--fs-meta)" }}>{[took, tokens].filter(Boolean).join(" · ")}</span>
           </div>
+          {open && at && (
+            <div role="row" id={`trace-replay-${s.id}`} style={{ gridColumn: "1 / -1", fontFamily: "var(--sans)" }}>
+              <div role="cell"><ReplayTraceActions c={c} run={run} at={at} stepId={s.id} /></div>
+            </div>
+          )}
+          </Fragment>
         );
       })}
     </div>
@@ -332,7 +351,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             <span style={{ flex: 1 }} />
             <span class="muted num" style={{ fontSize: 12.5 }}>{dur(elapsed)} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
           </div>
-          <Trace run={run} />
+          <Trace c={c} run={run} />
         </section>
       </div>
 

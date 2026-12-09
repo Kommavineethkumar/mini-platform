@@ -2,10 +2,12 @@
 // one of its tool steps the person picks, it shows read only what each file the chat changed looked like then (from the
 // kept checkpoint copies, through `Controller.replayWorld`), a small diff from then to how the chat left it, and the
 // tool steps up to there. It never writes: there is no button here that changes anything. Rewinding stays the
-// scrubber's own "Rewind to here", and that still works by turn.
+// scrubber's own "Rewind to here", and that still works by turn. "Now" means how the chat's runs left each file; a file's
+// "Read the file now" reads it again from disk through the Agent's read path (`Controller.replayReadNow`, reads only)
+// and says plainly whether the disk still matches that.
 import { Button, Pill } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
+import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import { DiffView } from "./DiffView";
 
@@ -18,6 +20,8 @@ const STATUS: Partial<Record<WorldStep["status"], string>> = { error: "failed", 
 /** What the view needs from the controller: a read of the world at a cut. Nothing that writes. */
 export interface WorldSource {
   replayWorld(conv: Conversation, cut: WorldCut, cache?: WorldCache): Promise<WorldAt>;
+  /** A fresh read of one file from disk, compared with how the runs left it. Reads only; absent where it can't. */
+  replayReadNow?(conv: Conversation, label: string, cache?: WorldCache): Promise<DiskRead>;
 }
 
 export interface ReplayWorldProps {
@@ -41,7 +45,58 @@ function stepText(s: WorldStep): string {
   return bits.join(" · ");
 }
 
-function FileThen({ f, id }: { f: WorldFile; id: string }) {
+const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+/** The disk does not hold what the runs left. */
+const DIFFERS: ReadonlySet<DiskRead["state"]> = new Set(["changed", "missing", "back"]);
+
+/** "Read the file now": one fresh read from disk, on the press, and what it found. */
+function DiskNow({ label, id, readNow }: { label: string; id: string; readNow: () => Promise<DiskRead> }) {
+  const [disk, setDisk] = useState<DiskRead | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [diffOpen, setDiffOpen] = useState(false);
+  const read = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      setDisk(await readNow());
+      setDiffOpen(false);
+    } catch (e) {
+      setError(`Mini could not read it now: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const differs = !!disk && DIFFERS.has(disk.state);
+  return (
+    <div class="ag-replay-world-disk" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-1)" }}>
+        <Button size="sm" kind="ghost" icon="refresh" describedBy={`${id}-l`} disabled={busy} onClick={() => void read()}
+          title="Read this file from disk now and compare it with how the runs left it. Nothing is written.">
+          {busy ? "Reading…" : disk ? "Read it again" : "Read the file now"}
+        </Button>
+        {differs && disk!.diff && (
+          <Button size="sm" kind="ghost" expanded={diffOpen} describedBy={`${id}-l`} onClick={() => setDiffOpen((v) => !v)}>
+            {diffOpen ? "Hide the difference on disk" : "Show the difference on disk"}
+          </Button>
+        )}
+      </div>
+      <div role="status" style={differs ? { color: "var(--warn-ink)" } : undefined}>
+        {disk ? `${disk.summary} Read at ${clock(disk.at)}.` : ""}
+      </div>
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {diffOpen && disk?.diff && (
+        <div role="group" aria-label={`${label}: from how the runs left it to the disk now`}>
+          <DiffView diff={disk.diff} collapsedLines={12} />
+          {disk.diff.complete === false && <span class="muted">Only part of the difference is shown.</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FileThen({ f, id, readNow }: { f: WorldFile; id: string; readNow?: () => Promise<DiskRead> }) {
   const [diffOpen, setDiffOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const pill = f.state === "same" ? undefined : f.state === "changed" ? "warn" : f.state === "unknown" ? "neutral" : "agent";
@@ -51,6 +106,7 @@ function FileThen({ f, id }: { f: WorldFile; id: string }) {
         <span class="p" style={{ fontFamily: "var(--mono)", overflowWrap: "anywhere" }}>{f.label}</span>
         {pill ? <Pill kind={pill}>{f.summary}</Pill> : <span class="muted">{f.summary}</span>}
       </div>
+      {readNow && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
       {(f.diff || f.then !== undefined) && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
           {f.diff && (
@@ -63,7 +119,7 @@ function FileThen({ f, id }: { f: WorldFile; id: string }) {
               {textOpen ? "Hide the file as it was" : "Show the file as it was"}
             </Button>
           )}
-          <span id={`${id}-l`} class="sr-only">{f.label}</span>
+          {!readNow && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
         </div>
       )}
       {diffOpen && f.diff && (
@@ -78,6 +134,7 @@ function FileThen({ f, id }: { f: WorldFile; id: string }) {
           {f.then || "(empty)"}
         </pre>
       )}
+      {readNow && <DiskNow label={f.label} id={id} readNow={readNow} />}
     </li>
   );
 }
@@ -131,7 +188,7 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
       style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", minWidth: 0, paddingTop: "var(--sp-2)", borderTop: "var(--bw) solid var(--hair)" }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "var(--sp-2)" }}>
         <b id="ag-replay-world-h">The world {where}</b>
-        <span class="muted">Read only, from the copies this chat kept. Each file is compared with how the chat left it.</span>
+        <span class="muted">Read only, from the copies this chat kept. Each file is compared with how the chat left it{c.replayReadNow ? "; Read the file now checks it on disk" : ""}.</span>
       </div>
       <div role="status" class="sr-only">{at ? `Showing files as they were ${where}.` : ""}</div>
       {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
@@ -159,7 +216,8 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
             <b id="ag-replay-world-files">Files then</b>
             {at.files.length ? (
               <ul aria-labelledby="ag-replay-world-files" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-                {at.files.map((f, i) => <FileThen key={f.label} f={f} id={`ag-replay-world-f${i}`} />)}
+                {at.files.map((f, i) => <FileThen key={f.label} f={f} id={`ag-replay-world-f${i}`}
+                  {...(c.replayReadNow ? { readNow: () => c.replayReadNow!(conv, f.label, cache) } : {})} />)}
               </ul>
             ) : <span class="muted">No kept file changes in this chat.</span>}
           </div>

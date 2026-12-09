@@ -96,6 +96,8 @@ async function boot() {
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
   await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(launch) || !!params.conversationId });
   c.applyLaunch(launch);
+  // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
+  c.applyReplayParams(init.view?.params);
   // Opened to manage a bot (Stream's companions): its Bot Studio, over its chat.
   if (params.studio === true && params.conversationId && c.state.conv?.id === params.conversationId && c.state.conv.bot) c.openBotStudio(params.conversationId);
   c.watchHandoffs();

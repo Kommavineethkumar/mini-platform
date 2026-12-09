@@ -286,3 +286,40 @@ it.each(["element", "window"] as const)("closes address suggestions when the Bro
   expect(calls("toolbar.commit")).toHaveLength(0);
   expect(calls("toolbar.item")).toHaveLength(0);
 });
+
+// Look again (Browser Labs) in place of Reload: the app says what Reload is on this page; the band draws it and sends the app's own id.
+const LOOK = { id: "lookAgain", label: "Look again: reload and show what changed since you last looked", title: "Look again (⌘R): reload and show what changed. Option-click to only reload.", dot: true };
+
+it("draws Reload as Look again with its label and dot when the app says so, and a press sends the app's own command", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ reload: LOOK }));
+  expect(q('[aria-label="Reload"]')).toBeNull();
+  const b = q<HTMLButtonElement>(`[aria-label="${LOOK.label}"]`)!;
+  expect(b).not.toBeNull();
+  expect(b.parentElement!.classList.contains("bb-left")).toBe(true); // straight in the group, so each frame's button rules apply
+  expect(b.title).toBe(LOOK.title);
+  expect(b.querySelector(".bb-dot.reload")).not.toBeNull();
+  act(() => { b.click(); });
+  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "lookAgain" } });
+});
+
+it("Option-click on Look again only reloads, as the Browser's own button does", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ reload: LOOK }));
+  act(() => { q<HTMLButtonElement>(`[aria-label="${LOOK.label}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: true })); });
+  expect(calls("toolbar.item").at(-1)).toMatchObject({ args: { id: "reload" } });
+});
+
+it("an app that says nothing keeps plain Reload; while loading it is Stop; a built-in page gets no Look again", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => { q<HTMLButtonElement>('[aria-label="Reload"]')!.click(); });
+  expect(calls("toolbar.item").at(-1)).toMatchObject({ args: { id: "reload" } });
+  expect(q('[data-testid="band-reload-as"]')).toBeNull();
+  publish("b1", state({ reload: LOOK, loading: true }));
+  expect(q('[aria-label="Stop loading"]')).not.toBeNull();
+  expect(q('[data-testid="band-reload-as"]')).toBeNull();
+  publish("b1", state({ reload: LOOK, web: false, url: "mini://history" }));
+  expect(q('[aria-label="Reload"]')!.hasAttribute("disabled")).toBe(true);
+  expect(q('[data-testid="band-reload-as"]')).toBeNull();
+});

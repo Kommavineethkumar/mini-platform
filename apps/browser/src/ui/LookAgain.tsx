@@ -18,7 +18,7 @@
 // stands where the chip would be.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
-import { changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
+import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
 import { markablePassages, stepLine } from "../core/lookAgainMarks";
 import {
   changePanel, closeChanges, hasKeptReading, keepSiteAgain, lookingAgainFor, marksFor, neverKeepSite, neverNotice, noteFor, openChanges,
@@ -34,9 +34,8 @@ export const MAX_SHOWN = 40;
 type PageTab = Pick<Tab, "id" | "url"> | null | undefined;
 type ReloadTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined;
 
-/** The Reload button's name and tooltip when it looks again. */
-export const LOOK_AGAIN_LABEL = "Look again: reload and show what changed since you last looked";
-const LOOK_AGAIN_TITLE = "Look again (⌘R): reload and show what changed. Option-click to only reload.";
+/** The Reload button's name and tooltip when it looks again (one definition, in core, shared with the band). */
+export { LOOK_AGAIN_LABEL };
 
 /**
  * The toolbar's Reload control. Loading: Stop loading. On a page with a kept earlier reading (and the switch on): Look again, which
@@ -57,12 +56,17 @@ export function ReloadControl({ tab, loading, disabled, reload, stop, onError }:
   );
 }
 
-/** What a Look again says where the chip would be: reading, or why there is nothing to show. */
-function LookingStatus({ tabId, look, now }: { tabId: string; look: LookingAgain; now: number }) {
-  const text = look.state === "reading" ? "Looking again…"
+/** What a Look again says, in words: reading, or why there is nothing to show. */
+export function lookingText(look: LookingAgain, now: number): string {
+  return look.state === "reading" ? "Looking again…"
     : look.state === "same" ? `Nothing changed since ${sinceWord(look.since, now)}.`
     : look.state === "churn" ? "This page changes on every visit, so Mini doesn’t show its changes."
     : "Mini couldn’t read this page again, so it can’t say what changed.";
+}
+
+/** What a Look again says where the chip would be: reading, or why there is nothing to show. */
+function LookingStatus({ tabId, look, now }: { tabId: string; look: LookingAgain; now: number }) {
+  const text = lookingText(look, now);
   return (
     <span class="la-done la-looking" role="status">
       <span class="la-done-t" title={text}>{text}</span>
