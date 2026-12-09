@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labLeash } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "leash";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "leash";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -29,6 +29,7 @@ export interface Lab {
 
 export const AGENT_APP = "dev.mini.agent";
 export const BROWSER_APP = "dev.mini.browser";
+export const CANVAS_APP = "dev.mini.canvas";
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
 export const LABS: readonly Lab[] = [
@@ -178,6 +179,14 @@ export const LABS: readonly Lab[] = [
     where: "Sidebar menu: Journal layout",
     switch: { kind: "core", key: "labs.journal" },
   },
+  {
+    id: "receipt",
+    name: "The data receipt",
+    sentence: "A plain receipt of what Mini keeps on this device today, each line with how many, where, for how long and a Forget button.",
+    where: "Settings › Privacy and data, and the palette: \"Show today's data receipt\"",
+    switch: { kind: "core", key: "labs.receipt" },
+    defaultOn: true,
+  },
   // Not from the hub's ranking: a design post's gesture (drag onto the tab in front to split, tap to go back to one pane).
   {
     id: "pair",
@@ -207,6 +216,66 @@ export const LABS: readonly Lab[] = [
     where: "Voice, while it listens",
     switch: { kind: "core", key: "labs.talkpoint" },
   },
+  {
+    id: "mise",
+    name: "Mise en place",
+    sentence: "Before a meeting on your Schedule, or at an hour you usually open a room, an empty pane offers the desk for it with the reason. Set it up arranges panes in one step and one undo puts them back; nothing is sent or run.",
+    where: "An empty pane, and the palette: \"Set the desk for\"",
+    switch: { kind: "core", key: "labs.mise" },
+  },
+  {
+    id: "moving",
+    name: "Moving day",
+    sentence: "Move in from another browser as labelled boxes you choose one by one. Bookmarks from an exported file move today, with an undo; history, passwords and cookies wait for Mini's desktop app to read other browsers.",
+    where: "Settings › General: \"Move in from another browser\"",
+    switch: { kind: "core", key: "labs.moving" },
+  },
+  {
+    id: "tape",
+    name: "Tape",
+    sentence: "Mini keeps a film of your desk on this device for 30 days: which panes stood where and each page's address, never what was in them. Rewind the desk and put it back like it was.",
+    where: "Palette: \"Rewind the desk\", and the time ribbon at the sidebar foot",
+    switch: { kind: "core", key: "labs.tape" },
+  },
+  // Not from the hub's ranking: a design post's "50 shades of composer" (one message box that changes shape with the run).
+  {
+    id: "shades",
+    name: "Shades",
+    sentence: "The Agent's message box changes with the run: a live line of what it is doing, a request waiting for you docked on top, dictation, and your tools as chips.",
+    where: "Agent, the message box",
+    switch: { kind: "app", app: AGENT_APP, key: "labsShades" },
+  },
+  // Not from the hub's ranking: a post about agents that subscribe to a board and answer when tagged in a comment.
+  {
+    id: "tagbots",
+    name: "Tag a bot on the board",
+    sentence: "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and answers there, for everyone on the board to read. Only comments you write start your bots.",
+    where: "Canvas › Comments",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsTagBots" },
+  },
+  {
+    id: "crew",
+    name: "Crew",
+    sentence: "When the Agent splits a task across sub-agents, you see its plan, a live card for each sub-agent and the merged summary with the time running them at once saved, and you choose how many run at once.",
+    where: "Agent, when a reply runs sub-agents side by side",
+    switch: { kind: "app", app: AGENT_APP, key: "labsCrew" },
+  },
+  // Not from the hub's ranking: a design canvas's gesture (a comment pinned on an element goes straight to the agent).
+  {
+    id: "annotate",
+    name: "Comments to the Agent",
+    sentence: "Comment on a shape in Canvas and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat.",
+    where: "Canvas toolbar: \"Comment for the Agent\"",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsAnnotate" },
+  },
+  // Not from the hub's ranking: a design post's before-and-after line that sweeps a redesign in (state/themeWipe.ts).
+  {
+    id: "wipe",
+    name: "Theme wipe",
+    sentence: "Switching between light and dark sweeps a line across the window that wipes in the new theme. Hold both Shift keys to flip the theme, and let go before the line reaches the edge to keep the old one.",
+    where: "Settings › Appearance › Theme, the Look panel, or both Shift keys held",
+    switch: { kind: "core", key: "labs.wipe" },
+  },
   // TRUST-SPEC.md 6.12 (step 9c). The host reads the core setting `labs.leash` and only then offers proposals; shortening
   // (a rewind, Not now, an end) works whether it is on or off. Off by default: it is the one lab that can widen a yes.
   {
@@ -224,9 +293,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labLeash };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, leash: labLeash };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, labLeash };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

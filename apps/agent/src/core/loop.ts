@@ -33,7 +33,8 @@ import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkil
 import { parseGraph, saveGraph } from "./task-graph";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
-import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
+import { clampConcurrency } from "./crew";
+import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { PROGRESSIVE_TOOL_THRESHOLD, actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
@@ -237,6 +238,8 @@ const MAX_SNAPSHOT_FILES = 12;
 const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;
 /** Child progress saves the parent's run record at most this often (its live event is sent every time). */
 const CHILD_SAVE_INTERVAL_MS = 250;
+/** The person's limit on sub-agents of one fan-out at once (Labs: Crew), clamped to 1..4; none when it is not set. */
+const fanoutLimit = (v: number | undefined): number | undefined => (v === undefined ? undefined : clampConcurrency(v));
 /** `<bot_state>` shows the bot's memory as JSON up to this size, else as a compact summary. */
 const BOT_STATE_INLINE_CHARS = 1_200;
 /** What a step keeps of the text before and after a write (the diff itself is bounded separately). */
@@ -2223,17 +2226,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         saveRunThrottled();
       }
     };
-    // Read-only children at once (bounded), the rest one at a time; both groups go together.
+    // Read-only children at once (bounded), the rest one at a time; both groups go together. The person's own limit
+    // (Labs: Crew) caps every child of the call, both groups counted together; without it nothing changes.
     const parallelIdx = prepared.map((c, i) => (c.serial ? -1 : i)).filter((i) => i >= 0);
     const serialIdx = prepared.map((c, i) => (c.serial ? i : -1)).filter((i) => i >= 0);
+    const limit = fanoutLimit(opts.fanoutConcurrency);
+    const slots = new Slots(limit ?? Infinity);
     let cursor = 0;
-    const workers = Array.from({ length: Math.min(MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
+    const workers = Array.from({ length: Math.min(limit ?? MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
       while (cursor < parallelIdx.length) {
         const i = parallelIdx[cursor++];
-        await runOne(prepared[i], i);
+        await slots.run(() => runOne(prepared[i], i));
       }
     });
-    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => runOne(prepared[i], i)))]);
+    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => slots.run(() => runOne(prepared[i], i))))]);
     budgetPool.settle();
     const ok = reports.filter((r) => r.status === "done").length;
     step.endedAt = now();

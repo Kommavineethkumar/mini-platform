@@ -557,3 +557,25 @@ body { overscroll-behavior: none; }
 .first-run-choices { display: flex; gap: var(--sp-25); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
 .first-run-btn { min-width: 120px; min-height: var(--hit, 36px); padding: var(--sp-2) 18px; border-radius: var(--r-lg); border: 1px solid var(--hair2); background: var(--ground); color: var(--ink); font: inherit; cursor: pointer; }
 .first-run-btn:hover { background: var(--sel); }
+
+/* Theme wipe (Labs, labs.wipe; state/themeWipe.ts). The handle lives only while a sweep runs. Its own view-transition-name
+   keeps it out of the window's picture and puts it on top; the script moves its picture and clips the new window to the
+   right of its line. The UA's cross-fade is turned off so the line is the only change. */
+.theme-wipe-handle {
+  /* style-ok: the handle is drawn once, over everything, only while a sweep runs; its size is the script's WIPE_HANDLE_W */
+  position: fixed; top: 0; bottom: 0; right: 0; width: 40px; z-index: 2147483000;
+  pointer-events: none; view-transition-name: mini-theme-wipe; contain: layout paint;
+}
+.theme-wipe-line { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--ink); }
+.theme-wipe-knob {
+  position: absolute; top: 50%; left: 50%; width: var(--sp-8); height: var(--sp-8); transform: translate(-50%, -50%);
+  border-radius: var(--r-md); display: grid; place-items: center; background: var(--ink); color: var(--ground);
+  box-shadow: var(--card-shadow);
+}
+html[data-theme-wipe]::view-transition-old(root),
+html[data-theme-wipe]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+/* Until the script's animation takes over, the new window is all to the right of the screen. */
+html[data-theme-wipe]::view-transition-new(root) { clip-path: inset(0 0 0 100%); }
+html[data-theme-wipe]::view-transition-group(mini-theme-wipe),
+html[data-theme-wipe]::view-transition-new(mini-theme-wipe) { animation: none; }
+html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }

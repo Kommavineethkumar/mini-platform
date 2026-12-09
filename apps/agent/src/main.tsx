@@ -29,11 +29,11 @@ async function boot() {
     render(<HandoffPreview mini={mini} params={init.view?.params} />, root);
     return;
   }
-  // Labs · Stream: the workspace's notes as one timeline. It reads and writes through the Notes app's actions, so it needs no
-  // chat controller either.
+  // Labs · Stream: the workspace's notes as one timeline, with its companions. It reads and writes through the Notes app's
+  // actions and the Agent's own bot actions, so it needs no chat controller either.
   if (view === "stream") {
-    const { StreamView } = await import("./ui/stream/Stream");
-    render(<StreamView mini={mini} />, root);
+    const { StreamWithCompanions } = await import("./ui/stream/Companions");
+    render(<StreamWithCompanions mini={mini} />, root);
     return;
   }
   if (view === "agent-send-checks") {
@@ -59,7 +59,7 @@ async function boot() {
   const c = new Controller(mini, init);
   // Every view writes what it has unsent when hidden and lets go of it when the page goes (reload, close, a pane removed).
   bindViewLifecycle(c);
-  const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string };
+  const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string; studio?: boolean };
   const launch = parseLaunch(init.view?.params);
   if (view === "run") {
     const { RunView } = await import("./ui/RunView");
@@ -92,6 +92,8 @@ async function boot() {
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
   await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(launch) || !!params.conversationId });
   c.applyLaunch(launch);
+  // Opened to manage a bot (Stream's companions): its Bot Studio, over its chat.
+  if (params.studio === true && params.conversationId && c.state.conv?.id === params.conversationId && c.state.conv.bot) c.openBotStudio(params.conversationId);
   c.watchHandoffs();
   publishSidebar(mini, c);
   // Top-bar action "New chat" (AK17).

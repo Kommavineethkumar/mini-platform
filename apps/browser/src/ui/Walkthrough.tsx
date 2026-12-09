@@ -985,7 +985,11 @@ function PresenterBar({ s }: { s: PresenterSession }) {
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} following</span></span>
         <Button size="sm" icon="send" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
-        <Button size="sm" icon="copy" onClick={async () => { if (isCurrent()) mini.ui.toast((await copyText(s.code)) ? "Invite code copied" : "Couldn't copy the invite code"); }}>Copy invite code</Button>
+        <Button size="sm" icon="copy" onClick={async () => {
+          if (!isCurrent()) return;
+          const copied = await copyText(s.code);
+          if (isCurrent()) mini.ui.toast(copied ? "Invite code copied" : "Couldn't copy the invite code");
+        }}>Copy invite code</Button>
         {ownBinding?.person === presenter.self.id && <Button size="sm" disabled={ending || queuedEnd || endRefused || s.room.status !== "live"} onClick={() => void remember()}>Remember as presenter</Button>}
         <Button size="sm" disabled={ending || queuedEnd} onClick={() => void end()}>{queuedEnd ? "End queued" : ending ? "Ending…" : "End"}</Button>
       </div>
@@ -1027,21 +1031,33 @@ function TeammateBar({ s }: { s: TeammateSession }) {
   const over = phase === "ended" || phase === "revoked";
   const canFollow = state.access === "invited" && !state.ended;
   const [saving, setSaving] = useState(false);
+  const remembering = useRef(false);
   const binding = walkthroughBinding(mini.context, s.room.scope);
   const remember = async () => {
-    if (!binding || !canFollow || !following(follower) || !sameWalkthroughBinding(binding)) return;
+    if (remembering.current || !binding || !canFollow || !following(follower) || !sameWalkthroughBinding(binding)) return;
+    remembering.current = true;
     setSaving(true);
     const current = () => following(follower) && sameWalkthroughBinding(binding) &&
       follower.state().access === "invited" && !follower.state().ended;
-    try {
+    const activeStart = () => {
       const meta = s.room.get("meta");
-      if (!meta || meta.pending || meta.by !== s.invite.presenter || walkthroughProblem("meta", meta.value) !== null
-          || (meta.value as WalkthroughMeta).ended !== undefined) throw new Error("The walkthrough could not be verified.");
-      await walkthroughResumeStore(mini.kv, binding).remember(s.invite, (meta.value as WalkthroughMeta).started, current);
-      if (current()) mini.ui.toast("Walkthrough remembered in this project.");
+      if (!meta || meta.pending || meta.seq <= 0 || meta.by !== s.invite.presenter ||
+          walkthroughProblem("meta", meta.value) !== null) return undefined;
+      const value = meta.value as WalkthroughMeta;
+      return value.ended === undefined ? value.started : undefined;
+    };
+    try {
+      const started = activeStart();
+      if (started === undefined) throw new Error("The walkthrough could not be verified.");
+      const canSave = () => current() && activeStart() === started;
+      await walkthroughResumeStore(mini.kv, binding).remember(s.invite, started, canSave);
+      if (canSave()) mini.ui.toast("Walkthrough remembered in this project.");
     } catch {
       if (current()) mini.ui.toast("Mini could not remember this walkthrough.");
-    } finally { if (following(follower)) setSaving(false); }
+    } finally {
+      remembering.current = false;
+      if (following(follower)) setSaving(false);
+    }
   };
   return (
     <section aria-label="Live walkthrough">
