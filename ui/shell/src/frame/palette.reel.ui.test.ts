@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { apps, layout, paletteOpen } from "../state/store";
 import { emptyLayout } from "../state/layout";
 import { labBar, labReel, labWipe } from "../state/labs";
+import { readRecentThemes } from "../state/themeWipeShell";
 import { Palette } from "./Palette";
 import { applyThemePack, setThemePack, themePackPref } from "../state/themePack";
 
@@ -157,7 +158,7 @@ describe("reel: switch on", () => {
     }
   });
 
-  it("with Theme wipe on too, Return keeps the theme and the window ends in it once the bar has closed", async () => {
+  it("with Theme wipe on too, Return sweeps the theme in by the gallery's path and the window ends in it", async () => {
     setThemePack(null); applyThemePack(null);
     labWipe.value = true;
     const html = document.documentElement;
@@ -171,6 +172,8 @@ describe("reel: switch on", () => {
       act(() => render(null, root)); await flush();
       expect(themePackPref.value).toBe("night");
       expect(html.getAttribute("data-theme-pack")).toBe("night");
+      // It joins the themes the Shift hold walks back through, as one chosen in the gallery does.
+      expect(readRecentThemes()[0]).toBe("night");
     } finally {
       labWipe.value = false;
       setThemePack(null); applyThemePack(null);

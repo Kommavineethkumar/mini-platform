@@ -4,7 +4,6 @@
 // while one is tried on. Nothing here writes a setting.
 import type { GalleryEntry } from "../../pages/themes/themesModel";
 import type { PackMode, ThemePack } from "../../state/themePack";
-import { startWipe, WIPE_AUTO_SWEEP_MS, wipeRunning, type WipeEnv } from "../../state/themeWipe";
 
 export interface ThemeRow {
   /** The pack's id; null is Mini's own look. */
@@ -78,25 +77,3 @@ export function paintSmoothly(paint: () => void, doc: Document | undefined = typ
   paint();
 }
 
-/** What keeping a theme does to the window: put back the one in use, paint the kept one whole, and save it. */
-export interface KeepSteps {
-  paintOld(): void;
-  paintNew(): void;
-  /** Save the kept theme; false when Mini could not use it. */
-  save(): boolean;
-}
-
-/**
- * Keep a theme from the Themes stop. With the Theme wipe lab on, the window first goes back to the theme in use, then the
- * wipe's line sweeps across it and the kept theme comes in behind the line whole (its frame and layout too, not only the
- * colours that were tried on); it is saved when the line reaches the far edge. Without the lab, or while another sweep is
- * on screen, it is saved at once. Resolves to whether Mini could use it.
- */
-export function keepThemeSteps(k: KeepSteps, o: { wipe: boolean; env?: WipeEnv }): Promise<boolean> {
-  if (!o.wipe || wipeRunning()) return Promise.resolve(k.save());
-  let ok = true;
-  k.paintOld();
-  const w = startWipe({ apply: k.paintNew, revert: k.paintOld, commit: () => { ok = k.save(); }, duration: WIPE_AUTO_SWEEP_MS }, o.env);
-  if (!w) return Promise.resolve(k.save());
-  return w.done.then(() => ok);
-}

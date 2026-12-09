@@ -274,8 +274,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "wipe",
     name: "Theme wipe",
-    sentence: "Switching between light and dark sweeps a line across the window that wipes in the new theme. Hold both Shift keys to flip the theme, and let go before the line reaches the edge to keep the old one.",
-    where: "Settings › Appearance › Theme, the Look panel, or both Shift keys held",
+    sentence: "Changing the theme sweeps a line across the window that wipes in the new one, for light and dark and for every theme pack, your own and installed ones too. A pack can choose how it arrives. Hold both Shift keys to bring back the theme you used before, and keep holding to go further back; let go before the line lands to stay where you are.",
+    where: "Settings › Appearance, the Themes gallery, the Look panel, or both Shift keys held",
     switch: { kind: "core", key: "labs.wipe" },
   },
   // Not from the hub's ranking: a post about a team reviewing a live prototype together on one canvas.

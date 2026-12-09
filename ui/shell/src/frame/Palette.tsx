@@ -14,15 +14,15 @@ import { coerceInput, initialValues, isReady, schemaToFields, type Field, type F
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, toast, apps, winH, winW } from "../state/store";
 import { CORE } from "../state/layout";
-import { labBar, labCopyCall, labReel, labWipe } from "../state/labs";
+import { labBar, labCopyCall, labReel } from "../state/labs";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
-import { keepThemeSteps, paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
+import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
 import { galleryList } from "../pages/themes/themesModel";
-import { liveLayout } from "../pages/settings/packSetters";
-import { choosePack } from "../state/packLayout";
+import { wipeToTarget } from "../state/themeWipe";
+import { shellThemeHooks } from "../state/themeWipeShell";
 import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, themePackPref, userPacks } from "../state/themePack";
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { shellStageMode } from "../state/stageMode";
@@ -579,26 +579,22 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const timer = setTimeout(() => paintSmoothly(() => applyThemePack(t.kind === "paint" && !same ? t.pack : active)), 90);
     return () => clearTimeout(timer);
   }, [triedKey]);
-  // Set while a kept theme sweeps in (Theme wipe lab), so closing the bar does not put the old one back under the line.
-  const keeping = useRef(false);
   useEffect(() => {
     if (source !== "themes") return;
-    return () => { if (!keeping.current) applyThemePack(packById(themePackPref.value)); };
+    return () => applyThemePack(packById(themePackPref.value));
   }, [source]);
+  // Return keeps the card's theme by the same path as the Themes gallery. With the Theme wipe lab on, the window first
+  // goes back to the theme in use, then the line sweeps the kept one in whole (frame and layout too, not only the
+  // colours that were tried on) in that pack's own reveal, with its name riding the handle.
   const keepTheme = (row: ThemeRow) => {
-    if (row.inUse) { close(); return; }
-    const old = packById(themePackPref.value);
-    keeping.current = true;
     close();
-    void keepThemeSteps({
-      paintOld: () => applyThemePack(old),
-      paintNew: () => applyThemePack(row.id === null ? null : packById(row.id)),
-      save: () => choosePack(row.id, liveLayout),
-    }, { wipe: labWipe.peek() }).then((ok) => {
-      keeping.current = false;
-      if (ok) toast(`Using ${row.name}.`, { icon: "check" });
-      else { applyThemePack(packById(themePackPref.value)); toast(`Mini could not use ${row.name}.`, { icon: "warn" }); }
-    });
+    if (row.inUse) return;
+    if (row.id !== null && !packById(row.id)) { toast(`Mini could not use ${row.name}.`, { icon: "warn" }); return; }
+    applyThemePack(packById(themePackPref.value));
+    const done = (ok: boolean) => { if (ok) toast(`Using ${row.name}.`, { icon: "check" }); };
+    const w = wipeToTarget({ kind: "pack", id: row.id }, shellThemeHooks, { label: true });
+    if (w) void w.done.then((end) => done(end === "kept"));
+    else done(themePackPref.value === row.id);
   };
   const pillShown = source === "themes" || phase === "searching" || (reelFocus && (phase === "found" || phase === "none"));
   const pillText = source === "themes" ? themePillText(triedRow, skipped) : reelStop ? reelPillText(phase, reelStop, ranked.found) : "";
