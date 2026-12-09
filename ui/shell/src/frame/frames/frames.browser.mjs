@@ -1377,6 +1377,35 @@ CASES['dial control states'] = async (page, width) => {
   return problems;
 };
 
+/**
+ * Dial, reduced motion: while an app works the ring turns and its tick and the card's dot pulse; asked for reduced motion (the OS
+ * setting, or Settings > Motion > Reduced) none of them may run, with the dial shut or open. The lab's `working` parameter
+ * makes an app work. The first step proves the animations do run without it, so a pass is not an empty measurement.
+ */
+CASES['dial reduced motion'] = async (page) => {
+  const problems = [];
+  const running = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.dl')).map((a) => a.animationName || a.transitionProperty || '?'));
+  await reopen(page, { working: true });
+  const live = await running();
+  if (!live.some((n) => n === 'dl-turn')) problems.push(`the ring does not turn while an app works at full motion (running: ${live.join(', ') || 'nothing'}), so reduced motion cannot be measured`);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await twoFrames(page);
+  const shut = await running();
+  if (shut.length) problems.push(`with the OS asking for reduced motion and the dial shut, ${shut.join(', ')} still run`);
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  const open = (await running()).filter((n) => n.startsWith('dl-'));
+  if (open.length) problems.push(`with the OS asking for reduced motion and the dial open, ${open.join(', ')} still run`);
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: null });
+  await page.evaluate(() => { document.documentElement.dataset.motion = 'reduced'; });
+  await twoFrames(page);
+  const setting = await running();
+  if (setting.length) problems.push(`with Settings > Motion on Reduced, ${setting.join(', ')} still run`);
+  await reopen(page, {});
+  return problems;
+};
+
 CASES.dial = async (page, width) => {
   const problems = [];
   const narrow = width <= 560;
