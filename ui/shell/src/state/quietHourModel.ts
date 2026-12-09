@@ -185,7 +185,9 @@ export function accountCounts(a: Pick<QuietAccount, "entries" | "dndHeld" | "req
 /** The account's first sentence. */
 export function accountHeadline(a: QuietAccount): string {
   const c = accountCounts(a);
-  const away = `${minutesText(a.endedAt - a.startedAt)} quiet.`;
+  // The length opens the sentence, and "less than a minute" would otherwise start it in lower case.
+  const length = minutesText(a.endedAt - a.startedAt);
+  const away = `${length.charAt(0).toUpperCase()}${length.slice(1)} quiet.`;
   if (!c.held && !c.through && !c.dnd) return `${away} Nothing arrived, so nothing was held back.`;
   const parts: string[] = [];
   if (c.held) parts.push(`Mini held back ${plural(c.held, "thing")}`);
