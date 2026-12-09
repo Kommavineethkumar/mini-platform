@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 const base: ToolbarInput = {
@@ -44,6 +44,21 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, lookAgain: false }).reload).toBeUndefined();
     expect(toolbarState({ ...base, lookAgain: true, web: false }).reload).toBeUndefined();
     expect(toolbarState({ ...base, lookAgain: true, loading: true }).reload).toBeUndefined();
+  });
+  it("carries Look again's change chip (sentence, count, open) for the band, and the shell keeps it", () => {
+    const changes = { label: "Changed since Tue: 2 paragraphs added, 1 removed", count: 3, open: false };
+    const s = toolbarState({ ...base, changes });
+    expect(s.changes).toEqual({ id: LOOK_AGAIN_CHANGES_ITEM, label: changes.label, count: 3 });
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(toolbarState({ ...base, changes: { ...changes, open: true } }).changes!.open).toBe(true);
+    expect(LOOK_AGAIN_CHANGES_ITEM).not.toBe(LOOK_AGAIN_ITEM);
+  });
+  it("no change chip with nothing to show, on a built-in page, or while loading", () => {
+    const changes = { label: "Changed since Tue: 1 paragraph added", count: 1, open: false };
+    expect(toolbarState(base).changes).toBeUndefined();
+    expect(toolbarState({ ...base, changes: { ...changes, count: 0 } }).changes).toBeUndefined();
+    expect(toolbarState({ ...base, changes, web: false }).changes).toBeUndefined();
+    expect(toolbarState({ ...base, changes, loading: true }).changes).toBeUndefined();
   });
   it("carries back/forward/loading, the engine badge, the agent and private flags, and the tab count", () => {
     const s = toolbarState({ ...base, canBack: false, loading: true, engineBadge: "Chromium", agentDriving: true, isPrivate: true });

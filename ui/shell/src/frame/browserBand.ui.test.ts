@@ -323,3 +323,47 @@ it("an app that says nothing keeps plain Reload; while loading it is Stop; a bui
   expect(q('[aria-label="Reload"]')!.hasAttribute("disabled")).toBe(true);
   expect(q('[data-testid="band-reload-as"]')).toBeNull();
 });
+
+// Look again's change chip: the Browser's own chip sits in the bar that stepped aside for the band, so the band draws it by the pill.
+const CHANGES = { id: "lookAgainChanges", label: "Changed since Tue: 2 paragraphs added, 1 removed", count: 3 };
+
+it("draws the change chip by the pill with the count, the app's sentence as its name, and a press sends the app's own id", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ changes: CHANGES }));
+  const b = q<HTMLButtonElement>('[data-testid="band-changes"]')!;
+  expect(b).not.toBeNull();
+  expect(b.closest(".bb-left")).not.toBeNull();
+  expect(b.parentElement!.classList.contains("bb-left")).toBe(false); // wrapped, so frames' nav button rules leave it alone
+  expect(b.getAttribute("aria-label")).toBe(CHANGES.label);
+  expect(b.title).toBe(CHANGES.label);
+  expect(b.textContent).toBe("3");
+  expect(b.getAttribute("aria-expanded")).toBe("false");
+  act(() => { b.click(); });
+  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "lookAgainChanges" } });
+  // The app opened its panel: the chip says so.
+  publish("b1", state({ changes: { ...CHANGES, open: true } }));
+  expect(q('[data-testid="band-changes"]')!.getAttribute("aria-expanded")).toBe("true");
+  expect(q('[data-testid="band-changes"]')!.classList.contains("on")).toBe(true);
+});
+
+it("no change chip when the app says nothing, while loading, or on a built-in page", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  expect(q('[data-testid="band-changes"]')).toBeNull();
+  publish("b1", state({ changes: CHANGES, loading: true }));
+  expect(q('[data-testid="band-changes"]')).toBeNull();
+  publish("b1", state({ changes: CHANGES, web: false, url: "mini://history" }));
+  expect(q('[data-testid="band-changes"]')).toBeNull();
+  publish("b1", state({ changes: CHANGES }));
+  expect(q('[data-testid="band-changes"]')).not.toBeNull();
+});
+
+it("the pill makes room for the change chip", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const before = parseFloat(q<HTMLElement>('[data-testid="band-pill"]')!.style.width);
+  publish("b1", state({ changes: CHANGES }));
+  const after = parseFloat(q<HTMLElement>('[data-testid="band-pill"]')!.style.width);
+  expect(Number.isFinite(before) && Number.isFinite(after)).toBe(true);
+  expect(after).toBeLessThan(before);
+});

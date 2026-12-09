@@ -258,3 +258,31 @@ it("while the band carries the bar, what a Look again found is said in a toast, 
   await call("toolbar.hosted", { on: true, tabs: true });
   expect(toasts.value.some((t) => t.text === "Looking again…")).toBe(false);
 });
+
+it("the band's change chip opens and closes the same diff panel the bar's own chip does", async () => {
+  // (The chip's state for the band is covered by core/toolbar.test.ts: outside the shell the app is standalone and publishes nothing.)
+  const { changeNotes, changePanel } = await import("../lookAgain");
+  const { normalisePageUrl } = await import("../core/lookAgain");
+  const { settings } = await import("../state");
+  const before = settings.value;
+  try {
+    await call("toolbar.commit", { text: "https://look-again.example/", row: null, alt: false, meta: false });
+    const tabId = tabs.value.activeId!;
+    await act(async () => {
+      settings.value = { ...before, labsLookAgain: true };
+      changeNotes.value = { [tabId]: { url: normalisePageUrl("https://look-again.example/")!, since: Date.now() - 86_400_000 * 3, at: Date.now(), added: 2, removed: 1, changed: 0, entries: [{ kind: "added", text: "A new paragraph about the fares." }], seen: false } };
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    await call("toolbar.hosted", { on: true, tabs: false });
+    expect(root.querySelector(".la-chip")).toBeNull(); // the bar's own chip stepped aside with the bar
+    await call("toolbar.item", { id: "lookAgainChanges" });
+    expect(changePanel.value).toBe(tabId);
+    expect(changeNotes.value[tabId]!.seen).toBe(true); // opening is what counts as seeing them
+    expect(root.querySelector(".la-panel")).not.toBeNull();
+    await call("toolbar.item", { id: "lookAgainChanges" });
+    expect(changePanel.value).toBeNull();
+    expect(root.querySelector(".la-panel")).toBeNull();
+  } finally {
+    await act(async () => { changeNotes.value = {}; changePanel.value = null; settings.value = before; });
+  }
+});

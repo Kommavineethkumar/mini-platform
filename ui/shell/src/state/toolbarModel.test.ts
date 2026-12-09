@@ -59,6 +59,21 @@ describe("parseToolbarState", () => {
     const s = parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "l".repeat(900), title: "t".repeat(900) } })!;
     expect([s.reload!.label.length, s.reload!.title!.length]).toEqual([TOOLBAR_LIMITS.text, TOOLBAR_LIMITS.text]);
   });
+  // Look again's change chip: one more optional field, read the way `reload` is.
+  const CH = { id: "lookAgainChanges", label: "Changed since Tue: 2 paragraphs added, 1 removed", count: 3 };
+  it("keeps the change chip: its own id, the sentence, the count and whether its panel is open", () => {
+    expect(parseToolbarState({ ...ok, changes: { ...CH, open: true, evil: 1 } })!.changes).toEqual({ ...CH, open: true });
+    expect(parseToolbarState({ ...ok, changes: { ...CH, open: "yes" } })!.changes).toEqual(CH);
+    expect(parseToolbarState({ ...ok, changes: { ...CH, count: 2.6 } })!.changes!.count).toBe(3);
+    expect(parseToolbarState({ ...ok, changes: { ...CH, count: 1e9 } })!.changes!.count).toBe(9999);
+  });
+  it("an old app sends no changes, so the band draws no chip; a malformed one is dropped, never guessed", () => {
+    expect("changes" in parseToolbarState(ok)!).toBe(false);
+    for (const changes of [null, "lookAgainChanges", { label: "x", count: 1 }, { ...CH, id: "bad id" }, { ...CH, label: " " }, { ...CH, count: 0 }, { ...CH, count: -2 }, { ...CH, count: "3" }, { ...CH, count: Number.NaN }, { id: CH.id, label: CH.label }])
+      expect(parseToolbarState({ ...ok, changes })!.changes, JSON.stringify(changes)).toBeUndefined();
+    for (const id of ["back", "forward", "reload", "stop"]) expect(parseToolbarState({ ...ok, changes: { ...CH, id } })!.changes, id).toBeUndefined();
+    expect(parseToolbarState({ ...ok, changes: { ...CH, label: "l".repeat(900) } })!.changes!.label.length).toBe(TOOLBAR_LIMITS.text);
+  });
 });
 
 describe("parseSuggestions", () => {
