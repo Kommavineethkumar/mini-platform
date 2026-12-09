@@ -482,7 +482,8 @@ Six more steps, built in parallel. Pointing, Gravity's places and Pre-mended rid
 - Both engines count, per top-level document, the other origins the page's own requests reached: a count, how many failed and the kinds (script, image, fetch and so on). Origins and counts only, held in memory, reset on each new document, capped at 200 origins with the rest folded into "other". New engine op `origins {id}` (CONTRACT §3.1.1); the built-in engine counts from its network log, Chromium packs from the requests the host already reads.
 - With the lab on, the Browser's Site information shows "Other sites this page reached": sites grouped by registrable domain, the page's own site left out, the five busiest first with Show all, and a line when the engine may have missed some requests.
 - "Show on the page" in that list outlines, on the page itself, each visible frame, image or video that loads from another site, labelled with its host (engine `overlay` `xray`, drawn in the page agent's closed layer); pressed again, or closing Site information, takes them away. An agent run that clears its own overlay clears these too.
-- Not built: blocking (BRW-20), holding a key to show the outlines, outlines inside frames, per-frame breakdown, anything kept after the page closes.
+- Hold to see: with the lab on, holding Option (Alt) alone on any page shows the same outlines until the key is let go (engine `overlay` `xrayHold`, armed by the Browser on each load, `xrayHold.ts`). A quick tap or a shortcut shows nothing, and the page sees no difference. Checked in a real Linux window with a real key hold (`examples/hands_window.rs`).
+- Not built: blocking (BRW-20), outlines inside frames, per-frame breakdown, anything kept after the page closes.
 
 ## Round eleven
 
@@ -492,7 +493,8 @@ Six more steps, built in parallel. The bar and What it can touch ride their on s
 
 - With the bar over a pane, only the other panes dim; the rest of the window stays clear, and a click outside still closes it. Tab with nothing typed moves the bar to the next pane in reading order (Shift+Tab back, wrapping, skipping panes too narrow), that pane takes focus, and the footer shows "⇥ next pane" (`frame/palette/barPanes.ts`).
 - ⇧⌘K opens the bar for the whole window ("in this window", no app leading); over a pane bar it widens it, and pressed again it closes. ⇧⌘K is its own shell key combo (`sdk/types/shellKeys.ts`, `Mod+Shift+K`).
-- Not built: the desktop app registers ⇧⌘K globally for the floating palette (`crates/mini-desktop`), so in the desktop app it opens that palette first; apps forward the new combo only once rebuilt with the new SDK.
+- The desktop app still registers ⇧⌘K globally for the floating palette, but while one of Mini's own windows has the keyboard it hands the key to that window's shell (`windowBar`, `crates/mini-desktop/src/app.rs` `palette_key_route`); from another app it opens the floating palette as before.
+- Not built: apps forward the new combo only once rebuilt with the new SDK.
 
 ### What it can touch (rank 8), in plain words
 

@@ -21,6 +21,8 @@ const world = vi.hoisted(() => ({
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
   listError: null as null | Error,
+  readMark: null as (() => Promise<void>) | null,
+  createGate: null as Promise<void> | null,
 }));
 
 vi.mock("./portal", async (orig) => ({
@@ -42,6 +44,7 @@ vi.mock("./host", async (orig) => {
     async get(id: string) { call("get", id); const c = convOf(id); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
     async create(o: any) {
       call("create", o);
+      await world.createGate;
       const c = { id: `new_${world.convs.length}`, org: "org1", kind: o.kind, title: o.title, scope: o.scope ? { ...o.scope } : { kind: "org", id: "org1" }, members: ["user:amy", ...o.members], createdBy: "amy", createdAt: 1, head: 0, lastAt: 9e12, mine: [{ address: "user:amy", readSeq: 0, unread: 0 }], unread: 0 };
       world.convs.push(c);
       return c;
@@ -66,7 +69,7 @@ vi.mock("./host", async (orig) => {
           return stored;
         },
         subscribe(type: string, cb: Listener) { if (type === "message") handle.subs.add(cb); return () => handle.subs.delete(cb); },
-        async markRead(o: any) { call("markRead", id, o); },
+        async markRead(o: any) { call("markRead", id, o); await world.readMark?.(); },
         async members(o: any) {
           call("members", id, o);
           const c = convOf(id);
@@ -100,7 +103,7 @@ const me = "user:amy" as Address;
 const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Message => ({ id: `${conversation}-m${seq}`, conversation, seq, from: "user:bea" as Address, body: `message ${seq}`, mentions: [], hops: 0, at: Date.UTC(2026, 10, 19, 9, 0, seq), ...o } as Message);
 
 function reset() {
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null; world.readMark = null; world.createGate = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -223,6 +226,30 @@ describe("a thread", () => {
     expect(root.querySelector('[role="log"]')?.getAttribute("aria-label")).toBe("Messages in design");
   });
 
+  it("keeps unread until Portal acknowledges the read mark and retries only deliberately", async () => {
+    let refuse!: () => void;
+    const held = new Promise<void>((_, reject) => { refuse = () => reject(new Error("Fixture read mark unavailable")); });
+    void held.catch(() => {});
+    world.readMark = () => held;
+    await mount();
+    await open(/^Channel: design/);
+    const row = () => rowFor(/^Channel: design/);
+    const marks = () => world.calls.filter(([call]) => call === "markRead");
+    expect(marks()).toEqual([["markRead", "c1", { seq: 60 }]]);
+    expect(row().getAttribute("aria-label")).toContain("3 unread");
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(marks()).toHaveLength(1);
+    await act(() => refuse());
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal did not mark this conversation as read."));
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(marks()).toHaveLength(1);
+    expect(row().getAttribute("aria-label")).toContain("3 unread");
+    world.readMark = async () => {};
+    await act(() => { const retry = button(/^Retry read mark$/); retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(row().getAttribute("aria-label")).not.toContain("unread"));
+    expect(marks()).toEqual([["markRead", "c1", { seq: 60 }], ["markRead", "c1", { seq: 60 }]]);
+  });
+
   it("pages back to the start of the thread", async () => {
     await mount();
     await open(/^Channel: design/);
@@ -338,6 +365,53 @@ describe("new conversations", () => {
     await act(async () => button(/^Create channel$/).click());
     await settle();
     expect(world.calls).toContainEqual(["create", { kind: "channel", title: "launch-room", scope: { kind: "project", id: "p1" }, members: ["user:bea"] }]);
+  });
+
+  it("does not create a channel in the previous workspace when changing its destination and clicking immediately", async () => {
+    await mount();
+    await newOne();
+    await kind("Channel");
+    await type(dialog().querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')!, "project-only");
+    const select = dialog().querySelector("select")!;
+    const create = button(/^Create channel$/);
+    const calls = () => world.calls.filter(([call]) => call === "create");
+    await act(() => {
+      select.value = "project:p1";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      create.click();
+    });
+    expect(calls()).toEqual([]);
+    expect(dialog()).toBeTruthy();
+    await act(() => button(/^Create channel$/).click());
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(calls()).toEqual([["create", { kind: "channel", title: "project-only", scope: { kind: "project", id: "p1" }, members: [] }]]);
+  });
+
+  it("submits a new channel only once and keeps its form after a refusal", async () => {
+    let refuse!: () => void;
+    const waiting = new Promise<void>((_, reject) => { refuse = () => reject(new Error("Fixture creation refused")); });
+    void waiting.catch(() => {});
+    world.createGate = waiting;
+    await mount();
+    await newOne();
+    await kind("Channel");
+    const title = dialog().querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')!;
+    await type(title, "one-channel");
+    const create = button(/^Create channel$/), cancel = button(/^Cancel$/);
+    const calls = () => world.calls.filter(([call]) => call === "create");
+    await act(() => { create.click(); create.click(); cancel.click(); });
+    try {
+      expect(calls()).toEqual([["create", { kind: "channel", title: "one-channel", scope: { kind: "workspace", id: "ws1" }, members: [] }]]);
+      expect(dialog()).toBeTruthy();
+      expect(title.closest("fieldset")?.disabled).toBe(true);
+    } finally { await act(() => refuse()); }
+    await vi.waitFor(() => expect(dialog().textContent).toContain("Fixture creation refused"));
+    expect(title.value).toBe("one-channel");
+    expect(calls()).toHaveLength(1);
+    world.createGate = null;
+    await act(() => button(/^Create channel$/).click());
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(calls()).toHaveLength(2);
   });
 
   it("refuses a remote address while the org does not exchange mail outside, and sends mail to it once it does", async () => {

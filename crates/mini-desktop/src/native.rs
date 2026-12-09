@@ -2842,6 +2842,17 @@ impl Native {
         }
     }
 
+    /// Whether the floating palette is on screen.
+    pub fn palette_shown(&self) -> bool {
+        self.palette.as_ref().is_some_and(|p| p.shown)
+    }
+
+    /// The app window (the main window or a pop-out, never the palette or another aux window) that has the keyboard now,
+    /// if any: Mini is frontmost and one of its windows is key.
+    pub fn key_app_window(&self) -> Option<String> {
+        self.windows.iter().find(|(_, w)| w.window.is_focused()).map(|(id, _)| id.clone())
+    }
+
     pub fn toggle_palette(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         if self.palette.as_ref().is_some_and(|p| p.shown) {
             self.hide_palette();

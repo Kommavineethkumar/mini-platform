@@ -3,7 +3,7 @@
 // offline, mentions, the portal's own "not delivered" lines), with a composer that suggests people after @, a members
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
@@ -349,19 +349,37 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
 
   const member = !!conv && canWrite(conv, me);
-  // Read on view: while the thread is shown, the reader's own mark follows the newest message.
   const latest = latestSeq(items);
+  const readFlight = useRef<ConversationHandle | null>(null);
+  const readRefused = useRef<ConversationHandle | null>(null);
+  const [readMarkFailed, setReadMarkFailed] = useState(false);
+  const mark = async (retry = false) => {
+    const h = handle.current;
+    if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden"
+      || readFlight.current === h || (!retry && readRefused.current === h)) return;
+    const seq = latest;
+    readFlight.current = h;
+    setReadMarkFailed(false);
+    try {
+      await h.markRead({ seq });
+      if (handle.current !== h) return;
+      readRefused.current = null;
+      setReadSeq(current => Math.max(seq, current));
+      onRead(id, seq);
+    } catch {
+      if (handle.current === h) {
+        readRefused.current = h;
+        setReadMarkFailed(true);
+      }
+    } finally {
+      if (readFlight.current === h) readFlight.current = null;
+    }
+  };
   useEffect(() => {
-    const mark = () => {
-      const h = handle.current;
-      if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
-      setReadSeq(latest);
-      onRead(id, latest);
-      h.markRead({ seq: latest }).catch(() => { /* the next view marks it again */ });
-    };
-    mark();
-    document.addEventListener("visibilitychange", mark);
-    return () => document.removeEventListener("visibilitychange", mark);
+    const visible = () => { void mark(); };
+    visible();
+    document.addEventListener("visibilitychange", visible);
+    return () => document.removeEventListener("visibilitychange", visible);
   }, [latest, readSeq, member, status]);
 
   const send = async (body: string, subject?: string) => {
@@ -402,6 +420,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
           {items.map((m) => <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}
         </ol>
       </div>
+      {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
       {status === "ready" && conv && (member
         ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
         : <p class="msg-note msg-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
@@ -655,49 +674,68 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const submitting = useRef(false), live = useRef(false);
+  const destinationRevision = useRef(0);
+  const reviewedDestination = destinationRevision.current;
+  const changeDestination = <T,>(set: (value: T) => void, value: T) => {
+    if (submitting.current) return;
+    destinationRevision.current++;
+    set(value);
+    setError("");
+  };
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const close = () => { if (!submitting.current) onClose(); };
   const outsideHint = outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${s.org.name} does not exchange mail with other organisations, so only people here can be reached.`;
 
   const submit = async () => {
+    if (submitting.current || !live.current || reviewedDestination !== destinationRevision.current) return;
+    submitting.current = true;
+    setBusy(true);
     setError("");
     try {
       if (kind === "dm") {
         const to = dmTo.commit();
         if (!to) return;
         if (!to.length) { setError("Pick the person to message."); return; }
-        setBusy(true);
-        onOpened(await msgs.create({ kind: "dm", members: [to[0]!.address] }));
+        const conversation = await msgs.create({ kind: "dm", members: [to[0]!.address] });
+        if (live.current) onOpened(conversation);
       } else if (kind === "channel") {
         const members = channelMembers.commit();
         if (!members) return;
         if (!title.trim()) { setError("Give the channel a title."); return; }
         const [k, id] = scope.split(":");
-        if (!id) { setError("Pick the workspace or project the channel belongs to."); return; }
-        setBusy(true);
-        onOpened(await msgs.create({ kind: "channel", title: title.trim(), scope: k === "project" ? { kind: "project", id } : { kind: "workspace", id }, members: members.map((c) => c.address) }));
+        if (!id || !scopes.some(option => option.value === scope)) { setError("Pick the workspace or project the channel belongs to."); return; }
+        const conversation = await msgs.create({ kind: "channel", title: title.trim(), scope: k === "project" ? { kind: "project", id } : { kind: "workspace", id }, members: members.map((c) => c.address) });
+        if (live.current) onOpened(conversation);
       } else {
         const to = mailTo.commit();
         if (!to) return;
         if (!to.length) { setError("Add at least one person to mail."); return; }
         if (!subject.trim()) { setError("Give the mail a subject."); return; }
         if (!body.trim()) { setError("Write the mail."); return; }
-        setBusy(true);
         const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
+        if (!live.current) return;
         if (m.pending || !m.conversation) { onQueued(); return; }
-        onOpened(await msgs.get(m.conversation));
+        const conversation = await msgs.get(m.conversation);
+        if (live.current) onOpened(conversation);
       }
-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    } catch (e) { if (live.current) setError(explain(e)); } finally { submitting.current = false; if (live.current) setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
-    <Dialog title="New conversation" width={520} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
-      <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+    <Dialog title="New conversation" width={520} onClose={close}
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+      <fieldset disabled={busy} style={{ display: "contents" }}>
+      <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
       {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" label="To" hint={outsideHint} />}
       {kind === "channel" && (
         <>
           <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
           {scopes.length
-            ? <Select label="Belongs to" value={scope} options={scopes} onChange={setScope} hint="Members of that workspace or project can be added. Channels stay inside the organisation." />
+            ? <Select label="Belongs to" value={scope} options={scopes} onChange={(value) => changeDestination(setScope, value)} hint="Members of that workspace or project can be added. Channels stay inside the organisation." />
             : <p class="hint">You are in no workspace or project yet, so you cannot start a channel.</p>}
           <RecipientPicker r={channelMembers} id="msg-new-members" label="Members" hint="You are a member too. Add more later from the channel's members." />
         </>
@@ -709,6 +747,7 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
           <TextArea label="Message" rows={5} value={body} onInput={setBody} />
         </>
       )}
+      </fieldset>
       <ErrorNote error={error || null} />
     </Dialog>
   );
