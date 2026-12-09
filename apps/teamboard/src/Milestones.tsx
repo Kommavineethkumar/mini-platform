@@ -64,7 +64,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<symbol>();
   const operation = useRef<symbol | "write">();
-  const openDelete = () => { if (!operation.current) setConfirmDelete(operation.current = Symbol()); };
+  const openDelete = () => { if (!operation.current) { const token = Symbol(); operation.current = token; setConfirmDelete(token); } };
   const cancelDelete = () => {
     if (!confirmDelete || operation.current !== confirmDelete) return;
     operation.current = undefined;

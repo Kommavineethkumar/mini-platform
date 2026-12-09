@@ -59,7 +59,7 @@ it.each(["open room", "pending index"] as const)("never carries an earlier Creat
 });
 const portalFixture = process.env.MINI_CREATIVE_SCOPE_FIXTURE;
 it.skipIf(!portalFixture)("lists a Creative handoff only in its selected workspace on a disposable Portal", async () => {
-  const f = JSON.parse(portalFixture!) as {
+  const f = JSON.parse(portalFixture ?? "{}") as {
     base: string; org: string; workspace: string; elsewhere: string;
     author: { token: string }; peer: { token: string }; control: { token: string };
   };

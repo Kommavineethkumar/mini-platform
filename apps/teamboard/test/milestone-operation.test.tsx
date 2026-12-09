@@ -17,19 +17,19 @@ it.each(["cancel", "delete", "save"] as const)("keeps the intended milestone ope
   const save = vi.fn<BoardApi["updateMilestone"]>(() => gate);
   const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), deleteMilestone: remove, updateMilestone: save };
   const close = vi.fn(), changed = vi.fn();
-  const button = (scope: ParentNode, label: string) => [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const button = (scope: ParentNode, label: string) => [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
   try {
     await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one" onClose={close} onChanged={changed} onOpenTask={() => {}} />, root));
-    const title = root.querySelector<HTMLInputElement>("#ms-title")!;
+    const title = root.querySelector("#ms-title") as HTMLInputElement;
     await act(() => { title.value = "Draft title"; title.dispatchEvent(new Event("input", { bubbles: true })); });
-    const sheet = root.querySelector(".mini-sheet")!;
+    const sheet = root.querySelector(".mini-sheet") as HTMLElement;
     if (first === "save") {
       await act(() => { button(sheet, "Save").click(); button(sheet, "Save").click(); button(sheet, "Delete").click(); });
       expect(save).toHaveBeenCalledExactlyOnceWith("one", expect.objectContaining({ title: "Draft title" }));
       expect(root.querySelector('[aria-label="Delete this milestone?"]')).toBeNull();
     } else {
       await act(() => button(sheet, "Delete").click());
-      const dialog = root.querySelector('[aria-label="Delete this milestone?"]')!;
+      const dialog = root.querySelector('[aria-label="Delete this milestone?"]') as HTMLElement;
       await act(() => { if (first === "cancel") button(dialog, "Cancel").click(); button(dialog, "Delete").click(); button(dialog, "Delete").click(); });
       if (first === "delete") expect(remove).toHaveBeenCalledExactlyOnceWith("one");
       else expect(remove).not.toHaveBeenCalled();
