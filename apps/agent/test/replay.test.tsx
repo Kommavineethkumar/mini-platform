@@ -103,6 +103,8 @@ async function setup(settings: Record<string, unknown> = { labsReplay: true }) {
 }
 const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, root)); };
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Settles until `ready` holds (a fixed wait flakes when the full suite loads the machine). */
+const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const rewindButtons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label")?.startsWith("Rewind to here"));
 const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
@@ -143,7 +145,7 @@ describe("Replay: rewind to here", () => {
     expect(buttons).toHaveLength(2);
     expect(buttons.every((b) => !b.disabled)).toBe(true);
     await click(buttons[1]);
-    await settle();
+    await settleUntil(() => !!document.querySelector('.ag-replay [aria-label="Files this takes back"] li'));
     const panel = document.querySelector<HTMLElement>(".ag-replay")!;
     expect([...panel.querySelectorAll('[aria-label="Files this takes back"] li')].map((li) => li.textContent)).toEqual(["Restoresrc/a.ts"]);
     expect(panel.textContent).toContain("This message and its reply are set aside");
@@ -153,7 +155,7 @@ describe("Replay: rewind to here", () => {
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
 
     await click(btn("Rewind and restore 1 file"));
-    await settle();
+    await settleUntil(() => files.get("src/a.ts") === "v1" && !!document.querySelector(".mini-toasts .mini-toast"));
     expect(files.get("src/a.ts")).toBe("v1");
     expect(userIds(c)).toEqual(["m1", "i1"]);
     // Set aside, not destroyed: the thread it left is a kept branch.
@@ -164,7 +166,7 @@ describe("Replay: rewind to here", () => {
     expect(toast.textContent).toContain("Rewound to before “Rewrite it”");
 
     await click(btn("Undo rewind"));
-    await settle();
+    await settleUntil(() => files.get("src/a.ts") === "v2" && !!document.querySelector(".mini-toasts")?.textContent?.includes("Rewind undone"));
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
     expect(files.get("src/a.ts")).toBe("v2");
     const back = await c.store.getConversation("conv_1");
