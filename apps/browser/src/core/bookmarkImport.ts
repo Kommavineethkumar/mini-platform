@@ -141,7 +141,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
  * Merge an import into the stored bookmarks: folders are matched by name (case-insensitive) or created, bookmarks already
  * stored are left as they are. Returns the new state and how many bookmarks and folders were added.
  */
-export function mergeBookmarkImport(s: BookmarksState, imp: BookmarkImport, newId: (prefix: string) => string, now = Date.now()): { state: BookmarksState; added: number; foldersAdded: number } {
+export function mergeBookmarkImport(s: BookmarksState, imp: BookmarkImport, newId: (prefix: string) => string, now = Date.now()): { state: BookmarksState; added: number; foldersAdded: number; ids: string[]; folderIds: string[] } {
   let state = s;
   const before = state.folders.length;
   const folderId = new Map<string, string>();
@@ -161,5 +161,25 @@ export function mergeBookmarkImport(s: BookmarksState, imp: BookmarkImport, newI
   // Folders created for items that all turned out to be stored already would be empty: keep only the ones in use.
   const used = new Set(add.map((b) => b.folder).filter(Boolean));
   const folders = state.folders.filter((f, i) => i < before || used.has(f.id));
-  return { state: { folders, items: [...state.items, ...add] }, added: add.length, foldersAdded: folders.length - before };
+  return { state: { folders, items: [...state.items, ...add] }, added: add.length, foldersAdded: folders.length - before, ids: add.map((b) => b.id), folderIds: folders.slice(before).map((f) => f.id) };
+}
+
+/** What one import added, so it can be taken back (Moving day's undo for the bookmarks box). Ids only, never addresses. */
+export interface ImportBatch { id: string; at: number; source: string; ids: string[]; folderIds: string[] }
+export const IMPORT_BATCHES_MAX = 20;
+
+/**
+ * Take an import back: remove the bookmarks it added that are still stored, then the folders it created once they are empty.
+ * A bookmark the person moved into one of their own folders since is still removed (it came from the import); a bookmark
+ * they added by hand into an imported folder keeps that folder.
+ */
+export function undoBookmarkImport(s: BookmarksState, batch: Pick<ImportBatch, "ids" | "folderIds">): { state: BookmarksState; removed: number; foldersRemoved: number } {
+  const ids = new Set(batch.ids);
+  const items = s.items.filter((b) => !ids.has(b.id));
+  const created = new Set(batch.folderIds);
+  const inUse = new Set(items.map((b) => b.folder).filter(Boolean));
+  const folders = s.folders.filter((f) => !created.has(f.id) || inUse.has(f.id));
+  const removed = s.items.length - items.length, foldersRemoved = s.folders.length - folders.length;
+  if (!removed && !foldersRemoved) return { state: s, removed: 0, foldersRemoved: 0 };
+  return { state: { folders, items }, removed, foldersRemoved };
 }

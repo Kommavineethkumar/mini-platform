@@ -100,6 +100,8 @@ export const KV = {
   private: "browser.private",
   history: "browser.history",
   bookmarks: "browser.bookmarks",
+  /** What recent bookmark imports added (ids only), so Moving day can take one back. */
+  bookmarkImports: "browser.bookmarkImports",
   settings: "browser.settings",
   /** Last main-view instance the person interacted with. */
   focus: "browser.focus",
