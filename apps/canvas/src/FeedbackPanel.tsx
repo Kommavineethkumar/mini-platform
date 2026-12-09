@@ -372,7 +372,10 @@ function Composer(p: {
 }) {
   const [busy, setBusy] = useState(false);
   const [caret, setCaret] = useState(0);
-  const [active, setActive] = useState(0);
+  const [active, renderActive] = useState(0);
+  const selection = useRef(0);
+  const setActive = (index: number) => { selection.current = index; renderActive(index); };
+  const pickedFrom = useRef<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const submitting = useRef(false);
   const own = useRef<HTMLTextAreaElement>(null);
@@ -382,7 +385,8 @@ function Composer(p: {
   const listed = choices && dismissed !== `${choices.at.start}:${p.draft}` ? choices : null;
   const at = (e: Event) => setCaret((e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0);
   const pickTag = (b: BoardBot) => {
-    if (!listed) return;
+    if (!listed || pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
+    pickedFrom.current = p.draft;
     const next = insertTag(p.draft, listed.at, b);
     p.setDraft(next.text);
     setCaret(next.caret);
@@ -391,7 +395,8 @@ function Composer(p: {
   };
   const go = async () => {
     const text = p.draft.trim();
-    if (p.readOnly || submitting.current || textProblem(text)) return;
+    if (p.readOnly || submitting.current || pickedFrom.current === p.draft ||
+        ref.current?.value !== p.draft || textProblem(text)) return;
     submitting.current = true;
     setBusy(true);
     try { await p.onSubmit(text); } finally { submitting.current = false; setBusy(false); }
@@ -401,14 +406,14 @@ function Composer(p: {
       <div class="chat-input">
         {listed && <TagList bots={listed.bots} active={Math.min(active, listed.bots.length - 1)} onPick={pickTag} />}
         <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
-          onInput={(e) => { p.setDraft((e.currentTarget as HTMLTextAreaElement).value); at(e); setActive(0); }}
+          onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(0); }}
           onKeyUp={at} onClick={at}
           onKeyDown={(e) => {
-            if (e.isComposing || e.keyCode === 229) return;
+            if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             if (listed) {
               const n = listed.bots.length;
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
-              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(active, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((Math.min(selection.current, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
+              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(selection.current, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
               if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDismissed(`${listed.at.start}:${p.draft}`); return; }
             }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(); }

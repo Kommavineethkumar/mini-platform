@@ -223,9 +223,9 @@ function ReviewPane(p: ReviewPanelProps) {
 
   const replyStatusKey = (id: string) => replyKey(reviewId, id);
   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
-  const sendReply = (note: Note) => run(async () => {
-    const client = p.client, body = getReply(note.id);
-    if (!client || !body.trim() || !mayEditReply(note.id)) return;
+  const sendReply = (note: Note, body: string) => run(async () => {
+    const client = p.client;
+    if (!client || visibleKey.current !== key || !body.trim() || !mayEditReply(note.id)) return;
     setReplyStatus(undefined);
     const saved = savedReply(note);
     const sentDraft = saved?.body === body ? saved : undefined;
@@ -413,7 +413,7 @@ function ReviewPane(p: ReviewPanelProps) {
 }
 
 function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
-  reply: (n: Note) => void; replyMessage: (id: string) => string | undefined;
+  reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined;
   draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void;
   keep?: (draft: OpenDraft) => Promise<void>; hasSaved: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
@@ -462,7 +462,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   );
 }
 
-function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note) => void; replyMessage: (id: string) => string | undefined }) {
+function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
   if (!p.notes.length) return <EmptyPanel size="compact" icon={null} title="No comments yet." />;
   return (
     <ul class="notes">
@@ -476,8 +476,13 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
             <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
             <p class="note-body"><b>{n.author.name}:</b> {n.body}</p>
             {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
-            <form onSubmit={(e) => { e.preventDefault(); if (!p.busy && p.mayEditReply(n.id) && p.getReply(n.id).trim()) p.reply(n); }}>
-              <input class="inp" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              if (p.busy || !p.mayEditReply(n.id)) return;
+              const field = e.currentTarget.elements.namedItem("reply");
+              if (field instanceof HTMLInputElement && field.value.trim()) p.reply(n, field.value);
+            }}>
+              <input class="inp" name="reply" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
             </form>
             {pending ? <div aria-label="Unconfirmed reply">
               <p class="note-status" role="status">Reply not confirmed. Reader will not send it again.</p>
