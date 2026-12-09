@@ -65,3 +65,20 @@ fn an_old_missing_attempt_cannot_recreate_an_answer() {
     let read = p.ok(p.get(&format!("/orgs/{}/snapshots", c.w.org), &c.rahul));
     assert_eq!(read["snapshots"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+#[ignore = "requires offline-installed Agent UI dependencies and Corepack"]
+fn rendered_agent_chat_shares_one_answer_with_the_project() {
+    let p = start();
+    let c = crew(&p);
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/agent", "exec", "vitest", "run", "test/chat-answer-share.test.tsx", "-t", "real Portal"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("COREPACK_ENABLE_NETWORK", "0")
+        .env("MINI_P426_FIXTURE", json!({
+            "base": p.base, "org": c.w.org, "workspace": c.w.eng, "project": c.w.project,
+            "author": c.rahul, "reader": c.priya, "outside": c.outsider
+        }).to_string())
+        .status().unwrap();
+    assert!(status.success());
+}

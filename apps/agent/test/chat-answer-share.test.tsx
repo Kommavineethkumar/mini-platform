@@ -92,3 +92,72 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
       { title: "Agent answer", content: "Final displayed answer." }]);
   } finally { render(null, root); root.remove(); }
 });
+
+it.skipIf(!process.env.MINI_P426_FIXTURE)("shares one rendered Agent chat answer on a real Portal", async () => {
+  const f = JSON.parse(process.env.MINI_P426_FIXTURE!) as Record<"base" | "org" | "workspace" | "project" | "author" | "reader" | "outside", string>;
+  const base = new URL(f.base);
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port || base.pathname.replace(/\/$/, "") !== "/portal/v1")
+    throw new Error("Use the disposable Portal fixture.");
+  const raw = async (token: string, method: string, path: string, body?: unknown) => {
+    const response = await fetch(base.href.replace(/\/$/, "") + path, { method, redirect: "error", signal: AbortSignal.timeout(5000),
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const value = await response.json();
+    if (!response.ok) throw { status: response.status };
+    return value;
+  };
+  const ctx = { account: "fixture-account", org: `fixture-account/${f.org}`, workspace: `fixture-account/${f.workspace}`, project: `fixture-account/${f.project}` };
+  const done = { ...run, skillsContext: { workspace: ctx.workspace, project: ctx.project }, steps: [], sources: [],
+    tokens: { inputTokens: 0, outputTokens: 0 }, endedAt: 1 };
+  const saved = new Map<string, unknown>();
+  const root = document.createElement("div"); document.body.append(root);
+  let posts = 0;
+  const mini = { context: ctx, portal: { request: async (account: string, method: string, path: string, body?: unknown) => {
+    expect(account).toBe(ctx.account);
+    const reply = await raw(f.author, method, path, body);
+    if (method === "POST") {
+      posts++;
+      expect(body).toEqual({ title: "Agent answer", content: "Final displayed answer." });
+      throw new Error("Fixture dropped the confirmed response");
+    }
+    return reply;
+  } }, kv: {
+    get: async (key: string, workspace: string) => {
+      expect(workspace).toBe(ctx.workspace);
+      return key === K.run(done.id) ? done : saved.get(key);
+    },
+    compareExchange: async (key: string, expected: unknown, value: unknown, workspace: string) => {
+      expect(workspace).toBe(ctx.workspace);
+      if (JSON.stringify(saved.get(key)) !== JSON.stringify(expected)) return false;
+      if (value === undefined) saved.delete(key); else saved.set(key, structuredClone(value));
+      return true;
+    },
+  } };
+  const c = { mini, state: { conv: chat, runs: { run: done }, sessions: {} }, subscribeRun: () => () => {} } as unknown as Controller;
+  const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
+    .find(b => b.getAttribute("aria-label") === name || b.textContent?.trim() === name);
+  const click = (name: string) => act(async () => button(name)?.click());
+  const shown = (name: string) => vi.waitFor(() => expect(button(name)).toBeTruthy());
+  const list = async (token: string) => (await raw(token, "GET", `/orgs/${f.org}/snapshots`)).snapshots;
+  const show = () => act(async () => render(<LiveRunBody runId={done.id} c={c} shareAnswer />, root));
+  try {
+    await show();
+    await click("Share answer"); await shown("Share this answer"); await click("Cancel");
+    expect(await list(f.reader)).toEqual([]);
+    await click("Share answer"); await shown("Share this answer"); await click("Share this answer");
+    await shown("Check Portal");
+    await act(async () => render(null, root));
+    await show();
+    await click("Share answer"); await shown("Check Portal");
+    expect(button("Share this answer")).toBeUndefined();
+    await click("Check Portal");
+    await vi.waitFor(() => expect(root.textContent).toContain("Your teammates can open it"));
+    expect(posts).toBe(1);
+    const visible = await list(f.reader);
+    expect(visible).toHaveLength(1);
+    expect((await raw(f.reader, "GET", `/snapshots/${visible[0].id}`)).content).toBe("Final displayed answer.");
+    expect(await list(f.outside)).toEqual([]);
+    await expect(raw(f.outside, "GET", `/snapshots/${visible[0].id}`)).rejects.toMatchObject({ status: 404 });
+  } finally { render(null, root); root.remove(); }
+}, 12000);
