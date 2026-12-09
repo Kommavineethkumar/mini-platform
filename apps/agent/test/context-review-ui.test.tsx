@@ -213,6 +213,42 @@ describe("controller review steps (Prompt 35)", () => {
     expect(h.state.contextReview).toBeUndefined();
   });
 
+  it("keeps a replacement saved review when the earlier Launch settles", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    const confirm = h.sendReviewed;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    h.sendReviewed = async (...args) => { await held; return confirm(...args); };
+    await reviews.openReview(h, "Original narrower review");
+    const launch = reviews.launchReview(h);
+    const duplicate = reviews.launchReview(h);
+    await reviews.openReview(h, "New review with different text");
+    release();
+    expect(await launch).toBe(true);
+    expect(await duplicate).toBe(false);
+    expect(sent.map(x => x.text)).toEqual(["Original narrower review"]);
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("New review with different text");
+  });
+
+  it("does not delete a newer review saved by another view while Launch is pending", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h } = fakeHost(p, conv);
+    const { h: other } = fakeHost(p, conv);
+    let release!: (accepted: boolean) => void;
+    h.sendReviewed = () => new Promise<boolean>(resolve => { release = resolve; });
+    await reviews.openReview(h, "Original review from this view");
+    const launch = reviews.launchReview(h);
+    await reviews.openReview(other, "Another view's private review");
+    release(true);
+    expect(await launch).toBe(true);
+    expect(h.state.contextReview).toBeUndefined();
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("Another view's private review");
+  });
+
   it("a reopened draft whose file changed is marked and cannot launch until reviewed again", async () => {
     const body = { current: "ALPHA-RULES" };
     const p = agentsHost(body);
