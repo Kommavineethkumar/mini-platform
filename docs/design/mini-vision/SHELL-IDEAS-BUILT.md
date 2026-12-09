@@ -201,3 +201,29 @@ shell test suite.
   hub's lock mock are not built (widgets use the existing private/secret marks). Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/glanceSafe.ts, glanceSafeStore.ts, frame/GlanceSafe.tsx, frame/glanceCommands.ts,
   pages/settings/PrivacyGlance.tsx.
+
+## Quiet hour (`frontier.html#quiet-hour`)
+- Switch: Settings › Labs › Quiet hour (`labs.quiet`), off by default. Not a second Do Not Disturb: starting an hour turns Mini's one
+  Do Not Disturb (`dnd.until`) on for the same time, so the host keeps enforcing it for app alerts, and adds the account at the end.
+  Do Not Disturb already on for at least as long is left alone; ending early puts it back as it stood; turning Do Not Disturb off by
+  hand (or the lab off) ends the hour, and the account says why it ended.
+- Start: top bar Controls › Quiet hour… (30 min, 1 hour, 90 min), or "Start a quiet hour" in the command bar. While it runs the band
+  chip reads "Quiet · 3:00 PM · 3 held" in place of the Do Not Disturb chip; pressing it ends the hour now.
+- What is held: every new notice (toast) unless it answers your own click or key press in the last 3 s (it comes through, with that
+  reason); the missed-notices line stays down and anything that would have collected in it goes into the account; agent requests
+  that arrive during the hour are left out of the toast stack and the island's "Needs you" line. A request is never answered or
+  declined for you: it stays pending on the Requests page. One comes through only when it names a task and its app's island says it
+  is working ("It holds up a task that is running in Agent, which cannot go on without your answer"). Requests already waiting
+  when the hour began are not counted.
+- The account ("While you were quiet") opens when the hour ends, and again from Controls or "What the last quiet hour held":
+  a headline in plain words, "Came through" (each with its reason), "Held back" (time, from whom, what; a held notice's action, such
+  as Undo, only while it would still have been good; each held request's fate read back from the host: still waiting with Review,
+  answered or declined elsewhere, or ran out), and "Held by Do Not Disturb", the host's own per-app count of alerts it held over the
+  hour (it keeps a count, never the words; if the count can't be read the account says so instead of claiming none). Glance-safe
+  shortens app words in it as everywhere. Session only: nothing persisted, nothing sent.
+- Missing: the frontier's watch and voice companion (the break-through list and haptics) and Shutter's shared focus contract; a
+  reload during the hour loses the account (Do Not Disturb still runs out on time); clicks inside app frames and native pages don't
+  reach the shell, so an app's own toast answering an in-app click is held; the break-through rules are fixed rather than chosen per
+  hour; the layout is not frozen. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/quietHourModel.ts, quietHour.ts, quietSignals.ts, frame/QuietHour.tsx, frame/quietHour.css,
+  frame/quietCommands.ts; the gate in state/store.ts (`setToastGate`), held requests in frame/Overlays.tsx and store `islandEntries`.

@@ -9,6 +9,7 @@ import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointComman
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
 import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
+import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
 import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
@@ -187,6 +188,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...RECEIPT_COMMANDS,
   // Glance-safe: who's looking (labs.glance; frame/glanceCommands.ts).
   ...GLANCE_COMMANDS,
+  ...QUIET_COMMANDS,
   // Desk Tape: Rewind the desk, Tape and forgetting (labs.tape; frame/tapeCommands.ts).
   ...TAPE_COMMANDS,
   // Theme wipe: "Wipe to dark/light theme" (labs.wipe; frame/wipeCommands.ts).
@@ -254,6 +256,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...WIPE_PALETTE_COMMANDS,
 
   ...GLANCE_PALETTE_COMMANDS,
+  ...QUIET_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */

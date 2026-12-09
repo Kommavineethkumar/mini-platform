@@ -14,6 +14,7 @@ import { PassingPaperMount } from "./PassingPaper";
 import { CairnMount } from "./Cairn";
 import { RewindDeskMount, TapePreviewMount } from "./DeskTape";
 import { GlanceAwayMount } from "./GlanceSafe";
+import { QuietAccountMount } from "./QuietHour";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -60,6 +61,7 @@ export function Overlays() {
       <AppContextMenu />
       <Toasts />
       <GlanceAwayMount />
+      <QuietAccountMount />
       <LiveRegions />
     </>
   );
