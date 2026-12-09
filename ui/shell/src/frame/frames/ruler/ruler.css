@@ -46,7 +46,7 @@
 :root[data-frame="ruler"] .ruler-in, :root[data-frame="ruler"] .ruler-foot { position: relative; z-index: 2; flex: none; width: var(--ruler-open); }
 :root[data-frame="ruler"] .ruler-in { flex: 1; display: flex; flex-direction: column; min-height: 0; pointer-events: none; }
 :root[data-frame="ruler"] .ruler[data-open] .ruler-in { pointer-events: auto; }
-:root[data-frame="ruler"] .ruler-run { flex: 1; min-height: 0; padding-top: calc(6px + var(--frame-traffic-top, 0px)); overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="ruler"] .ruler-run { flex: 1; min-height: 0; margin-top: calc(6px + var(--frame-traffic-top, 0px)); overflow-y: auto; /* clipped below the window buttons, so a scrolled row never slides under them */ scrollbar-width: none; }
 :root[data-frame="ruler"] .ruler-run::-webkit-scrollbar { display: none; }
 :root[data-frame="ruler"] .ruler-base { padding-bottom: 0; }
 :root[data-frame="ruler"] .ruler-sec ul { margin: 0; padding: 0; list-style: none; }
