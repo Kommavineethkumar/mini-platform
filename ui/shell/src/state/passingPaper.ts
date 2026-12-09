@@ -17,6 +17,11 @@
 // back (a lend ends as given back; a give goes back to the room it came from, `givenBackAt` and `back`) or keep it for now
 // (`keptAt`). Nothing is taken back without that press, except End lend by the owner, which ends a lend at once.
 //
+// Round four, still on this device: a give or a copy can go to such a window too (`window.params` carries the view as it was;
+// `window.landedAt` says that window opened it, and only then does a give leave the window it came from). A browser tab takes a
+// new window id on each reload, so `window.tab` names the tab in a way that lasts across its reloads, and the tab finds its
+// lend again by it (`rebindWindow`). A give or a copy that has not opened there yet can be called off (`undoneAt`).
+//
 // Everything above the "store" line is pure and tested in passingPaper.test.ts.
 import { computed, signal } from "@preact/signals";
 
@@ -45,8 +50,13 @@ export const holderWindowId = (h: Pick<Holder, "userId">) => (isWindowHolder(h) 
  * dock before. Both let taking it back leave the room as it was. `cleared`: it has been taken out of the room again.
  */
 export interface PanePlace { roomId: string; key: string; appId: string; viewId: string; grew?: true; newDock?: true; cleared?: true }
-/** On this device: the window a lend went to (a window in no Room). */
-export interface WindowPlace { windowId: string; appId: string; viewId: string }
+/**
+ * On this device: the window a pass went to (a window in no Room). `tab`: that browser tab's own name, the same across its
+ * reloads (its `windowId` is not). `from`, `fromTab`: the window that passed it, so a give leaves that window once it opens.
+ * `params`: a give's or a copy's view as it was when it crossed (a lend follows its owner instead). `landedAt`: when that
+ * window opened a give or a copy; from then on it is that window's own pane and is never opened there again.
+ */
+export interface WindowPlace { windowId: string; appId: string; viewId: string; tab?: string; from?: string; fromTab?: string; params?: unknown; landedAt?: number }
 /** On this device: where the pane came from. `roomId` and `key` only when it was in a room (a lend then follows that pane). */
 export interface PaneFrom { name: string; roomId?: string; key?: string }
 
@@ -74,12 +84,15 @@ export interface PanePass {
   snapshot?: PaneSnapshot;
   /** Lend only: the holder gave it back (with `revokedAt`), rather than you ending it. */
   returned?: true;
-  /** Give only: undone at once from its notice, on this device. A give that is undone never happened for the holder. */
+  /**
+   * Give: undone at once from its notice, on this device. A give that is undone never happened for the holder. Copy: called off
+   * before the window it went to opened it.
+   */
   undoneAt?: number;
   /** On this device: where it went, and where it came from. */
   place?: PanePlace;
   from?: PaneFrom;
-  /** On this device, a lend only: the window it went to, in place of a room. */
+  /** On this device: the window it went to, in place of a room. */
   window?: WindowPlace;
   /** On this device: when the side that passed it asked for it back (a lend or a give). */
   askedAt?: number;
@@ -122,6 +135,7 @@ const clip = (s: string, n = MAX_TEXT) => (s.length > n ? `${s.slice(0, n - 1)}â
 // ---------------------------------------------------------------- reading a record
 /** Whether the holder can still see it at `now`. A lend ends when revoked or at its end time; a give or a copy does not end. */
 export function holderSees(p: PanePass, now: number): boolean {
+  if (p.mode === "copy") return p.undoneAt === undefined || p.undoneAt > now;
   if (p.mode === "give") return (p.undoneAt === undefined || p.undoneAt > now) && (p.givenBackAt === undefined || p.givenBackAt > now);
   if (p.mode !== "lend") return true;
   if (p.revokedAt !== undefined && p.revokedAt <= now) return false;
@@ -157,6 +171,11 @@ export function placedLive(p: PanePass, now: number): boolean {
   return !!p.place && holderSees(p, now);
 }
 
+/** A give or a copy to another window that the window has not opened yet (it waits for room there, or for the window). */
+export function onItsWay(p: PanePass, now: number): boolean {
+  return p.mode !== "lend" && !!p.window && p.window.landedAt === undefined && holderSees(p, now);
+}
+
 /** Whether the pass went somewhere on this device (a room or a window), so an ask for it back can reach the holder. */
 export const onDevice = (p: PanePass) => !!(p.place || p.window);
 
@@ -190,18 +209,24 @@ export interface PassInput {
   /** On this device: the room's pane it goes to (state/paperRooms.ts `placeInRoom`), and the room it comes from. */
   place?: PanePlace;
   from?: PaneFrom;
-  /** On this device, a lend only: the window it goes to. */
+  /** On this device: the window it goes to (a give's or a copy's view as it is now goes with it, from `params`). */
   window?: WindowPlace;
 }
 
 export type PassResult = { ok: true; state: PaperState; pass: PanePass } | { ok: false; state: PaperState; message: string };
 
-function snapshotOf(title: string, params: unknown, at: number): PaneSnapshot {
-  if (params === undefined) return { title, at };
+/** Plain JSON of view params up to `MAX_SNAPSHOT_BYTES`, else undefined. */
+function smallParams(params: unknown): unknown {
+  if (params === undefined || params === null) return undefined;
   let text: string | undefined;
   try { text = JSON.stringify(params); } catch { text = undefined; }
-  if (text === undefined || text.length > MAX_SNAPSHOT_BYTES) return { title, at };
-  return { title, params: JSON.parse(text) as unknown, at };
+  if (text === undefined || text.length > MAX_SNAPSHOT_BYTES) return undefined;
+  return JSON.parse(text) as unknown;
+}
+
+function snapshotOf(title: string, params: unknown, at: number): PaneSnapshot {
+  const kept = smallParams(params);
+  return kept === undefined ? { title, at } : { title, params: kept, at };
 }
 
 /** The pane's current standing: an active lend of it, or a give that took it away. */
@@ -223,7 +248,12 @@ export function passPane(s: PaperState, input: PassInput, now: number, newId: ()
   if (input.mode === "lend" && input.until !== undefined && !(input.until > now)) return fail("The end time has to be later than now.");
   const win = cleanWindow(input.window);
   if (input.window && !win) return fail("That window is no longer open.");
-  if (win && input.mode !== "lend") return fail("Only a lend can go to another window.");
+  if (win) {
+    delete win.landedAt;
+    delete win.params;
+    const kept = input.mode === "lend" ? undefined : smallParams(input.params);
+    if (kept !== undefined) win.params = kept;
+  }
 
   const title = clip(input.pane.title.trim() || "Untitled pane");
   const pass: PanePass = {
@@ -259,7 +289,14 @@ function cleanWindow(v: unknown): WindowPlace | undefined {
   if (!v || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
   if (!str(o.windowId) || !str(o.appId) || !str(o.viewId)) return undefined;
-  return { windowId: clip(o.windowId, 80), appId: clip(o.appId), viewId: clip(o.viewId) };
+  const w: WindowPlace = { windowId: clip(o.windowId, 80), appId: clip(o.appId), viewId: clip(o.viewId) };
+  if (str(o.tab)) w.tab = clip(o.tab, 80);
+  if (str(o.from)) w.from = clip(o.from, 80);
+  if (str(o.fromTab)) w.fromTab = clip(o.fromTab, 80);
+  const params = smallParams(o.params);
+  if (params !== undefined) w.params = params;
+  if (num(o.landedAt)) w.landedAt = o.landedAt;
+  return w;
 }
 function cleanFrom(v: unknown): PaneFrom | undefined {
   if (!v || typeof v !== "object") return undefined;
@@ -288,11 +325,15 @@ export function revoke(s: PaperState, passId: string, now: number, by: "owner" |
   return { changed: true, state: { passes, log } };
 }
 
-/** Undo a give on this device (its notice's Undo). Only a give, and only once. */
+/**
+ * Undo a give on this device (its notice's Undo, or "Call it off" while it is on its way to a window). Only once. A copy can be
+ * called off only while it is on its way to a window; once it opened there it is theirs.
+ */
 export function undoGive(s: PaperState, passId: string, now: number): RevokeResult {
   const p = s.passes.find((x) => x.id === passId);
-  if (!p || p.mode !== "give") return { changed: false, state: s, message: "There is no give to undo." };
-  if (p.undoneAt !== undefined) return { changed: false, state: s, message: "That give was already undone." };
+  if (!p || p.mode === "lend") return { changed: false, state: s, message: "There is no give to undo." };
+  if (p.undoneAt !== undefined) return { changed: false, state: s, message: p.mode === "copy" ? "That copy was already called off." : "That give was already undone." };
+  if (p.mode === "copy" && !onItsWay(p, now)) return { changed: false, state: s, message: p.window ? `It already opened in ${p.holder.name}. It is theirs now.` : "A copy is theirs. It cannot be undone." };
   const passes = s.passes.map((x) => (x.id === passId ? { ...x, undoneAt: now } : x));
   const log = s.log.map((e) => (e.passId === passId && e.endedAt === undefined ? { ...e, endedAt: now, ended: "undone" as const } : e));
   return { changed: true, state: { passes, log } };
@@ -327,6 +368,25 @@ export function returnGive(s: PaperState, passId: string, now: number, back: Pan
   const passes = s.passes.map((x) => (x.id === passId ? { ...x, givenBackAt: now, back: place } : x));
   const log = s.log.map((e) => (e.passId === passId && e.endedAt === undefined ? { ...e, endedAt: now, ended: "returned" as const } : e));
   return { changed: true, state: { passes, log } };
+}
+
+/** The window a pass went to opened it (a give or a copy). The same object when there is nothing to mark. */
+export function markLanded(s: PaperState, passId: string, now: number): PaperState {
+  const p = s.passes.find((x) => x.id === passId);
+  if (!p?.window || p.mode === "lend" || p.window.landedAt !== undefined || !holderSees(p, now)) return s;
+  return { ...s, passes: s.passes.map((x) => (x.id === passId ? { ...x, window: { ...p.window!, landedAt: now } } : x)) };
+}
+
+/**
+ * A browser tab found its pass again after a reload under a new window id: the record now names that id (and the holder with
+ * it), so the owner's side and later checks see the tab as it is now. The same object when nothing changes.
+ */
+export function rebindWindow(s: PaperState, passId: string, windowId: string): PaperState {
+  const p = s.passes.find((x) => x.id === passId);
+  if (!p?.window || !windowId || p.window.windowId === windowId) return s;
+  const id = clip(windowId, 80);
+  const holder = isWindowHolder(p.holder) ? { ...p.holder, userId: clip(WINDOW_PREFIX + id) } : p.holder;
+  return { ...s, passes: s.passes.map((x) => (x.id === passId ? { ...x, holder, window: { ...p.window!, windowId: id } } : x)) };
 }
 
 /** Mark a pass's pane as taken out of its room again. The same object when there is nothing to mark. */
@@ -413,11 +473,12 @@ function readPass(v: unknown): PanePass | null {
   };
   if (o.mode === "lend") { if (num(o.until)) p.until = o.until; if (num(o.revokedAt)) { p.revokedAt = o.revokedAt; if (o.returned === true) p.returned = true; } }
   if (o.mode === "give" && o.keptCopy === true) p.keptCopy = true;
-  if (o.mode === "give" && num(o.undoneAt)) p.undoneAt = o.undoneAt;
+  if (o.mode !== "lend" && num(o.undoneAt)) p.undoneAt = o.undoneAt;
   const place = cleanPlace(o.place), from = cleanFrom(o.from);
   if (place) p.place = place;
   if (from) p.from = from;
-  if (o.mode === "lend") { const w = cleanWindow(o.window); if (w) p.window = w; }
+  const w = cleanWindow(o.window);
+  if (w) { if (o.mode === "lend") { delete w.params; delete w.landedAt; } p.window = w; }
   if (o.mode !== "copy" && num(o.askedAt)) { p.askedAt = o.askedAt; if (num(o.keptAt)) p.keptAt = o.keptAt; }
   if (o.mode === "give" && num(o.givenBackAt)) { const b = cleanPlace(o.back); if (b) { p.givenBackAt = o.givenBackAt; p.back = b; } }
   if ((o.mode === "copy" || p.keptCopy) && o.snapshot && typeof o.snapshot === "object") {
@@ -512,6 +573,12 @@ export function undoGiven(passId: string, now = Date.now()): RevokeResult {
 
 /** Write lends that reached their end time as ended (the log keeps why). Nothing is written when none did. */
 export function settlePaper(now = Date.now()): void { commit(sweep(paper.peek(), now)); }
+
+/** The window a give or a copy went to opened it. */
+export function landPass(passId: string, now = Date.now()): void { commit(markLanded(paper.peek(), passId, now)); }
+
+/** A browser tab found its pass again after a reload: the record follows its new window id. */
+export function rebindPass(passId: string, windowId: string): void { commit(rebindWindow(paper.peek(), passId, windowId)); }
 
 /** Record that a pass's pane is out of its room again. */
 export function clearPlace(passId: string): void { commit(markCleared(paper.peek(), passId)); }
