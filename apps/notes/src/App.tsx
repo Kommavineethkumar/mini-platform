@@ -11,7 +11,9 @@ import { Markdown } from "./markdown";
 import { isSpot, resolveSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
 import { readSpotPosition, showSpot } from "./placeView";
 import { NoteRow } from "./NoteRow";
-import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine } from "./cables";
+import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine, type CableState } from "./cables";
+import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT } from "./ink";
+import { makeInkActs } from "./inkView";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep } from "@mini/types/oneSurface";
 import { BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, tooLongForSticky } from "./surface";
@@ -764,14 +766,16 @@ export function App() {
 
   // Patch cables (labs; src/cables.ts): a cable the person plugged into this pane adds a line to the open note, through the
   // same path as typing; Undo takes that line back out while it is still there. Only the shell sends these commands.
-  const cableNow = (): string | null => {
+  const cableState = (): CableState => {
     const open = selRef.current;
-    return cableRefusal({
+    return {
       team: team && !personalCopy, readOnly: readOnlyRef.current, conflict: !!conflictRef.current,
       trash: open.kind === "trash" || (open.kind === "none" && viewScope === "trash"),
       locked: open.kind === "note" && deletingRef.current?.id === open.id,
-    });
+    };
   };
+  const cableStateRef = useRef(cableState); cableStateRef.current = cableState;
+  const cableNow = (): string | null => cableRefusal(cableState());
   const cableActs = useRef({ in: async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }), undo: async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }) });
   cableActs.current = {
     in: async (input) => {
@@ -801,6 +805,32 @@ export function App() {
     const offIn = mini.handle(CABLE_IN, (input: unknown) => cableActs.current.in(input));
     const offUndo = mini.handle(CABLE_UNDO, (input: unknown) => cableActs.current.undo(input));
     return () => { offIn(); offUndo(); };
+  }, []);
+
+  // Circle it (labs; src/ink.ts, src/inkView.ts): the shell reads a pen stroke over this pane and asks which block of the open
+  // note is under it (`ink.at`, read only). Only after the person pressed Do it does it pick (select) a block or cut one, which
+  // goes through the same path as typing; a cut can be put back (`ink.uncut`). Only the shell sends these commands.
+  const onInputRef = useRef(onInput); onInputRef.current = onInput;
+  const inkActs = useRef<ReturnType<typeof makeInkActs> | null>(null);
+  inkActs.current ??= makeInkActs({
+    text: () => draftRef.current,
+    noteId: () => (selRef.current.kind === "note" ? selRef.current.id : null),
+    ta: () => taRef.current,
+    preview: () => previewRef.current,
+    // A cut is the person's own edit, like typing, so a team note takes it; the rest of the cable's reasons hold.
+    refusal: () => cableRefusal({ ...cableStateRef.current(), team: false }),
+    edit: (next) => onInputRef.current(next),
+    announce: (t) => announce(t),
+  });
+  useEffect(() => {
+    const ink = () => inkActs.current;
+    const offs = [
+      mini.handle(INK_AT, (input: unknown) => ink()?.at(input) ?? { block: null }),
+      mini.handle(INK_PICK, (input: unknown) => ink()?.pick(input) ?? { ok: false, reason: "Notes is not ready." }),
+      mini.handle(INK_CUT, (input: unknown) => ink()?.cut(input) ?? { ok: false, reason: "Notes is not ready." }),
+      mini.handle(INK_UNCUT, (input: unknown) => ink()?.uncut(input) ?? { ok: false, reason: "Notes is not ready." }),
+    ];
+    return () => { for (const off of offs) off(); };
   }, []);
 
   // One surface (labs; src/surface.ts, CONTRACT § 5): a note can be the same object as a sticky on a Canvas board. The shell keeps

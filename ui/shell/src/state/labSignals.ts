@@ -122,3 +122,6 @@ export const labChromeOnDemand = signal(false);
 
 /** Phone as a remote hand (mobile.html#remote-hand): the paired phone's pad drives the person's own second cursor inside Mini (state/remoteHandStore.ts). */
 export const labRemoteHand = signal(false);
+
+/** Circle it (labs.circleit): with a pen, a loop, strike, arrow or scribble over a pane is read as a command on what is under it, confirmed before it acts. */
+export const labCircleIt = signal(false);
