@@ -91,7 +91,7 @@
 :root[data-frame="wall"] .wall-app[data-new] .wall-sh { stroke: var(--wall-butter); opacity: 1; }
 :root[data-frame="wall"] .wall-upd { position: absolute; top: 0; right: 0; }
 
-:root[data-frame="wall"] .wall-run { flex: 1; min-height: 0; padding: 4px var(--sp-25) var(--sp-3); margin-top: -4px; scroll-padding-block: 6px; overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="wall"] .wall-run { flex: 1; min-height: 0; padding: var(--sp-1) var(--sp-25) var(--sp-3); margin-top: calc(-1 * var(--sp-1)); scroll-padding-block: var(--sp-15); overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="wall"] .wall-run[data-more="true"] {
   -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
   mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
@@ -176,7 +176,7 @@
   :root[data-frame="wall"] .wall { width: var(--wall-rail); }
   :root[data-frame="wall"] .wall-apps,
   :root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: 1fr; margin-bottom: var(--sp-2); padding: 0 var(--sp-25); }
-  :root[data-frame="wall"] .wall-run { padding: 4px var(--sp-25) var(--sp-25); }
+  :root[data-frame="wall"] .wall-run { padding: var(--sp-1) var(--sp-25) var(--sp-25); }
   :root[data-frame="wall"] .wall-h { justify-content: center; padding: 0; }
   :root[data-frame="wall"] .wall-h > span { display: none; }
   :root[data-frame="wall"] .wall-h:not(:has(.wall-add)) { height: 1px; margin: var(--sp-1) var(--sp-2) var(--sp-25); background: rgba(255, 255, 255, .2); }
@@ -309,7 +309,7 @@
    so it carries 6px of padding all round (a focus ring reaches 4px out) and takes the same back in negative margins: the cells stay
    where they were. The box shrinks no further than two cells and the lists keep two rows. */
 :root[data-frame="wall"] .wall-apps {
-  --wall-apps-pad: 6px;
+  --wall-apps-pad: var(--sp-15);
   flex: 0 1 auto; min-height: calc(var(--wall-row, 36px) * 2); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   padding-block: var(--wall-apps-pad); scroll-padding-block: var(--wall-apps-pad);
   margin-block: calc(-1 * var(--wall-apps-pad)) calc(var(--sp-35) - var(--wall-apps-pad));
