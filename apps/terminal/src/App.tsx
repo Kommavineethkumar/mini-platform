@@ -317,6 +317,7 @@ export function App() {
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
   const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
     if (!screen.current) return null;
+    const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
     const prof = profilesRef.current.find((p) => p.id === opts.profile) ?? DEFAULT_PROFILE;
     setBusy(true);
     const s = newLive(prof.scheme || undefined, opts.cwd || prof.cwd || undefined);
@@ -334,22 +335,30 @@ export function App() {
       live.current.set(id, s);
       if (prof.scheme) schemes.current[id] = prof.scheme;
       let next = closePane(tabsRef.current, id);
-      const cur = next.find((t) => t.key === activeTabRef.current);
       let active = activeTabRef.current;
+      const cur = next.find((t) => t.key === active);
+      const splitTarget = splitFrom && next.find((t) => t.key === splitFrom.key && panes(t.layout).includes(splitFrom.focus));
+      const followSplit = !cur || (cur.key === splitFrom?.key && cur.focus === splitFrom.focus);
       const into = opts.into;
       const home = into ? tabOf(next, into) : undefined;
       if (into && home) {
         next = next.map((t) => (t.key === home.key ? { ...t, layout: replace(t.layout, into, id), focus: id } : t));
         active = home.key;
         forgetEnded(into);
-      } else if (opts.split && cur && panes(cur.layout).length < MAX_PANES) {
-        next = next.map((t) => (t.key === cur.key ? { ...t, layout: split(t.layout, t.focus, id, opts.split!), focus: id } : t));
+      } else if (opts.split && splitFrom && splitTarget && panes(splitTarget.layout).length < MAX_PANES) {
+        next = next.map((t) => (t.key === splitTarget.key
+          ? { ...t, layout: split(t.layout, splitFrom.focus, id, opts.split!), focus: followSplit ? id : t.focus }
+          : t));
+        if (followSplit) active = splitTarget.key;
       } else {
-        if (opts.split) mini.ui.toast(`A tab holds at most ${MAX_PANES} panes: opened a new tab`);
+        if (opts.split) mini.ui.toast(splitTarget
+          ? `A tab holds at most ${MAX_PANES} panes: opened a new tab`
+          : "The original pane is no longer available. Opened a new tab.");
         const t: Tab = { key: newTabKey(), name: "", layout: pane(id), focus: id };
-        const at = cur ? next.indexOf(cur) + 1 : next.length;
+        const beside = splitTarget ?? cur;
+        const at = beside ? next.indexOf(beside) + 1 : next.length;
         next = [...next.slice(0, at), t, ...next.slice(at)];
-        active = t.key;
+        if (!opts.split || followSplit) active = t.key;
       }
       setTabs(next, active);
       await refresh();
