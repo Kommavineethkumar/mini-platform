@@ -17,6 +17,7 @@ import { makeGlass } from "./glass";
 import { makePoint } from "./pointParts";
 import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
+import { makeSurface } from "./oneSurface";
 import { Bounds, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
@@ -722,6 +723,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
+  const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
   const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
   const intents = makeIntents(async (type, payload, timeoutMs) => {
     const b = bridge ?? (() => { throw notReady(); })();
@@ -910,6 +912,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     }),
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
+    /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
+    surface,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
     island: makeIsland(),
     /** Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". */

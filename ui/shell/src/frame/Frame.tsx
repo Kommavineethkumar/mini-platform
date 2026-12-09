@@ -1,5 +1,6 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
 import { wireCables } from "../state/cablesStore";
+import { wireSurface } from "../state/oneSurfaceStore";
 import { labZoomOut, wireLabs } from "../state/labs";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
 import { wireCairn } from "../state/cairnStore";
@@ -264,7 +265,7 @@ function useGlobalKeys() {
 export { Overlays };
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireMaterials(); wireFocusDim(); wireSayItRun(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireSurface(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

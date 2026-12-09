@@ -87,3 +87,6 @@ export const labDeskHour = signal(false);
 
 /** Say it, see it (labs.sayit): a spoken command shows in the command bar as the action Mini understood, editable, and waits for a yes. */
 export const labSayIt = signal(false);
+
+/** One surface (labs.surface): a note and a canvas sticky as one object, each showing where else it lives. */
+export const labSurface = signal(false);

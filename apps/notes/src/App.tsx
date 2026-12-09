@@ -13,6 +13,8 @@ import { readSpotPosition, showSpot } from "./placeView";
 import { NoteRow } from "./NoteRow";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine } from "./cables";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
+import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep } from "@mini/types/oneSurface";
+import { CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, surfaceRefusal, tooLongForSticky } from "./surface";
 import { placeSeams } from "./seams";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
@@ -627,7 +629,12 @@ export function App() {
         pending.current = null;
         setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
       }
-      mini.ui.toast(inRoom ? "Note deleted" : "Note moved to Trash", inRoom ? undefined : UNDO);
+      // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
+      const link = surfaceOf(surfRef.current, ws ?? "", id);
+      const stays = link ? link.elsewhere.map((e) => e.where) : [];
+      if (link) { surfaceApi()?.unlink(link.id, "deleted"); setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) })); }
+      const done = inRoom ? "Note deleted" : "Note moved to Trash";
+      mini.ui.toast(stays.length ? `${done}. Still on ${stays.join(", ")}.` : done, inRoom ? undefined : UNDO);
     } catch (e) { setError(explain(e)); if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); } }
     finally { deletingRef.current = null; setDeleting(null); }
   };
@@ -769,6 +776,85 @@ export function App() {
     const offUndo = mini.handle(CABLE_UNDO, (input: unknown) => cableActs.current.undo(input));
     return () => { offIn(); offUndo(); };
   }, []);
+
+  // One surface (labs; src/surface.ts, CONTRACT § 5): a note can be the same object as a sticky on a Canvas board. The shell keeps
+  // the link on this device and sends `surface.state`; Notes follows the object's text into the note and sends its own edits back.
+  // With the lab off the shell sends nothing (or `{ on: false }`) and none of this shows.
+  const surfaceApi = (): typeof mini.surface | undefined => { try { return (mini as { surface?: typeof mini.surface }).surface; } catch { return undefined; } };
+  const [surf, setSurf] = useState<SurfaceState>({ on: false, objects: [] });
+  const surfRef = useRef(surf); surfRef.current = surf;
+  /** Per object, the text Notes and the object last agreed on; per note, text being written into it now. */
+  const surfSync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>() });
+  useEffect(() => {
+    const sf = surfaceApi();
+    if (!sf) return;
+    const off = sf.onState((st) => setSurf(st));
+    sf.hello();
+    return off;
+  }, []);
+  const surfaceWs = ctx?.workspace ?? "";
+  const surfaceNow = (): string | null => {
+    const open = selRef.current;
+    return surfaceRefusal({
+      onDevice: store.current === api && !team, readOnly: readOnlyRef.current, conflict: !!conflictRef.current,
+      trash: open.kind === "trash", locked: open.kind === "note" && deletingRef.current?.id === open.id,
+    });
+  };
+  // Follow the object: a newer text from the canvas goes into the note (through the same update as typing would); a change made
+  // here goes back. The note being typed in is left alone until it is saved.
+  useEffect(() => {
+    const sf = surfaceApi();
+    if (!sf || !surf.on || !notes || store.current !== api || team) return;
+    const ws = surfaceWs;
+    const open = selRef.current;
+    // In step now: that text is what both sides last agreed on.
+    for (const o of surf.objects) for (const h of o.here) if (h.scope === ws && notes.find((n) => n.id === h.item)?.text === o.text) surfSync.current.base.set(o.id, o.text);
+    const steps = surfaceSteps(surf.objects, ws, (id) => notes.find((n) => n.id === id)?.text, {
+      ...surfSync.current,
+      hold: (id) => open.kind === "note" && open.id === id && (pending.current !== null || saving.current),
+    });
+    if (!steps.length) return;
+    const { base, applying } = surfSync.current;
+    for (const st of steps) {
+      if (st.kind === "push") { base.set(st.id, st.text); sf.edit(st.id, st.text); continue; }
+      if (st.kind === "seen") { base.set(st.id, notes.find((n) => n.id === st.item)?.text ?? ""); sf.seen(st.id, st.rev); continue; }
+      base.set(st.id, st.text); applying.set(st.item, st.text);
+      void follow(st, ws);
+    }
+    setSurf((cur) => afterSteps(cur, steps));
+  }, [surf, notes, surfaceWs, team]);
+  async function follow(st: Extract<SurfaceStep, { kind: "apply" }>, ws: string) {
+    const { applying } = surfSync.current;
+    try {
+      const n = await store.current.update(st.item, { text: st.text }, ws);
+      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      upsert(n);
+      const open = selRef.current;
+      if (open.kind === "note" && open.id === st.item && pending.current === null) setDraft(n.text);
+      surfaceApi()?.seen(st.id, st.rev);
+      announce(`${titleOf(n.text) || "The note"} changed on the canvas, and here too.`);
+    } catch (e) { setError(explain(e)); }
+    finally { if (applying.get(st.item) === st.text) applying.delete(st.item); }
+  }
+  const openLink = sel.kind === "note" ? surfaceOf(surf, surfaceWs, sel.id) : undefined;
+  const putOnCanvas = async () => {
+    const sf = surfaceApi(), open = selRef.current;
+    if (!sf || open.kind !== "note") return;
+    const no = surfaceNow();
+    if (no) { announce(no); return; }
+    if (!await flush()) return;
+    const text = draftRef.current;
+    if (tooLongForSticky(text)) { announce(TOO_LONG); mini.ui.toast(TOO_LONG); return; }
+    surfSync.current.base.delete(open.id);
+    if (sf.put({ scope: surfaceWs, item: open.id, where: NOTES_WHERE, params: { noteId: open.id } }, text, CANVAS_APP)) announce("Putting this note on a canvas. It stays one note: edit it in either place.");
+  };
+  const separateCopy = () => {
+    const link = openLink;
+    if (!link || !surfaceApi()?.unlink(link.id, "copy")) return;
+    const said = `Separate now: ${link.elsewhere.map((e) => e.where).join(", ") || "the other place"} keeps its own copy and no longer follows this note.`;
+    setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) }));
+    mini.ui.toast(said); announce(said);
+  };
   // Passing paper's Copy (src/duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of the
   // note open here; only on their second press after Undo does it ask to delete that copy (to Trash, and only while unchanged).
   // Only notes on this device: a team note would reach the team, so a Copy there opens the same note.
@@ -1285,6 +1371,32 @@ export function App() {
                   {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
                 </div>
               </div>
+              {surf.on && sel.kind === "note" && (() => {
+                const no = surfaceNow();
+                if (openLink) {
+                  const long = tooLongForSticky(draft);
+                  return (
+                    <fieldset class="surface-strip" aria-label="Where else this note lives" data-mini-region="editor/surface" data-mini-region-label="Also on">
+                      <Icon name="link" size={11} />
+                      {openLink.elsewhere.length > 0 ? (
+                        <>
+                          <span class="surface-also">{alsoOnLine(openLink)}</span>
+                          {openLink.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(openLink.id, e.app)}>Open on {e.where}</Button>)}
+                        </>
+                      ) : openLink.pending ? <span class="surface-also">On its way to {openLink.pending.appName}…</span> : null}
+                      {long && <span class="surface-warn">{TOO_LONG}</span>}
+                      <span class="grow" />
+                      {openLink.elsewhere.length > 0 && <Button size="sm" kind="ghost" onClick={separateCopy} title="This note and the sticky keep their words and stop following each other">Make a separate copy</Button>}
+                    </fieldset>
+                  );
+                }
+                return no ? null : (
+                  <fieldset class="surface-strip" aria-label="Show this note elsewhere" data-mini-region="editor/surface" data-mini-region-label="Show elsewhere">
+                    <span class="grow" />
+                    <Button size="sm" kind="ghost" icon="link" onClick={() => void putOnCanvas()} disabled={!current} title="The same note as a sticky on a canvas, not a copy: edit it in either place">Put on a canvas</Button>
+                  </fieldset>
+                );
+              })()}
               {(actionItems.length > 0 || ctx?.account) && (
                 <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
                   {actionItems.length > 0 && <><span class="num">{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>Hand off items</Button></>}
@@ -1339,6 +1451,7 @@ export function App() {
         <Dialog title="Delete this note?" sub={current.title} width={380} onClose={() => setConfirmDelete(false)}
           footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove}>Delete</Button></>}>
           <span class="muted">{room ? (team && !personalCopy ? `It will be removed for everyone in ${scopeName(scope!)} and cannot be recovered.` : "It will be removed from this device and cannot be recovered.") : "It moves to Trash, where you can restore it or delete it for good."}</span>
+          {openLink && openLink.elsewhere.length > 0 && <p class="muted surface-delete">{deleteWords(openLink.elsewhere.map((e) => e.where))}</p>}
         </Dialog>
       )}
       {confirmPurge && (
