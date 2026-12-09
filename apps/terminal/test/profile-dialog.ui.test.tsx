@@ -10,13 +10,13 @@ it("keeps the latest profile fields even when Keep is pressed before repaint", a
   const profile = { id: "fixture", name: "Old fixture", shell: "old-program", args: [], cwd: "", env: {}, scheme: "" as const };
   const button = (label: string) => {
     const el = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-    if (!el) throw new Error("Missing profile control: " + label);
+    if (!el) throw new Error(`Missing profile control: ${label}`);
     return el;
   };
   const type = (placeholder: string, text: string) => {
     const input = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")]
       .find(el => el.placeholder === placeholder);
-    if (!input) throw new Error("Missing profile field: " + placeholder);
+    if (!input) throw new Error(`Missing profile field: ${placeholder}`);
     input.value = text;
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
