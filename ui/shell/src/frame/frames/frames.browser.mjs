@@ -1051,6 +1051,30 @@ async function islandShelf(page, width) {
   return problems;
 }
 
+/** A long shelf in a short window: the open shelf is capped so its top stays below every pane's tag (it used to ride up over the page header). */
+CASES['island shelf cap'] = async (page, width) => {
+  const problems = [];
+  await page.setViewportSize({ width, height: 420 });
+  await twoFrames(page);
+  await page.evaluate(() => { const nav = document.querySelector('.is-shelf nav'); for (let i = 0; i < 14; i++) nav.appendChild(nav.firstElementChild.cloneNode(true)); });
+  await page.locator('.is-orb').click();
+  if (!(await shelfOpened(page))) problems.push('the pearl did not open the long shelf');
+  await page.waitForTimeout(700);
+  const m = await page.evaluate(() => {
+    const rows = document.querySelector('.is-rows');
+    return { top: document.querySelector('.is-isle').getBoundingClientRect().top,
+      tags: [...document.querySelectorAll('.is-tag')].filter((t) => t.getClientRects().length).map((t) => t.getBoundingClientRect().bottom),
+      scrolls: rows.scrollHeight > rows.clientHeight + 1, oy: getComputedStyle(rows).overflowY };
+  });
+  const tagBottom = Math.max(0, ...m.tags);
+  if (m.top < tagBottom + 4) problems.push(`the open shelf's top is ${Math.round(m.top)}px, not below the pane tags' bottom ${Math.round(tagBottom)}px (+4) in a 420px window at ${width}`);
+  if (!m.scrolls || m.oy !== 'auto') problems.push(`the long shelf does not scroll inside the island (scrollable ${m.scrolls}, overflow-y ${m.oy})`);
+  await page.keyboard.press('Escape');
+  await shelfClosed(page);
+  await resize(page, width);
+  return problems;
+};
+
 CASES.island = async (page, width) => {
   const problems = [];
   const narrow = width <= 600;
@@ -2196,7 +2220,7 @@ async function narrowingKeepsChromeLive(page, width) {
  * buttons' box (--traffic-w × --traffic-h from the window's top-left). The lab draws no buttons, so the mark is put on for
  * the measurement and taken off after.
  */
-const NARROW_TOP_LEFT = { leaf: 720, wall: 860, tint: 720 };
+const NARROW_TOP_LEFT = { dial: 720, leaf: 720, wall: 860, tint: 720 };
 async function clearsWindowButtons(page, width) {
   const frame = await page.evaluate(() => document.documentElement.dataset.frame);
   if (!(frame in NARROW_TOP_LEFT) || width > NARROW_TOP_LEFT[frame]) return [];

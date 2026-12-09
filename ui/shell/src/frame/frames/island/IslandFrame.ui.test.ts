@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 // Island (frames/island/IslandFrame.tsx): its registration. The shelf's open/close rules are shelf.ts (shelf.test.ts); the drawn
 // geometry is checked in a real browser (frames.browser.mjs, CASES.island).
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FRAME_FIELD } from "../../../state/frameOptions";
 import { frameDef } from "../registry";
@@ -15,9 +14,4 @@ describe("island frame", () => {
     expect(def?.PaneHead).toBeTypeOf("function");
   });
 
-  it("bounds the open shelf so a long list scrolls inside it and never rides up over the page header", () => {
-    const css = readFileSync("src/frame/frames/island/island.css", "utf8");
-    expect(css).toMatch(/\.is-shelf \{ max-height: min\(/);
-    expect(css).toMatch(/\.is-isle\[data-open\] \.is-rows \{ overflow-y: auto/);
-  });
 });
