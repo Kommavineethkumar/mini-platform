@@ -82,6 +82,12 @@
         "full-page"
       ],
       "default": "full-page"
+    },
+    {
+      "id": "stream",
+      "title": "Stream",
+      "slots": ["full-page", "pane"],
+      "default": "full-page"
     }
   ],
   "actions": [
@@ -3330,6 +3336,13 @@
       "type": "boolean",
       "title": "Labs: Stain",
       "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsStream",
+      "type": "boolean",
+      "title": "Labs: Stream",
+      "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
