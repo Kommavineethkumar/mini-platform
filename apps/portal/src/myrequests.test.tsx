@@ -75,7 +75,7 @@ beforeEach(() => {
   state.posts.length = 0;
   document.body.append(root);
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); });
+afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
 
 describe("All requests", () => {
   it("mixes workspace access, listings and devices in one list", async () => {
@@ -106,4 +106,21 @@ describe("All requests", () => {
     await findText("Asked");
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Withdraw")).toBe(false);
   });
+});
+
+it("dismisses a withdrawal confirmation when the workspace request is decided by a teammate", async () => {
+  act(() => render(h(Harness, {}), root));
+  await findText("Access to Platform");
+  press("Access to Platform");
+  await findText("Priya Nair");
+  press("Withdraw");
+  await findText("It leaves the queue");
+  const oldConfirm = [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent === "Withdraw").at(-1)!;
+  state.mine = [{ ...state.mine[0], status: "approved" }];
+  act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
+  await findText("Approved");
+  await vi.waitFor(() => expect(root.textContent).not.toContain("It leaves the queue"));
+  act(() => oldConfirm.click());
+  expect(state.posts).toHaveLength(0);
+  expect(root.querySelector('[aria-label="My requests"]')?.textContent).toContain("Access to Platform");
 });
