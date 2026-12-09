@@ -14,7 +14,9 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
 
 export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: { files: string[]; open: string[]; truncated: boolean; loading: boolean; onPick(p: string): void; onClose(): void }) {
   const [q, setQ] = useState("");
-  const [i, setI] = useState(0);
+  const [i, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setI = (next: number) => { selection.current = next; renderSelection(next); };
   const input = useRef<HTMLInputElement>(null);
   const picked = useRef(false);
   const composing = useRef(false);
@@ -38,11 +40,12 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
     onPick(path);
   };
   const key = (e: KeyboardEvent) => {
-    if (composing.current || e.isComposing || e.keyCode === 229) return;
+    if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
+    const index = Math.min(selection.current, results.length - 1);
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, selected + 1))); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, selected - 1)); }
-    else if (e.key === "Enter") { e.preventDefault(); if (e.repeat) return; const r = results[selected]; if (r) pick(r.path); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, index + 1))); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, index - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (e.repeat) return; const r = results[index]; if (r) pick(r.path); }
   };
 
   return (
