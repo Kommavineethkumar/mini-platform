@@ -39,3 +39,35 @@ describe("targets", () => {
     expect(rule(".ag-fork-badge")).toContain("min-height: var(--hit-sm, 24px)");
   });
 });
+
+describe("command palette", () => {
+  it("keeps the search box at its 44px height when the list is long (a flex column shrank it to 17px and jammed the text against the top edge)", () => {
+    const r = rule(".ag-palette-input");
+    expect(r).toContain("flex: none");
+    expect(r).toContain("height: 44px");
+    expect(r).toContain("box-sizing: border-box");
+  });
+});
+
+describe("Bot Studio targets", () => {
+  it("gives the Advanced disclosure and the per-app 'Show actions' toggle a 24px target", () => {
+    expect(rule(".bot-advanced-summary")).toContain("min-height: var(--hit-sm, 24px)");
+    expect(readFileSync("src/ui/bots/bot-studio.css", "utf8")).toMatch(/\.bsx-more \{[^}]*min-height: var\(--hit-sm, 24px\)/);
+  });
+});
+
+describe("composer menus", () => {
+  it("keeps a menu that opens near a pane edge inside the window", () => {
+    const src = readFileSync("src/ui/Composer.tsx", "utf8");
+    expect(src).toContain("translateX(");
+    expect(src).toContain('maxWidth: "calc(100vw - 16px)"');
+  });
+});
+
+describe("palette rows", () => {
+  it("names a label that is cut short with an ellipsis in a tooltip", () => {
+    const src = readFileSync("src/ui/CommandPalette.tsx", "utf8");
+    expect(src).toContain('<span class="t" title={cmd.label}');
+    expect(src).toContain('title={cmd.sub}');
+  });
+});
