@@ -254,10 +254,12 @@
   }
   :root[data-frame="poster"] .po-num { display: none; }
   :root[data-frame="poster"] .po-head { margin-top: 0; min-height: 0; align-items: center; }
-  :root[data-frame="poster"] .po-name { flex: 1; container-type: inline-size; font-size: var(--po-name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+  :root[data-frame="poster"] .po-name { flex: 1; container-type: inline-size; font-size: var(--po-name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; 
+    /* The name is clipped to its box for the ellipsis, and the .86 line height is shorter than the glyphs: the box takes .2em more below, pulled back by a negative margin, so g, y and p keep their tails. */
+    padding-bottom: .2em; margin-bottom: -.2em; }
   /* The name fits the room beside the window buttons and LISTS: the mock's clamp, down to what --po-len characters need at the face's
      ~.54em average advance, never under 28px (a longer name keeps the ellipsis). */
-  :root[data-frame="poster"] .po-nm { display: block; overflow: hidden; text-overflow: ellipsis; font-size: min(var(--po-name), max(calc(28px * var(--text-scale, 1)), calc(100cqi / (var(--po-len, 8) * .54)))); /* style-ok: a fit to the box, bounded by the mock's own clamp */ }
+  :root[data-frame="poster"] .po-nm { display: block; padding-bottom: .2em; margin-bottom: -.2em; overflow: hidden; text-overflow: ellipsis; font-size: min(var(--po-name), max(calc(28px * var(--text-scale, 1)), calc(100cqi / (var(--po-len, 8) * .54)))); /* style-ok: a fit to the box, bounded by the mock's own clamp */ }
   :root[data-frame="poster"] .po-field .po-lbtn {
     display: block; flex: none; height: var(--po-tap); padding: 0 var(--sp-35); background: var(--k); color: var(--c);
     font-size: calc(14px * var(--text-scale, 1)); font-weight: 800; text-transform: uppercase;
