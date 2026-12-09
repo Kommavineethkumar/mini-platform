@@ -1319,6 +1319,42 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Protect this draft", "Choose the checklist"]);
   });
 
+  it("does not publish an older draft when the facilitator edits during the Portal check", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let confirm!: () => void;
+    const held = new Promise<void>((resolve) => { confirm = resolve; });
+    let checks = 0;
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "GET" && path === "/me") {
+        if (++checks === 1) await held;
+        return { user: asha, workshopPublication: 1 } as T;
+      }
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    const follow = 'input[aria-label="Follow-up 1 title"]';
+    await a.type(follow, "Earlier follow-up");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    expect(checks).toBe(1);
+    await a.type(follow, "Revised follow-up");
+    confirm();
+    await tick(40);
+    expect(board.tasks).toEqual([]);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect(a.text()).toContain("The decision draft changed");
+    expect(a.host.querySelector<HTMLInputElement>(follow)?.value).toBe("Revised follow-up");
+
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
+  });
+
   it("recovers the complete publication after a lost reply, without adding tasks", async () => {
     const net = relay();
     const board = fakeBoard(true);
