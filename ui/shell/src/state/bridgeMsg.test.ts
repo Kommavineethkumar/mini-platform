@@ -215,6 +215,20 @@ it("preserves validated pane/window routing", () => {
   expect(ok({ ...base, popout: 1 })).toBeNull();
 });
 
+describe("app.error", () => {
+  const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
+  it("takes a kind, a blank flag and a short plain message", () => {
+    expect(m("app.error", { kind: "error", blank: false, message: "x is undefined" })).toEqual({ type: "app.error", kind: "error", blank: false, message: "x is undefined" });
+    expect(m("app.error", { kind: "rejection", blank: true, message: "  a\n\n b " })).toEqual({ type: "app.error", kind: "rejection", blank: true, message: "a b" });
+  });
+  it("cuts a long message and accepts a missing one, but refuses an unknown kind or a non-boolean blank", () => {
+    expect((m("app.error", { kind: "error", blank: false, message: "y".repeat(500) }) as { message: string }).message).toHaveLength(160);
+    expect(m("app.error", { kind: "error", blank: false })).toEqual({ type: "app.error", kind: "error", blank: false, message: "" });
+    expect(m("app.error", { kind: "crash", blank: false, message: "" })).toBeNull();
+    expect(m("app.error", { kind: "error", blank: "yes", message: "" })).toBeNull();
+  });
+});
+
 describe("collab and announce messages", () => {
   const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
 

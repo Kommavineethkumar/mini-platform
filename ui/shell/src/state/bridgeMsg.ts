@@ -73,6 +73,8 @@ export type AppMessage =
   | { type: "collab.mode"; mode: "personal" | "team" }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
+  // The app's own page threw after it loaded (an uncaught error or an unhandled rejection); `blank`: nothing is left on the page.
+  | { type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
   // An app's own navigation bar handed to the top band (docs/design/browser-chrome-in-topbar.md): its state (`null` takes it back), and a
   // keyboard route into the band's address field (⌘L pressed where only the app hears it).
   | { type: "toolbar.state"; state: ToolbarState | null }
@@ -93,6 +95,7 @@ export interface CollabStatusReport { room: string; status: "loading" | "live" |
 /** `collab.local`: the serialised payload the shell relays at most; `announce`: the longest sentence; the most peers a pill lists. */
 export const COLLAB_LOCAL_MAX = 64 * 1024;
 export const ANNOUNCE_MAX = 200;
+export const APP_ERROR_MAX = 160;
 const COLLAB_PEERS_MAX = 64;
 const COLLAB_STATUSES: readonly string[] = ["loading", "live", "offline", "closed"];
 
@@ -386,6 +389,12 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const text = str(d.text, ANNOUNCE_MAX)?.trim();
       if (!text || (d.priority !== undefined && d.priority !== "polite" && d.priority !== "assertive")) return null;
       return { type: "announce", text, priority: d.priority === "assertive" ? "assertive" : "polite" };
+    }
+    case "app.error": {
+      if ((d.kind !== "error" && d.kind !== "rejection") || typeof d.blank !== "boolean") return null;
+      // Only a short plain sentence reaches the interface: longer text is cut, not refused, since the page's own message is not ours to police.
+      const message = typeof d.message === "string" ? d.message.replace(/\s+/g, " ").trim().slice(0, APP_ERROR_MAX) : "";
+      return { type: "app.error", kind: d.kind, blank: d.blank, message };
     }
     case "toolbar.state": {
       if (d.state === null) return { type: "toolbar.state", state: null };
