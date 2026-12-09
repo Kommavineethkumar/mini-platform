@@ -6,6 +6,7 @@
 import { BOT_IDENTITY_LIMITS } from "@mini/types";
 import type { BotTrigger, BotTriggerInput, Conversation, RunStatus, Step, Segment } from "../types";
 import type { StreamEntry } from "./entries";
+import { followUpFrom } from "./later";
 
 /** The event topic of a companion's trigger. A bot with an event trigger on it is a companion. */
 export const STREAM_TOPIC = "stream.entry";
@@ -54,6 +55,8 @@ export function companionInstructions(focus?: string): string {
     f ? `Your focus: ${f}.` : "Your focus: notice what is worth a second thought, such as a connection, a gap, a question or a risk.",
     "You may look at related notes with the Notes actions you have, for example to find an earlier entry on the same subject. You only read: you never write, send or browse.",
     "Reply only when you add something useful. Then start with a one line summary of your point, then a blank line, then at most three short paragraphs in plain words.",
+    "When an earlier note bears on this entry, point to it by writing its id in double brackets right where you mention it, like [[n_abc123]]. Use only ids you saw in the Notes results. The person sees a link to that note, in their own words.",
+    "When the entry is worth coming back to, you may end with one line such as \"Follow up: tomorrow\", \"Follow up: next week\" or \"Follow up: Friday\". The person decides whether to bring it back.",
     `When you have nothing worth saying, answer exactly ${PASS} and nothing else.`,
   ].join("\n\n");
 }
@@ -133,10 +136,15 @@ export function firingFor(bot: Pick<Conversation, "id" | "bot" | "botTriggers">,
 /** Strip what a model may wrap a bare word in: emphasis, quotes, backticks, a full stop. */
 const bare = (s: string) => s.trim().replace(/^[*_`"'\s]+|[*_`"'.!\s]+$/g, "");
 
-/** Whether a companion's final answer says nothing: empty, or `PASS` (any case, trimmed). */
+/**
+ * Whether a companion's final answer says nothing: empty, or `PASS` (any case, trimmed), also when the model went on to explain
+ * itself on the lines after it ("PASS" then "Nothing to add here."): its first line decides.
+ */
 export const isPass = (text: string | undefined | null): boolean => {
   const t = (text ?? "").trim();
-  return !t || bare(t).toUpperCase() === PASS;
+  if (!t || bare(t).toUpperCase() === PASS) return true;
+  const first = t.split("\n", 1)[0] ?? "";
+  return bare(first).toUpperCase() === PASS;
 };
 
 /** Markdown a summary line should not carry: a heading's hashes, a list bullet, emphasis around the whole line. */
@@ -164,14 +172,17 @@ export interface StreamReply {
   text: string;
   at: number;
   runId: string;
+  /** When the companion suggested coming back to the entry (its `Follow up:` line, understood). The person decides. */
+  followUpAt?: number;
 }
 
-/** The reply a run's final answer makes, or null when it says nothing. */
+/** The reply a run's final answer makes, or null when it says nothing. A `Follow up:` line becomes `followUpAt`, never text. */
 export function replyFrom(answer: string | undefined, o: { noteId: string; botId: string; botName: string; runId: string; at: number }): StreamReply | null {
   if (isPass(answer)) return null;
-  const { summary, text } = splitReply(answer!);
+  const { text: body, followUpAt } = followUpFrom(answer!.replace(/\r\n/g, "\n"), o.at);
+  const { summary, text } = splitReply(body);
   if (!summary) return null;
-  return { noteId: o.noteId, botId: o.botId, botName: o.botName.slice(0, 120), summary, text, at: o.at, runId: o.runId };
+  return { noteId: o.noteId, botId: o.botId, botName: o.botName.slice(0, 120), summary, text, at: o.at, runId: o.runId, ...(followUpAt !== undefined ? { followUpAt } : {}) };
 }
 
 const isReply = (v: unknown): v is StreamReply => {
@@ -180,8 +191,15 @@ const isReply = (v: unknown): v is StreamReply => {
   return typeof r.noteId === "string" && typeof r.botId === "string" && typeof r.botName === "string" && typeof r.summary === "string" && typeof r.text === "string" && typeof r.at === "number" && typeof r.runId === "string";
 };
 
-/** Stored replies, read leniently: anything malformed is dropped. */
-export const readReplies = (v: unknown): StreamReply[] => (Array.isArray(v) ? v.filter(isReply) : []);
+/** Stored replies, read leniently: anything malformed is dropped, and a suggested time that is not a time goes. */
+export const readReplies = (v: unknown): StreamReply[] =>
+  Array.isArray(v)
+    ? v.filter(isReply).map((r) => {
+        if (r.followUpAt === undefined || (typeof r.followUpAt === "number" && Number.isFinite(r.followUpAt))) return r;
+        const { followUpAt: _drop, ...rest } = r;
+        return rest;
+      })
+    : [];
 
 /** The list with `reply` in it: one reply per (note, companion), the newest kept, oldest first, at most `MAX_REPLIES`. */
 export function addReply(list: readonly StreamReply[], reply: StreamReply, max = MAX_REPLIES): StreamReply[] {

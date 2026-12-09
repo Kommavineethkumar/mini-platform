@@ -38,6 +38,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/lasso.css": { holder: "frame/Lasso.tsx", matches: /useOverlayHold\("lasso"\)/ }, // the Lasso card beside a selection
   "frame/lassoCapture.css": { holder: "frame/LassoCapture.tsx", matches: /useOverlayHold\("lasso-capture"\)/ }, // the Lasso area-picking layer
   "frame/talkPoint.css": { holder: "frame/TalkPointOverlay.tsx", matches: /useOverlayHold\("talk-point"\)/ }, // "Talk and point" marks while Voice listens (labs.talkpoint)
+  "frame/firstLook.css": { holder: "frame/FirstLook.tsx", matches: /useOverlayHold\("first-look"\)/ }, // an app's First look note over its pane (Builder's labsFirstLook)
   "frame/layoutEdit/point.css": { holder: "frame/layoutEdit/PointOverlay.tsx", matches: /useOverlayHold\("point"\)/ }, // "Change it by pointing" (labs.point)
   "frame/frames/lamp/lamp.css": { holder: "frame/frames/lamp/LampFrame.tsx", matches: /useOverlayHold\("lamp-rail-tip"/ }, // the rail's tip, over the pane beside it
   "frame/hyperMap.css": { holder: "frame/HyperMap.tsx", matches: /useOverlayHold\("hyper-map", lit\)/ }, // the Hyper map, while Hyper is held (labs.hyper)
