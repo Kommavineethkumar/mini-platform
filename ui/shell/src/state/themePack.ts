@@ -214,10 +214,10 @@ const accentBound = (p: PackPalette, mode: PackMode): Record<string, string> =>
   ({ [mode === "light" ? "accent-text-max" : "accent-text-min"]: String(accentTextBound(mode, Object.values(surfaces(p)), p.accent)) });
 
 /** The kit's Increase contrast greys and how strong its hairline is there (tokens.css `[data-contrast="more"]`; themePack.test.ts keeps them equal). */
-export const KIT_CONTRAST_MORE = { light: { muted: "#3d3f48", faint: "#5a5c67", hair: 0.22 }, dark: { muted: "#c4c6ce", faint: "#a3a5ae", hair: 0.2 } } as const;
-const alphaHex = (opaque: string, a: number): string => `${hex(rgb(opaque))}${Math.round(a * 255).toString(16).padStart(2, "0")}`;
+export const KIT_CONTRAST_MORE = { light: { muted: "#3d3f48", faint: "#5a5c67", hair: 0.22 }, dark: { muted: "#c4c6ce", faint: "#a3a5ae", hair: 0.2 } } as const; // style-ok: the kit's own values, which a pack is measured against
+const alphaHex = (opaque: string, a: number): string => { const c = parseColor(opaque); return c ? `${hex(c.rgb)}${Math.round(a * 255).toString(16).padStart(2, "0")}` : opaque; };
 /** A colour that may carry transparency, as it is drawn on an opaque one. */
-const drawnOn = (c: string, bg: string): Rgb => { const p = parseColor(c); return p ? blendOver(p.rgb, p.alpha, rgb(bg)) : rgb(bg); };
+const drawnOn = (c: string, bg: Rgb): Rgb => { const p = parseColor(c); return p ? blendOver(p.rgb, p.alpha, bg) : bg; };
 /**
  * A pack under Increase contrast, in the shell. The two greys are whichever reads better on the pack's own surfaces, the
  * kit's stronger ones or the pack's own (Poster's and Tint's are already past the kit's, and must not step back). A pack that
@@ -226,12 +226,12 @@ const drawnOn = (c: string, bg: string): Rgb => { const p = parseColor(c); retur
  */
 export function packContrastMore(p: PackPalette, mode: PackMode): Record<string, string> {
   const surf = surfaceRgbs(p);
-  const worst = (c: string) => Math.min(...surf.map((s) => contrastRatio(rgb(c), s)));
+  const worst = (c: string) => Math.min(...surf.map((s) => contrastRatio(c, s)));
   const kit = KIT_CONTRAST_MORE[mode];
   const out: Record<string, string> = { muted: worst(p.muted) > worst(kit.muted) ? p.muted : kit.muted, faint: worst(p.faint) > worst(kit.faint) ? p.faint : kit.faint };
   if (p.hair) {
     const strong = alphaHex(p.ink, kit.hair);
-    const line = (c: string) => Math.min(...surf.map((s) => contrastRatio(drawnOn(c, hex(s)), s)));
+    const line = (c: string) => Math.min(...surf.map((s) => contrastRatio(drawnOn(c, s), s)));
     out.hair = line(p.hair) > line(strong) ? p.hair : strong;
   }
   return out;
