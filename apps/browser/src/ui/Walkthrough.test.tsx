@@ -899,6 +899,42 @@ describe("teammate", () => {
     expect(presenter.end).not.toHaveBeenCalled();
   });
 
+  it("starts one private Remember action before repaint and allows a deliberate retry after refusal", async () => {
+    room.get.mockReturnValue({ by: "u-asha", seq: 1, value: { title: "Private fixture title", started: 17 } });
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    await flush();
+    let release!: (value: boolean) => void;
+    const held = new Promise<boolean>(resolve => { release = resolve; });
+    localWalkthrough.compareExchange.mockReturnValueOnce(held);
+    try {
+      await act(async () => { press("Remember walkthrough"); press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(localWalkthrough.compareExchange).toHaveBeenCalled());
+      await flush();
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(1);
+      expect(button("Remember walkthrough")?.disabled).toBe(true);
+      expect(savedWalkthroughs.size).toBe(0);
+      await act(async () => { release(false); await held; });
+      await vi.waitFor(() => expect(toast).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough."));
+      expect(button("Remember walkthrough")?.disabled).toBe(false);
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(1);
+      await act(async () => { press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(2);
+      expect(toast.mock.calls.map(([message]) => message)).toEqual([
+        "Mini could not remember this walkthrough.", "Walkthrough remembered in this project.",
+      ]);
+      const [saved] = savedWalkthroughs.values();
+      expect(saved).toMatchObject({ room: "walkthrough-abc", presenter: "u-asha", started: 17 });
+      expect(JSON.stringify(saved)).not.toContain("Private fixture title");
+      expect(checkWalkthrough).not.toHaveBeenCalled();
+      expect(openRoom).toHaveBeenCalledTimes(1);
+      expect(openTab).not.toHaveBeenCalled();
+    } finally {
+      release(false);
+    }
+  });
+
   it("rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked", async () => {
     const me = { id: "u-me", name: "Me" };
     const meta = { by: "u-asha", seq: 1, value: { title: "Walkthrough", started: 17 } };
