@@ -11,7 +11,8 @@ export type ViewSpec =
   | { kind: "text"; text: string }
   | { kind: "code"; source: string; language?: string; line?: number }
   | { kind: "list"; rows: Row[] }
-  | { kind: "table"; columns: string[]; rows: { cells: string[]; value: unknown }[] }
+  /** `tone` and `note`: a row marked by a change made by talking (core/molds.ts); the note is the word shown with the colour. */
+  | { kind: "table"; columns: string[]; rows: { cells: string[]; value: unknown; tone?: "danger" | "warn" | "ok"; note?: string }[] }
   | { kind: "tree"; roots: TreeNode[] }
   | { kind: "graph"; nodes: GraphNode[]; edges: GraphEdge[] }
   | { kind: "bars"; items: { label: string; n: number; value: unknown }[]; unit?: string }
