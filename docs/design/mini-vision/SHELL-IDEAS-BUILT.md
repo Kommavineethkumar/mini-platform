@@ -22,8 +22,25 @@ shell test suite.
   20 s is dropped; a private pane leaves a gap. Addresses keep origin and path only. Local, per workspace.
 - Reopen, Redo, Into a note (the Notes app's Create a note action, or copy), Keep (1, 7 or 30 days), Not this (with Draft
   again). Drafts dissolve at midnight. Keep my entries (off) in the header and in Settings › Privacy and data.
-- Missing: Reopen restores the room as it is now, not as it was; no per-pane diaries; no scroll positions.
-- Code: ui/shell/src/state/journal.ts, journalStore.ts, frame/sidebar/Journal.tsx, pages/settings/PrivacyJournal.tsx.
+- As it was (second step): beside Reopen (which still shows a room as it is now), "As it was" first shows a plain line in the
+  entry and changes nothing: what will open ("Opens the 11:25 desk from Writing: Browser at github.com/mini/pull/12 and Notes
+  side by side.") and "Not restored:" in short sentences: private tabs and windows are never reopened (and a pane that was
+  private stays empty), apps not installed here stay out, views already open are moved and keep what they show now, apps
+  without the Tape open fresh rather than on what they showed, a room arranged differently since is left alone, and pages load
+  live at the top. Only its own "Reopen as it was" button acts (Not now closes it). A room that still keeps the entry's
+  arrangement is entered; otherwise the arrangement goes back through Desk Tape's restore path (`savedLayoutFor`, then
+  `replaceLayout`), from the Tape's moment for that time when Tape is on and kept one (same workspace, room, time and apps in
+  the same columns; what each view was given comes back, cut as Tape cuts it), else from the entry, with a fresh Browser pane
+  given the address it showed. The room on screen is left first so its autosave keeps it, and no room's stored arrangement is
+  rewritten. One undo step: the toast's Undo and Undo layout change are the same step. Gaps offer nothing; the entry and the
+  tape hold nothing private, so nothing private can come back. No new switch: it is part of `labs.journal` and reads the tape
+  only while `labs.tape` is on.
+- Missing: scroll positions and selections (ROOMS-SPEC G2), a Browser pane's other tabs (only the front address is recorded),
+  putting a room back into the room itself as it was (it would rewrite the room, so the desk opens outside it), no per-pane
+  diaries. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/journal.ts (`asItWasPlan`, `tapeMomentFor`, `entryColumns`, `sameArrangement`), journalStore.ts
+  (`asItWasFor`, `reopenAsItWas`), frame/sidebar/Journal.tsx and journal.css (`.jr-asit`), pages/settings/PrivacyJournal.tsx.
+  Tests: state/journal.test.ts, state/journalAsItWas.test.ts, frame/sidebar/journal.ui.test.ts.
 
 ## Mise en place (`start.html#mise`, replaced The next thing)
 - Switch: Settings › Labs › Mise en place (`labs.mise`), off by default.
@@ -329,6 +346,14 @@ shell test suite.
   narrower pane they sit under their paragraph like footnotes. Reference numbers are buttons ("Note 3") that light and focus
   their note; their labels are drawn by CSS so selections still measure the article's own text. Wide landscape figures span the
   text and the margin.
+- Zoom (second step): the tab's zoom (Cmd + and Cmd −, the Zoom row and chip) now scales the typeset page; before, it zoomed only
+  the hidden page behind Reader. `zoomedScale` multiplies the Reader's text size by the zoom, so every step, the rhythm, the measure
+  (66 `ch`) and the margin (12 body sizes) grow together. The margin opens only while the text keeps at least 45 characters a line
+  beside it at that size (`marginFits`, about 770 px at 100 percent, close to the old 50 em rule, and wider in step when zoomed in;
+  measured with a ResizeObserver, since a container query can't read the body size), so zooming in folds the notes under their
+  paragraphs instead of squeezing the text, and your margin notes stay beside their passage. Pinch to shorten (the Reader's other
+  `zoom`, Browser setting `labsZoom`) now works in Typeset too, as in the plain Reader: the length switch, a pinch, highlights
+  kept word for word, a private tab asks first; at Full the notes and margin are untouched. Both stay behind their own switches.
 - Your notes: select text and the colour bar also offers "Add a margin note" (it marks the passage yellow and opens a note in the
   margin); pressing a mark offers "Margin note". A margin note is the highlight's thought, kept in the Browser's `storage.kv`
   with the other highlights, never from a private tab (a private tab is typeset but nothing is marked). Hovering or focusing a
@@ -337,9 +362,11 @@ shell test suite.
 - Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), page numbers and a two-page book
   spread (the page scrolls), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
   in apps/reader/src/reading; sharing would mean moving the scale and CSS into ui/kit), pictures from other sites that refuse a
-  canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. Not yet looked at in a running Mini.
+  canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. The plain Reader still ignores the tab's
+  zoom (only Typeset was in scope); the narrow-pane ragged-right rule is still a container query in root ems. Shortened text (Short,
+  One line) has no notes, since the passages they belong to are gone until Full. Not yet looked at in a running Mini.
 - Code: apps/browser/src/core/reader.ts (`TYPESET_FETCH_SCRIPT`, `takeNotes`, `placeNotes`, figures), core/typeset.ts (scale,
-  justify rule, pieces, note placement), ui/Typeset.tsx, the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
+  `zoomedScale`, `marginFits`, justify rule, pieces, note placement), ui/Typeset.tsx (`pageZoom`, `zoom`), the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
   highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
   ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
 

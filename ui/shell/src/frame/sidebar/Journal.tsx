@@ -1,13 +1,16 @@
 // Journal layout (docs/design/mini-vision/sidebar.html#journal, a lab): the sidebar as a short diary of your day, drafted
 // on this device from rooms, titles and times. Every entry is a control: Reopen, Redo, Into a note, Keep, Not this.
 // Drafts are dashed and dissolve at midnight; kept lines are solid and stay their time on the ladder. Private windows
-// leave a gap, never a line. The model is state/journal.ts, the store state/journalStore.ts. Styles: journal.css.
+// leave a gap, never a line. As it was shows, before anything happens, a plain line saying what would open and what cannot
+// be restored; only its own button reopens the desk as it was (one undo step). The model is state/journal.ts, the store
+// state/journalStore.ts. Styles: journal.css.
 import "./journal.css";
 import { useEffect, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { KEEP_LADDER, splitByDay, startOfDay, type JournalEntry, type JournalPane, type KeepDays } from "../../state/journal";
+import { KEEP_LADDER, splitByDay, startOfDay, type AsItWasPlan, type JournalEntry, type JournalPane, type KeepDays } from "../../state/journal";
 import {
-  daysWord, deviceWord, draftAgainAbout, entryIntoNote, forgetJournal, journal, journalLit, journalPrefs, keepJournalEntry, notThisEntry, redoEntry, reopenEntry, setKeepMyEntries, setKeptFor, tidyJournal,
+  asItWasFor, daysWord, deviceWord, draftAgainAbout, entryIntoNote, forgetJournal, journal, journalLit, journalPrefs, keepJournalEntry, notThisEntry, redoEntry, reopenAsItWas, reopenEntry,
+  setKeepMyEntries, setKeptFor, tidyJournal,
 } from "../../state/journalStore";
 import { openUrl } from "../../state/openUrl";
 import { BROWSER_APP } from "../../state/labs";
@@ -119,6 +122,8 @@ function Entry({ e, now, lit, keepFor }: { e: JournalEntry; now: number; lit: bo
   const kept = e.state === "kept";
   const links = e.panes.filter((p) => p.address);
   const label = `Entry at ${clock(e.at)}`;
+  // As it was: the plain line first (read when pressed, so it says what the screen and rooms are now); the reopen only on its button.
+  const [asking, setAsking] = useState<AsItWasPlan | null>(null);
   return (
     <li class={`jr-e ${kept ? "kept" : "draft"}${lit ? " lit" : ""}`} data-entry={e.id}>
       <span class="jr-t">{t}</span>
@@ -127,11 +132,22 @@ function Entry({ e, now, lit, keepFor }: { e: JournalEntry; now: number; lit: bo
         {links.length > 0 && <div class="jr-chips">{links.map((p) => <Chip key={`${p.app}:${p.address}`} p={p} />)}</div>}
         <div class="jr-acts" role="group" aria-label={label}>
           <button type="button" class="jr-b" onClick={() => reopenEntry(e.id)} title={e.roomName ? `Put ${e.roomName} back` : "Put this arrangement back"}><Icon name="columns" size={11} />Reopen</button>
+          <button type="button" class="jr-b" aria-expanded={!!asking} onClick={() => setAsking(asking ? null : asItWasFor(e.id))} title="See what would open as it was at this moment"><Icon name="history" size={11} />As it was</button>
           <button type="button" class="jr-b" onClick={() => redoEntry(e.id)} title="Repeat the step"><Icon name="refresh" size={11} />Redo</button>
           <button type="button" class="jr-b" onClick={() => void entryIntoNote(e.id)} title="Quote it with its links"><Icon name="note" size={11} />Into a note</button>
           {!kept && <button type="button" class="jr-b acc" onClick={() => keepJournalEntry(e.id)}>Keep</button>}
           <button type="button" class="jr-b" onClick={() => notThisEntry(e.id)} title={e.roomName ? `Remove, and stop drafting about ${e.roomName}` : "Remove, and stop drafting about this arrangement"}>Not this</button>
         </div>
+        {asking && (
+          <div class="jr-asit" role="group" aria-label={`Reopen the ${clock(e.at)} desk as it was`}>
+            <p class="jr-asit-o">{asking.opens}</p>
+            <p class="jr-asit-n"><span class="jr-asit-h">Not restored:</span> {asking.notRestored.join(" ")}</p>
+            <div class="jr-asit-b">
+              {asking.ok && <button type="button" class="jr-b acc" onClick={() => { setAsking(null); reopenAsItWas(e.id); }}>Reopen as it was</button>}
+              <button type="button" class="jr-b" onClick={() => setAsking(null)}>{asking.ok ? "Not now" : "Close"}</button>
+            </div>
+          </div>
+        )}
         <span class="jr-k">{kept ? `Kept on ${deviceWord()} · ${daysWord(e.keepFor ?? keepFor)}` : "Draft · dissolves tonight unless kept"}</span>
       </div>
     </li>

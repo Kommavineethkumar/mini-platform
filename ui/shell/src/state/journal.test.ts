@@ -4,10 +4,11 @@
 import { describe, expect, it } from "vitest";
 import type { ShellLayout, ViewItem } from "./layout";
 import {
-  DAY_MS, MAX_ENTRIES, SHORT_MS, defaultPrefs, dissolve, draft, draftAgain, emptyJournal, entryLine, isQuiet, keepEntry, keptUntil, listWords, noteText, notThis, parseJournal, parsePrefs,
-  quietKeyOf, redoPane, sentenceOf, serializeJournal, setKeepAll, setKeepFor, snapshotOf, splitByDay, startOfDay, undoNotThis, unkeepEntry,
-  type JournalPrefs, type JournalState, type Snapshot,
+  DAY_MS, MAX_ENTRIES, SHORT_MS, asItWasPlan, defaultPrefs, dissolve, draft, draftAgain, emptyJournal, entryLine, isQuiet, keepEntry, keptUntil, listWords, noteText, notThis, parseJournal, parsePrefs,
+  entryColumns, quietKeyOf, redoPane, sameArrangement, sentenceOf, serializeJournal, setKeepAll, setKeepFor, snapshotOf, splitByDay, startOfDay, tapeMomentFor, undoNotThis, unkeepEntry,
+  type AsItWasEnv, type JournalEntry, type JournalPrefs, type JournalState, type Snapshot,
 } from "./journal";
+import { BROWSER_APP } from "./savedLayouts";
 import type { SbEntry } from "./sidebarModel";
 
 const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
@@ -281,5 +282,93 @@ describe("parsing", () => {
     expect(parsePrefs(null)).toEqual({ keepAll: false, keepFor: 7 });
     expect(parsePrefs('{"keepAll":"yes","keepFor":3}')).toEqual({ keepAll: false, keepFor: 7 });
     expect(parsePrefs({ keepAll: true, keepFor: 30 })).toEqual({ keepAll: true, keepFor: 30 });
+  });
+});
+
+// ---------------------------------------------------------------- reopen as it was
+
+describe("Reopen as it was", () => {
+  const entryOf = (o: Partial<JournalEntry> = {}): JournalEntry => {
+    const s = snap();
+    return { id: "jr_asit0001", at: T0, until: T0 + 10 * 60_000, kind: "split", panes: s.panes, sig: s.sig, sentence: sentenceOf(s), state: "draft", ...(s.layout ? { layout: s.layout } : {}), ...o };
+  };
+  const base: AsItWasEnv = { fromTape: false, installed: () => true, onScreen: () => false, room: null, clock };
+
+  it("knows the column each pane stood in, the dock last", () => {
+    const l: ShellLayout = { mode: 3, items: [v("d", "docs", "pane", { col: 0 }), v("m", "mail", "pane", { col: 2 }), v("t", "term", "dock")] };
+    const s = snapshotOf(l, rows, env({ focusedId: "d" }));
+    const e = { panes: s.panes, layout: s.layout };
+    expect(entryColumns(e).map((c) => [c.pane.app, c.col])).toEqual([["docs", 0], ["mail", 2], ["term", null]]);
+    expect(entryColumns({ panes: s.panes }).map((c) => c.col)).toEqual([0, 1, null]);
+  });
+
+  it("tells one arrangement from another by views and columns, not sizes", () => {
+    const a = snap().layout!;
+    expect(sameArrangement(a, { ...a, weights: [0.7, 0.3] })).toBe(true);
+    expect(sameArrangement(a, snap({}, { mode: 2, items: [v("m", "mail"), v("d", "docs")] }).layout)).toBe(false);
+    expect(sameArrangement(a, undefined)).toBe(false);
+  });
+
+  it("says what opens and what can't be restored, private content always named", () => {
+    const p = asItWasPlan(entryOf(), base);
+    expect(p.ok).toBe(true);
+    expect(p.via).toBe("journal");
+    expect(p.opens).toBe("Opens the 11:25 desk: Docs and Mail side by side.");
+    expect(p.notRestored[0]).toBe("Private tabs and windows are never reopened.");
+    expect(p.notRestored).toContain("Docs and Mail open fresh, not on what they showed.");
+    expect(p.notRestored.at(-1)).toBe("Pages load live, at the top: where you were in them isn't kept.");
+  });
+
+  it("names a Browser page by its address, and the views already open keep what they show", () => {
+    const panes = [{ app: BROWSER_APP, view: "main", appName: "Browser", title: "PR 12", address: "https://www.github.com/mini/pull/12" }, { app: "mail", view: "main", appName: "Mail", title: "" }];
+    const p = asItWasPlan(entryOf({ panes, layout: undefined }), { ...base, onScreen: (a) => a === "mail" });
+    expect(p.opens).toBe("Opens the 11:25 desk: Browser at github.com/mini/pull/12 and Mail side by side.");
+    expect(p.notRestored).toContain("Mail is already open, so it keeps what it shows now.");
+    expect(p.notRestored.join(" ")).not.toContain("open fresh");
+  });
+
+  it("from the Tape: a pane that was private stays empty and is said to", () => {
+    const p = asItWasPlan(entryOf(), { ...base, fromTape: true, blankCols: [1] });
+    expect(p.via).toBe("tape");
+    expect(p.opens).toBe("Opens the 11:25 desk: Docs.");
+    expect(p.notRestored[0]).toBe("A pane that was private stays empty, and private tabs and windows are never reopened.");
+    expect(p.notRestored.join(" ")).not.toContain("open fresh");
+  });
+
+  it("leaves out apps that aren't installed, and says nothing can open when none can", () => {
+    const p = asItWasPlan(entryOf(), { ...base, installed: (a) => a === "docs" });
+    expect(p.opens).toBe("Opens the 11:25 desk: Docs.");
+    expect(p.notRestored).toContain("Mail isn't installed here, so it stays out.");
+    const none = asItWasPlan(entryOf(), { ...base, installed: () => false });
+    expect(none.ok).toBe(false);
+    expect(none.opens).toBe("Nothing from the 11:25 desk can be opened here.");
+  });
+
+  it("enters a room that still keeps that arrangement, and never rewrites one that changed", () => {
+    const e = entryOf({ kind: "room", roomId: room.id, roomName: room.name });
+    const same = asItWasPlan(e, { ...base, room: { name: room.name, state: "same" } });
+    expect(same.via).toBe("room");
+    expect(same.opens).toBe("Opens Weekly plan as it was at 11:25: Docs and Mail side by side.");
+    const changed = asItWasPlan(e, { ...base, room: { name: room.name, state: "changed" } });
+    expect(changed.via).toBe("journal");
+    expect(changed.opens).toBe("Opens the 11:25 desk from Weekly plan: Docs and Mail side by side.");
+    expect(changed.notRestored).toContain("Weekly plan stays as you have arranged it since; this desk opens outside the room.");
+    const gone = asItWasPlan(e, { ...base, room: { name: room.name, state: "gone" } });
+    expect(gone.notRestored).toContain("The room Weekly plan is gone, so this desk opens on its own.");
+  });
+
+  it("finds the Tape's moment for an entry: same room and time, same apps in the same columns", () => {
+    const e = entryOf();
+    const m = (o: Partial<Parameters<typeof tapeMomentFor>[1][number]> = {}) => ({ at: T0 - 60_000, until: T0 + 5 * 60_000, workspace: "w", panes: [{ col: 0, appId: "docs" }, { col: 1, appId: "mail" }], ...o });
+    const good = m();
+    const longer = m({ at: T0, until: T0 + 9 * 60_000 });
+    expect(tapeMomentFor(e, [good, longer], "w")).toBe(longer);
+    expect(tapeMomentFor(e, [m({ panes: [{ col: 0, appId: "docs" }, { col: 1, appId: "mail", blank: true }] })], "w")).not.toBeNull();
+    expect(tapeMomentFor(e, [m({ at: T0 - DAY_MS, until: T0 - DAY_MS + 1 })], "w")).toBeNull();
+    expect(tapeMomentFor(e, [m({ workspace: "other" })], "w")).toBeNull();
+    expect(tapeMomentFor(e, [m({ room: "Weekly plan" })], "w")).toBeNull();
+    expect(tapeMomentFor(e, [m({ panes: [{ col: 0, appId: "docs" }, { col: 1, appId: "term" }] })], "w")).toBeNull();
+    expect(tapeMomentFor(e, [m({ panes: [{ col: 0, appId: "docs" }, { col: 1, appId: "mail" }, { col: 2, appId: "term", blank: true }] })], "w")).toBeNull();
+    expect(tapeMomentFor(e, [m({ dock: { appId: "term" } })], "w")).toBeNull();
   });
 });
