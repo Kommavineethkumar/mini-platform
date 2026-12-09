@@ -1,0 +1,11 @@
+/* Motion the kit adds on top of the primitives in tokens.css: exits (exit.ts), the "off" level, a tick that pops.
+   Transform and opacity only. Every duration and easing is a token from tokens.css ("motion tokens"), so a frame can
+   retune a whole pack by setting them on its own root. The rules and the reasons are in docs/design/design-system/motion.md. */
+
+/* ---------------------------------------------------------------- motion off (Settings > Appearance > Motion)
+   The root carries data-motion="reduced" as well, so every reduced rule already applies (loops stopped, no travel or
+   scale). What is left is fades and colour changes: they become instant here. 1ms and not 0, so `transitionend` and
+   `animationend` still fire for the code that waits on them. */
+:root[data-motion-off] { --dur-fast: 1ms; --dur-base: 1ms; --dur-layout: 1ms; --dur-enter: 1ms; --dur-exit: 1ms; --dur-slow: 1ms; --t-press: 1ms; --mk-swap-dur: 1ms; }
+:root[data-motion-off] *, :root[data-motion-off] *::before, :root[data-motion-off] *::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important; }
+

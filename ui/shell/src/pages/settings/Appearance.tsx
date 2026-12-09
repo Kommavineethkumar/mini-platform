@@ -1,7 +1,7 @@
 // Appearance: theme, motion, text size, the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, formatShortcut, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type TextSize } from "@mini/kit";
+import { Button, ErrorNote, formatShortcut, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type MotionPref, type TextSize } from "@mini/kit";
 import { apps as installedApps, motionPref, setTheme, themePref, type ThemePref } from "../../state";
 import { reduceTransparency } from "../../state/glass";
 import { chooseIsland } from "../../state/islandChoice";
@@ -38,12 +38,12 @@ export function Appearance(props: PageProps) {
     return () => { media?.removeEventListener?.("change", change); off(); };
   }, []);
   const pref = motionPref.value;
-  const motion: "full" | "reduced" = pref === "system" ? (osReduced ? "reduced" : "full") : pref;
+  const motion: "full" | "reduced" | "off" = pref === "system" ? (osReduced ? "reduced" : "full") : pref;
   const transparency = sidebarTransparency.value ?? (reduceTransparency.value ? 0 : 100);
   // Text size (NU8): kept on this device; live, so another window's choice shows here too.
   const [textSize, setTextSizeShown] = useState<TextSize>(() => getTextSize());
   useEffect(() => { const off = onTextSize(setTextSizeShown); return () => { off(); }; }, []);
-  const pickMotion = (v: "system" | "full" | "reduced") => { setMotion(v); void cs.save("general.motion", v).catch(() => {}); };
+  const pickMotion = (v: MotionPref) => { setMotion(v); void cs.save("general.motion", v).catch(() => {}); };
   const island = chooseIsland(installedApps.value, presenter.value === "app");
   const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");
 
@@ -55,8 +55,8 @@ export function Appearance(props: PageProps) {
         <LookSetting />
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your Mac."
           control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
-        <Setting id="motion" title="Motion" sub={pref === "system" ? `Follows your system: ${motion === "reduced" ? "Reduced" : "Full"} now.` : "Reduced keeps fades, drops movement."} help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting."
-          control={<Segmented<"system" | "full" | "reduced"> label="Motion" value={pref} onChange={pickMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
+        <Setting id="motion" title="Motion" sub={pref === "system" ? `Follows your system: ${motion === "reduced" ? "Reduced" : "Full"} now.` : pref === "off" ? "Nothing animates." : "Reduced keeps fades, drops movement."} help="Reduced keeps fades and drops movement, pulses and shimmer. Off makes every change instant. Mini starts from your system's Reduce motion setting."
+          control={<Segmented<MotionPref> label="Motion" value={pref} onChange={pickMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} />} />
         <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
           control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
         <ThemePackSetting />

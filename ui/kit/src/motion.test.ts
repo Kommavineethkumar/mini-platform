@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyFrameHidden, applyMotion, frameHidden, getMotion, onFrameHidden, onMotion, reducedMotion, setMotion } from "./motion";
+import { applyFrameHidden, applyMotion, frameHidden, getMotion, motionLevel, onFrameHidden, onMotion, reducedMotion, setMotion } from "./motion";
 
 const attrs = new Map<string, string>();
 const g = globalThis as any;
@@ -43,6 +43,35 @@ describe("motion preference", () => {
   });
 });
 
+describe("motion off", () => {
+  it("is reduced with a second mark, so every reduced rule still applies", () => {
+    setMotion("off");
+    expect(getMotion()).toBe("off");
+    expect(attrs.get("data-motion")).toBe("reduced");
+    expect(attrs.has("data-motion-off")).toBe(true);
+    expect(reducedMotion()).toBe(true);
+    expect(motionLevel()).toBe("off");
+  });
+  it("leaving off takes the second mark away", () => {
+    setMotion("off");
+    setMotion("reduced");
+    expect(attrs.has("data-motion-off")).toBe(false);
+    expect(motionLevel()).toBe("reduced");
+    setMotion("off");
+    setMotion("system");
+    expect(attrs.has("data-motion")).toBe(false);
+    expect(attrs.has("data-motion-off")).toBe(false);
+    expect(motionLevel()).toBe("full");
+  });
+  it("the level follows the system when nothing was picked", () => {
+    expect(motionLevel()).toBe("full");
+    g.__osReduce = true;
+    expect(motionLevel()).toBe("reduced");
+    setMotion("full");
+    expect(motionLevel()).toBe("full");
+  });
+});
+
 describe("frame hidden", () => {
   it("reads the mark and tells listeners only when it changes", () => {
     const seen: boolean[] = [];
@@ -56,24 +85,6 @@ describe("frame hidden", () => {
     applyFrameHidden(true);
     expect(seen).toEqual([true, false]);
   });
-  it("a frame the shell starts parked (`init` with visible: false) stays hidden when the window's visibility changes", async () => {
-    const parent = {};
-    const on = new Map<string, (e: unknown) => void>();
-    g.window = { parent, addEventListener: (t: string, f: (e: unknown) => void) => on.set(t, f) };
-    g.document.visibilityState = "visible";
-    g.document.addEventListener = (t: string, f: (e: unknown) => void) => on.set(`doc:${t}`, f);
-    try {
-      vi.resetModules();
-      const fresh = await import("./motion");
-      on.get("message")?.({ source: parent, data: { type: "init", visible: false } });
-      expect(fresh.frameHidden()).toBe(true);
-      on.get("doc:visibilitychange")?.({});
-      expect(fresh.frameHidden()).toBe(true);
-      on.get("message")?.({ source: parent, data: { type: "visibility", visible: true } });
-      expect(fresh.frameHidden()).toBe(false);
-    } finally { delete g.window; }
-  });
-});
   it("leaves a theme pack's frame mark alone: the shell's document keeps data-frame=\"island\" through a hidden window", () => {
     attrs.set("data-frame", "island");
     const seen: boolean[] = [];
@@ -95,3 +106,21 @@ describe("frame hidden", () => {
     expect(attrs.get("data-frame")).toBe("poster");
     expect(frameHidden()).toBe(false);
   });
+  it("a frame the shell starts parked (`init` with visible: false) stays hidden when the window's visibility changes", async () => {
+    const parent = {};
+    const on = new Map<string, (e: unknown) => void>();
+    g.window = { parent, addEventListener: (t: string, f: (e: unknown) => void) => on.set(t, f) };
+    g.document.visibilityState = "visible";
+    g.document.addEventListener = (t: string, f: (e: unknown) => void) => on.set(`doc:${t}`, f);
+    try {
+      vi.resetModules();
+      const fresh = await import("./motion");
+      on.get("message")?.({ source: parent, data: { type: "init", visible: false } });
+      expect(fresh.frameHidden()).toBe(true);
+      on.get("doc:visibilitychange")?.({});
+      expect(fresh.frameHidden()).toBe(true);
+      on.get("message")?.({ source: parent, data: { type: "visibility", visible: true } });
+      expect(fresh.frameHidden()).toBe(false);
+    } finally { delete g.window; }
+  });
+});

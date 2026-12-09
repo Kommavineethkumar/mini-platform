@@ -28,7 +28,7 @@ import { runtimeBus, selfWindowId, type AbsorbMsg, type RuntimePeer, type SendRe
 import { magneticAttach, setPeerTitles } from "./magnet";
 import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
-import { createMotionSync } from "./motion";
+import { appMotion, createMotionSync } from "./motion";
 import { syncAppearance } from "./appearance";
 import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { narrowHides } from "./packLayout";
@@ -1339,7 +1339,7 @@ export async function signOut(accountId: string) {
 /** Settings › General › Motion: the core setting `general.motion` is read back so a new profile or device follows it (PL-20). */
 const motionSync = createMotionSync({ get: getMotion, set: setMotion, onChange: onMotion });
 // Apps follow the shell's choice (the kit in each app frame listens for this message); the Settings page follows it too.
-motionSync.listen((p) => { motionPref.value = p; broadcast({ type: "motion", motion: p }); });
+motionSync.listen((p) => { motionPref.value = p; broadcast({ type: "motion", motion: appMotion(p), ...(p === "off" ? { off: true } : {}) }); });
 
 // ------------------------------------------------------------------ install reviews from elsewhere
 const reviews = new ReviewTracker();
