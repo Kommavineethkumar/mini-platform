@@ -734,6 +734,7 @@ Six more steps, built in parallel. What it can touch rides its on switch: the ne
 - The bar knows the pane: recent answers from the pane (see its section), behind `labs.baranswers`.
 - Customs: the person's own messages are walled too (see its section).
 - Living seams: a living source; Take the change (see its section).
+- Seen in a running Mini (`tools/e2e/labs-pr122.e2e.mjs`, real host and built Shell, each switch flipped on the Labs page): Recent answers in the bar (listed under the app, Ask again, Forget, not in a second window, gone on reload and when off), Living seams' changed source and Take the change, Half-remembered's sketch (finds the layout, opens only on a press, with Undo) and the Privacy and data map (a lit tile names its apps; an install grant has Open, not Revoke). Not seen running: Replay's Take back this step and Customs' walled messages, which need an Agent run with a model engine; and a Revoke with Undo on the map, which needs a grant given by a request.
 
 ## Checked, and not checked
 

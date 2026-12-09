@@ -117,8 +117,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "touch",
     name: "What it can touch",
-    sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber.",
-    where: "Installing an app",
+    sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber. Settings, Privacy and data shows the same map for every app you have, with Revoke where it can be undone.",
+    where: "Installing an app, and Settings, Privacy and data",
     switch: { kind: "core", key: "labs.touch" },
     defaultOn: true,
   },
