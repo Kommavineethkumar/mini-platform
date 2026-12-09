@@ -510,15 +510,21 @@ export function App() {
   const exportSession = async (id = activeRef.current) => {
     const s = id ? live.current.get(id) : undefined;
     const v = sessionsRef.current.find((x) => x.id === id);
-    if (!s || !id) return;
+    if (!s || !id || !lookingRef.current) return;
+    const epoch = pasteScope.current;
+    const current = () => lookingRef.current && pasteScope.current === epoch && live.current.get(id) === s;
     const now = new Date();
     let text = s.fullText();
     // The host keeps scrollback too (for a session this view attached late, it has more than xterm replayed).
     if (!text.trim()) { try { text = (await mini.pty.snapshot(id)).text; } catch { /* keep the view's text */ } }
+    if (!current()) return;
     const name = exportName(v?.title ?? "session", now);
     const body = exportText(v?.title ?? "session", s.cwd || v?.cwd || "", text, now);
     if (download(name, body)) mini.ui.toast(`Saved ${name}`);
-    else mini.ui.toast((await copyToClipboard(body)) ? "Downloads are blocked here: copied the output instead" : "Could not export the output");
+    else {
+      const copied = await copyToClipboard(body);
+      if (current()) mini.ui.toast(copied ? "Downloads are blocked here: copied the output instead" : "Could not export the output");
+    }
   };
   const commitRename = async () => {
     const r = renaming;
