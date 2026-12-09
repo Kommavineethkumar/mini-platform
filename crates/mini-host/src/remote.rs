@@ -306,6 +306,29 @@ fn resolve_command_target_relay(
     }
 }
 
+/// The `remote.command` event for `focus_app` and `open_view`. What the command did not name is left out, never sent
+/// as null: the shell reads each field strictly and drops the whole command on a null, so a phone's command with no
+/// slot (a remote hand move, a Say it capture, Focus on Desktop) would never arrive.
+fn view_command_payload(
+    op: &str,
+    app_id: &str,
+    view_id: Option<&str>,
+    slot: Option<&str>,
+    params: Option<Value>,
+) -> Value {
+    let mut out = json!({ "op": op, "appId": app_id });
+    if let Some(v) = view_id {
+        out["viewId"] = json!(v);
+    }
+    if let Some(v) = slot {
+        out["slot"] = json!(v);
+    }
+    if let Some(v) = params.filter(|v| !v.is_null()) {
+        out["params"] = v;
+    }
+    out
+}
+
 pub async fn execute_remote_command(
     state: &S,
     cmd: Value,
@@ -542,14 +565,8 @@ pub async fn execute_remote_command_for(
                     }
                 }
             }
-            let mut ev_payload = json!({
-                "op": "focus_app",
-                "appId": app_id,
-                "viewId": view_id,
-                "slot": slot,
-                "params": params,
-                "openIfClosed": open_if_closed,
-            });
+            let mut ev_payload = view_command_payload("focus_app", app_id, view_id, slot, params);
+            ev_payload["openIfClosed"] = json!(open_if_closed);
             if let Some(ref sid) = target_relay {
                 ev_payload["targetRelaySession"] = json!(sid);
             }
@@ -585,13 +602,7 @@ pub async fn execute_remote_command_for(
                 &Actor::User,
                 target_relay.as_deref(),
             )?;
-            let mut ev_payload = json!({
-                "op": "open_view",
-                "appId": app_id,
-                "viewId": view_id,
-                "slot": slot,
-                "params": params,
-            });
+            let mut ev_payload = view_command_payload("open_view", app_id, view_id, slot, params);
             if let Some(ref sid) = target_relay {
                 ev_payload["targetRelaySession"] = json!(sid);
             }
@@ -630,14 +641,18 @@ pub async fn execute_remote_command_for(
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
                 .and_then(|m| m.active_app_id.clone());
+            let mut follow = json!({
+                "op": "set_relay_follow",
+                "relaySession": sid,
+                "enabled": enabled,
+            });
+            // Left out when no app is active: the shell drops a command that carries a null.
+            if let Some(active) = host_active {
+                follow["activeAppId"] = json!(active);
+            }
             state.emit(Event::new(
                 "remote.command",
-                json!({
-                    "op": "set_relay_follow",
-                    "relaySession": sid,
-                    "enabled": enabled,
-                    "activeAppId": host_active,
-                }),
+                follow,
             ));
             broadcast_remote_update(state, "shell");
             Ok(
@@ -1607,6 +1622,7 @@ async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Res
         .route("/remote/{session}", get(http_direct_ui_index))
         .route("/remote/{session}/", get(http_direct_ui_index))
         .route("/remote/{session}/{*path}", get(http_direct_ui_path))
+        .route("/shared/v1/{*path}", get(http_direct_shared))
         .with_state(state);
     tokio::spawn(async move {
         let result = axum::serve(listener, app)
@@ -2320,6 +2336,14 @@ async fn http_direct_ui_path(
     serve_direct_asset(&s, &session_id, &path)
 }
 
+/// The kit's shared stylesheet and fonts, which the phone's Remote page links by absolute path: the same public bytes
+/// the main endpoint serves, and nothing else under `/shared/`.
+async fn http_direct_shared(uri: axum::http::Uri, headers: HeaderMap) -> Response {
+    crate::assets::shared_asset_at(uri.path(), &headers).unwrap_or_else(|| {
+        Response::builder().status(StatusCode::NOT_FOUND).body(Body::empty()).unwrap()
+    })
+}
+
 // ------------------------------------------------------------------ Event Watcher & Router
 
 pub const AGENT_APP_ID: &str = "dev.mini.agent";
@@ -2492,6 +2516,7 @@ pub fn router(state: S) -> Router {
         .route("/remote/{session}", get(http_direct_ui_index))
         .route("/remote/{session}/", get(http_direct_ui_index))
         .route("/remote/{session}/{*path}", get(http_direct_ui_path))
+        .route("/shared/v1/{*path}", get(http_direct_shared))
         .with_state(state)
 }
 
@@ -2730,6 +2755,21 @@ mod tests {
             vias(&mut events_rx),
             vec![Some(json!("paired")), Some(json!("paired"))]
         );
+
+        // What the command did not name is absent from the event, not null (the shell drops a command with a null).
+        execute_remote_command(&host.state, hand(None), true)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let mut seen = 0;
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" {
+                seen += 1;
+                let fields = &ev.payload;
+                assert!(fields.values().all(|v| !v.is_null()), "{fields:?}");
+                assert!(!fields.contains_key("slot"));
+            }
+        }
+        assert_eq!(seen, 1);
 
         // Sharing stopped: the shell is told at once, with nothing to open and no move to read.
         let _ = http_stop_pairing(State(host.state.clone()), caller())

@@ -14,7 +14,7 @@ import { RemoteHandMount } from "../frame/RemoteHand";
 import { labRemoteHand, resetLabsForTest } from "./labs";
 import { protection } from "./lock";
 import { FADE_MS, LOCKED_SAY } from "./remoteHand";
-import { CLICK_GAP_MS, FRAME_WAIT_MS, STALE_MS, __resetRemoteHandForTests, endHand, handClickAt, handCursor, handDigest, handLast, handTip, takeHandFromPhone, wireRemoteHand } from "./remoteHandStore";
+import { CLICK_GAP_MS, FRAME_WAIT_MS, STALE_MS, __resetRemoteHandForTests, claimFront, endHand, handClickAt, handCursor, handDigest, handLast, handTip, heardFront, isFront, takeHandFromPhone, wireRemoteHand } from "./remoteHandStore";
 import { buildRemoteState } from "./remoteSyncModel";
 
 vi.mock("../api/client", async (orig) => {
@@ -241,6 +241,48 @@ describe("the cursor", () => {
       locked: false, widgetsWhenLocked: "show" as never, presenting: false, remotehand: handDigest.value,
     }, null);
     expect(state.statusItems).toEqual([expect.objectContaining({ appId: REMOTEHAND_STATUS, remotehand: handDigest.value })]);
+  });
+});
+
+describe("two Mini windows", () => {
+  it("only the window used last draws the cursor and presses; the other gives its cursor up at once", async () => {
+    const pressed = vi.fn();
+    root.innerHTML = `<button type="button">Open notes</button>`;
+    root.querySelector("button")?.addEventListener("click", pressed);
+    at(root.querySelector("button"));
+    takeHandFromPhone(wire("move"));
+    expect(handCursor.value).not.toBeNull();
+    // Another window was used after this one: this one is no longer in front.
+    heardFront({ id: "other-window", at: Date.now() + 5000 });
+    expect(isFront()).toBe(false);
+    expect(handCursor.value).toBeNull();
+    takeHandFromPhone(wire("move"));
+    takeHandFromPhone(wire("click"));
+    await flush();
+    expect(handCursor.value).toBeNull();
+    expect(pressed).not.toHaveBeenCalled();
+    expect(handLast.value).toBeNull();
+    // The person comes back to this window.
+    claimFront(Date.now() + 10000);
+    expect(isFront()).toBe(true);
+    takeHandFromPhone(wire("click"));
+    await flush();
+    expect(pressed).toHaveBeenCalledTimes(1);
+  });
+
+  it("listens for which window is in front only while the lab is on", () => {
+    const add = vi.spyOn(globalThis, "addEventListener");
+    const remove = vi.spyOn(globalThis, "removeEventListener");
+    const kinds = (spy: typeof add | typeof remove) => spy.mock.calls.map((c) => c[0]).filter((k) => k === "focus" || k === "pointerdown" || k === "keydown").sort();
+    labRemoteHand.value = false;
+    add.mockClear();
+    remove.mockClear();
+    labRemoteHand.value = true;
+    expect(kinds(add)).toEqual(["focus", "keydown", "pointerdown"]);
+    labRemoteHand.value = false;
+    expect(kinds(remove)).toEqual(["focus", "keydown", "pointerdown"]);
+    add.mockRestore();
+    remove.mockRestore();
   });
 });
 

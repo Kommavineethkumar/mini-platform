@@ -279,7 +279,8 @@ describe("what the first guard let through", () => {
   });
 
   it("a frame cannot claim a modal flag that is not a yes or no", () => {
-    const t = describeTarget((html('<button type="button">Open</button>'), q("button")));
+    html('<button type="button">Open</button>');
+    const t = describeTarget(q("button"));
     expect(parseHandTarget({ ...t, modal: "no" })).toBeNull();
     expect(parseHandTarget({ ...t, modal: true })?.modal).toBe(true);
   });

@@ -150,9 +150,82 @@ async function click(w: HandWire): Promise<void> {
   }
 }
 
-/** A move, click or leave from the phone (`focus_app core/remotehand` params). Ignored with the lab off. */
+// ---------------------------------------------------------------- one window
+
+/**
+ * Every Mini window on this host hears the same command from the phone, and one hand must not press in two windows at once.
+ * The window the person used last (focused, clicked or typed in) is the one with the cursor; the others draw nothing and press
+ * nothing. Windows tell each other over a BroadcastChannel, open only while the lab is on.
+ */
+export const FRONT_CHANNEL = "mini.remotehand.front";
+export interface FrontClaim { id: string; at: number }
+const me = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+let mine = 0;
+let other: FrontClaim | null = null;
+let channel: BroadcastChannel | null = null;
+
+export const isFrontClaim = (v: unknown): v is FrontClaim =>
+  typeof v === "object" && v !== null && typeof (v as FrontClaim).id === "string" && Number.isFinite((v as FrontClaim).at);
+
+/** Whether this window is the one the phone's hand works in. */
+export function isFront(): boolean {
+  return !other || mine > other.at || (mine === other.at && me < other.id);
+}
+
+/** Another window says when it was last used. A window that is no longer in front gives its cursor up at once. */
+export function heardFront(claim: FrontClaim): void {
+  if (claim.id === me) return;
+  if (!other || claim.at >= other.at || claim.id === other.id) other = claim;
+  if (!isFront()) { endHand(); handLast.value = null; }
+}
+
+/** The person used this window just now. */
+export function claimFront(now = Date.now()): void {
+  const was = isFront();
+  if (was && now - mine < 1000) return;
+  mine = now;
+  channel?.postMessage({ id: me, at: mine } satisfies FrontClaim);
+}
+
+function watchFront(): () => void {
+  mine = typeof document !== "undefined" && document.hasFocus() ? Date.now() : Math.floor(globalThis.performance?.timeOrigin ?? 0);
+  other = null;
+  const used = () => claimFront();
+  // A click into an app pane blurs the window and leaves its iframe as the active element (as state/lock.ts reads it).
+  const onBlur = () => { if (document.activeElement?.tagName === "IFRAME") claimFront(); };
+  const onVisible = () => { if (document.visibilityState === "visible" && document.hasFocus()) claimFront(); };
+  const onMsg = (e: MessageEvent) => {
+    if (e.data === "hello") channel?.postMessage({ id: me, at: mine } satisfies FrontClaim);
+    else if (isFrontClaim(e.data)) heardFront(e.data);
+  };
+  if (typeof BroadcastChannel !== "undefined") {
+    channel = new BroadcastChannel(FRONT_CHANNEL);
+    channel.addEventListener("message", onMsg);
+    channel.postMessage({ id: me, at: mine } satisfies FrontClaim);
+    channel.postMessage("hello");
+  }
+  globalThis.addEventListener?.("focus", used);
+  globalThis.addEventListener?.("blur", onBlur);
+  globalThis.document?.addEventListener("visibilitychange", onVisible);
+  globalThis.addEventListener?.("pointerdown", used, { capture: true, passive: true });
+  globalThis.addEventListener?.("keydown", used, { capture: true, passive: true });
+  return () => {
+    globalThis.removeEventListener?.("focus", used);
+    globalThis.removeEventListener?.("blur", onBlur);
+    globalThis.document?.removeEventListener("visibilitychange", onVisible);
+    globalThis.removeEventListener?.("pointerdown", used, { capture: true });
+    globalThis.removeEventListener?.("keydown", used, { capture: true });
+    channel?.removeEventListener("message", onMsg);
+    channel?.close();
+    channel = null;
+    other = null;
+  };
+}
+
+/** A move, click or leave from the phone (`focus_app core/remotehand` params). Ignored with the lab off, and in a window that is not in front. */
 export function takeHandFromPhone(params: unknown, now = Date.now()): void {
   if (!labRemoteHand.peek()) return;
+  if (!isFront()) return;
   const w = parseHandWire(params);
   if (!w) return;
   const prev = handCursor.peek();
@@ -207,14 +280,20 @@ let wired = false;
 export function wireRemoteHand(): void {
   if (wired) return;
   wired = true;
-  effect(() => {
+  unwire.push(effect(() => {
     if (labRemoteHand.value && !lockedNow.value) return;
     endHand();
-  });
+  }));
+  // The front-window watch (a channel and three listeners) exists only while the lab is on.
+  unwire.push(effect(() => (labRemoteHand.value ? watchFront() : undefined)));
 }
+const unwire: Array<() => void> = [];
 
 /** Test hook. */
 export function __resetRemoteHandForTests(): void {
+  for (const off of unwire.splice(0)) off();
+  mine = 0;
+  other = null;
   wired = false;
   busy.clear();
   lastClickAt = 0;
