@@ -225,7 +225,7 @@ try {
       await snap(page, "r15a-baton-1-labs-on");
       await openNote("Baton plan");
       await strip.waitFor();
-      assert.match(await strip.innerText(), /You have the pen/);
+      assert.match(await strip.textContent(), /You have the pen/);
       assert.equal(await marker.count(), 0, "nothing waits yet");
       await until("the note to show the plan", async () => (await ta.inputValue()) === PLAN);
       await snap(page, "r15a-baton-2-strip");
@@ -236,13 +236,13 @@ try {
       await delay(1200); // the pane's own save
       await agentWrites("Baton plan\nmilk\nfree-range eggs\ntea\njam");
       await marker.waitFor();
-      assert.equal(await marker.innerText(), "1 Agent edit waiting");
+      assert.equal((await marker.textContent()).trim(), "1 Agent edit waiting");
       assert.equal(await ta.inputValue(), `${PLAN}\njam`, "the person's text is not changed under them");
       await until("the note to go back to the person's text", async () => (await stored()) === `${PLAN}\njam`);
       assert.ok((await history()).includes("Baton plan\nmilk\nfree-range eggs\ntea\njam"), "the Agent's text is kept in History");
       await review.waitFor();
       assert.equal(await review.locator("[data-testid=baton-clean]").count(), 1, "one edit that still fits");
-      assert.match(await review.innerText(), /free-range eggs/);
+      assert.match(await review.textContent(), /free-range eggs/);
       assert.ok(await review.getAttribute("aria-labelledby"), "the review is a named region for a screen reader");
       await snap(page, "r15a-baton-3-review-clean");
       await review.getByRole("button", { name: "Take", exact: true }).click();
@@ -262,7 +262,7 @@ try {
       await type(mine);
       await review.locator("[data-testid=baton-clash]").waitFor();
       assert.equal(await ta.inputValue(), mine, "the clash is shown, not merged");
-      const words = await review.innerText();
+      const words = await review.textContent();
       assert.match(words, /oat milk/, "the clash shows the person's line");
       assert.match(words, /soy milk/, "the clash shows the Agent's line");
       assert.equal(await review.getByRole("button", { name: "Take", exact: true }).count(), 0, "a clash cannot be taken as it stands");
@@ -276,14 +276,14 @@ try {
 
     await check("baton: handed to the Agent its edits go straight in, and typing takes the pen back", async () => {
       await strip.getByRole("button", { name: "Hand to the Agent", exact: true }).click();
-      await until("the line to say the Agent has the pen", async () => /The Agent has the pen/.test(await strip.innerText()));
+      await until("the line to say the Agent has the pen", async () => /The Agent has the pen/.test(await strip.textContent()));
       await snap(page, "r15a-baton-6-handed");
       const theirs = "Baton plan\noat milk\nfree-range eggs\ngreen tea\njam";
       await agentWrites(theirs);
       await until("the Agent's edit to land in the note", async () => (await ta.inputValue()) === theirs);
       assert.equal(await marker.count(), 0, "nothing waits while the Agent has the pen");
       await type(`${theirs}\nsalt`);
-      await until("typing to take the pen back", async () => /You have the pen/.test(await strip.innerText()));
+      await until("typing to take the pen back", async () => /You have the pen/.test(await strip.textContent()));
     });
 
     await check("baton: it is there after a reload, and keyboard alone reaches the marker", async () => {
@@ -303,7 +303,7 @@ try {
       await page.keyboard.press("Enter");
       await until("the review to fold on Enter", async () => (await review.count()) === 0);
       assert.equal(await marker.getAttribute("aria-expanded"), "false");
-      assert.equal(await marker.innerText(), "1 Agent edit waiting", "folded away, the edit still waits");
+      assert.equal((await marker.textContent()).trim(), "1 Agent edit waiting", "folded away, the edit still waits");
       quiet("baton");
     });
 
@@ -313,7 +313,7 @@ try {
       await setLab("baton", false);
       const toast = page.locator(".mini-toast").filter({ hasText: "set aside" });
       await toast.waitFor();
-      assert.match(await toast.innerText(), /1 Agent edit was set aside, not put in\. It is in that note's History\./);
+      assert.match(await toast.textContent(), /1 Agent edit was set aside, not put in\. It is in that note's History\./);
       await snap(page, "r15a-baton-7-off-set-aside");
       await openNote("Baton plan");
       assert.equal(await strip.count(), 0, "off: the line is gone");
@@ -327,6 +327,164 @@ try {
       assert.equal(await strip.count(), 0, "off after a reload: no line");
       assert.equal(await ta.inputValue(), mine);
       await snap(page, "r15a-baton-8-off-reload");
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------------------ Circle it
+  if (wanted("circleit")) {
+    const INK = "Ink plan\n\nmilk and bread from the corner shop\n\neggs for the weekend";
+    const PARA = "milk and bread from the corner shop";
+    const id = (await invoke("notes.create.v1", { text: INK, pinned: true })).id;
+    const ta = notes.locator("textarea.body");
+    const prompt = page.locator(".ink-prompt");
+    const trace = page.locator("[data-testid=ink-trace]");
+    const stored = async () => (await invoke("notes.list.v1", {})).notes.find((n) => n.id === id)?.text;
+    const cdp = await page.context().newCDPSession(page);
+    // A note made through the host while Notes is already open is not in its list until Notes loads again.
+    await openShell();
+
+    /** Where line `line` of the note's text sits on the page (window coordinates), and how wide its words are. */
+    const lineBox = async (line, words) => {
+      const frame = await page.locator('iframe[data-item][title="Notes"]:visible').first().boundingBox();
+      const g = await ta.evaluate((el, w) => {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const c = document.createElement("canvas").getContext("2d");
+        c.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const lh = Number.parseFloat(cs.lineHeight) || Number.parseFloat(cs.fontSize) * 1.5;
+        return { x: r.left + Number.parseFloat(cs.paddingLeft) + Number.parseFloat(cs.borderLeftWidth), y: r.top + Number.parseFloat(cs.paddingTop) + Number.parseFloat(cs.borderTopWidth) - el.scrollTop, lh, w: c.measureText(w).width };
+      }, words);
+      return { x: frame.x + g.x, y: frame.y + g.y + line * g.lh, w: g.w, h: g.lh };
+    };
+    /** Draw `pts` with one pointer of the given kind (pen or mouse), as Chrome's own input would. */
+    const draw = async (pts, pointerType) => {
+      const [x0, y0] = pts[0];
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0, y: y0, pointerType });
+      await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: x0, y: y0, button: "left", buttons: 1, clickCount: 1, pointerType });
+      for (const [x, y] of pts.slice(1)) { await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "left", buttons: 1, pointerType }); await delay(6); }
+      const [x1, y1] = pts[pts.length - 1];
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: x1, y: y1, button: "left", buttons: 0, clickCount: 1, pointerType });
+      await delay(500);
+    };
+    /** The same path under a finger. */
+    const touch = async (pts) => {
+      const at = ([x, y]) => [{ x, y, id: 1 }];
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(pts[0]) });
+      for (const p of pts.slice(1)) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(p) }); await delay(6); }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await delay(500);
+    };
+    const strike = (b) => Array.from({ length: 24 }, (_, i) => [b.x + 4 + (i * (b.w - 8)) / 23, b.y + b.h / 2 + (i % 2)]);
+    const loop = (b) => Array.from({ length: 41 }, (_, i) => {
+      const a = (i / 40) * 2 * Math.PI;
+      return [b.x + b.w / 2 + (b.w / 2 + 14) * Math.cos(a), b.y + b.h / 2 + (b.h / 2 + 7) * Math.sin(a)];
+    });
+    const zigzag = (b) => Array.from({ length: 30 }, (_, i) => [b.x + i * 6, b.y + b.h / 2 + (i % 2 ? 45 : -45)]);
+    const para = () => lineBox(2, PARA);
+    const say = async () => (await prompt.textContent()).replace(/\s+/g, " ");
+    /** A result stays up until it is closed: close it with its Close, as a person would. */
+    const closeResult = async () => {
+      if (!(await prompt.count())) return;
+      assert.equal(await prompt.getAttribute("data-state"), "done", `a finished result: ${await say()}`);
+      await prompt.getByRole("button", { name: "Close", exact: true }).click();
+      await until("the result to close", async () => (await prompt.count()) === 0);
+    };
+
+    await check("circleit off: a pen stroke over a paragraph is only ink, and the command bar has no Pick or Cut", async () => {
+      await openNote("Ink plan");
+      await draw(strike(await para()), "pen");
+      assert.equal(await prompt.count(), 0, "off: no prompt");
+      assert.equal(await trace.count(), 0, "off: no trace");
+      assert.equal(await ta.inputValue(), INK);
+      assert.deepEqual((await palette("paragraph at the cursor")).filter((r) => /paragraph at the cursor/i.test(r)), [], "off: no typed twins");
+      await snap(page, "r15a-circleit-0-off");
+    });
+
+    await check("circleit on: a strike asks before it cuts, and Not that leaves the note alone", async () => {
+      await setLab("circleit", true);
+      await snap(page, "r15a-circleit-1-labs-on");
+      await openNote("Ink plan");
+      await draw(strike(await para()), "pen");
+      await prompt.waitFor();
+      assert.equal(await prompt.getAttribute("data-state"), "ask", `the prompt asks first: ${await say()}`);
+      assert.match(await say(), /Cut/, "it says what it read");
+      assert.equal(await prompt.getAttribute("role"), "dialog");
+      assert.equal(await ta.inputValue(), INK, "nothing is cut before the person says so");
+      assert.equal(await stored(), INK);
+      await snap(page, "r15a-circleit-2-strike-asks");
+      await prompt.getByRole("button", { name: "Not that", exact: true }).click();
+      await until("the prompt to close", async () => (await prompt.count()) === 0);
+      assert.equal(await ta.inputValue(), INK, "Not that: unchanged");
+    });
+
+    await check("circleit on: Do it cuts the paragraph, and Undo puts it back", async () => {
+      await draw(strike(await para()), "pen");
+      await prompt.waitFor();
+      await prompt.getByRole("button", { name: "Do it", exact: true }).click();
+      await until("the paragraph to be cut", async () => !(await ta.inputValue()).includes(PARA));
+      await until("the cut to be saved", async () => !(await stored()).includes(PARA));
+      assert.equal(await ta.inputValue(), "Ink plan\n\neggs for the weekend", "the cut leaves one empty line, not two");
+      await snap(page, "r15a-circleit-3-cut-done");
+      await prompt.getByRole("button", { name: "Undo", exact: true }).click();
+      await until("the paragraph to be back", async () => (await ta.inputValue()) === INK);
+      await until("the note to be saved as it was", async () => (await stored()) === INK);
+    });
+
+    await check("circleit on: a loop picks the paragraph on Do it, by keyboard, and Escape drops an ask", async () => {
+      await closeResult();
+      await draw(loop(await para()), "pen");
+      await prompt.waitFor();
+      assert.match(await say(), /Pick/, `a loop reads as Pick: ${await say()}`);
+      await snap(page, "r15a-circleit-4-loop-asks");
+      await page.keyboard.press("Escape");
+      await until("Escape to close the ask", async () => (await prompt.count()) === 0);
+      await draw(loop(await para()), "pen");
+      await prompt.waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Do it", "focus lands on the first button");
+      await page.keyboard.press("Enter");
+      await until("the paragraph to be selected", async () => (await ta.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd))) === PARA);
+      assert.equal(await ta.inputValue(), INK, "picking changes no text");
+      await snap(page, "r15a-circleit-5-picked");
+    });
+
+    await check("circleit on: ink that is no command says so and changes nothing; a mouse and a finger are not read", async () => {
+      await closeResult();
+      await draw(zigzag(await para()), "pen");
+      await prompt.waitFor();
+      assert.equal(await prompt.getAttribute("data-state"), "info");
+      assert.match(await say(), /Nothing changed/, await say());
+      await snap(page, "r15a-circleit-6-not-read");
+      await until("the note to close by itself", async () => (await prompt.count()) === 0, 9000);
+      const before = await ta.inputValue();
+      await draw(strike(await para()), "mouse");
+      assert.equal(await prompt.count(), 0, "a mouse drag is not ink");
+      await touch(strike(await para()));
+      assert.equal(await prompt.count(), 0, "a finger is not ink");
+      assert.equal((await stored()), INK);
+      if ((await ta.inputValue()) !== before) await invoke("notes.update.v1", { id, text: INK });
+    });
+
+    await check("circleit: it is there after a reload, and turning it off mid-ask drops the ask and cuts nothing", async () => {
+      await openShell();
+      await labReads("circleit", true);
+      await openNote("Ink plan");
+      await draw(strike(await para()), "pen");
+      await prompt.waitFor();
+      assert.equal(await prompt.getAttribute("data-state"), "ask");
+      await setLab("circleit", false);
+      await until("the ask to go with the lab", async () => (await prompt.count()) === 0);
+      assert.equal(await trace.count(), 0);
+      assert.equal(await stored(), INK, "off mid-ask: nothing was cut");
+      await openNote("Ink plan");
+      await draw(strike(await para()), "pen");
+      assert.equal(await prompt.count(), 0, "off: the pen is only a pen again");
+      await openShell();
+      await labReads("circleit", false);
+      await openNote("Ink plan");
+      await draw(loop(await para()), "pen");
+      assert.equal(await prompt.count(), 0, "off after a reload: no prompt");
+      assert.equal(await ta.inputValue(), INK);
+      await snap(page, "r15a-circleit-7-off-reload");
     });
   }
 

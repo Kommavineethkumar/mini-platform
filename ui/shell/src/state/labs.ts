@@ -876,7 +876,7 @@ export const LABS: readonly Lab[] = [
     id: "circleit",
     name: "Circle it",
     sentence: "With a pen, a stroke over a pane is a command, not a drawing: circle a paragraph or list item in Notes to pick it, strike through it to cut it, draw an arrow from it into another pane to plug it in there as a patch cable, or scribble across the seam between two panes to unplug the cable there. Mini says what it read first (\"Cut this paragraph?\") and does it only when you press Do it; every cut has Undo. A stroke it cannot read does nothing. A mouse and a finger work as before, and each command is also in the command bar.",
-    where: "A pen over Notes and across the seams; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\"",
+    where: "Notes and the seams between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\"",
     switch: { kind: "core", key: "labs.circleit" },
     alsoNeeds: "cables",
     alsoNeedsFor: "arrows and scribbles",

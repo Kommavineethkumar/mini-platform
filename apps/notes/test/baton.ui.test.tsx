@@ -50,6 +50,9 @@ async function type(text: string) {
   await tick();
 }
 
+/** What the part with this test id says. */
+const said = (id: string) => host.querySelector(`[data-testid=${id}]`)?.textContent;
+
 describe("Baton in Notes", () => {
   beforeEach(async () => {
     apiMocks.list.mockResolvedValue([PLAN]);
@@ -62,12 +65,12 @@ describe("Baton in Notes", () => {
   afterEach(() => { render(null, host); batonLab.set(false); sdk.listeners.clear(); });
 
   it("holds an Agent edit instead of putting it under the cursor, puts the person's text back, and takes it on a press", async () => {
-    expect(host.querySelector("[data-testid=baton-strip]")?.textContent).toMatch(/You have the pen/);
+    expect(said("baton-strip")).toMatch(/You have the pen/);
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     expect(textarea().value).toBe(PLAN.text);
     // The note is the person's again; the Agent's version is in History (the worker keeps it).
     expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: PLAN.text }, "local:ws_1");
-    expect(host.querySelector("[data-testid=baton-marker]")?.textContent).toBe("1 Agent edit waiting");
+    expect(said("baton-marker")).toBe("1 Agent edit waiting");
     const review = host.querySelector("[data-testid=baton-review]");
     expect(review?.textContent).toMatch(/1 edit fits what you wrote/);
     expect(host.querySelector("[data-testid=baton-clean] ins")?.textContent).toBe("free-range eggs");
@@ -81,7 +84,7 @@ describe("Baton in Notes", () => {
   it("folds the review away while the person types, then shows a clash with both versions once they stop", async () => {
     await type("Plan\nmilk\nsix eggs\ntea");
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
-    expect(host.querySelector("[data-testid=baton-marker]")?.textContent).toBe("1 Agent edit waiting");
+    expect(said("baton-marker")).toBe("1 Agent edit waiting");
     expect(host.querySelector("[data-testid=baton-review]")).toBeNull();
     expect(textarea().value).toBe("Plan\nmilk\nsix eggs\ntea");
     await act(async () => { await new Promise((r) => setTimeout(r, 1_600)); });
