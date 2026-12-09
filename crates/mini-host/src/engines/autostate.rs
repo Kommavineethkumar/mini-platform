@@ -2,6 +2,7 @@
 //! worlds, the frame sessions of out-of-process iframes, the logs) and the permission plumbing.
 
 use super::autolog::{ConsoleEntry, NetEntry, NetTracker, Ring};
+use super::sites::SiteCounts;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -161,6 +162,8 @@ pub struct PageAuto {
     console: Mutex<Ring<ConsoleEntry>>,
     network: Mutex<Ring<NetEntry>>,
     tracker: Mutex<NetTracker>,
+    /// X-ray: the other origins this page's current document sent requests to (`origins`).
+    sites: Mutex<SiteCounts>,
     /// Woken when a prompt opens (a dialog or a login prompt) and when an in-flight page change settles. Waiters
     /// recheck what they wait for: a wake-up says only that something may have changed.
     pub signal: tokio::sync::Notify,
@@ -185,6 +188,7 @@ impl PageAuto {
             console: Mutex::new(Ring::default()),
             network: Mutex::new(Ring::default()),
             tracker: Mutex::new(NetTracker::default()),
+            sites: Mutex::new(SiteCounts::default()),
             signal: tokio::sync::Notify::new(),
             mutations: std::sync::atomic::AtomicUsize::new(0),
             bind: format!("__mp_{nonce}"),
@@ -269,20 +273,35 @@ impl PageAuto {
     }
     pub fn network_event(&self, session: &str, method: &str, p: &Value, now: i64) {
         let done = self.tracker.lock().unwrap().event(session, method, p, now);
-        let mut ring = self.network.lock().unwrap();
-        for e in done {
-            ring.push(e);
-        }
+        self.push_finished(done);
     }
     pub fn network_read(&self, since: Option<u64>, limit: usize, now: i64) -> (Vec<(u64, NetEntry)>, u64) {
         let done = self.tracker.lock().unwrap().flush_answered(now);
-        {
-            let mut ring = self.network.lock().unwrap();
-            for e in done {
-                ring.push(e);
-            }
-        }
+        self.push_finished(done);
         self.network.lock().unwrap().read(since, limit, |_| true)
+    }
+    fn push_finished(&self, done: Vec<NetEntry>) {
+        if done.is_empty() {
+            return;
+        }
+        let mut sites = self.sites.lock().unwrap();
+        let mut ring = self.network.lock().unwrap();
+        for e in done {
+            sites.note(&e.url, e.kind, e.failed);
+            ring.push(e);
+        }
+    }
+
+    // ---- X-ray
+    /// The main frame committed a new document at `url`: its other origins are counted afresh.
+    pub fn sites_start(&self, url: &str, now: i64) {
+        self.sites.lock().unwrap().start(url, now);
+    }
+    /// The `origins` result (CONTRACT § 3.1.1); requests answered but still reading are counted first.
+    pub fn sites_read(&self, now: i64) -> Value {
+        let done = self.tracker.lock().unwrap().flush_answered(now);
+        self.push_finished(done);
+        self.sites.lock().unwrap().result(true)
     }
 
     // ---- prompts
@@ -747,6 +766,27 @@ mod tests {
         assert!(a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP));
         let sent = (0..100).filter(|i| a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP + Duration::from_millis(*i))).count();
         assert_eq!(sent, 2, "100 ms of notices after one at the gap: at 40 and 80 ms only");
+    }
+
+    #[test]
+    fn x_ray_counts_the_page_s_finished_requests_to_other_origins_per_document() {
+        let a = PageAuto::new("n");
+        let req = |id: &str, url: &str, ty: &str| {
+            a.network_event("s1", "Network.requestWillBeSent", &json!({ "requestId": id, "request": { "url": url, "method": "GET" }, "type": ty, "timestamp": 1.0 }), 0);
+            a.network_event("s1", "Network.loadingFinished", &json!({ "requestId": id, "timestamp": 1.1 }), 0);
+        };
+        a.sites_start("https://news.test/a", 5);
+        req("1", "https://news.test/app.js", "Script");
+        req("2", "https://ads.test/px", "Image");
+        a.network_event("s1", "Network.requestWillBeSent", &json!({ "requestId": "3", "request": { "url": "https://ads.test/tag.js", "method": "GET" }, "type": "Script", "timestamp": 1.0 }), 0);
+        a.network_event("s1", "Network.loadingFailed", &json!({ "requestId": "3", "timestamp": 1.2, "errorText": "net::ERR_BLOCKED_BY_CLIENT" }), 0);
+        let v = a.sites_read(10);
+        assert_eq!(v["top"], "https://news.test");
+        assert_eq!(v["origins"], json!([{ "origin": "https://ads.test", "count": 2, "failed": 1, "kinds": ["image", "script"] }]));
+        let (rows, _) = a.network_read(None, 10, 10);
+        assert_eq!(rows.len(), 3, "the network log still gets every request");
+        a.sites_start("https://other.test/", 20);
+        assert_eq!(a.sites_read(21)["origins"], json!([]));
     }
 
     #[test]

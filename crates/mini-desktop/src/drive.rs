@@ -41,6 +41,7 @@ impl Core {
                 .with_logs(&a.id, |l| l.console_result(a.since, &a.levels, a.limit))
                 .ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Network(a) => self.registry.with_logs(&a.id, |l| l.network_result(a.since, a.limit)).ok_or_else(|| MiniError::not_found("That page is not open.")),
+            AutoOp::Origins { id } => self.registry.with_logs(&id, |l| l.sites_result()).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Answer(a) => self.send(NativeCmd::Answer(a), native).await,
             AutoOp::Hold { id, request_id } => self.send(NativeCmd::Hold { id, request_id }, native).await,
             AutoOp::Inspect { id, developer_mode, mode, point } => {
@@ -504,9 +505,23 @@ mod tests {
         let n = core.auto(AutoOp::parse("network", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap();
         assert_eq!(n["entries"], json!([]));
         assert!(n["complete"].is_boolean());
+        // X-ray: other origins of the current document, counted from the same requests, never touching the page
+        reg.with_logs("wv_1", |l| {
+            l.page_started("https://a.test/story");
+            for url in ["https://a.test/app.js", "https://ads.test/px?u=1", "https://ads.test/tag.js"] {
+                l.push_network(crate::autostate::NetEntry { method: "GET".into(), url: url.into(), status: Some(200), kind: "script".into(), ms: None, bytes: None, ts: 1, failed: false });
+            }
+        });
+        let before = w.log().len();
+        let o = core.auto(AutoOp::parse("origins", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap();
+        assert_eq!(o["top"], "https://a.test");
+        assert_eq!(o["origins"], json!([{"origin": "https://ads.test", "count": 2, "failed": 0, "kinds": ["script"]}]));
+        assert_eq!(w.log().len(), before, "origins is answered by the host");
         // a page that is gone has no logs
         reg.remove("wv_1");
         let e = core.auto(AutoOp::parse("console", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound);
+        let e = core.auto(AutoOp::parse("origins", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound);
     }
 

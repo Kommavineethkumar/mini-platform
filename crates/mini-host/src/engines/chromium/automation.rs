@@ -251,6 +251,8 @@ impl Chromium {
                         if let Some(fid) = p["frame"]["id"].as_str() {
                             t.auto.disarm_frame(fid);
                         }
+                        // X-ray: the new document's other origins are counted from here.
+                        t.auto.sites_start(p["frame"]["url"].as_str().unwrap_or(""), now_ms());
                         self.revoke_once(pack, store, &t, p["frame"]["securityOrigin"].as_str().unwrap_or(""));
                     }
                 }

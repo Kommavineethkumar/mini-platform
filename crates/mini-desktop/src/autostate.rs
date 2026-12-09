@@ -171,6 +171,8 @@ pub struct PageLogs {
     /// Whether the page's overlay asked for presses on the agent's cursor (Visible hands, `overlay {grab: true}`).
     grab: bool,
     last_grab_event: Option<Instant>,
+    /// X-ray: the other origins the current top-level document sent requests to (`origins`).
+    sites: mini_host::engines::sites::SiteCounts,
 }
 
 /// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
@@ -182,7 +184,7 @@ pub const GRAB_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis
 
 impl PageLogs {
     pub fn new(network_complete: bool) -> PageLogs {
-        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None, grab: false, last_grab_event: None }
+        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None, grab: false, last_grab_event: None, sites: Default::default() }
     }
 
     /// The overlay asked for presses on the agent's cursor (`true`), or stopped asking or went (`false`).
@@ -230,7 +232,18 @@ impl PageLogs {
     }
 
     pub fn push_network(&mut self, e: NetEntry) -> u64 {
+        self.sites.note(&e.url, &e.kind, e.failed);
         self.network.push(e)
+    }
+
+    /// A new top-level document started loading at `url`: X-ray counts its other origins afresh.
+    pub fn page_started(&mut self, url: &str) {
+        self.sites.start(url, now_ms());
+    }
+
+    /// `origins` result (CONTRACT § 3.1.1): `{top, origins:[{origin, count, failed, kinds}], other, since, complete}`.
+    pub fn sites_result(&self) -> Value {
+        self.sites.result(self.network_complete)
     }
 
     /// `console` result: `{entries:[{seq, level, text, source?, line?, ts}], next}`.
@@ -734,6 +747,23 @@ mod tests {
         logs.watch(Some(Duration::from_secs(5)), t0);
         logs.watch(None, t0);
         assert!(!logs.dom_notice(t0 + Duration::from_secs(1)), "disarmed");
+    }
+
+    #[test]
+    fn x_ray_counts_other_origins_of_the_current_document_and_says_when_it_may_miss_some() {
+        let net = |url: &str, failed: bool| NetEntry { method: "".into(), url: url.into(), status: None, kind: "image".into(), ms: None, bytes: None, ts: 1, failed };
+        let mut logs = PageLogs::new(false);
+        logs.page_started("https://a.test/");
+        logs.push_network(net("https://a.test/logo.png", false));
+        logs.push_network(net("https://px.test/1.gif", false));
+        logs.push_network(net("https://px.test/2.gif", true));
+        let v = logs.sites_result();
+        assert_eq!(v["origins"], json!([{"origin": "https://px.test", "count": 2, "failed": 1, "kinds": ["image"]}]));
+        assert_eq!(v["complete"], false, "timing-only engines may miss requests");
+        assert_eq!(logs.network.read(None, 10, |_| true).0.len(), 3, "every request still reaches the network log");
+        logs.page_started("https://b.test/");
+        assert_eq!(logs.sites_result()["origins"], json!([]));
+        assert_eq!(logs.sites_result()["top"], "https://b.test");
     }
 
     #[test]

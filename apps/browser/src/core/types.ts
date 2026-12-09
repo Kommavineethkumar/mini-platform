@@ -94,6 +94,8 @@ export interface Settings {
   labsDownloads: boolean;
   /** Labs, Typeset Reader (core/typeset.ts): Reader sets the article as a typeset page, notes in the margin, figures kept. Off by default. */
   labsTypeset: boolean;
+  /** Labs, X-ray (core/xray.ts): site information lists the other sites this page sent requests to, as counts the engine keeps. Off by default. */
+  labsXray: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -111,6 +113,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsZoom: false,
   labsDownloads: false,
   labsTypeset: false,
+  labsXray: false,
 };
 
 export const KV = {

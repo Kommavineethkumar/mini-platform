@@ -345,6 +345,12 @@ impl Chromium {
         Ok(json!({ "entries": rows.iter().map(|(s, e)| net_row(*s, e)).collect::<Vec<_>>(), "next": next, "complete": true }))
     }
 
+    /// `origins` (X-ray): the other origins the page's current document sent requests to, as counts.
+    pub async fn origins_op(&self, id: &str, app: &str) -> MiniResult<Value> {
+        let t = self.tab_of(id, app)?;
+        Ok(t.auto.sites_read(now_ms()))
+    }
+
     pub async fn overlay(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
         let mut o = autoplan::parse_overlay(args)?;
         let (t, b) = self.owned(id, app)?;
