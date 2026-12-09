@@ -316,17 +316,23 @@ function DiagnosticExport({ account }: { account: string }) {
 
 /** Operator form: block a package version everywhere (a yank), or lift that block. The note is kept in the audit log. */
 export function VersionBlock() {
-  const [pkg, setPkg] = useState("");
-  const [version, setVersion] = useState("");
-  const [note, setNote] = useState("");
+  const [draft, showDraft] = useState({ pkg: "", version: "", note: "" });
+  const draftRef = useRef(draft);
+  const editDraft = (field: keyof typeof draft, value: string) => {
+    const next = { ...draftRef.current, [field]: value };
+    draftRef.current = next;
+    showDraft(next);
+  };
+  const { pkg, version, note } = draft;
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController>();
   useEffect(() => () => { pending.current?.abort(); }, []);
   const ready = pkg.trim() !== "" && version.trim() !== "";
   const act = async (block: boolean) => {
-    if (!ready || pending.current) return;
+    const active = draftRef.current;
+    const id = active.pkg.trim(), v = active.version.trim(), reason = active.note.trim();
+    if (!id || !v || pending.current) return;
     const account = api.getAccount();
-    const id = pkg.trim(), v = version.trim(), reason = note.trim();
     const review = new AbortController();
     pending.current = review;
     setBusy(true);
@@ -345,7 +351,7 @@ export function VersionBlock() {
       await (block ? api.blockVersion : api.unblockVersion)(id, v, reason);
       if (current()) {
         toast(`${block ? "Blocked" : "Unblocked"} ${id} ${v}`);
-        setNote("");
+        editDraft("note", "");
       }
     } catch (e) {
       if (current()) toast(toPortalError(e).message, "error");
@@ -357,9 +363,9 @@ export function VersionBlock() {
   return <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
     <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Block a package version</div>
     <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-      <Field label="Package" value={pkg} onInput={setPkg} placeholder="com.example.app" mono disabled={busy} />
-      <Field label="Version" value={version} onInput={setVersion} placeholder="1.0.0" mono disabled={busy} />
-      <Field label="Reason" value={note} onInput={setNote} placeholder="Optional, kept in the audit log" disabled={busy} />
+      <Field label="Package" value={pkg} onInput={(value) => editDraft("pkg", value)} placeholder="com.example.app" mono disabled={busy} />
+      <Field label="Version" value={version} onInput={(value) => editDraft("version", value)} placeholder="1.0.0" mono disabled={busy} />
+      <Field label="Reason" value={note} onInput={(value) => editDraft("note", value)} placeholder="Optional, kept in the audit log" disabled={busy} />
     </div>
     <div style={{ display: "flex", gap: "var(--sp-2)" }}>
       <Button kind="danger" disabled={!ready || busy} onClick={() => void act(true)}>Block version</Button>

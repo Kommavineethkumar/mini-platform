@@ -42,7 +42,20 @@ impl Core {
                 .ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Network(a) => self.registry.with_logs(&a.id, |l| l.network_result(a.since, a.limit)).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Anchor { id, args } => self.agent(&id, "anchor", vec![args]).await,
-            AutoOp::Marks { id, args } => self.agent(&id, "marks", vec![args]).await,
+            AutoOp::Marks { id, mut args } => {
+                // Gathered highlights: a press on a mark reaches the page hooks as a DOM event whose name is a per-launch
+                // secret; which mark stays in the page agent's world until `take`.
+                let setting = args.get("set").is_some() || args.get("clear").is_some();
+                let presses = args.as_object_mut().and_then(|m| m.remove("presses")).is_some();
+                if presses {
+                    args["pressEvent"] = json!(crate::automation::hooks_mark_event());
+                }
+                let r = self.agent(&id, "marks", vec![args]).await;
+                if setting {
+                    self.registry.with_logs(&id, |l| l.set_mark_press(presses && r.is_ok()));
+                }
+                r
+            }
             AutoOp::Origins { id } => self.registry.with_logs(&id, |l| l.sites_result()).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Answer(a) => self.send(NativeCmd::Answer(a), native).await,
             AutoOp::Hold { id, request_id } => self.send(NativeCmd::Hold { id, request_id }, native).await,

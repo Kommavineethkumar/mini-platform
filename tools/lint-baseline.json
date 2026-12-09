@@ -40,7 +40,7 @@
     "lint/complexity/useLiteralKeys": 36,
     "lint/complexity/useMathMinMax": 7,
     "lint/complexity/useOptionalChain": 161,
-    "lint/correctness/noInnerDeclarations": 241,
+    "lint/correctness/noInnerDeclarations": 239,
     "lint/correctness/noSelfAssign": 1,
     "lint/correctness/noUnsafeFinally": 2,
     "lint/correctness/noUnsafeOptionalChaining": 3,

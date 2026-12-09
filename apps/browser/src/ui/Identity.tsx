@@ -26,9 +26,11 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
   const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
     const r = pickerKey(s, e.key, choices.length);
     if (!r.handled) return;
     e.preventDefault(); e.stopPropagation();
+    if (e.repeat && r.chose !== undefined) return;
     setS({ ...r.state, open: true });
     if (r.chose !== undefined) onChose(choices[r.chose]!);
   };

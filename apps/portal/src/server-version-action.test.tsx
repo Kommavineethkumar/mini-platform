@@ -51,6 +51,24 @@ it("keeps one exact Server package action under review and through completion", 
   } finally { approve(false); finish(); }
 });
 
+it("reviews and acts on the latest package, version and reason typed before repaint", async () => {
+  fixture.confirm.mockResolvedValueOnce(true);
+  fixture.block.mockResolvedValueOnce(undefined);
+  await fill();
+  const block = button("Block version");
+  await act(() => {
+    const inputs = root.querySelectorAll("input");
+    ["com.fixture.reader", "2.1.0", "New fixture reason"].forEach((value, i) => {
+      inputs[i]!.value = value;
+      inputs[i]!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    block.click();
+  });
+  expect(fixture.confirm).toHaveBeenCalledTimes(1);
+  expect(fixture.confirm.mock.calls[0]?.[0]?.title).toBe("Block com.fixture.reader 2.1.0?");
+  expect(fixture.block).toHaveBeenCalledExactlyOnceWith("com.fixture.reader", "2.1.0", "New fixture reason");
+});
+
 it("drops an old Server version confirmation after changing Portal account", async () => {
   let approve!: (answer: boolean) => void;
   const review = new Promise<boolean>(resolve => { approve = resolve; });

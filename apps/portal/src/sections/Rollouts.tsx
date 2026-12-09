@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
@@ -59,12 +59,18 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
   const [note, setNote] = useState("");
   const [busy, wrap] = useBusy();
   const active = r.stage === "pilot" || r.stage === "paused";
-  const act = (action: api.RolloutAction) => wrap(async () => {
+  const inFlight = useRef(false);
+  const perform = async (work: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try { await wrap(work); } finally { inFlight.current = false; }
+  };
+  const act = (action: api.RolloutAction) => perform(async () => {
     const body = action === "rollback" ? `The portal will request a return to ${r.fromVersion}; installed app data is kept. Host automation may not yet apply this.` : action === "stop" ? "The new version will be held back; existing installations are not removed." : action === "promote" ? "The new version will be offered across the organisation." : action === "pause" ? "The new version will also be held back from pilots; existing installations remain." : "The new version will be offered to pilots again.";
     if (!await confirmDialog({ title: `${labels[action]}?`, body, confirmLabel: labels[action], danger: action === "stop" || action === "rollback" })) return;
     if (await run({ done: "Rollout updated" }, () => api.changeRolloutStage(r.id, action, note.trim() || undefined), reload)) setNote("");
   });
-  const report = (workspaceId: string, ok: boolean) => wrap(async () => {
+  const report = (workspaceId: string, ok: boolean) => perform(async () => {
     if (await run({ done: "Pilot report saved" }, () => api.reportRolloutCheck(r.id, { workspaceId, ok, ...(note.trim() ? { note: note.trim() } : {}) }), reload)) setNote("");
   });
   return <Section title={`${r.subject.id} · ${r.toVersion}`}>
