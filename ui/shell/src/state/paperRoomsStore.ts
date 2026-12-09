@@ -31,9 +31,10 @@ import { currentRoom, currentRoomId, enterRoom, roomsState, updateRoom, UNDO_MS 
 import { apps, closeView, deliverParams, isAuxiliaryWindow, layout, maxPanes, openView, peerWindows, setLayout, toast } from "./store";
 import { cleanPassedParams, findPlaced, placeInRoom, removeFromRoom, sourceParams } from "./paperRooms";
 import {
-  askForBack, askPending, clearPlace, giveBack, holderSees, isActiveLend, keepForNow, landPass, rebindPass, recordGiveBack, settlePaper, holderMayEdit, paper, placedLive, recordPass,
-  roomHolder, undoGiven, windowHolder, type PanePass, type PanePlace, type PassMode, type WindowPlace,
+  askForBack, askPending, clearPlace, giveBack, holderSees, isActiveLend, keepForNow, landPass, passPane, rebindPass, recordGiveBack, settlePaper, holderMayEdit, paper, placedLive, recordPass,
+  roomHolder, undoCopied, undoGiven, windowHolder, type Holder, type PanePass, type PanePlace, type PassMode, type WindowPlace,
 } from "./passingPaper";
+import type { DiscardAnswer } from "@mini/types/viewDuplicate";
 import { browserSelf, selfWindowId, type RuntimePeer } from "./runtimeBus";
 import { setLockedPanes } from "./paneLocks";
 import { PREVIEW } from "./packPreview";
@@ -77,6 +78,17 @@ let expiry: ReturnType<typeof setTimeout> | undefined;
 const fail = (message: string) => ({ ok: false as const, message });
 const json = (v: unknown) => { try { return JSON.stringify(v ?? null); } catch { return "null"; } };
 
+/**
+ * Round fourteen, a real Copy: what the app behind the pane made when the person pressed Copy (`view.duplicate`, answered with
+ * the params that open it and its name). The Copy pane opens that, not the same item. `discard` asks the app to delete it; it
+ * is called only on the person's second press, after Undo took the pane back.
+ */
+export interface CopyOf {
+  params: Record<string, unknown>;
+  title: string;
+  discard?: () => Promise<DiscardAnswer>;
+}
+
 export interface RoomPassInput {
   /** The view item id of the pane on screen (the dialog's `pane.key`). */
   itemId: string;
@@ -87,6 +99,79 @@ export interface RoomPassInput {
   canEdit?: boolean;
   until?: number;
   keepCopy?: boolean;
+  /** A copy only: the duplicate the app made. Absent: the copy opens the same item, as before. */
+  copy?: CopyOf;
+}
+
+/** The app's name, for "Copy of Queue notes is still in Notes." */
+const appNameOf = (appId: string) => apps.peek().find((a) => a.id === appId)?.manifest.name ?? "its app";
+
+/** The copy notice when the app made no duplicate: it says plainly that the copy opens the same item. */
+const SAME_ITEM = "It opens the same item, not a duplicate.";
+
+/**
+ * The Undo on a copy's notice, when the app made a duplicate: the copy's pane leaves where it went, and a second notice offers
+ * to delete what the app made. Only that second press asks the app (`discard`); nothing is deleted otherwise.
+ */
+function undoCopyNotice(pass: PanePass, copy: CopyOf, where: string): () => void {
+  return () => {
+    if (!undoCopied(pass.id).changed) return;
+    reconcilePaper();
+    const appName = appNameOf(pass.pane.appId);
+    const kept = `Took the copy back from ${where}. “${copy.title}” is still in ${appName}.`;
+    if (!copy.discard) { toast(kept, { icon: "check" }); return; }
+    const discard = copy.discard;
+    toast(kept, {
+      icon: "check", action: "Delete the copy", ttl: UNDO_MS,
+      onAction: () => {
+        void discard().then(
+          (r) => toast(r.deleted ? `Deleted “${copy.title}” in ${appName}.` : `“${copy.title}” stays in ${appName}.${r.reason ? ` ${r.reason}` : ""}`, { icon: r.deleted ? "check" : "info" }),
+          () => toast(`${appName} did not answer. “${copy.title}” stays there.`, { icon: "info" }),
+        );
+      },
+    });
+  };
+}
+
+type Prepared<T> = { ok: true } & T | { ok: false; message: string };
+
+/** The checks of a pass to a room, and where it would go. Changes nothing. */
+function prepareRoom(i: RoomPassInput, now: number): Prepared<{ target: ReturnType<typeof roomsState.peek>["rooms"][number]; l: typeof layout.value; item: ViewItem; placed: Extract<ReturnType<typeof placeInRoom>, { ok: true }>; cur: ReturnType<typeof currentRoom.peek>; key: PaneKey | null }> {
+  const target = roomsState.peek().rooms.find((r) => r.id === i.roomId);
+  if (!target) return fail("That room is no longer here.");
+  if (target.id === currentRoomId.peek()) return fail(`The pane is already in ${target.name}.`);
+  const l = layout.peek();
+  const item = findItem(l, i.itemId);
+  if (!item) return fail("That pane is no longer open.");
+  if (borrowed.peek().has(item.id)) return fail("This pane is lent to this room. Only the room it came from can pass it on.");
+  const params = i.mode === "copy" && i.copy ? i.copy.params : item.params;
+  const placed = placeInRoom(target, { appId: item.appId, viewId: item.viewId, params }, now);
+  if (!placed.ok) return fail(placed.message);
+  const cur = currentRoom.peek();
+  const key = cur ? paneKeyOf(l, item.id, maxPanes.peek() as Mode) : null;
+  // The same pane of this room, lent before this window last opened the room (its view has a new id since).
+  const lentNow = cur && key && i.mode !== "copy" ? paper.peek().passes.find((p) => p.mode === "lend" && placedLive(p, now) && p.from?.roomId === cur.id && p.from.key === key && p.pane.appId === item.appId && p.pane.viewId === item.viewId) : undefined;
+  if (lentNow) return fail(`Already lent to ${lentNow.holder.name}. End the lend first.`);
+  return { ok: true, target, l, item, placed, cur, key };
+}
+
+/** Whether the record would take this pass (a pane given away, a lend standing). Changes nothing. */
+function recordProblem(item: ViewItem, title: string, mode: PassMode, holder: Holder, now: number): string | null {
+  const r = passPane(paper.peek(), { pane: { key: item.id, appId: item.appId, viewId: item.viewId, title }, mode, holder }, now, () => "check");
+  return r.ok ? null : r.message;
+}
+
+/**
+ * Whether a pass to a room or a window would go through, without changing anything: asked before the app is asked to make a
+ * duplicate for a Copy, so nothing is made for a pass that would be refused.
+ */
+export function passProblem(i: { itemId: string; title: string; mode: PassMode } & ({ roomId: string } | { windowId: string }), now = Date.now()): string | null {
+  if ("roomId" in i) {
+    const p = prepareRoom(i, now);
+    return p.ok ? recordProblem(p.item, i.title, i.mode, roomHolder(p.target), now) : p.message;
+  }
+  const p = prepareWindow(i, now);
+  return p.ok ? recordProblem(p.item, i.title, i.mode, windowHolder({ windowId: p.peer.windowId, name: windowName(p.peer) }), now) : p.message;
 }
 
 /**
@@ -95,23 +180,13 @@ export interface RoomPassInput {
  * in, is full, or the record refuses it (a pane already lent, or given away).
  */
 export function passToRoom(i: RoomPassInput, now = Date.now()): { ok: true; pass: PanePass } | { ok: false; message: string } {
-  const target = roomsState.peek().rooms.find((r) => r.id === i.roomId);
-  if (!target) return fail("That room is no longer here.");
-  if (target.id === currentRoomId.peek()) return fail(`The pane is already in ${target.name}.`);
-  const l = layout.peek();
-  const item = findItem(l, i.itemId);
-  if (!item) return fail("That pane is no longer open.");
-  if (borrowed.peek().has(item.id)) return fail("This pane is lent to this room. Only the room it came from can pass it on.");
-  const placed = placeInRoom(target, { appId: item.appId, viewId: item.viewId, params: item.params }, now);
-  if (!placed.ok) return fail(placed.message);
-  const cur = currentRoom.peek();
-  const key = cur ? paneKeyOf(l, item.id, maxPanes.peek() as Mode) : null;
-  // The same pane of this room, lent before this window last opened the room (its view has a new id since).
-  const lentNow = cur && key && i.mode !== "copy" ? paper.peek().passes.find((p) => p.mode === "lend" && placedLive(p, now) && p.from?.roomId === cur.id && p.from.key === key && p.pane.appId === item.appId && p.pane.viewId === item.viewId) : undefined;
-  if (lentNow) return fail(`Already lent to ${lentNow.holder.name}. End the lend first.`);
+  const prep = prepareRoom(i, now);
+  if (!prep.ok) return prep;
+  const { target, l, item, placed, cur, key } = prep;
+  const copy = i.mode === "copy" ? i.copy : undefined;
   const r = recordPass({
     pane: { key: item.id, appId: item.appId, viewId: item.viewId, title: i.title },
-    mode: i.mode, holder: roomHolder(target), canEdit: i.canEdit, until: i.until, keepCopy: i.keepCopy, params: item.params,
+    mode: i.mode, holder: roomHolder(target), canEdit: i.canEdit, until: i.until, keepCopy: i.keepCopy, params: copy ? copy.params : item.params,
     place: placed.place, from: cur ? { name: cur.name, ...(key ? { roomId: cur.id, key } : {}) } : { name: LOOSE_NAME },
   }, now);
   if (!r.ok) return fail(r.message);
@@ -123,9 +198,11 @@ export function passToRoom(i: RoomPassInput, now = Date.now()): { ok: true; pass
       icon: "users", action: "Undo", ttl: UNDO_MS,
       onAction: () => { if (undoGiven(r.pass.id).changed) { back?.(); reconcilePaper(); toast(`${what} is back.`, { icon: "check" }); } },
     });
+  } else if (copy) {
+    toast(`Copied ${what} into ${target.name} as “${copy.title}”.`, { icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, target.name) });
   } else {
-    const verb = i.mode === "lend" ? `Lent ${what} to` : `Copied ${what} into`;
-    toast(`${verb} ${target.name}.`, { icon: "users", action: "Go there", onAction: () => { enterRoom(target.id); } });
+    const said = i.mode === "lend" ? `Lent ${what} to ${target.name}.` : `Copied ${what} into ${target.name}. ${SAME_ITEM}`;
+    toast(said, { icon: "users", action: "Go there", onAction: () => { enterRoom(target.id); } });
   }
   reconcilePaper(now);
   return { ok: true, pass: r.pass };
@@ -497,16 +574,11 @@ export function looseWindows(peers: readonly RuntimePeer[] = peerWindows.peek())
   });
 }
 
-export interface WindowPassInput { itemId: string; title: string; windowId: string; mode?: PassMode; canEdit?: boolean; until?: number; keepCopy?: boolean }
-export type WindowLendInput = Omit<WindowPassInput, "mode" | "keepCopy">;
+export interface WindowPassInput { itemId: string; title: string; windowId: string; mode?: PassMode; canEdit?: boolean; until?: number; keepCopy?: boolean; copy?: CopyOf }
+export type WindowLendInput = Omit<WindowPassInput, "mode" | "keepCopy" | "copy">;
 
-/**
- * Pass a pane on screen to another window that is in no room, on the person's press. The record follows to that window through
- * the storage event, and that window opens it beside its panes. A lend stays linked and leaves when it ends; a give leaves this
- * window once that window opened it (Undo on its notice), unless a copy is kept; a copy is a new pane there, linked to nothing.
- * Refused when the window is closed or in a room now.
- */
-export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; pass: PanePass } | { ok: false; message: string } {
+/** The checks of a pass to a window. Changes nothing. */
+function prepareWindow(i: { itemId: string; windowId: string; mode?: PassMode }, now: number): Prepared<{ peer: RuntimePeer; l: typeof layout.value; item: ViewItem; cur: ReturnType<typeof currentRoom.peek>; key: PaneKey | null }> {
   const mode = i.mode ?? "lend";
   const peer = peerWindows.peek().find((p) => p.windowId === i.windowId);
   if (!peer) return fail("That window is closed.");
@@ -519,6 +591,21 @@ export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; 
   const key = cur ? paneKeyOf(l, item.id, maxPanes.peek() as Mode) : null;
   const lentNow = cur && key && mode !== "copy" ? paper.peek().passes.find((p) => isActiveLend(p, now) && p.from?.roomId === cur.id && p.from.key === key && p.pane.appId === item.appId && p.pane.viewId === item.viewId) : undefined;
   if (lentNow) return fail(`Already lent to ${lentNow.holder.name}. End the lend first.`);
+  return { ok: true, peer, l, item, cur, key };
+}
+
+/**
+ * Pass a pane on screen to another window that is in no room, on the person's press. The record follows to that window through
+ * the storage event, and that window opens it beside its panes. A lend stays linked and leaves when it ends; a give leaves this
+ * window once that window opened it (Undo on its notice), unless a copy is kept; a copy is a new pane there, linked to nothing.
+ * Refused when the window is closed or in a room now.
+ */
+export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; pass: PanePass } | { ok: false; message: string } {
+  const mode = i.mode ?? "lend";
+  const prep = prepareWindow(i, now);
+  if (!prep.ok) return prep;
+  const { peer, item, cur, key } = prep;
+  const copy = mode === "copy" ? i.copy : undefined;
   const name = windowName(peer);
   const said = readMap(PRESENCE_KEY)[peer.windowId] as { tab?: unknown } | undefined;
   const tab = typeof said?.tab === "string" && said.tab ? said.tab : undefined;
@@ -526,14 +613,15 @@ export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; 
   const keepCopy = mode === "give" && i.keepCopy === true;
   const r = recordPass({
     pane: { key: item.id, appId: item.appId, viewId: item.viewId, title: i.title },
-    mode, holder: windowHolder({ windowId: peer.windowId, name }), canEdit: i.canEdit, until: mode === "lend" ? i.until : undefined, keepCopy, params: item.params,
+    mode, holder: windowHolder({ windowId: peer.windowId, name }), canEdit: i.canEdit, until: mode === "lend" ? i.until : undefined, keepCopy, params: copy ? copy.params : item.params,
     window: { windowId: peer.windowId, appId: item.appId, viewId: item.viewId, ...(tab ? { tab } : {}), from: selfWindowId(), ...(myTab ? { fromTab: myTab } : {}) },
     from: cur ? { name: cur.name, ...(key ? { roomId: cur.id, key } : {}) } : { name: LOOSE_NAME },
   }, now);
   if (!r.ok) return fail(r.message);
   const what = r.pass.pane.title;
   if (mode === "lend") toast(`Lent ${what} to ${name}.`, { icon: "users" });
-  else if (mode === "copy") toast(`Copied ${what} to ${name}.`, { icon: "users" });
+  else if (copy) toast(`Copied ${what} to ${name} as “${copy.title}”.`, { icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, name) });
+  else if (mode === "copy") toast(`Copied ${what} to ${name}. ${SAME_ITEM}`, { icon: "users" });
   else if (keepCopy) {
     toast(`Gave ${what} to ${name}. You kept a copy.`, {
       icon: "users", action: "Undo", ttl: UNDO_MS,

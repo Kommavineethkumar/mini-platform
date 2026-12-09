@@ -84,8 +84,9 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   // The shortcut also works while this view has the keyboard (the shell cannot see keys inside a frame).
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.repeat) return;
       if (e.key === "Escape" && s.phase !== "off") { e.preventDefault(); void v.call("end"); return; }
-      if (typing(e.target) || e.repeat || !isDown(e, cfg.shortcut)) return;
+      if (typing(e.target) || !isDown(e, cfg.shortcut)) return;
       e.preventDefault(); held.current = true; void v.call("press", { source: "view" });
     };
     const up = (e: KeyboardEvent) => { if (held.current && isUp(e, cfg.shortcut)) { e.preventDefault(); held.current = false; void v.call("release"); } };

@@ -25,11 +25,12 @@ export type { Webview, WebviewCreateOptions, WebviewEvent, WebviewInfo, FindResu
 export type { MiniUi, ContextMenuItem, OpenViewOptions } from "./ui";
 export type { OccludeUi } from "./occlude";
 export type { SeamUi } from "./seam";
-export type { SeamCrossed, SeamCrossedKind, SeamCrossedVia, SeamLifted, SeamLiftedVia } from "@mini/types/seam";
+export type { SeamCrossed, SeamCrossedKind, SeamCrossedVia, SeamLifted, SeamLiftedVia, SeamPlace } from "@mini/types/seam";
 export { SELECTION_MAX, type SelectionReport, type SelectionUi } from "./selection";
 export { captureRectOf, CAPTURE_COMMAND, type CaptureAreaHandler, type CaptureAreaUi, type CaptureImage, type CaptureRect } from "./capture";
 export { GLASS_MAX_PANELS, type GlassPanel, type MiniGlass } from "./glass";
-export { cleanPartMap, partAt, type MiniPoint, type PointPart, type PointPartDef, type AppSettingsSection } from "./pointParts";
+export { cleanPartMap, partAt, partsIn, type MiniPoint, type PointPart, type PointPartDef, type AppSettingsSection } from "./pointParts";
+export { guardDuplicate, makeDuplicate, VIEW_DUPLICATE, VIEW_DUPLICATE_DISCARD, type MiniDuplicate, type DuplicateAnswer, type DuplicateRequest, type DiscardAnswer } from "./viewDuplicate";
 export * from "./island";
 export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type LifecycleInfo } from "./lifecycle";
 export { intentOf, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";

@@ -15,6 +15,7 @@ import { makeUi, type MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
 import { makePoint } from "./pointParts";
+import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { type Bounds, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
@@ -596,7 +597,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) stopSelection = installSelection(bridge, e.document);
       // Living seams: the shell needs to know when this frame copies or starts a drag, to tell a paste from another pane from one from outside Mini.
-      if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document);
+      if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow());
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
@@ -751,6 +752,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn));
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
+  const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
   const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
   const intents = makeIntents(async (type, payload, timeoutMs) => {
     const b = bridge ?? (() => { throw notReady(); })();
@@ -937,6 +939,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       post: (type, payload) => bridge?.post(type, payload),
       getDocument: () => getEnv().document,
     }),
+    /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
+    duplicate,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
     island: makeIsland(),
     /** Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". */

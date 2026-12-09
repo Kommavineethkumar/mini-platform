@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeSeam, seamPairs, type Seam } from "./seams";
-import { dividerSeams, kindsLine, ledgerLine, resolveEnd, seamEnds } from "./seamDivider";
+import { dividerSeams, kindsLine, ledgerLine, ledgerRows, quietIn, resolveEnd, rowLine, SEAM_QUIET_MS, seamEnds, sessionLine } from "./seamDivider";
 
 const B = "dev.mini.browser", N = "dev.mini.notes", A = "dev.mini.agent";
 const seam = (raw: Parameters<typeof makeSeam>[0], at: number): Seam => makeSeam(raw, at)!;
@@ -59,5 +59,38 @@ describe("the ledger's words", () => {
     expect(seamEnds({ ltr: 0, rtl: 2 }, "Browser", "Notes")).toBe("Notes → Browser");
     expect(seamEnds({ ltr: 1, rtl: 2 }, "Browser", "Notes")).toBe("Browser ↔ Notes");
     expect(seamEnds({ ltr: 1, rtl: 0 }, "Browser", "Browser")).toBe("Browser (left) → Browser (right)");
+  });
+});
+
+describe("the ledger's rows (round fifteen)", () => {
+  const log = [
+    seam({ from: { app: B, item: "p1" }, to: { app: N }, kind: "share", content: "link" }, 1000),
+    seam({ from: { app: N, item: "p2" }, to: { app: B, item: "p1" }, kind: "paste", content: "text", place: { noteId: "n_1" } }, 3000),
+    seam({ from: { app: B, item: "p1" }, to: { app: A, item: "x" }, kind: "drop", content: "file" }, 4000),
+    seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "drop", content: "image" }, 2000),
+  ];
+  it("lists this divider's crossings latest first, with the side and pane each came from", () => {
+    const { rows, more } = ledgerRows(log, { left: "p1", right: "p2" }, [left, right]);
+    expect(more).toBe(0);
+    expect(rows).toEqual([
+      { at: 3000, side: "right", source: "p2", kind: "paste", content: "text", place: { noteId: "n_1" } },
+      { at: 2000, side: "left", source: "p1", kind: "drop", content: "image" },
+      { at: 1000, side: "left", source: "p1", kind: "share", content: "link" },
+    ]);
+  });
+  it("follows the panes when they swap sides, and caps the list", () => {
+    const { rows, more } = ledgerRows(log, { left: "p2", right: "p1" }, [right, left], 1);
+    expect(rows).toEqual([{ at: 3000, side: "left", source: "p2", kind: "paste", content: "text", place: { noteId: "n_1" } }]);
+    expect(more).toBe(2);
+  });
+  it("says each row in words, naming the side when both panes show one app", () => {
+    expect(rowLine({ side: "right", kind: "paste", content: "text" }, "Browser", "Notes")).toBe("Text pasted from Notes");
+    expect(rowLine({ side: "left", kind: "cable", content: "image" }, "Notes", "Notes")).toBe("Picture carried by a cable from Notes (left)");
+  });
+  it("goes quiet after a while, and says the session's total", () => {
+    expect(quietIn(1000, 1000)).toBe(SEAM_QUIET_MS);
+    expect(quietIn(1000, 1000 + SEAM_QUIET_MS + 1)).toBe(0);
+    expect(sessionLine(1)).toBe("1 crossing between panes in this window this session");
+    expect(sessionLine(14)).toBe("14 crossings between panes in this window this session");
   });
 });

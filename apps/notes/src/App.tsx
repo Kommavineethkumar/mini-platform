@@ -12,6 +12,8 @@ import { isSpot, resolveSpot, spotAt, spotKey, spotNote, type NoteSpot } from ".
 import { readSpotPosition, showSpot } from "./placeView";
 import { NoteRow } from "./NoteRow";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine } from "./cables";
+import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
+import { placeSeams } from "./seams";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
 
@@ -124,6 +126,8 @@ export function App() {
   const selRef = useRef(sel); selRef.current = sel;
   /** The note the last render drew (selRef runs ahead of it while a note opens). */
   const shownSel = useRef(sel); shownSel.current = sel;
+  // Living seams (labs): a copy or drag from here names the note it came from (its id only), so the seam can bring you back.
+  useEffect(() => placeSeams(() => (shownSel.current.kind === "note" ? shownSel.current.id : null)), []);
   const pending = useRef<string | null>(null);
   const timer = useRef<number>();
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
@@ -765,6 +769,39 @@ export function App() {
     const offUndo = mini.handle(CABLE_UNDO, (input: unknown) => cableActs.current.undo(input));
     return () => { offIn(); offUndo(); };
   }, []);
+  // Passing paper's Copy (src/duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of the
+  // note open here; only on their second press after Undo does it ask to delete that copy (to Trash, and only while unchanged).
+  // Only notes on this device: a team note would reach the team, so a Copy there opens the same note.
+  const dupDeps = useRef<DuplicateDeps | null>(null);
+  dupDeps.current = {
+    refusal: () => (store.current !== api ? "Copies are made only for notes on this device." : readOnlyRef.current ? "This note is view only." : conflictRef.current ? "Choose which version to keep first." : null),
+    open: async () => {
+      const s = selRef.current;
+      if (s.kind !== "note" || !await flush()) return null;
+      const now = selRef.current;
+      return now.kind === "note" && now.id === s.id ? { id: s.id, text: draftRef.current } : null;
+    },
+    create: async (text) => {
+      const ws = workspace.current;
+      const r = await store.current.create(text, false, ws);
+      if (ws === workspace.current) upsert(r.note);
+      return { id: r.id };
+    },
+    read: async (id) => (await store.current.list()).find((n) => n.id === id)?.text ?? null,
+    trash: async (id) => {
+      await store.current.remove(id, workspace.current);
+      listVersion.current++;
+      setNotes((c) => (c ?? []).filter((n) => n.id !== id));
+      void loadTrash();
+    },
+  };
+  const dupActs = useMemo(() => makeNotesDuplicate(() => dupDeps.current as DuplicateDeps), []);
+  useEffect(() => {
+    // Optional: a test double of the SDK may have no `duplicate`.
+    const offDup = mini.duplicate?.handle((req) => dupActs.duplicate(req)) ?? (() => {});
+    const offDiscard = mini.duplicate?.onDiscard((req) => dupActs.discard(req)) ?? (() => {});
+    return () => { offDup(); offDiscard(); };
+  }, [dupActs]);
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
   const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
 

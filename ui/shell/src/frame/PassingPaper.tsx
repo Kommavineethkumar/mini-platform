@@ -7,6 +7,9 @@
 // and What crossed says when one is still on its way there, with "Call it off". With the lab off the dialog and the
 // panel do not draw; a lend already made keeps its band and stays view only. The dialog wears the Share layout dialog's look
 // (frame/shareLayout.css) and finds people the same way (state/sharedLayouts.ts `findPeople`).
+// Round fourteen: a Copy to a room or a window first asks the app behind the pane for a duplicate (frame/paperDuplicate.ts), only
+// on the press of Hand across; the Copy pane opens what the app made ("Copy of Queue notes"), with Undo on its notice. An app that
+// makes none keeps today's Copy, and its notice says that it opens the same item.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./layoutPicker.css";
@@ -22,7 +25,8 @@ import {
 } from "../state/passingPaper";
 import { currentRoomId, rooms } from "../state/roomsStore";
 import { peerWindows } from "../state/store";
-import { askBackHere, askedHere, borrowed, callOffHere, giveBackHere, keepHere, lentOut, looseWindows, passToRoom, passToWindow, reconcilePaper, windowName } from "../state/paperRoomsStore";
+import { askBackHere, askedHere, borrowed, callOffHere, giveBackHere, keepHere, lentOut, looseWindows, passProblem, passToRoom, passToWindow, reconcilePaper, windowName } from "../state/paperRoomsStore";
+import { askDuplicate } from "./paperDuplicate";
 
 /** The Share layout dialog's people source, loaded when the dialog opens so the pane menu does not pull layout sharing in. */
 const findPeople = (q: string): Promise<Person[]> => import("../state/sharedLayouts").then((m) => m.findPeople(q));
@@ -101,8 +105,11 @@ function PassDialog() {
   const [people, setPeople] = useState<Person[]>([]);
   const [who, setWho] = useState<Holder | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
+  /** While the app makes its copy the dialog stays: a Copy the person pressed either lands or says why not. */
+  const busy = useRef(false);
   const box = useRef<HTMLDivElement>(null);
-  const close = () => { passDialogFor.value = null; };
+  const close = () => { if (!busy.current) passDialogFor.value = null; };
   const backdrop = useBackdrop(close);
   useOverlayHold("passing-paper");
 
@@ -125,9 +132,11 @@ function PassDialog() {
     : standing.lend && mode !== "copy" ? `Lent to ${standing.lend.holder.name} now. End the lend in What crossed first, or send a copy.` : null;
 
   const go = () => {
-    if (!who) return;
+    if (!who || busy.current) return;
     const now = Date.now();
     const windowId = holderWindowId(who);
+    const roomTo = holderRoomId(who);
+    if (mode === "copy" && (windowId || roomTo)) { void copyAcross(windowId, roomTo); return; }
     if (windowId) {
       const rw = passToWindow({ itemId: d.pane.key, title: d.pane.title, windowId, mode, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy }, now);
       if (!rw.ok) { setMsg(rw.message); return; }
@@ -145,6 +154,22 @@ function PassDialog() {
     if (!r.ok) { setMsg(r.message); return; }
     close();
     toast(`${MODE_WORDS[mode].verb} ${r.pass.pane.title} to ${who.name}. Nothing was sent: this is a preview.`, { icon: "users", action: "What crossed", onAction: () => { crossedOpen.value = true; } });
+  };
+
+  /**
+   * A Copy to a room or a window on this device: checked first, so nothing is made for a pass that would be refused; then the app
+   * behind the pane is asked for a duplicate; then the pass. A copy the app made stays if the pass is refused after all.
+   */
+  const copyAcross = async (windowId: string | null, roomTo: string | null) => {
+    const base = { itemId: d.pane.key, title: d.pane.title, mode: "copy" as const };
+    const problem = passProblem(windowId ? { ...base, windowId } : { ...base, roomId: roomTo as string });
+    if (problem) { setMsg(problem); return; }
+    busy.current = true; setCopying(true); setMsg(null);
+    const copy = await askDuplicate(d.pane.key, d.pane.appId, d.params).catch(() => null);
+    busy.current = false; setCopying(false);
+    const r = windowId ? passToWindow({ ...base, windowId, ...(copy ? { copy } : {}) }) : passToRoom({ ...base, roomId: roomTo as string, ...(copy ? { copy } : {}) });
+    if (!r.ok) { setMsg(copy ? `${r.message} “${copy.title}” was already made and stays in the app.` : r.message); return; }
+    close();
   };
 
   return (
@@ -217,8 +242,8 @@ function PassDialog() {
         {msg && <Banner tone="danger" role="status">{msg}</Banner>}
         <div class="sl-ft">
           <span class="grow" />
-          <button type="button" class="sl-btn" onClick={close}>Cancel</button>
-          <button type="button" class="sl-btn primary" disabled={!who || !!blocked} onClick={go}>Hand across</button>
+          <button type="button" class="sl-btn" disabled={copying} onClick={close}>Cancel</button>
+          <button type="button" class="sl-btn primary" disabled={!who || !!blocked || copying} aria-busy={copying ? "true" : undefined} onClick={go}>{copying ? "Making a copy…" : "Hand across"}</button>
         </div>
       </div>
     </div>

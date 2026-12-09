@@ -17,7 +17,8 @@
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" },
     { "id": "actions.invoke", "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer)" },
-    { "id": "shell.views", "reason": "Hand your canvas comments to the Agent (Labs: Comments to the Agent)" }
+    { "id": "shell.views", "reason": "Hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
+    { "id": "shell.sidebar", "reason": "Show the boards you pin in Mini's sidebar" }
   ],
   "actions": [
     {

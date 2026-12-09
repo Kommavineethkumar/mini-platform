@@ -11,11 +11,13 @@ export function initialValues(recipe: Recipe, given?: Record<string, string>): R
 }
 
 export function InputsForm({ recipe, values, onChange }: { recipe: Recipe; values: Record<string, string>; onChange: (v: Record<string, string>) => void }) {
+  const draft = useRef(values);
+  draft.current = values;
   if (!recipe.inputs.length) return <div class="rc-sub">This recipe needs no inputs.</div>;
   return (
     <>
       {recipe.inputs.map((i) => {
-        const set = (v: string) => onChange({ ...values, [i.name]: v });
+        const set = (v: string) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); };
         const label = `${i.label}${i.required ? "" : " (optional)"}`;
         if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
         return (
@@ -30,14 +32,17 @@ export function InputsForm({ recipe, values, onChange }: { recipe: Recipe; value
 
 export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRoutine }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
+  const draft = useRef(values);
+  const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
   useEffect(() => {
-    if (presetInputs) setValues((current) => initialValues(recipe, { ...current, ...presetInputs }));
+    if (presetInputs) editValues(initialValues(recipe, { ...draft.current, ...presetInputs }));
   }, [presetInputs]);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
   const [background, setBackground] = useState(false);
+  const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
 
@@ -50,11 +55,12 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const run = async () => {
     if (running.current) return;
     setError(null); setResult(null);
-    try { resolveInputs(recipe, values); } catch (e) { setError((e as Error).message); return; }
+    const reviewed = draft.current;
+    try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
     running.current = true;
     setBusy(true);
     try {
-      const out = await api.run(recipe.id, values, background);
+      const out = await api.run(recipe.id, reviewed, backgroundChoice.current);
       setResult(out);
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
@@ -66,7 +72,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
       footer={<>
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
         <span style={{ flex: 1 }} />
-        <Button icon="clock" onClick={() => onRoutine(values)}>Make it a routine</Button>
+        <Button icon="clock" onClick={() => onRoutine(draft.current)}>Make it a routine</Button>
         <Button kind="primary" icon="play" onClick={run} disabled={busy || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
@@ -94,7 +100,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
 
       <div><div class="lbl">What it does</div><StepsPreview recipe={recipe} /></div>
 
-      <InputsForm recipe={recipe} values={values} onChange={setValues} />
+      <InputsForm recipe={recipe} values={values} onChange={editValues} />
 
       {preview && (
         <div>
@@ -104,7 +110,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
         </div>
       )}
       {preview && !agentMissing && (
-        <Checkbox checked={background} onChange={setBackground} label="Run the agent part in the background" sub="Without opening the Agent; the answer shows here when it is done." />
+        <Checkbox checked={background} onChange={(next) => { backgroundChoice.current = next; setBackground(next); }} label="Run the agent part in the background" sub="Without opening the Agent; the answer shows here when it is done." />
       )}
 
       {error && <div class="rc-err" role="alert">{error}</div>}

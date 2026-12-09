@@ -15,7 +15,10 @@ import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, ex
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
+import { wrapLinesOn } from "./settings";
+import { type FileSpot, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
+import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -116,6 +119,13 @@ export function App() {
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const reviews = useRef(new Reviews());
+  /** Pins as places (place.ts): the files pinned in this workspace, for the toolbar's Pin button. */
+  const [pins, setPins] = useState<ReadonlySet<string>>(new Set());
+  const pinsRef = useRef(pins); pinsRef.current = pins;
+  /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
+  const placeTurn = useRef<Promise<unknown>>(Promise.resolve());
+  /** Only the newest sidebar publish is sent: an older one that finishes late is dropped. */
+  const publishSeq = useRef(0);
   const compactRef = useRef(compact); compactRef.current = compact;
 
   const host = useRef<HTMLDivElement>(null);
@@ -186,7 +196,7 @@ export function App() {
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
     const seq = contextSeq.current;
-    const st = core.EditorState.create({ doc, extensions: core.baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }, { wrap: wrapsLines(path) }) });
+    const st = core.EditorState.create({ doc, extensions: core.baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }, { wrap: wrapLinesOn() || wrapsLines(path) }) });
     void loadLang(lang).then((ext) => {
       if (!ext || !live(seq)) return;
       const eff = core.langCompartment.reconfigure(ext);
@@ -197,6 +207,19 @@ export function App() {
   };
 
   const stash = () => { const p = activeRef.current; if (p && view.current && states.current.has(p)) states.current.set(p, view.current.state); };
+
+  // "Wrap long lines" changed in the Editor's settings: every open buffer follows at once, the one on screen in place.
+  useEffect(() => mini.on("settings", (next) => {
+    const core = loadedEditorCore();
+    if (!core) return;
+    const on = wrapLinesOn(next);
+    for (const [path, st] of states.current) {
+      // Prose files wrap whatever the setting says; it only adds wrapping to the rest.
+      const eff = core.wrapCompartment.reconfigure(core.wrapExtension(on || wrapsLines(path)));
+      if (activeRef.current === path && view.current) view.current.dispatch({ effects: eff });
+      else states.current.set(path, st.update({ effects: eff }).state);
+    }
+  }), []);
 
   // The view is made with the first buffer (activate), not at mount: an Editor with no file open never loads CodeMirror.
   // On the way out the front buffer goes back to `states` first, so the draft flush that follows still reads the latest text.
@@ -487,6 +510,7 @@ export function App() {
         patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined });
         setRev((r) => r + 1);
         mini.ui.toast(`Saved ${t.name}`);
+        if (pinsRef.current.has(p)) void act.current.refreshPlaces(); // a saved edit may have taken the kept spot with it
         return clean;
       } catch (e) { if (seq === contextSeq.current) setError(`Could not save ${t.name}: ${explain(e)}`); return false; }
     })();
@@ -538,6 +562,7 @@ export function App() {
       saver.discard(wsRef.current, path);
       patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
       setRev((r) => r + 1);
+      if (pinsRef.current.has(path)) void act.current.refreshPlaces();
     } catch (e) { if (live(seq)) setError(explain(e)); }
   }, [patchTab, saver]);
 
@@ -733,6 +758,133 @@ export function App() {
 
   const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
 
+  // ------------------------------------------------------------------ pins as places (place.ts)
+  // A pinned file is a sidebar row with the place actions; its spot stays in the Editor's own storage on this device and is
+  // written only here, on the person's press. No action reads or writes it, and nothing of it goes into the entry.
+  const inTurn = <T,>(fn: () => Promise<T>): Promise<T> => { const run = placeTurn.current.then(fn, fn); placeTurn.current = run.catch(() => {}); return run; };
+
+  /** Where the person is in the open file `path`: the caret or selection, else (scrolled, never clicked) the line at the top of the view. */
+  const spotHere = (path: string): FileSpot | null => {
+    const v = view.current;
+    if (activeRef.current !== path || !v) return null;
+    const m = v.state.selection.main;
+    let from = m.from, to = m.to;
+    if (m.empty && from === 0 && !v.hasFocus && v.scrollDOM.scrollTop > 0) { try { from = to = v.lineBlockAtHeight(v.scrollDOM.scrollTop).from; } catch { /* not laid out */ } }
+    return spotAt(v.state.doc.toString(), from, to);
+  };
+
+  /** Publish every pinned file to Mini's sidebar, saying of each whether its kept spot is still in it. Never fails: the sidebar is a view. */
+  const publishPlaces = async (places: Places, seq: number) => {
+    const mine = ++publishSeq.current;
+    const sb = mini.sidebar;
+    if (!sb) return;
+    const status = new Map<string, PinStatus>();
+    await Promise.all(places.pins.map(async (p) => {
+      const open = stateOf(p.path);
+      if (open) { status.set(p.path, placeStateOf(open.doc.toString(), p.spot)); return; }
+      try {
+        const st = await fsx.stat(p.path);
+        if (st.exists === false || st.kind === "dir") { status.set(p.path, "missing"); return; }
+        const text = p.spot && st.size <= MAX_OPEN_BYTES ? await fsx.read(p.path).catch(() => null) : null;
+        status.set(p.path, placeStateOf(text, p.spot));
+      } catch (e) { status.set(p.path, (e as { code?: unknown })?.code === "not_found" ? "missing" : placeStateOf(null, p.spot)); }
+    }));
+    if (!live(seq) || mine !== publishSeq.current) return;
+    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null)); } catch { /* the next change publishes again */ }
+  };
+
+  /** Read this workspace's places, show which files are pinned, and publish them (only once something was ever pinned here). */
+  const refreshPlaces = () => {
+    const seq = contextSeq.current, ws = wsRef.current, kv = mini.kv;
+    if (!kv) return Promise.resolve();
+    return inTurn(async () => {
+      if (!live(seq)) return;
+      let r: Awaited<ReturnType<typeof loadPlaces>>;
+      try { r = await loadPlaces(kv, ws); } catch { return; }
+      if (!live(seq)) return;
+      setPins(new Set(r.places.pins.map((p) => p.path)));
+      if (r.stored) await publishPlaces(r.places, seq);
+    });
+  };
+
+  /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. */
+  const changePlaces = (change: (p: Places) => Places) => {
+    const seq = contextSeq.current, ws = wsRef.current, kv = mini.kv;
+    return inTurn(async () => {
+      if (!kv) throw new Error("The Editor can't keep places here.");
+      const { places } = await loadPlaces(kv, ws);
+      if (!live(seq)) throw new Error("The workspace changed. Try again.");
+      const next = change(places);
+      await savePlaces(kv, ws, next);
+      if (!live(seq)) return next;
+      setPins(new Set(next.pins.map((p) => p.path)));
+      await publishPlaces(next, seq);
+      return next;
+    });
+  };
+
+  /** The toolbar's Pin button: pinning keeps where the person is in the file, quietly, before the sidebar row is published. */
+  const togglePin = async () => {
+    const t = tabsRef.current.find((x) => x.path === activeRef.current);
+    if (t?.kind !== "text" || t.draft) return;
+    if (!pinnable(t.path)) { setError(`${t.name} can't be pinned: its path is too long for the sidebar.`); return; }
+    const was = pinsRef.current.has(t.path);
+    const spot = was ? null : spotHere(t.path);
+    try {
+      await changePlaces((p) => (was ? withoutPin(p, t.path) : withPin(p, t.path, spot)));
+      mini.ui.toast(was ? `Unpinned ${t.name}` : `Pinned ${t.name} to the sidebar`);
+    } catch (e) { setError(`Could not ${was ? "unpin" : "pin"} ${t.name}: ${explain(e)}`); }
+  };
+
+  /** Put the person at `pos` (selecting to `end`) in the open file `path`, in the editor. */
+  const showSpot = (path: string, pos: number, end: number) => {
+    const core = loadedEditorCore(), v = view.current;
+    if (!core || !v || activeRef.current !== path) return;
+    const go = () => {
+      if (activeRef.current !== path || view.current !== v) return;
+      const len = v.state.doc.length, a = Math.min(pos, len), b = Math.min(end, len);
+      v.dispatch({ selection: core.EditorSelection.range(a, b), effects: core.EditorView.scrollIntoView(a, { y: a === 0 ? "start" : "center" }) });
+      v.focus();
+    };
+    if (modeRef.current === "edit") go(); else { setMode("edit"); requestAnimationFrame(go); }
+  };
+
+  /** `sidebar.activate` on a pinned file: open it. */
+  const openPlace = async (id: string): Promise<boolean> => {
+    try { await openFile(id); return true; } catch { return false; }
+  };
+
+  /** The place actions on a pinned file's row (CONTRACT § 3.4), each the person's press in the sidebar. */
+  const placeAction = async (id: string, action: string): Promise<unknown> => {
+    const seq = contextSeq.current, ws = wsRef.current, name = basename(id);
+    if (action === "place") {
+      if (activeRef.current !== id && !await openPlace(id)) return { done: false };
+      const kv = mini.kv;
+      let spot: FileSpot | undefined;
+      try { spot = kv ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id)?.spot : undefined; } catch { spot = undefined; }
+      if (!live(seq) || activeRef.current !== id || !view.current) return { done: false };
+      if (!spot) return { done: true, found: "none" };
+      const r = resolveSpot(view.current.state.doc.toString(), spot);
+      showSpot(id, r.pos, r.end);
+      const note = spotNote(r);
+      if (note) mini.ui.toast(note);
+      if (r.found === "moved") void refreshPlaces();
+      return { done: true, found: r.found };
+    }
+    if (action === "spot") {
+      if (activeRef.current !== id || !view.current) throw new Error("Open this file first, then remember a spot in it.");
+      if (!pinsRef.current.has(id)) throw new Error("Pin this file first: a pin is a place.");
+      const spot = spotHere(id);
+      if (!spot) throw new Error("Couldn't keep a spot in this file. Try again.");
+      await changePlaces((p) => (p.pins.some((x) => x.path === id) ? withPin(p, id, spot) : p));
+      mini.ui.toast(spot.sel ? `Mini will bring you back to this passage in ${name}` : `Mini will bring you back here in ${name}`);
+      return { done: true };
+    }
+    if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }
+    if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
+    return { done: false };
+  };
+
   // ------------------------------------------------------------------ ask agent
   const openLink = (url: string) => { void mini.intents.send({ intent: "open.url", data: { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); };
 
@@ -766,16 +918,46 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs });
-  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs };
+  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction });
+  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction };
+
+  // Passing paper's Copy (src/duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of the
+  // file in front; it is written beside it under a free "copy" name and never over anything. Only on their second press after Undo
+  // does the shell ask to delete that copy, and the Editor removes it only while it is exactly as it was made.
+  const dupDeps = useRef<DuplicateDeps | null>(null);
+  dupDeps.current = {
+    refusal: () => (noWorkspace ? "There is no workspace folder to put a copy in." : null),
+    open: () => {
+      const p = activeRef.current, t = tabsRef.current.find((x) => x.path === p), st = p ? stateOf(p) : undefined;
+      if (!p || !t || t.kind !== "text" || !st) return null;
+      return { path: t.draft ? null : p, name: t.name, lang: t.lang, text: st.doc.toString() };
+    },
+    exists: async (path) => (await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return { exists: false }; throw e; })).exists !== false,
+    create: async (path, text) => { await mini.cap("host.fs", "create", { path: toHostPath(path), content: text, createDirs: true }); },
+    read: async (path) => {
+      const st = await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return null; throw e; });
+      return !st || st.exists === false || st.kind === "dir" ? null : fsx.read(path);
+    },
+    unsaved: (path) => isEdited(path) || !!store.load(wsRef.current, path),
+    remove: (path) => mini.fs.remove(toHostPath(path)),
+    changed: () => { if (mounted.current) refreshTree(); },
+  };
+  const dupActs = useMemo(() => makeEditorDuplicate(() => dupDeps.current as DuplicateDeps), []);
+  useEffect(() => {
+    // Optional: a test double of the SDK may have no `duplicate`.
+    const offDup = mini.duplicate?.handle((req) => dupActs.duplicate(req)) ?? (() => {});
+    const offDiscard = mini.duplicate?.onDiscard((req) => dupActs.discard(req)) ?? (() => {});
+    return () => { offDup(); offDiscard(); };
+  }, [dupActs]);
 
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
     // A draft (a selection handed over from another app) needs no folder, so it opens at once; a path opens after the tree loads.
     const launch = mini.view.params;
     // The remembered tabs come back first; a file asked for at launch then lands in front of them.
-    if ((launch as { draft?: unknown } | null | undefined)?.draft) { act.current.openParams(launch); void loadDir("").then(() => act.current.restoreTabs(true)); }
-    else void loadDir("").then(() => act.current.restoreTabs(false)).then(() => act.current.openParams(launch));
+    // The pinned files' sidebar rows are read and published after that, so the remembered tabs are not kept waiting.
+    if ((launch as { draft?: unknown } | null | undefined)?.draft) { act.current.openParams(launch); void loadDir("").then(() => act.current.restoreTabs(true)).finally(() => void act.current.refreshPlaces()); }
+    else void loadDir("").then(() => act.current.restoreTabs(false)).then(() => act.current.openParams(launch)).finally(() => void act.current.refreshPlaces());
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
     // Open files are always probed on show (a change made while parked must show); the folder listings only when it was parked long enough for them to have moved.
@@ -807,7 +989,8 @@ export function App() {
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
-      void loadDir("").then(() => act.current.restoreTabs(false));
+      setPins(new Set()); publishSeq.current++; // the pins of the workspace being left are its own
+      void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });
     // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
     const offIntent = mini.on("intent", (i) => {
@@ -821,6 +1004,9 @@ export function App() {
       const path = await openFile(input.path, { line: wholeNumber(input.line), column: wholeNumber(input.column) });
       return { opened: true, path };
     });
+    // Pinned files in Mini's sidebar (Pins as places): a press opens the file, the menu goes back to the spot, keeps or forgets one, or unpins.
+    const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await act.current.openPlace(id) })) ?? (() => {});
+    const offSbAct = mini.sidebar?.on("action", ({ id, action }) => act.current.placeAction(id, action)) ?? (() => {});
     const ro = new ResizeObserver(([e]) => { if (e) setCompact(e.contentRect.width < 640); });
     if (rootRef.current) ro.observe(rootRef.current);
     const key = (e: KeyboardEvent) => {
@@ -834,7 +1020,7 @@ export function App() {
       else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
     window.addEventListener("keydown", key);
-    return () => { saver.flush(); openTabs.flush(); offVis(); offCtx(); offOpen(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
+    return () => { saver.flush(); openTabs.flush(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
@@ -844,6 +1030,7 @@ export function App() {
   const isMd = isText && isMarkdownPath(tab.name);
   const shown: Mode = !isText ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
   const showEditor = isText && shown === "edit";
+  const pinnedNow = !!tab && pins.has(tab.path);
 
   useEffect(() => {
     try { mini.ui?.setTitle?.(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", tab ? `Editor · ${tab.draft ? tab.name : tab.path}` : undefined); } catch { /* not hosted */ }
@@ -910,6 +1097,7 @@ export function App() {
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab!.path)}>{saving.has(tab!.path) ? "Saving…" : "Save"}</Button>}
           {isText && <Segmented label="View" items={modes} value={shown} onChange={setMode} />}
+          {isText && !tab.draft && mini.kv && <IconButton icon="pin" label="Pin this file" title={pinnedNow ? "Unpin this file" : "Pin this file to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
           {showEditor && <IconButton icon="agent" label="Ask Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 250), y: r.bottom + 6 })); }} />}
           <IconButton icon="filter" label="Find in files (⇧⌘F)" onClick={openFind} />
@@ -920,7 +1108,7 @@ export function App() {
           <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} class="tab" role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
-                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}

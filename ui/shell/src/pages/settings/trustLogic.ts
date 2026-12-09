@@ -375,7 +375,24 @@ export function detailRows(l: TrustLine, now: number): [string, string][] {
   if (l.who.kind === "external" && l.who.id) rows.push(["Agent", `${l.who.name} (${l.who.id})`]);
   if (l.via) rows.push(["Comes in", l.via === "mcp" ? "Over MCP" : l.via]);
   if (l.session) rows.push(["MCP session", sessionWords(l.session, now)]);
+  // Agent IDs (Labs): the IDs Mini issued for this line's agent and its `wag` server. Read-only.
+  if (l.agentIds) {
+    const [count, recent] = agentIdWords(l.agentIds, now);
+    rows.push(["Agent IDs", count]);
+    if (recent) rows.push(["Recent IDs", recent]);
+  }
   return rows;
+}
+
+/**
+ * A line's Agent IDs in words: "3 for tickets in the last 24 hours, the last 5 min ago" (or "None for tickets in the last 24
+ * hours"), and the newest few: "agent/dev.mini.agent 5 min ago in local:ws_work; …".
+ */
+export function agentIdWords(a: NonNullable<TrustLine["agentIds"]>, now: number): [string, string | undefined] {
+  const last = a.lastIssuedAt !== undefined ? `, the last ${agoWords(now - a.lastIssuedAt)}` : "";
+  const count = a.count24h > 0 ? `${a.count24h} for ${a.server} in the last 24 hours${last}` : `None for ${a.server} in the last 24 hours${last}`;
+  const recent = (a.recent ?? []).slice(0, 3).map((r) => `${r.agent} ${agoWords(now - r.at)}${r.workspace ? ` in ${r.workspace}` : ""}${r.scope ? ` (${r.scope})` : ""}`);
+  return [count, recent.length ? recent.join("; ") : undefined];
 }
 
 /** An MCP session in words: its id, how long ago Mini first saw it, and when the yes ends with it. */

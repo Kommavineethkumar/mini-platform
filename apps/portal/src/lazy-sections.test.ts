@@ -78,7 +78,7 @@ describe("sections", () => {
   };
 
   it("opens one answer only for the matching Portal organisation", async () => {
-    const id = "snap_" + "a".repeat(64);
+    const id = `snap_${"a".repeat(64)}`;
     const denied = session("member", "home");
     await mount(denied, { id, org: "other-org" });
     expect(denied.go).not.toHaveBeenCalled();
@@ -129,7 +129,7 @@ describe("sections", () => {
 });
 
 it("matches an answer launch only in the original account, workspace and project", () => {
-  const id = "snap_" + "a".repeat(64);
+  const id = `snap_${"a".repeat(64)}`;
   const context = { account: "acct", org: "acct/org1", workspace: "acct/workspace", project: "acct/project" };
   const request = { section: "shared", account: "acct", org: "org1", workspace: context.workspace, project: context.project, answerSnapshot: id };
   expect(answerLaunch(request, context)).toEqual({ id, org: "org1" });

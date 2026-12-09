@@ -59,6 +59,50 @@ describe("debrief view", () => {
     root.remove();
   });
 
+  it("does not preview the previous project while changing projects or apply a late roster", async () => {
+    let finishSlow!: (members: { id: string; name: string }[]) => void;
+    const slow = new Promise<{ id: string; name: string }[]>((resolve) => { finishSlow = resolve; });
+    const { p, created } = fake({
+      projects: async () => [{ id: "prj_1", name: "Apollo" }, { id: "prj_2", name: "Boreal" }, { id: "prj_3", name: "Cedar" }],
+      members: async (project) => project === "prj_2" ? slow : [{ id: `${project}:priya`, name: "Priya Nair" }],
+    });
+    const root = await mount(p);
+    const select = root.querySelector.bind(root);
+    const project = () => must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]'));
+    const choose = (id: string) => act(() => {
+      project().value = id;
+      project().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    try {
+      await type(must(root.querySelector("textarea")), TEXT);
+      await act(() => must(button(root, "Make a draft")).click());
+      await flush();
+      await choose("prj_1");
+      await flush();
+      await choose("prj_2");
+      await act(() => must(button(root, "Preview what will be shared")).click());
+      expect(select('[aria-label="Preview"]')).toBeNull();
+      expect(button(root, "Preview what will be shared")?.disabled).toBe(true);
+
+      await choose("prj_3");
+      await flush();
+      await act(async () => { finishSlow([{ id: "late", name: "Priya Nair" }]); await slow; });
+      expect(project().value).toBe("prj_3");
+      expect(created).toHaveLength(0);
+
+      await act(() => must(button(root, "Preview what will be shared")).click());
+      expect(root.textContent).toContain("Exactly what Cedar will receive");
+      await act(() => must(button(root, "Share")).click());
+      await flush();
+      expect(created.length).toBeGreaterThan(0);
+      expect(new Set(created.map((x) => x.project))).toEqual(new Set(["prj_3"]));
+    } finally {
+      finishSlow([]);
+      await act(() => render(null, root));
+      root.remove();
+    }
+  });
+
   it("says plainly when the microphone is denied and keeps the paste option", async () => {
     const root = await mount(fake().p);
     await act(() => button(root, "Record a debrief")!.click());
@@ -100,3 +144,8 @@ describe("debrief host adapter", () => {
     await expect(createDebriefPlatform(mini).projects()).rejects.toThrow(/denied/);
   });
 });
+
+function must<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error("expected element");
+  return value;
+}

@@ -25,6 +25,14 @@ describe("seam.crossed from an app frame", () => {
     expect(ok({ mini: 1, type: "seam.lifted", via: "drag", ended: true })).toEqual({ type: "seam.lifted", via: "drag", ended: true });
     expect(ok({ mini: 1, type: "seam.lifted", via: "paste" })).toBeNull();
   });
+  it("seam.lifted keeps a place of ids only, on a copy or a drag that starts, and drops any other (round fifteen)", () => {
+    expect(ok({ mini: 1, type: "seam.lifted", via: "copy", place: { noteId: "n_1" } })).toEqual({ type: "seam.lifted", via: "copy", ended: false, place: { noteId: "n_1" } });
+    expect(ok({ mini: 1, type: "seam.lifted", via: "drag", place: { tab: 3, pinned: true } })).toEqual({ type: "seam.lifted", via: "drag", ended: false, place: { tab: 3, pinned: true } });
+    expect(ok({ mini: 1, type: "seam.lifted", via: "drag", ended: true, place: { noteId: "n_1" } })).toEqual({ type: "seam.lifted", via: "drag", ended: true });
+    for (const place of [{ q: "two words" }, { url: "https://fixture.invalid" }, { path: "a/b" }, { to: "me@fixture.invalid" }, { "bad key": "x" }, { a: 1, b: 2, c: 3, d: 4, e: 5 }, { n: { deep: 1 } }, ["n_1"], {}, { long: "x".repeat(65) }]) {
+      expect(ok({ mini: 1, type: "seam.lifted", via: "copy", place })).toEqual({ type: "seam.lifted", via: "copy", ended: false });
+    }
+  });
   it("is dropped with an unknown kind or way", () => {
     expect(ok({ mini: 1, type: "seam.crossed" })).toBeNull();
     expect(ok({ mini: 1, type: "seam.crossed", kind: "html" })).toBeNull();
@@ -91,6 +99,16 @@ describe("recordAppCrossing", () => {
     expect(seamLog.value).toEqual([{ from: browser, to: notes, kind: "paste", content: "link", at: 103_000 }]);
     // The same copy pasted again is another crossing (once the second is up).
     expect(recordAppCrossing(notes, { kind: "link", via: "paste" }, 105_000)).toBe(true);
+  });
+
+  it("keeps the place the source pane gave with its copy or drag on the crossing, and only that (round fifteen)", () => {
+    labSeams.value = true;
+    recordAppLift(notes, { ...copy, place: { noteId: "n_7" } }, {}, 300_000);
+    expect(recordAppCrossing(browser, { kind: "text", via: "paste" }, 301_000)).toBe(true);
+    expect(seamLog.value.at(-1)).toEqual({ from: notes, to: browser, kind: "paste", content: "text", at: 301_000, place: { noteId: "n_7" } });
+    recordAppLift(notes, copy, {}, 310_000); // a later copy with no place: the old one is gone
+    expect(recordAppCrossing(browser, { kind: "text", via: "paste" }, 312_000)).toBe(true);
+    expect(seamLog.value.at(-1)).not.toHaveProperty("place");
   });
 
   it("records a drop from the pane whose drag it was, once", () => {

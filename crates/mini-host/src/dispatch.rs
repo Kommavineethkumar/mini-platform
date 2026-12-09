@@ -1824,7 +1824,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 // The card (spec step 2): Mini states the cells from the action, the input and its own stores.
                 let own = crate::card::own_of(state, &ctx);
-                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: stain.as_ref(), own: Some(&own) });
+                // Agent IDs (Labs): an MCP tool call to a `wag` server names the identity it will sign in with. Information
+                // only: the card's offers are worked out without it.
+                let agent_id = if app.id == crate::mcp_client::APP_ID { state.mcp.agent_id_for(state, &def.id, &actor, Some(&ctx)) } else { None };
+                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: stain.as_ref(), own: Some(&own), agent_id });
                 if leash_level == Some(2) {
                     crate::leash::narrow_to_task(&mut nr);
                 }

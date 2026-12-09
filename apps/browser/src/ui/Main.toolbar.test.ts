@@ -20,6 +20,10 @@ import { bookmarks, boot, tabs } from "../state";
 import { toasts } from "../live";
 
 const handlers = new Map<string, (input: any) => any>();
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 let root: HTMLElement;
 let spy: { mockRestore(): void };
 
@@ -33,7 +37,7 @@ beforeEach(async () => {
 });
 afterEach(() => { render(null, root); root.remove(); spy.mockRestore(); document.body.innerHTML = ""; });
 
-const call = async (name: string, args: unknown) => { let r: any; await act(async () => { r = await handlers.get(name)!(args); await new Promise((x) => setTimeout(x, 30)); }); return r; };
+const call = async (name: string, args: unknown) => { let r: any; await act(async () => { r = await must(handlers.get(name))(args); await new Promise((x) => setTimeout(x, 30)); }); return r; };
 
 it("answers the band's commands", () => {
   for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit"]) expect(handlers.has(n), n).toBe(true);
@@ -97,13 +101,13 @@ it("publishes its state for the band once it is ready, and takes it back when it
 it("does not find after the user closes Find during the debounce delay", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });
-  const input = root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!;
+  const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
   expect(input).toBeTruthy();
   findIn.mockClear();
   await act(async () => {
     input.value = "obsolete fixture search";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    root.querySelector<HTMLButtonElement>('[aria-label="Close find"]')!.click();
+    must(root.querySelector<HTMLButtonElement>('[aria-label="Close find"]')).click();
   });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
   expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
@@ -113,7 +117,7 @@ it("does not find after the user closes Find during the debounce delay", async (
 it("ignores a late Find error and runs a new query once when Enter beats debounce", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });
-  const field = root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!;
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
   findIn.mockClear();
   let reject!: (reason: Error) => void;
   findIn.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
@@ -140,7 +144,7 @@ it("closes Find when switching tabs and never carries the old search into the ne
   findIn.mockClear();
   let finish!: (value: { count: number; index: number }) => void;
   findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const field = root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!;
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
   await act(async () => {
     field.value = "from the original tab";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -157,7 +161,7 @@ it("closes Find when switching tabs and never carries the old search into the ne
 it("waits for Find composition and ignores a held Enter before running one fresh search", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });
-  const field = root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!;
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
   const count = () => root.querySelector(".find-count")?.textContent;
   findIn.mockClear();
   const key = async (init: KeyboardEventInit, keyCode?: number) => {
@@ -203,14 +207,14 @@ it("does not save a new bookmark to a folder another Browser view removed", asyn
     await mini.kv.set(key, bookmarks.value);
     await call("toolbar.commit", { text: "https://bookmark-fixture.example/", row: null, alt: false, meta: false });
     const dialog = () => root.querySelector('[role="dialog"][aria-label="Add bookmark"]')!;
-    const save = () => [...dialog().querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+    const save = () => must([...dialog().querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
     const choose = (id: string) => act(() => {
-      const select = dialog().querySelector("select")!;
+      const select = must(dialog().querySelector("select"));
       select.value = id;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, cancelable: true })); });
-    const name = dialog().querySelector("input")!;
+    const name = must(dialog().querySelector("input"));
     await act(() => { name.value = "Reviewed directions"; name.dispatchEvent(new Event("input", { bubbles: true })); });
     await choose(removed.id);
     const latest = { folders: [current], items: [] };
@@ -241,14 +245,14 @@ it("the band's Look again does what the bar's own Look again does; its plain Rel
   expect(reloadOrLookAgain).not.toHaveBeenCalled();
   await call("toolbar.item", { id: "lookAgain" });
   expect(reloadOrLookAgain).toHaveBeenCalledTimes(1);
-  const [tabId, , plain] = reloadOrLookAgain.mock.calls[0]!;
+  const [tabId, , plain] = must(reloadOrLookAgain.mock.calls[0]);
   expect(tabId).toBe(tabs.value.activeId);
   expect(plain).toBeUndefined();
 });
 
 it("while the band carries the bar, what a Look again found is said in a toast, since the chip stepped aside with the bar", async () => {
   await call("toolbar.commit", { text: "https://look-again.example/", row: null, alt: false, meta: false });
-  const tabId = tabs.value.activeId!;
+  const tabId = must(tabs.value.activeId);
   look.found = { tabId, url: "https://look-again.example/", since: Date.now() - 60_000, state: "same", seq: 7 };
   await call("toolbar.hosted", { on: false, tabs: false });
   expect(toasts.value.some((t) => t.text.startsWith("Nothing changed since"))).toBe(false); // the bar's own chip says it
@@ -257,4 +261,32 @@ it("while the band carries the bar, what a Look again found is said in a toast, 
   look.found = { ...look.found, state: "reading", seq: 8 };
   await call("toolbar.hosted", { on: true, tabs: true });
   expect(toasts.value.some((t) => t.text === "Looking again…")).toBe(false);
+});
+
+it("the band's change chip opens and closes the same diff panel the bar's own chip does", async () => {
+  // (The chip's state for the band is covered by core/toolbar.test.ts: outside the shell the app is standalone and publishes nothing.)
+  const { changeNotes, changePanel } = await import("../lookAgain");
+  const { normalisePageUrl } = await import("../core/lookAgain");
+  const { settings } = await import("../state");
+  const before = settings.value;
+  try {
+    await call("toolbar.commit", { text: "https://look-again.example/", row: null, alt: false, meta: false });
+    const tabId = must(tabs.value.activeId);
+    await act(async () => {
+      settings.value = { ...before, labsLookAgain: true };
+      changeNotes.value = { [tabId]: { url: must(normalisePageUrl("https://look-again.example/")), since: Date.now() - 86_400_000 * 3, at: Date.now(), added: 2, removed: 1, changed: 0, entries: [{ kind: "added", text: "A new paragraph about the fares." }], seen: false } };
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    await call("toolbar.hosted", { on: true, tabs: false });
+    expect(root.querySelector(".la-chip")).toBeNull(); // the bar's own chip stepped aside with the bar
+    await call("toolbar.item", { id: "lookAgainChanges" });
+    expect(changePanel.value).toBe(tabId);
+    expect(changeNotes.value[tabId]?.seen).toBe(true); // opening is what counts as seeing them
+    expect(root.querySelector(".la-panel")).not.toBeNull();
+    await call("toolbar.item", { id: "lookAgainChanges" });
+    expect(changePanel.value).toBeNull();
+    expect(root.querySelector(".la-panel")).toBeNull();
+  } finally {
+    await act(async () => { changeNotes.value = {}; changePanel.value = null; settings.value = before; });
+  }
 });

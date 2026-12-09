@@ -26,6 +26,7 @@ vi.mock("../mini", () => ({
 const { PermissionBar, TaskPermissions } = await import("./Prompts");
 const { TaskMarks } = await import("./AskMarks");
 const Live = await import("../live");
+const M = await import("../askPageMarks");
 const A = await import("../askWhere");
 const { ASK_GUARD_MS } = await import("../core/prompts");
 const { ASK_ANCHOR_FRESH_MS } = await import("../core/askAnchor");
@@ -42,7 +43,7 @@ afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = "
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const mount = async (vnode: any) => { await act(() => { render(vnode, root); }); await tick(); await tick(); };
 const armed = () => act(async () => { await new Promise((r) => setTimeout(r, ASK_GUARD_MS + 20)); });
-const click = async (label: string) => { await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!.click(); await new Promise((r) => setTimeout(r, 0)); }); };
+const click = async (label: string) => { await act(async () => { must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)).click(); await new Promise((r) => setTimeout(r, 0)); }); };
 const tab = (extra: Record<string, unknown> = {}) => ({ id: "t1", url: "https://meet.example.com/room", agent: false, ...extra });
 const ask = (extra: Record<string, unknown> = {}) => {
   const p = { kind: "permission", requestId: "r1", wvId: "wv1", tabId: "t1", origin: "https://meet.example.com", permission: "camera", at: Date.now(), ...extra } as any;
@@ -59,6 +60,12 @@ const frame = () => {
   return col;
 };
 const element = { kind: "element", box: { x: 380, y: 300, w: 140, h: 36 }, name: "Join with camera", vw: 1000, vh: 580 };
+/** What a test's engine stand-in is asked: any of the engine's anchor calls (arm, clear, or find and draw). */
+type Args = { arm?: boolean; clear?: boolean; origin?: string; pressedWithin?: number; draw?: boolean; key?: string };
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 
 describe("the card asks the page what raised the request", () => {
   it("names the control just used, points at it, and clears its outline when answered; the answer is unchanged", async () => {
@@ -76,7 +83,7 @@ describe("the card asks the page what raised the request", () => {
     expect(card.style.getPropertyValue("--ask-x")).toBe("422px");
     expect(card.style.getPropertyValue("--ask-tip")).toBe("28px");
     await armed();
-    await act(async () => { [...card.querySelectorAll("button")].find((b) => b.textContent === "Allow once")!.click(); await new Promise((r) => setTimeout(r, 0)); });
+    await act(async () => { must([...card.querySelectorAll("button")].find((b) => b.textContent === "Allow once")).click(); await new Promise((r) => setTimeout(r, 0)); });
     expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r1", true);
     expect(A.taskAnswers.value).toEqual([]);
     // Main stops drawing a settled prompt; the card going takes its outline with it.
@@ -95,7 +102,7 @@ describe("the card asks the page what raised the request", () => {
   it("an old request looks only for an embedded frame, and the frame line says it is outlined", async () => {
     const evalPage = vi.fn(async (_s: string) => ({ kind: "frame", box: { x: 600, y: 40, w: 300, h: 250 }, vw: 1000, vh: 580 }));
     await mount(h(PermissionBar, { prompt: ask({ origin: "https://ads.example.net", at: Date.now() - ASK_ANCHOR_FRESH_MS - 500 }), extra: 0, privateTab: false, tab: tab(), evalPage }));
-    expect(evalPage.mock.calls[0]![0]).toContain("GESTURE=false");
+    expect(evalPage.mock.calls[0]?.[0]).toContain("GESTURE=false");
     expect(root.querySelector(".ask-frame")?.textContent).toBe("Asked by an embedded frame from example.net, not by example.com itself. The frame is outlined on the page.");
     expect(root.querySelector(".ask-from")).toBeNull();
   });
@@ -103,7 +110,7 @@ describe("the card asks the page what raised the request", () => {
   it("when the page can't tell (or the engine can't run page scripts) the card stays under the address, as before", async () => {
     const evalPage = vi.fn(async () => { throw new Error("unsupported"); });
     await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab(), evalPage }));
-    const card = root.querySelector(".ask-where")!;
+    const card = must(root.querySelector(".ask-where"));
     expect(card.classList.contains("at-page")).toBe(false);
     expect(root.querySelector(".ask-from")).toBeNull();
     render(null, root);
@@ -113,8 +120,8 @@ describe("the card asks the page what raised the request", () => {
 
   it("an armed engine answers first: its pressed control, no page script, and its own outline cleared with the request", async () => {
     const evalPage = vi.fn(async () => ({ kind: "none", vw: 1000, vh: 580 }));
-    const calls: any[] = [];
-    const anchorPage = vi.fn(async (a: any) => { calls.push(a); return a.origin ? { ...element, name: "Start video", armed: true } : { cleared: 1 }; });
+    const calls: Args[] = [];
+    const anchorPage = vi.fn(async (a: Args) => { calls.push(a); return a.origin ? { ...element, name: "Start video", armed: true } : { cleared: 1 }; });
     await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab(), evalPage, anchorPage }));
     expect(calls[0]).toMatchObject({ origin: "https://meet.example.com", draw: true, key: "r1" });
     expect(calls[0].pressedWithin).toBeGreaterThanOrEqual(ASK_ANCHOR_FRESH_MS);
@@ -143,9 +150,9 @@ describe("the card asks the page what raised the request", () => {
   });
 
   it("an old request asks the engine with no press window, so only a frame can be named", async () => {
-    const anchorPage = vi.fn(async (_a: any) => ({ kind: "none", vw: 1000, vh: 580, armed: true }));
+    const anchorPage = vi.fn(async (_a: Args) => ({ kind: "none", vw: 1000, vh: 580, armed: true }));
     await mount(h(PermissionBar, { prompt: ask({ at: Date.now() - ASK_ANCHOR_FRESH_MS - 500 }), extra: 0, privateTab: false, tab: tab(), anchorPage }));
-    expect(anchorPage.mock.calls[0]![0]).toMatchObject({ pressedWithin: 0 });
+    expect(anchorPage.mock.calls[0]?.[0]).toMatchObject({ pressedWithin: 0 });
   });
 
   it("with the switch off the page is never asked", async () => {
@@ -200,8 +207,8 @@ describe("the mark on the page's own button lasts as long as the request, round 
     await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), evalPage }));
     render(null, root);
     await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), evalPage }));
-    expect(evalPage.mock.calls[0]![0]).toContain("GESTURE=true");
-    expect(evalPage.mock.calls[1]![0]).toContain("GESTURE=false");
+    expect(evalPage.mock.calls[0]?.[0]).toContain("GESTURE=true");
+    expect(evalPage.mock.calls[1]?.[0]).toContain("GESTURE=false");
   });
 
   it("turning the switch off clears it, and nothing is answered", async () => {
@@ -212,6 +219,117 @@ describe("the mark on the page's own button lasts as long as the request, round 
     expect(scripts.some((x) => x.includes('var ID="k3"') && !x.includes("WANT="))).toBe(true);
     expect(wv.answerPermission).not.toHaveBeenCalled();
     expect(Live.prompts.value.map((x) => x.requestId)).toEqual(["k3"]);
+  });
+});
+
+describe("round fourteen: the mark a yes leaves on the button, and a request held past 65 s", () => {
+  const pageScript = (scripts: string[]) => vi.fn(async (s: string) => { scripts.push(s); return s.includes("WANT=") ? element : true; });
+  const answer = async (label: string) => { await armed(); await click(label); };
+  const isMark = (s: string) => s.includes("ONCE=") && s.includes("PATHS=");
+  const isClearMark = (s: string) => s.includes("data-mini-ask-mark") && !s.includes("PATHS=");
+
+  it("Allow once leaves a mark through the page script, takes the outline down, and the mark goes when the tab navigates", async () => {
+    const scripts: string[] = [];
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y1" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+    await answer("Allow once");
+    expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "y1", true);
+    const mark = must(scripts.find(isMark));
+    expect(mark).toContain('var ID="y1"');
+    expect(mark).toContain("ONCE=true");
+    await tick();
+    expect(scripts.indexOf(mark)).toBeLessThan(scripts.findIndex((s) => s.includes('var ID="y1"') && s.includes("data-mini-ask]") && !isMark(s)));
+    expect(M.pageYesMarks()).toEqual([{ id: "y1", by: "page", scope: "once" }]);
+    // The same page: it stays. Another address on the tab: it goes.
+    M.endPageMarks([{ id: "t1", url: "https://meet.example.com/room" }]);
+    expect(M.pageYesMarks()).toHaveLength(1);
+    M.endPageMarks([{ id: "t1", url: "https://meet.example.com/room/2" }]);
+    expect(M.pageYesMarks()).toEqual([]);
+    expect(scripts.some((s) => isClearMark(s) && s.includes('var ID="y1"'))).toBe(true);
+  });
+
+  it("Allow for this task keeps it while the task's answer lasts; Stop in site information takes it away", async () => {
+    const scripts: string[] = [];
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y2" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+    await answer("Allow for this task");
+    expect(scripts.find(isMark)).toContain("ONCE=false");
+    expect(M.pageYesMarks()).toEqual([{ id: "y2", by: "page", scope: "task" }]);
+    // A move inside the site does not end the task, so the mark stays.
+    M.endPageMarks([{ id: "t1", url: "https://meet.example.com/other" }]);
+    expect(M.pageYesMarks()).toHaveLength(1);
+    await act(() => { A.forgetTaskAnswer("t1", "https://meet.example.com", "camera"); });
+    expect(M.pageYesMarks()).toEqual([]);
+    expect(scripts.some((s) => isClearMark(s) && s.includes('var ID="y2"'))).toBe(true);
+  });
+
+  it("never on a private tab, never after Don't allow, and nothing with the switch off", async () => {
+    const scripts: string[] = [];
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y3" }), extra: 0, privateTab: true, tab: tab(), evalPage: pageScript(scripts) }));
+    await answer("Allow once");
+    expect(scripts.some(isMark)).toBe(false);
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y4" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+    await click("Don't allow");
+    expect(scripts.some(isMark)).toBe(false);
+    expect(M.pageYesMarks()).toEqual([]);
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y5" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+    await answer("Allow for this task");
+    expect(M.pageYesMarks()).toHaveLength(1);
+    await act(() => { settings.value = { ...DEFAULT_SETTINGS }; });
+    expect(M.pageYesMarks()).toEqual([]);
+  });
+
+  it("where the engine drew the outline, the engine draws the mark and clears it when the task ends", async () => {
+    const calls: Args[] = [];
+    const anchorPage = vi.fn(async (a: Args) => { calls.push(a); return a.origin ? { ...element, name: "Start video", armed: true, ...(a.key?.startsWith("mark:") ? { marked: true } : {}) } : { cleared: 1 }; });
+    const evalPage = vi.fn(async () => 1);
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y6", includes: ["camera", "microphone"] }), extra: 0, privateTab: false, tab: tab(), evalPage, anchorPage }));
+    await answer("Allow for this task");
+    await tick();
+    expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "mark:camera+microphone:y6" });
+    expect(calls[2]).toEqual({ clear: true, key: "y6" });
+    expect(M.pageYesMarks()).toEqual([{ id: "y6", by: "engine", scope: "task" }]);
+    await act(() => { A.forgetTaskAnswer("t1", "https://meet.example.com", "camera+microphone"); });
+    expect(calls).toContainEqual({ clear: true, key: "mark:y6" });
+    expect(M.pageYesMarks()).toEqual([]);
+  });
+
+  it("a request held past 65 s keeps its outline: renewed every 20 s through the path that drew it, until answered", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const scripts: string[] = [];
+      await mount(h(PermissionBar, { prompt: ask({ requestId: "h1" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+      const renewals = () => scripts.filter((s) => s.includes("__miniAskRenew") && !s.includes("WANT=")).length;
+      expect(renewals()).toBe(0);
+      vi.advanceTimersByTime(20_000);
+      expect(renewals()).toBe(1);
+      vi.advanceTimersByTime(60_000);
+      expect(renewals()).toBe(4);
+      await act(() => { Live.dropTabPrompts("t1"); });
+      vi.advanceTimersByTime(60_000);
+      expect(renewals()).toBe(4);
+      // The engine's outline is renewed by the engine: the same call with the outline's own key.
+      const calls: Args[] = [];
+      render(null, root);
+      await mount(h(PermissionBar, { prompt: ask({ requestId: "h2" }), extra: 0, privateTab: false, tab: tab(), anchorPage: vi.fn(async (a: Args) => { calls.push(a); return { ...element, armed: true }; }) }));
+      vi.advanceTimersByTime(20_000);
+      expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "h2" });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("the card that comes back to an engine's outline asks the engine where it is now", async () => {
+    const calls: Args[] = [];
+    const anchorPage = vi.fn(async (a: Args) => { calls.push(a); return { ...element, name: "Start video", armed: true, ...(calls.length > 1 ? { box: { x: 100, y: 40, w: 140, h: 36 }, renewed: true } : {}) }; });
+    const p = ask({ requestId: "h3" });
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), anchorPage }));
+    render(null, root);
+    const col = frame();
+    await act(() => { render(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), anchorPage }), col); });
+    await tick(); await tick();
+    expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "h3" });
+    expect(col.querySelector(".ask-from")?.textContent).toBe("Asked right after you used “Start video”, outlined on the page.");
+    // The middle of the button is now at 170.
+    expect((col.querySelector(".ask-where") as HTMLElement).style.getPropertyValue("--ask-x")).toBe("142px");
   });
 });
 

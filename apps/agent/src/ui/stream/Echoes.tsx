@@ -1,6 +1,7 @@
 // Labs · Stream: Echoes (core/stream/echoes.ts), the view's side. Under a companion's reply, a link to each earlier entry it
 // points back at, showing that entry's own words and when you wrote it; under the earlier entry, a line saying it came up again
-// and where. Either jumps to the other entry. Nothing is drawn for a note the stream does not have.
+// and where. Either jumps to the other entry. Nothing is drawn for a note the stream does not have, nor, in a Room, for one
+// written in another Room (`tools.reach`, Customs).
 import { Icon } from "@mini/kit";
 import { writtenWhen } from "../../core/stream/days";
 import { echoesIn, excerpt, type Backlink } from "../../core/stream/echoes";
@@ -8,8 +9,8 @@ import type { StreamTools } from "./Stream";
 
 /** Under a reply: links to the earlier entries it points back at. `text` is the reply's summary and text as stored. */
 export function EchoLinks({ text, noteId, tools }: { text: string; noteId: string; tools: StreamTools }) {
-  const echoes = echoesIn(text, tools.entries, noteId).flatMap((echo) => {
-    const e = tools.entries.get(echo.noteId);
+  const echoes = echoesIn(text, tools.reach, noteId).flatMap((echo) => {
+    const e = tools.reach.get(echo.noteId);
     return e ? [{ ...echo, e }] : [];
   });
   if (!echoes.length) return null;
@@ -35,7 +36,7 @@ export function EchoLinks({ text, noteId, tools }: { text: string; noteId: strin
 /** Under an earlier entry: where it came up again, by which companion. */
 export function Backlinks({ list, tools }: { list: readonly Backlink[]; tools: StreamTools }) {
   const shown = list.flatMap((b) => {
-    const from = tools.entries.get(b.fromNoteId);
+    const from = tools.reach.get(b.fromNoteId);
     return from ? [{ b, from }] : [];
   });
   if (!shown.length) return null;

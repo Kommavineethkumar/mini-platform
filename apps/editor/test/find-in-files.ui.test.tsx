@@ -5,6 +5,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { FindInFiles } from "../src/FindInFiles";
 import type { SearchResult } from "../src/search";
 
+/** The element the test expects, or a clear failure. */
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected element is missing"); return x; };
+
 const root = document.createElement("div");
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const result = (path: string): SearchResult => ({ groups: [{ path, nameOnly: true, hits: [], more: false }], total: 0, truncated: false, source: "scan" });
@@ -16,13 +19,13 @@ it.each(["query", "case"] as const)("disables old Editor Find results immediatel
   const later = new Promise<SearchResult>(done => { resolve = done; });
   const run = vi.fn().mockResolvedValueOnce(result("/fixture/old.txt")).mockReturnValueOnce(later);
   await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={() => {}} />, root); });
-  const input = root.querySelector<HTMLInputElement>("input")!;
+  const input = must(root.querySelector<HTMLInputElement>("input"));
   const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("old.txt"));
-  const old = root.querySelector<HTMLElement>('[role="option"]')!;
+  const old = must(root.querySelector<HTMLElement>('[role="option"]'));
   await act(() => {
     if (change === "query") { input.value = "something else"; input.dispatchEvent(new Event("input", { bubbles: true })); }
-    else root.querySelector<HTMLButtonElement>('button[aria-label="Match case"]')!.click();
+    else must(root.querySelector<HTMLButtonElement>('button[aria-label="Match case"]')).click();
     enter();
     old.click();
   });
@@ -43,7 +46,7 @@ it("leaves composition keys alone and opens a result only on fresh Enter", async
   const close = vi.fn();
   const run = vi.fn().mockResolvedValue(result("/fixture/current.txt"));
   await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={close} />, root); });
-  const input = root.querySelector<HTMLInputElement>("input")!;
+  const input = must(root.querySelector<HTMLInputElement>("input"));
   await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("current.txt"));
   const key = (name: string, options: KeyboardEventInit = {}, keyCode?: number) => {
     const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
@@ -68,9 +71,9 @@ it("searches settled input once without searching or opening interim composition
   const onQuery = vi.fn();
   const run = vi.fn().mockResolvedValueOnce(result("/fixture/old.txt")).mockResolvedValueOnce(result("/fixture/新しい.txt"));
   await act(() => { render(<FindInFiles initial="needle" run={run} onQuery={onQuery} onPick={pick} onClose={() => {}} />, root); });
-  const input = root.querySelector<HTMLInputElement>("input")!;
+  const input = must(root.querySelector<HTMLInputElement>("input"));
   await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("old.txt"));
-  const old = root.querySelector<HTMLElement>('[role="option"]')!;
+  const old = must(root.querySelector<HTMLElement>('[role="option"]'));
   const fire = (type: string) => input.dispatchEvent(new Event(type, { bubbles: true }));
   await act(() => {
     fire("compositionstart");
@@ -112,10 +115,10 @@ it("keeps the focused result in its own Find list and only accepts one action be
   for (const input of inputs) {
     const option = document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
     expect(option?.parentElement?.id).toBe(input.getAttribute("aria-controls"));
-    expect(option?.textContent).toContain(input.value + ".txt");
+    expect(option?.textContent).toContain(`${input.value}.txt`);
   }
   const key = (input: HTMLInputElement) => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  const rightRow = document.getElementById(right.getAttribute("aria-activedescendant")!)!;
+  const rightRow = must(document.getElementById(right.getAttribute("aria-activedescendant")!));
   await act(() => { key(right); rightRow.click(); key(right); });
   expect(rightPick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/right.txt", line: 1, column: 1 });
   expect(leftPick).not.toHaveBeenCalled();

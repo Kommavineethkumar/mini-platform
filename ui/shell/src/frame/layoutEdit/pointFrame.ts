@@ -5,10 +5,15 @@
 // section of the app's own settings. The shell outlines that part (clipped to the frame), names it, and its panel opens the app's
 // settings at that section (point.ts `openAppSettings`). An app that answers nothing stays one part, the pane, as before.
 //
+// Tab and the arrow keys reach the same parts (round fourteen): when pointing starts and after each step, the shell asks every app
+// frame on screen for all its named parts (`point.list {seq}`; the app answers `point.parts {seq, parts}`), and `pointStops` puts
+// each frame's parts, in reading order, right after its pane's body among the shell's parts. A frame that answers nothing is
+// stepped over as one part, the pane.
+//
 // Only read: nothing here changes the app or its settings. point.ts drives it (and registers the `point.part` handler), so this
 // file needs nothing from the pointing state.
 import { signal } from "@preact/signals";
-import type { PointPart, PointPartMessage } from "@mini/types/pointParts";
+import type { PointPart, PointPartMessage, PointPartsMessage } from "@mini/types/pointParts";
 import { frameById, post, type FrameCtx } from "../bridge";
 import { appById } from "../../state/store";
 import { api } from "../../api/client";
@@ -96,10 +101,86 @@ export function releaseFramePart(): void { if (heldFramePart.peek()) heldFramePa
 /** Forget the outlined app part (the keyboard moved to another part). */
 export function clearFramePart(): void { asked = null; clear(); }
 
+// ---- keyboard reach: every frame's named parts, for Tab and the arrow keys
+
+/** Each frame's last asked `point.list` and its newest answer (rects in the frame's viewport, as they were when it answered). */
+const lists = new Map<string, { asked: number; taken: number; parts: readonly PointPart[] }>();
+
+/**
+ * Ask every app frame shown in one of `targets` (a pane's body with a running frame) for all its named parts. Called when pointing
+ * starts and after each keyboard step, so the next step has fresh rects. A frame that never answers is stepped over as the pane.
+ */
+export function askFrameLists(targets: readonly HTMLElement[]): void {
+  for (const el of targets) {
+    const itemId = paneItemOf(el);
+    const ctx = itemId ? frameById(itemId) : undefined;
+    if (!itemId || !ctx?.ready || !frameEl(itemId)) continue;
+    const prev = lists.get(itemId);
+    const n = ++seq;
+    lists.set(itemId, { asked: n, taken: prev?.taken ?? 0, parts: prev?.parts ?? [] });
+    told.add(itemId);
+    post(ctx, { type: "point.list", seq: n });
+  }
+}
+
+/**
+ * A frame's list of parts. Taken only from a frame asked, only for a question it was asked (never a `seq` beyond its last), only
+ * when newer than the list it replaces, and only while `active` (pointing is on).
+ */
+export function takeFrameList(ctx: FrameCtx, msg: PointPartsMessage, active: boolean): void {
+  const l = lists.get(ctx.itemId);
+  if (!active || !l || msg.seq > l.asked || msg.seq <= l.taken) return;
+  lists.set(ctx.itemId, { asked: l.asked, taken: msg.seq, parts: msg.parts });
+}
+
+/** One stop for Tab and the arrow keys: a shell part, or a named part inside the app frame of that pane's body. */
+export interface PointStop { el: HTMLElement; fp: FramePart | null }
+
+const byReading = (a: { box: Rect }, b: { box: Rect }) =>
+  (Math.round(a.box.y) - Math.round(b.box.y)) || (Math.round(a.box.x) - Math.round(b.box.x)) || (b.box.w * b.box.h - a.box.w * a.box.h);
+
+/**
+ * The stops in reading order: each shell part, and after a pane's body the named parts its app listed (top to bottom, then left to
+ * right, an outer part before its inner ones), placed over the frame where it is now and clipped to it. Parts wholly outside the
+ * frame (scrolled away) are left out.
+ */
+export function pointStops(targets: readonly HTMLElement[]): PointStop[] {
+  const out: PointStop[] = [];
+  for (const el of targets) {
+    out.push({ el, fp: null });
+    const itemId = paneItemOf(el);
+    const l = itemId ? lists.get(itemId) : undefined;
+    const ctx = itemId ? frameById(itemId) : undefined;
+    const iframe = itemId ? frameEl(itemId) : null;
+    if (!itemId || !l?.parts.length || !ctx?.ready || !iframe) continue;
+    const f = rectOf(iframe);
+    const inner = l.parts
+      .map((part) => ({ part, box: partBox(f, part.rect) }))
+      .filter((x): x is { part: PointPart; box: Rect } => !!x.box)
+      .sort(byReading);
+    for (const { part, box } of inner) out.push({ el, fp: { itemId, appId: ctx.appId, part, box } });
+  }
+  return out;
+}
+
+/** The stop after (or before) the current one, wrapping. `curPart` is the app part outlined now inside `cur`, if any. */
+export function stepStop(stops: readonly PointStop[], cur: HTMLElement | null, curPart: string | null, dir: 1 | -1): PointStop | null {
+  if (!stops.length) return null;
+  let i = cur ? stops.findIndex((s) => s.el === cur && (s.fp?.part.id ?? null) === curPart) : -1;
+  // An app part the pointer found that the list does not hold (yet): step from its pane.
+  if (i < 0 && cur) i = stops.findIndex((s) => s.el === cur && !s.fp);
+  if (i < 0) return (dir > 0 ? stops[0] : stops[stops.length - 1]) ?? null;
+  return stops[(i + dir + stops.length) % stops.length] ?? null;
+}
+
+/** Outline an app part reached with the keyboard (any pending answer to the pointer is dropped first). */
+export function showFramePart(fp: FramePart): void { asked = null; framePart.value = fp; }
+
 /** Pointing stopped: tell every frame that was asked, and forget everything. */
 export function endFrameProbe(): void {
   for (const id of told) { const ctx = frameById(id); if (ctx?.ready) post(ctx, { type: "point.end" }); }
   told.clear();
+  lists.clear();
   asked = null;
   clear();
   releaseFramePart();
@@ -134,4 +215,4 @@ export const APP_SECTION_LABELS: Record<PointPart["section"], string> = {
 };
 
 /** Test hook. */
-export function resetPointFrameForTests(): void { settingsCache.clear(); asked = null; seq = 0; taken = 0; told.clear(); framePart.value = null; heldFramePart.value = null; }
+export function resetPointFrameForTests(): void { settingsCache.clear(); lists.clear(); asked = null; seq = 0; taken = 0; told.clear(); framePart.value = null; heldFramePart.value = null; }

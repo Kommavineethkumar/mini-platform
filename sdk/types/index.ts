@@ -443,7 +443,18 @@ export interface TrustLine {
   constraints?: RuleConstraints;
   /** The earned leash of a local rule line (TRUST-HOST.md Part 4); absent on deny lines and on other sources. */
   leash?: LeashMeta;
+  /**
+   * Agent IDs (Labs `labs.agentids`): on a line for one MCP server configured with `wag`, the IDs Mini issued recently for the
+   * line's agent and that server. Read-only; never a grant.
+   */
+  agentIds?: TrustLineAgentIds;
 }
+
+/** One Agent ID Mini issued: `agent/<name>`, its scope and workspace, and when (never the grant or its id). */
+export interface TrustLineAgentId { agent: string; nickname?: string; scope?: string; workspace?: string; at: number }
+
+/** The Agent IDs of a ledger line: how many in the last 24 hours (of the 50 most recent), the last one, and the newest few. */
+export interface TrustLineAgentIds { server: string; count24h: number; lastIssuedAt?: number; recent?: TrustLineAgentId[] }
 
 /** The MCP session of a guest's line: its id, when Mini first saw it (absent once the host restarted) and when the yes ends. */
 export interface TrustLineSession { id: string; startedAt?: number; endsAt?: number }
@@ -769,13 +780,16 @@ export type BridgeMessage =
   // Kinds only, never the content; at most one a second per frame; ignored unless the Living seams lab is on. The shell answers nothing.
   | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop" }
   // App → shell: this frame copied something or started (or ended) a drag (`./seam` `parseSeamLifted`, CONTRACT § 5 "Seam crossings").
-  // Nothing about what; the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
-  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true }
+  // Nothing about what (`place`, ids only, is where in the app, set with `mini.seam.place`); the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
+  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean> }
   // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
   // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
   | { mini: 1; type: "point.at"; x: number; y: number; seq: number }
   | { mini: 1; type: "point.end" }
   | { mini: 1; type: "point.part"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
+  // Keyboard reach: shell → app `point.list` asks for every named part on screen; app → shell `point.parts` lists them (at most 32). Optional.
+  | { mini: 1; type: "point.list"; seq: number }
+  | { mini: 1; type: "point.parts"; seq: number; parts: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } }[] }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
   // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.

@@ -90,6 +90,25 @@ it.each(["direct", "wrapped"])("updates Browser inputs on a %s warm handoff, inc
   await v.close();
 });
 
+it("runs the latest recipe input and checkbox choice before repaint", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue({ status: "ok", summary: "Done", steps: [] } as never);
+  const v = await open({ recipeId: "summarise-page", inputs: { url: "https://example.org/old" } });
+  try {
+    const input = v.root.querySelector<HTMLInputElement>('input[type="url"]');
+    const background = v.root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const button = [...v.root.querySelectorAll("button")].find(b => b.textContent === "Run");
+    if (!input || !background || !button) throw new Error("Missing recipe controls");
+    await act(() => {
+      input.value = "https://example.org/latest";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      background.checked = true;
+      background.dispatchEvent(new Event("change", { bubbles: true }));
+      button.click(); button.click();
+    });
+    expect(run).toHaveBeenCalledExactlyOnceWith("summarise-page", { url: "https://example.org/latest" }, true);
+  } finally { await v.close(); }
+});
+
 it("starts a recipe only once when Run is clicked twice before repaint", async () => {
   const out: Awaited<ReturnType<typeof api.run>> = { id: "fixture", recipeId: "summarise-page", at: 1, durationMs: 1, via: "manual", status: "ok", summary: "Fixture complete", steps: [] };
   let finish!: () => void;

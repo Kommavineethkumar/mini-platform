@@ -3,6 +3,7 @@
 // item when the shell knows it), how it crossed and what kind of thing it was. It never holds what was moved: no text,
 // no address, no file name. The log is capped, and `seamPairs` folds it into one row per pair of panes for the drawn
 // seam. The session store that fills it behind the lab switch is seamsSession.ts.
+import { parseSeamPlace, type SeamPlace } from "@mini/types/seam";
 
 /** How a thing crossed: pasted, dropped, sent with an intent (share, open with, ask the Agent), or carried by a patch cable. */
 export type SeamKind = "paste" | "drop" | "share" | "cable";
@@ -12,7 +13,11 @@ export type SeamContent = "text" | "link" | "file" | "image";
 /** One side of a seam: an app, and the pane (layout item id) when the shell knows which one. */
 export interface SeamEnd { app: string; item?: string }
 
-export interface Seam { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; at: number }
+/**
+ * One crossing. `place` is where in the source app it was lifted, when that app said (`mini.seam.place`, ids only, checked by
+ * `parseSeamPlace`): the app's own view params, handed back only to that pane on the person's "Go to where it came from".
+ */
+export interface Seam { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; at: number; place?: SeamPlace }
 
 /** One pair of panes, either way round: `a` and `b` in a fixed order, and how often each way. */
 export interface SeamPair {
@@ -57,15 +62,17 @@ export function pairKey(x: SeamEnd, y: SeamEnd): string {
 
 /**
  * A log entry from its parts, or null when a part is missing or wrong, or when both ends are the same pane (nothing crossed).
- * Fields other than the five named are not copied, so content passed by mistake never reaches the log.
+ * Fields other than the five named (and a checked `place`) are not copied, so content passed by mistake never reaches the log.
  */
-export function makeSeam(raw: { from: unknown; to: unknown; kind: unknown; content: unknown }, at: number): Seam | null {
+export function makeSeam(raw: { from: unknown; to: unknown; kind: unknown; content: unknown; place?: unknown }, at: number): Seam | null {
   const from = seamEnd(raw.from), to = seamEnd(raw.to);
   if (!from || !to || endKey(from) === endKey(to)) return null;
   if (typeof raw.kind !== "string" || !KINDS.includes(raw.kind)) return null;
   if (typeof raw.content !== "string" || !CONTENTS.includes(raw.content)) return null;
   if (!Number.isFinite(at)) return null;
-  return { from, to, kind: raw.kind as SeamKind, content: raw.content as SeamContent, at };
+  const place = raw.place === undefined ? null : parseSeamPlace(raw.place);
+  const s: Seam = { from, to, kind: raw.kind as SeamKind, content: raw.content as SeamContent, at };
+  return place ? { ...s, place } : s;
 }
 
 /** `log` with `s` added at the end, keeping the latest `cap`. Never changes `log`. */

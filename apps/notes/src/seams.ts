@@ -6,3 +6,12 @@ import { mini, type SeamUi } from "@mini/sdk";
 export function watchSeams(seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
   return seam?.watch?.() ?? (() => {});
 }
+
+/**
+ * Round fifteen: say which note a copy or drag in Notes comes from (`{ noteId }`, the id only, never the words), so the
+ * seam's ledger can open that note again with "Go to where it came from" (through `view.params`, which Notes already takes).
+ * `noteId` is asked at each copy or drag start; null when no note is open. Returns a function that stops it.
+ */
+export function placeSeams(noteId: () => string | null, seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
+  return seam?.place?.(() => { const id = noteId(); return id ? { noteId: id } : null; }) ?? (() => {});
+}

@@ -2,7 +2,7 @@
 // stay inside their limits, find their passage again in a changed article, and split a block into runs for drawing.
 import { describe, expect, it } from "vitest";
 import {
-  LIMITS, NOTES_TAG, addHighlight, ago, cleanSource, colorForKey, anchorAll, anchorPart, articleTerms, clearPage, echoesFor, forNotes, gatheredMarkdown, gatheredPages,
+  LIMITS, NOTE_MARKS, NOTES_TAG, addHighlight, ago, cleanSource, colorForKey, anchorAll, anchorPart, articleTerms, clearPage, echoesFor, forNotes, gatheredMarkdown, gatheredPages,
   highlightMarkdown, highlightsFor, inReadingOrder, marksByBlock, pageKey, partsFrom, quoteOf, readStore, readingMarkdown, recolor,
   removeHighlight, runsOf, setNote, termsOf, trim,
   type Highlight, type HighlightStore,
@@ -194,6 +194,16 @@ describe("a thought beside a highlight", () => {
     const a = { ...hl("a", [part(0, 40, 58)]), note: "The point of the book." };
     expect(highlightMarkdown(a)).toBe("> live deliberately.\n\nThe point of the book.");
     expect(forNotes(gatheredMarkdown([a]))).toBe(`> live deliberately.\n\nThe point of the book.\n\n${NOTES_TAG}`);
+  });
+
+  it("marks each passage's colour at the start of its quote only in a note, for Stream to draw", () => {
+    const a = { ...hl("a", [part(0, 40, 58)]), color: "pink" as const, note: "The point." };
+    const b = { ...hl("b", [part(0, 0, 8), part(2, 0, 4)]), color: "blue" as const };
+    expect(highlightMarkdown(a, { marks: true })).toBe(`> ${NOTE_MARKS.pink} live deliberately.\n\nThe point.`);
+    expect(gatheredMarkdown([a, b], { marks: true })).toBe(`> ${NOTE_MARKS.blue} ${quoteOf(b).split("\n")[0]}\n>\n> ${quoteOf(b).split("\n").pop()}\n\n> ${NOTE_MARKS.pink} live deliberately.\n\nThe point.`);
+    expect(gatheredMarkdown([a])).not.toContain(NOTE_MARKS.pink);
+    expect(readingMarkdown([{ url: "https://a.example/x", title: "X", items: [a] }], Infinity, { marks: true }).text).toBe(`## X\nhttps://a.example/x\n\n> ${NOTE_MARKS.pink} live deliberately.\n\nThe point.`);
+    expect(Object.values(NOTE_MARKS)).toEqual(["\u{1F7E1}", "\u{1F535}", "\u{1FA77}", "\u{1F7E2}"]);
   });
 
   it("counts toward the space the store may use", () => {

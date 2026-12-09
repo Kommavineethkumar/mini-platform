@@ -6,15 +6,15 @@
 // panel, then leaves. Native pages draw above the shell's DOM, so the layer holds the occlusion like other overlays (pages become
 // pictures while it is up). Loaded on demand by LayoutEditHost.tsx; point.ts holds the state, partRegistry.ts the parts and
 // pointControls.ts the live controls. Over an app that names its parts, the part is the app's own (pointFrame.ts), and its panel
-// opens that app's settings at the part's section.
+// opens that app's settings at the part's section; Tab and the arrows step into those parts too, right after the pane's body.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Portal, Segmented, Select, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { announce } from "../../state/announce";
 import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
-import { changePartSetting, closePart, openAppSettings, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stepTarget, stopPointing, targetAt, undoPointChange } from "./point";
-import { APP_SECTION_LABELS, appNameOf, appSettingsOf, clearFramePart, settingOfPart, type AppSettingInfo, framePart, framePartFor, heldFramePart, probeFrame, type FramePart } from "./pointFrame";
+import { changePartSetting, closePart, openAppSettings, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
+import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, settingOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
 import "./point.css";
 
 export const POINT_START = "Change it by pointing. Point at a part of Mini, or use Tab and the arrow keys to move between parts. Enter shows its settings. Escape leaves.";
@@ -73,9 +73,13 @@ function PointLayer() {
       const dir = e.key === "Tab" ? (e.shiftKey ? -1 : 1) : e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
       if (dir) {
         e.preventDefault(); e.stopPropagation();
-        const next = stepTarget(pointTargets(), cur?.isConnected ? cur : null, dir);
+        // The shell's parts and, after a pane's body, the named parts its app listed (pointFrame.ts), in reading order.
+        const targets = pointTargets();
+        const here = cur?.isConnected ? cur : null;
+        const next = stepStop(pointStops(targets), here, framePartFor(here)?.part.id ?? null, dir);
         clearFramePart();
-        if (next) { pointTarget.value = next; say(next); }
+        if (next) { pointTarget.value = next.el; if (next.fp) showFramePart(next.fp); else say(next.el); }
+        askFrameLists(targets);
         return;
       }
       if ((e.key === "Enter" || e.key === " ") && cur) { e.preventDefault(); e.stopPropagation(); openPart(cur); }
@@ -93,7 +97,8 @@ function PointLayer() {
   }, []);
 
   // Back from the popover: the layer takes the keyboard again, so Tab and Escape keep working.
-  useEffect(() => { if (ph === "pointing") root.current?.focus({ preventScroll: true }); }, [ph]);
+  // Each app frame on screen is asked for its named parts, so Tab and the arrows can step into them.
+  useEffect(() => { if (ph === "pointing") { root.current?.focus({ preventScroll: true }); askFrameLists(pointTargets()); } }, [ph]);
 
   const move = (e: PointerEvent) => {
     if (pointPhase.peek() !== "pointing") return;

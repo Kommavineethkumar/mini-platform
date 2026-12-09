@@ -10,7 +10,7 @@ import { announce } from "../../state/announce";
 import { captureControl, controlFor, optionLabel } from "./pointControls";
 import { boxOf, labelOf, parentRegion, regionIdOf, regionOf, shellRegions } from "./shellRegions";
 import { handleCentrally } from "../bridge";
-import { endFrameProbe, heldFramePart, holdFramePart, releaseFramePart, takeFramePart } from "./pointFrame";
+import { endFrameProbe, heldFramePart, holdFramePart, releaseFramePart, takeFrameList, takeFramePart } from "./pointFrame";
 import type { AppSettingsSection } from "@mini/types/pointParts";
 
 export type PointPhase = "off" | "pointing" | "open";
@@ -201,6 +201,8 @@ export const openFramePart = () => (pointPhase.peek() === "open" ? heldFramePart
 
 // An app frame's answer to `point.at` (pointFrame.ts): read only while pointing with no panel open.
 handleCentrally("point.part", (ctx, msg) => takeFramePart(ctx, msg, pointPhase.peek() === "pointing"));
+// A frame's list of all its named parts (`point.list`), for Tab and the arrow keys: kept while pointing is on (a list swaps no panel).
+handleCentrally("point.parts", (ctx, msg) => takeFrameList(ctx, msg, pointPhase.peek() !== "off"));
 
 /** Open a Settings section with no row lit. */
 export function openSection(section: string): void {

@@ -4,12 +4,15 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { QuickOpen } from "../src/QuickOpen";
 
+/** The element the test expects, or a clear failure. */
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected element is missing"); return x; };
+
 it("selects the first result when indexing finishes after Arrow Down", () => {
   const root = document.createElement("div"); document.body.appendChild(root);
   const pick = vi.fn();
   const draw = (files: string[]) => render(<QuickOpen files={files} open={[]} loading={!files.length} truncated={false} onPick={pick} onClose={() => {}} />, root);
   act(() => draw([]));
-  const input = root.querySelector("input")!;
+  const input = must(root.querySelector("input"));
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
   act(() => draw(["file.txt"]));
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
@@ -23,7 +26,7 @@ it("lets the input method handle its keys and opens a file only on fresh Enter",
   const pick = vi.fn(), close = vi.fn();
   act(() => render(<QuickOpen files={["first.txt", "second.txt"]} open={[]} loading={false} truncated={false} onPick={pick} onClose={close} />, root));
   try {
-    const input = root.querySelector("input")!;
+    const input = must(root.querySelector("input"));
     const key = (name: string, options: KeyboardEventInit = {}, keyCode?: number) => {
       const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
       if (keyCode !== undefined) Object.defineProperty(e, "keyCode", { value: keyCode });
@@ -54,7 +57,7 @@ it("exposes the current keyboard result to assistive technology and removes stal
   const draw = (files: string[]) => render(<QuickOpen files={files} open={[]} loading={false} truncated={false} onPick={pick} onClose={() => {}} />, root);
   try {
     act(() => draw(["first.txt", "second.txt"]));
-    const input = root.querySelector("input")!;
+    const input = must(root.querySelector("input"));
     const active = () => document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
     const key = (name: string) => act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })); });
     expect(active()?.textContent).toContain("first.txt");
@@ -83,8 +86,8 @@ it("never opens the old result when the query and the selection arrive before re
   const enter = (input: HTMLInputElement) => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   try {
     act(() => draw("first"));
-    const input = root.querySelector("input")!;
-    const old = root.querySelector<HTMLElement>('[role="option"]')!;
+    const input = must(root.querySelector("input"));
+    const old = must(root.querySelector<HTMLElement>('[role="option"]'));
     act(() => {
       input.value = "second";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -92,12 +95,12 @@ it("never opens the old result when the query and the selection arrive before re
       old.click();
     });
     expect(pick).not.toHaveBeenCalled();
-    const second = root.querySelector<HTMLElement>('[role="option"]')!;
+    const second = must(root.querySelector<HTMLElement>('[role="option"]'));
     expect(second.textContent).toContain("second.txt");
     act(() => { enter(input); second.click(); enter(input); });
     expect(pick).toHaveBeenCalledExactlyOnceWith("second.txt");
     act(() => draw("reopened"));
-    act(() => { enter(root.querySelector("input")!); });
+    act(() => { enter(must(root.querySelector("input"))); });
     expect(pick).toHaveBeenLastCalledWith("first.txt");
     expect(pick).toHaveBeenCalledTimes(2);
   } finally {

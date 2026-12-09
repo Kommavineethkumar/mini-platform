@@ -23,7 +23,12 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
   account: string; portfolio: string; workspace: string; revision: number; goal: string; checkScope: () => void;
 }) {
   const [state, setState] = useState<State>();
-  const [review, setReview] = useState<Review>();
+  const [review, showReview] = useState<Review>();
+  const activeReview = useRef<Review>();
+  const setReview = (next: Review | undefined) => {
+    activeReview.current = next;
+    showReview(next);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const lock = useRef(false);
@@ -70,6 +75,7 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
     if (live.current) setReview(r);
   });
   const send = (r: Review) => perform(async () => {
+    if (activeReview.current !== r) return;
     setReview(undefined);
     const id = r.proposal.recipient.id;
     let sentError: unknown;

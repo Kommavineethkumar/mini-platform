@@ -28,6 +28,8 @@ import { sentKey } from "./agentReplies";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { boardPicture } from "./boardPicture";
 import { COLLAB_LIMITS } from "@mini/types";
+import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
+import { type BoardRef, type Places, type PlaceState, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
@@ -36,6 +38,15 @@ const messagesApi = (): MiniMessages | undefined => { try { return (mini as { me
 const kvApi = (): Kv | undefined => { try { return (mini as { kv?: Kv }).kv; } catch { return undefined; } };
 type Portal = { request<T>(account: string, method: string, path: string, body?: unknown): Promise<T> };
 const portalApi = (): Portal | undefined => { try { return (mini as { portal?: Portal }).portal; } catch { return undefined; } };
+/** Pins as places publish to Mini's sidebar (`shell.sidebar`, which the host checks); absent in an older Mini. */
+type Sidebar = { set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
+const sidebarApi = (): Sidebar | undefined => { try { return (mini as { sidebar?: Sidebar }).sidebar; } catch { return undefined; } };
+const workspaceNow = (): string => { try { return mini.context?.workspace ?? ""; } catch { return ""; } };
+const tell = (text: string) => { try { mini.ui.toast(text); } catch { /* a host without toasts */ } };
+/** The open board as a place: its scope's key, its name, and whose board it is. */
+const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: r.scope.label.project ?? r.scope.label.workspace, kind: r.scope.kind });
+/** Only the scope's own board is a place: a board in another room (a copy on this device) is not pinned or published. */
+const placeBoard = (r: CanvasRoom | null | undefined): r is CanvasRoom => !!r && r.name === CANVAS_ROOM;
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
@@ -90,6 +101,8 @@ const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: M
 const layerName = (s: Shape) => (s.kind === "text" && s.text?.trim() ? `Text: ${(s.text.trim().split("\n")[0] ?? "").slice(0, 40)}` : KIND_NAME[s.kind]);
 
 export function App() {
+  /** A copy board this pane was opened on (Passing paper's Copy, duplicate.ts): a room on this device, or null for the shared board. */
+  const [copyBoard] = useState(() => { try { return copyBoardOf(mini.view.params); } catch { return null; /* not hosted yet */ } });
   const [room, setRoom] = useState<CanvasRoom | null>(null);
   const [error, setError] = useState<string | null>(null);
   const rs = useCollabRoom<Shape, Coords, CanvasRoom>(room);
@@ -168,7 +181,8 @@ export function App() {
   const [messages] = useState(messagesApi);
   const chat = useCanvasChat(team ? messages : undefined, room?.scope, CANVAS_ROOM, rs.peers, rs.status === "live");
   const [collab] = useState(collabApi);
-  const feedback = useFeedbackRoom(collab, room);
+  // A copy board has no comments or versions of its own: the shared board's would point at its shapes, not the copy's.
+  const feedback = useFeedbackRoom(collab, copyBoard ? null : room);
   const fs = useCollabRoom<Note, never>(feedback.room);
   const views = useMemo(
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
@@ -201,11 +215,46 @@ export function App() {
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
   const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
   // Review round's next version: the board's lineage of versions, and the one draft this device is waiting on or holding.
-  const versions = useVersionsRoom(collab, room, reviewOn);
+  const versions = useVersionsRoom(collab, copyBoard ? null : room, reviewOn);
   const vs = useCollabRoom<Version, never>(versions.room);
   const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
   const nextVersion = useNextVersion((action, input) => mini.call(action, input));
   const [placing, setPlacing] = useState(false);
+  // Pins as places (place.ts): the boards pinned in this workspace, for the toolbar's Pin button.
+  const [pinnedKeys, setPinnedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
+  const placeTurn = useRef<Promise<unknown>>(Promise.resolve());
+  /** Only the newest sidebar publish is sent. */
+  const publishSeq = useRef(0);
+  /** The places last published, and how each pinned board stood then (to publish again only when the open board's changes). */
+  const placesRef = useRef<Places | null>(null);
+  const placeStates = useRef<ReadonlyMap<string, PlaceState>>(new Map());
+  const placeActs = useRef<{
+    refreshPlaces: () => Promise<unknown>; openPlace: (id: string) => Promise<boolean>; placeAction: (id: string, action: string) => Promise<unknown>;
+    publishPlaces: (p: Places) => Promise<void>; stateOf: (key: string, spot: unknown) => PlaceState;
+  } | null>(null);
+
+  // Passing paper's Copy (duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of this
+  // board; the copy is a new board on this device that nobody else sees. Only on their second press after Undo does the shell ask
+  // to delete it, and it is emptied only while every shape is as it was copied. The board on screen is only read.
+  const dupDeps = useRef<DuplicateDeps | null>(null);
+  dupDeps.current = {
+    refusal: () => { const r = roomRef.current; return !r || r.status === "loading" ? "The board is still opening." : r.status === "closed" ? "The board is closed." : null; },
+    source: () => { const r = roomRef.current; return r ? { doc: readRoom(r).doc, label: copyBoard ? "the copy" : r.scope.label.project ?? r.scope.label.workspace } : null; },
+    open: async (name) => {
+      const c = collabApi();
+      if (!c) throw new Error("This version of Mini cannot make a copy of the board.");
+      return c.room<Shape, Coords>(name, { validate: validShape, scope: "personal" });
+    },
+  };
+  const dupActs = useMemo(() => makeCanvasDuplicate(() => dupDeps.current as DuplicateDeps), []);
+  useEffect(() => {
+    // Optional: an older SDK, or a test double, may have no `duplicate`.
+    const dup = (mini as { duplicate?: typeof mini.duplicate }).duplicate;
+    const offDup = dup?.handle((req) => dupActs.duplicate(req)) ?? (() => {});
+    const offDiscard = dup?.onDiscard((req) => dupActs.discard(req)) ?? (() => {});
+    return () => { offDup(); offDiscard(); };
+  }, [dupActs]);
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
@@ -539,10 +588,12 @@ export function App() {
       roomRef.current?.close();
       setRoom(null);
       try {
-        const r = await c.room<Shape, Coords>(CANVAS_ROOM, { validate: validShape });
+        // A copy board is the person's own room on this device, whatever scope the pane is in.
+        const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, copyBoard ? { validate: validShape, scope: "personal" } : { validate: validShape });
         if (gen !== openGen.current) { r.close(); return; }
         roomRef.current = r;
-        opened = { key: r.scope.key, person: r.scope.self?.id, role: r.scope.role };
+        const s0 = copyBoard ? c.scope() : r.scope;
+        opened = { key: s0.key, person: s0.self?.id, role: s0.role };
         // Before reading: the conversion shows at once, and nothing listens yet to hear it.
         convert(r);
         store.current = new Layout(reread(r));
@@ -551,7 +602,7 @@ export function App() {
         selRef.current = []; setSelectionState([]); setEditing(null);
         setError(null);
         setRoom(r);
-        try { mini.ui.setTitle("Canvas", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
+        try { mini.ui.setTitle("Canvas", copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         invalidate();
       } catch (e) { if (gen === openGen.current) setError(explain(e)); }
     };
@@ -604,6 +655,31 @@ export function App() {
     if (doc.size !== was.size || [...doc].some(([id, s]) => was.get(id) !== s)) { store.current.update(doc); invalidate(); }
     return () => { for (const off of offs) off(); };
   }, [room]);
+
+  // Pinned boards in Mini's sidebar (Pins as places): a press shows the board, the menu goes back to the spot, keeps or forgets one, or unpins.
+  useEffect(() => {
+    const sb = sidebarApi();
+    if (!sb) return;
+    const offs = [
+      sb.on("activate", async ({ id }) => ({ opened: (await placeActs.current?.openPlace(id)) ?? false })),
+      sb.on("action", ({ id, action }) => placeActs.current?.placeAction(id, action ?? "") ?? { done: false }),
+    ];
+    return () => { for (const off of offs) off(); };
+  }, []);
+  // A board opened (or another one): read which boards are pinned here and publish them.
+  useEffect(() => { if (placeBoard(room)) void placeActs.current?.refreshPlaces(); }, [room]);
+  // The open pinned board changed: publish again only when its kept spot came or went (a teammate deleted what it was on).
+  useEffect(() => {
+    const key = placeBoard(room) ? room.scope.key : undefined;
+    if (!key || !placesRef.current?.pins.some((p) => p.key === key && p.spot)) return;
+    const t = setTimeout(() => {
+      const acts = placeActs.current, places = placesRef.current;
+      const pin = places?.pins.find((p) => p.key === key);
+      if (!acts || !places || !pin) return;
+      if (acts.stateOf(key, pin.spot) !== placeStates.current.get(key)) void acts.publishPlaces(places);
+    }, 500);
+    return () => clearTimeout(t);
+  }, [rs.entries, room]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -674,6 +750,128 @@ export function App() {
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, b.w), (h - 80) / Math.max(1, b.h), vpRef.current.zoom)));
     setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
   };
+  // ------------------------------------------------------------------ pins as places (place.ts)
+  // A pinned board is a sidebar row with the place actions; its spot (view, zoom, selection) stays in Canvas's own storage
+  // on this device and is written only here, on the person's press. Going back sets the view and the selection, never an
+  // entry, so it never edits the board. No action reads or writes the spot, and nothing of it goes into the entry.
+  const inTurn = <T,>(fn: () => Promise<T>): Promise<T> => { const run = placeTurn.current.then(fn, fn); placeTurn.current = run.catch(() => {}); return run; };
+  const stageSize = () => ({ w: stageRef.current?.clientWidth ?? 0, h: stageRef.current?.clientHeight ?? 0 });
+  const boundsNow = (id: string) => store.current.bounds(id as ShapeId);
+  /** Zoom to fit, by another name (a bare `fit()` call reads to the linter as a focused test). */
+  const fitBoard = fit;
+  /** The open board, once it has loaded (a press from the sidebar can come while Canvas is still opening). */
+  const boardReady = async (): Promise<CanvasRoom | null> => {
+    for (let i = 0; i < 100; i++) {
+      const r = roomRef.current;
+      if (r && r.status !== "loading" && r.status !== "closed") return r;
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    return null;
+  };
+  /** How each pinned board stands: the open one is read from the board as it is now, the others say nothing new. */
+  const stateOf = (key: string, spot: unknown): PlaceState => {
+    const r = roomRef.current;
+    return placeStateOf(spot, placeBoard(r) && r.scope.key === key && r.status !== "loading" ? boundsNow : null);
+  };
+  /** Publish every pinned board to Mini's sidebar. Never fails: the sidebar is a view. */
+  const publishPlaces = async (places: Places) => {
+    const mine = ++publishSeq.current, sb = sidebarApi();
+    placesRef.current = places;
+    const states = new Map(places.pins.map((p) => [p.key, stateOf(p.key, p.spot)] as const));
+    placeStates.current = states;
+    if (!sb) return;
+    try { if (mine === publishSeq.current) await sb.set(sidebarEntries(places, (p) => states.get(p.key) ?? null)); } catch { /* the next change publishes again */ }
+  };
+  /** Read this workspace's places, show whether the open board is pinned, and publish them (only once something was ever pinned here). */
+  const refreshPlaces = () => {
+    const ws = workspaceNow(), kv = kvApi();
+    if (!kv || !ws) return Promise.resolve();
+    return inTurn(async () => {
+      let r: Awaited<ReturnType<typeof loadPlaces>>;
+      try { r = await loadPlaces(kv, ws); } catch { return; }
+      if (workspaceNow() !== ws) return;
+      setPinnedKeys(new Set(r.places.pins.map((p) => p.key)));
+      if (r.stored) await publishPlaces(r.places);
+    });
+  };
+  /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. */
+  const changePlaces = (change: (p: Places) => Places) => {
+    const ws = workspaceNow(), kv = kvApi();
+    return inTurn(async () => {
+      if (!kv || !ws) throw new Error("Canvas can't keep places here.");
+      const { places } = await loadPlaces(kv, ws);
+      if (workspaceNow() !== ws) throw new Error("The workspace changed. Try again.");
+      const next = change(places);
+      await savePlaces(kv, ws, next);
+      setPinnedKeys(new Set(next.pins.map((p) => p.key)));
+      await publishPlaces(next);
+      return next;
+    });
+  };
+  /** Where the person is on the open board now. */
+  const spotHere = () => spotAt(vpRef.current, stageSize(), selRef.current, store.current.doc.keys(), boundsNow);
+  /** The toolbar's Pin button: pinning keeps where the person is on the board, quietly, before the sidebar row is published. */
+  const togglePin = async () => {
+    const r = roomRef.current;
+    if (!placeBoard(r)) return;
+    const board = boardOf(r);
+    if (!pinnable(board.key)) { setToast("This board can't be pinned: its name is too long for the sidebar."); return; }
+    const was = pinnedKeys.has(board.key);
+    const spot = was ? null : spotHere();
+    try {
+      await changePlaces((p) => (was ? withoutPin(p, board.key) : withPin(p, board, spot)));
+      tell(was ? `Unpinned ${board.title}` : `Pinned ${board.title} to the sidebar`);
+    } catch (e) { setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`); }
+  };
+  /** A pinned board that is not the one open here: Canvas shows the board of where you are, and never switches by itself. */
+  const elsewhere = (id: string) => {
+    const title = placesRef.current?.pins.find((p) => p.key === id)?.title ?? "That board";
+    tell(`${title} is not the board open here. Open Canvas there to go back to it.`);
+  };
+  /** `sidebar.activate` on a pinned board: it is the board open here, or nothing opens. */
+  const openPlace = async (id: string): Promise<boolean> => {
+    const r = await boardReady();
+    if (!placeBoard(r)) return false;
+    if (r.scope.key !== id) { elsewhere(id); return false; }
+    return true;
+  };
+  /** The place actions on a pinned board's row (CONTRACT § 3.4), each the person's press in the sidebar. */
+  const placeAction = async (id: string, action: string): Promise<unknown> => {
+    if (action === "place") {
+      const r = await boardReady();
+      if (!placeBoard(r)) return { done: false };
+      if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
+      const ws = workspaceNow(), kv = kvApi();
+      let spot: unknown;
+      try { spot = kv && ws ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.key === id)?.spot : undefined; } catch { spot = undefined; }
+      // A drag, resize or marquee under way is the person's: going back waits for it rather than cut it short (text being
+      // typed is left to finish as their own edit when the canvas takes focus).
+      if (roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
+      if (!spot) return { done: true, found: "none" };
+      const at = resolveSpot(spot as Parameters<typeof resolveSpot>[0], stageSize(), boundsNow);
+      setSelection(at.sel as ShapeId[]);
+      if (at.vp) setViewport(at.vp, true); else fitBoard();
+      canvasRef.current?.focus();
+      const note = spotNote(at);
+      if (note) tell(note);
+      if (at.found === "moved") void refreshPlaces();
+      return { done: true, found: at.found };
+    }
+    if (action === "spot") {
+      const r = roomRef.current;
+      if (!placeBoard(r) || r.scope.key !== id || r.status === "loading") throw new Error("Open this board first, then remember a spot on it.");
+      if (!pinnedKeys.has(id)) throw new Error("Pin this board first: a pin is a place.");
+      const spot = spotHere(), board = boardOf(r);
+      await changePlaces((p) => (p.pins.some((x) => x.key === id) ? withPin(p, board, spot) : p));
+      tell(spot.sel.length ? `Mini will bring you back to this selection on ${board.title}` : `Mini will bring you back here on ${board.title}`);
+      return { done: true };
+    }
+    if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }
+    if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
+    return { done: false };
+  };
+  placeActs.current = { refreshPlaces, openPlace, placeAction, publishPlaces, stateOf };
+
   const draftNextVersion = (frame: ShapeId) => {
     const brief = versionBrief(store.current.doc, store.current.tree, frame, views);
     if (!brief) { setToast("This frame has no open comments for Mini to answer."); return; }
@@ -711,6 +909,7 @@ export function App() {
         placing={placing} onDraft={() => draftNextVersion(frame)} onPlace={() => void placeNextVersion()} onDiscard={nextVersion.discard} onShow={showFrame} />
     );
   };
+  const pinnedNow = placeBoard(room) && pinnedKeys.has(room.scope.key);
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -729,6 +928,7 @@ export function App() {
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
           <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
           <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
+          {placeBoard(room) && kv && <IconButton icon="pin" label="Pin this board" title={pinnedNow ? "Unpin this board" : "Pin this board to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
         </span>
         <span class="group">
           {canComment && <Button size="sm" kind="ghost" icon="note" disabled={!focus} label={focus ? `Comment on ${frameName(focus)}` : "Comment on frame: select one frame first"} onClick={commentOnFrame}>Comment</Button>}

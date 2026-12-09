@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
-import { labKin } from "../../state/labs";
+import { labKin, labLanes } from "../../state/labs";
+import { showsLanes, toggleLanes } from "../../state/lanesStore";
 import { hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
@@ -24,6 +25,7 @@ import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
+import { Lanes } from "./Lanes";
 
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
 const HALL_KEY = "rooms:hall";
@@ -136,6 +138,13 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           <button type="button" class="rm-name" title="Rename (F2)" aria-label={`${cur.name}, rename`} onClick={() => setEditing(cur.id)} onKeyDown={(ev) => { if (ev.key === "F2") { ev.preventDefault(); setEditing(cur.id); } }}>{cur.name}</button>
         )}
         {cur.zoom && <span class="rm-badge">One pane</span>}
+        {labLanes.value && (
+          // Lanes (labs.lanes): show this room's items in named lanes, or as the usual list again.
+          <button type="button" class="rm-ghost rm-lanes-tgl" aria-pressed={!!cur.lanes?.on} onClick={() => toggleLanes(cur.id)}
+            title={cur.lanes?.on ? "Show as a list" : "Show as lanes"} aria-label={`Show ${cur.name} as lanes`}>
+            <Icon name="kanban" size={12} />Lanes
+          </button>
+        )}
         <button type="button" class="rm-ghost" onClick={leaveRoom} aria-label={`Leave ${cur.name}, keep the panes on screen`}>Leave</button>
       </header>
       <Miniature room={cur} size="big" focusKey={focusKey} ring={ring} />
@@ -220,7 +229,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <p class="rm-hint">Split the screen and save another to switch between them. <button type="button" class="rm-link" onClick={() => toggleFold(HINT_KEY)}>Got it</button></p>
       )}
 
-      {cur && (() => {
+      {cur && showsLanes(cur) && <Lanes onMenu={menuFor} />}
+      {cur && !showsLanes(cur) && (() => {
         const rows = roomRows(cur, live, piles);
         return rows.length ? (
           <div class="rm-tabs" aria-label={`In ${cur.name}`} role="group">
