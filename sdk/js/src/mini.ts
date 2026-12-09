@@ -132,7 +132,7 @@ export interface MiniEnv {
   WebSocket?: WSCtor;
   /**
    * Element receiving the `dark` class, the `data-material` attribute, the shell's accent and `data-contrast`, and from a
-   * 1-shot `init` the kit's `data-motion` and `data-frame` (default `document.documentElement`).
+   * 1-shot `init` the kit's `data-motion` and `data-frame-hidden` (default `document.documentElement`).
    */
   root?: {
     classList: { toggle(c: string, on?: boolean): unknown };
@@ -317,12 +317,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if ("contrast" in m) applyContrast(m);
     if ("textScale" in m || "density" in m || "transparency" in m) applyAppearance(m);
     if ("packTokens" in m) applyPack({ ...m, tokens: m.packTokens, layout: m.packLayout });
-    // The kit reads these two attributes (`data-motion`, `data-frame`); it sets them itself from `motion` and `visibility` messages.
+    // The kit reads these two attributes (`data-motion`, `data-frame-hidden`); it sets and clears them itself from `motion` and `visibility` messages.
     const root = getEnv().root;
     if (root && typeof root.setAttribute === "function" && typeof root.removeAttribute === "function") {
       if (m.motion === "full" || m.motion === "reduced") root.setAttribute("data-motion", m.motion);
       else if (m.motion === "system") root.removeAttribute("data-motion");
-      if (m.visible === false) root.setAttribute("data-frame", "hidden");
+      if (m.visible === false) root.setAttribute("data-frame-hidden", "");
     }
     if (m.layoutOverrides !== undefined) layoutEdit?.runtime.handle({ type: "layoutEdit.apply", overrides: m.layoutOverrides } as LayoutEditToApp);
     if (typeof m.eventsConnected === "boolean") muxEvents?.setConnected(m.eventsConnected);
