@@ -18,6 +18,7 @@ import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
 import { type FileSpot, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 import { DirState, Tree } from "./Tree";
+import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -912,6 +913,35 @@ export function App() {
   /** What the window-level handlers call: always the functions of the latest render. */
   const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction });
   act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction };
+
+  // Passing paper's Copy (src/duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of the
+  // file in front; it is written beside it under a free "copy" name and never over anything. Only on their second press after Undo
+  // does the shell ask to delete that copy, and the Editor removes it only while it is exactly as it was made.
+  const dupDeps = useRef<DuplicateDeps | null>(null);
+  dupDeps.current = {
+    refusal: () => (noWorkspace ? "There is no workspace folder to put a copy in." : null),
+    open: () => {
+      const p = activeRef.current, t = tabsRef.current.find((x) => x.path === p), st = p ? stateOf(p) : undefined;
+      if (!p || !t || t.kind !== "text" || !st) return null;
+      return { path: t.draft ? null : p, name: t.name, lang: t.lang, text: st.doc.toString() };
+    },
+    exists: async (path) => (await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return { exists: false }; throw e; })).exists !== false,
+    create: async (path, text) => { await mini.cap("host.fs", "create", { path: toHostPath(path), content: text, createDirs: true }); },
+    read: async (path) => {
+      const st = await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return null; throw e; });
+      return !st || st.exists === false || st.kind === "dir" ? null : fsx.read(path);
+    },
+    unsaved: (path) => isEdited(path) || !!store.load(wsRef.current, path),
+    remove: (path) => mini.fs.remove(toHostPath(path)),
+    changed: () => { if (mounted.current) refreshTree(); },
+  };
+  const dupActs = useMemo(() => makeEditorDuplicate(() => dupDeps.current as DuplicateDeps), []);
+  useEffect(() => {
+    // Optional: a test double of the SDK may have no `duplicate`.
+    const offDup = mini.duplicate?.handle((req) => dupActs.duplicate(req)) ?? (() => {});
+    const offDiscard = mini.duplicate?.onDiscard((req) => dupActs.discard(req)) ?? (() => {});
+    return () => { offDup(); offDiscard(); };
+  }, [dupActs]);
 
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
