@@ -21,6 +21,8 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const [unavailable, setUnavailable] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [botPending, setBotPending] = useState(false);
+  const postingBot = useRef(false);
   const [botTitle, setBotTitle] = useState("");
   const [botRole, setBotRole] = useState("");
   const [botInstructions, setBotInstructions] = useState("");
@@ -35,19 +37,25 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     }).catch(() => setUnavailable(true));
   }, []);
   const createBot = async () => {
+    if (!active.current || postingBot.current || saving.current || !creating || !botTitle.trim()) return;
+    postingBot.current = true;
+    setBotPending(true);
+    setError(null);
     try {
       const result = await mini.call("agent.bot.create.v1", { title: botTitle.trim(), botRole, botInstructions, botMode: mode });
       const response = result as { conversationId?: string; title?: string; conversation?: { id: string; title: string; bot?: boolean } };
       const createdId = response.conversationId ?? response.conversation?.id;
       if (!createdId) throw new Error("The Agent did not return a new Bot.");
+      if (!active.current) return;
       setChat(createdId); setCreating(false); setError(null);
       try {
         const list = await mini.call("agent.conversations.list.v1", { limit: 100 }) as { conversations?: { id: string; title: string; bot?: boolean }[] };
-        setConversations(list.conversations ?? []);
+        if (active.current) setConversations(list.conversations ?? []);
       } catch {
-        setConversations((rows) => [...(rows ?? []), { id: createdId, title: response.conversation?.title ?? response.title ?? botTitle.trim(), bot: true }]);
+        if (active.current) setConversations((rows) => [...(rows ?? []), { id: createdId, title: response.conversation?.title ?? response.title ?? botTitle.trim(), bot: true }]);
       }
-    } catch (e) { setError(explain(e)); }
+    } catch (e) { if (active.current) setError(explain(e)); }
+    finally { postingBot.current = false; if (active.current) setBotPending(false); }
   };
   const [prompt, setPrompt] = useState(routine?.heartbeat?.prompt ?? initialPrompt ?? "");
   const [kind, setKind] = useState<Kind>(sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind);
@@ -75,7 +83,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const tz = zone && form.timeZone ? zoneOffsetAt(zone, Date.now()) : routine?.tzOffsetMinutes ?? deviceTzOffset();
 
   const save = async () => {
-    if (!active.current || saving.current) return;
+    if (!active.current || saving.current || postingBot.current) return;
     setError(null);
     if (!chat.trim()) { setError("Say which chat to continue. Its id is in the chat's menu."); return; }
     if (!prompt.trim()) { setError("Write the message to send each time."); return; }
@@ -122,10 +130,10 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     <Sheet title={routine ? "Edit routine" : "Continue a chat on a schedule"} sub="Sends a message into an agent chat while Mini is open" width={440} onClose={() => { if (!saving.current) close(); }} label="Heartbeat routine"
       footer={<>
         <span style={{ flex: 1 }} />
-        <Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+        <Button kind="primary" onClick={save} disabled={busy || botPending}>{busy ? "Saving…" : "Save"}</Button>
       </>}>
       <Field label="Name" value={label} onInput={setLabel} placeholder="Morning check-in" />
-      {!unavailable && <Select<string> label="Bot / Chat selector" value={chat}
+      {!unavailable && <Select<string> label="Bot / Chat selector" value={chat} disabled={botPending}
         options={[
           { value: "", label: "Select a Bot or chat" },
           ...(conversations ?? []).filter((c) => c.bot).map((c) => ({ value: c.id, label: `${c.title} · Bot` })),
@@ -134,7 +142,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
           { value: "+create", label: "+ Create a new Bot" },
         ]}
         onChange={(value) => { if (value === "+create") setCreating(true); else setChat(value); }} />}
-      {creating && <div><Field label="Bot name" value={botTitle} onInput={setBotTitle} /><Field label="Bot role" value={botRole} onInput={setBotRole} /><TextArea label="Bot instructions" value={botInstructions} onInput={setBotInstructions} rows={3} /><Button disabled={!botTitle.trim()} onClick={() => void createBot()}>Create Bot</Button></div>}
+      {creating && <div><Field label="Bot name" value={botTitle} onInput={setBotTitle} /><Field label="Bot role" value={botRole} onInput={setBotRole} /><TextArea label="Bot instructions" value={botInstructions} onInput={setBotInstructions} rows={3} /><Button disabled={botPending || busy || !botTitle.trim()} onClick={() => void createBot()}>{botPending ? "Creating…" : "Create Bot"}</Button></div>}
       {unavailable && <div><LinkButton tone="accent" size="sm" expanded={advanced} onClick={() => setAdvanced(!advanced)}>Advanced: enter chat ID</LinkButton>{advanced && <Field label="Chat ID" value={chat} onInput={setChat} mono placeholder="conv_…" />}</div>}
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <div>

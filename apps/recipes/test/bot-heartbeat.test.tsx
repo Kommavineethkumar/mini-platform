@@ -136,3 +136,38 @@ it.each(["save", "close"] as const)("handles the first heartbeat action when %s 
     vi.restoreAllMocks();
   }
 });
+
+it.each(["create", "close"] as const)("creates at most one Bot when %s happens before a stale Create Bot click", async action => {
+  let release!: (value: { conversationId: string; title: string }) => void;
+  const pending = new Promise<{ conversationId: string; title: string }>(resolve => { release = resolve; });
+  const calls = vi.spyOn(mini, "call").mockImplementation(async (name) =>
+    name === "agent.bot.create.v1" ? pending : { conversations: [{ id: "new_bot", title: "Scout", bot: true }] });
+  const close = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const buttons = () => [...root.querySelectorAll("button")];
+  try {
+    await act(() => render(<HeartbeatSheet onClose={close} onSaved={() => {}} />, root));
+    const picker = chatSelect(root)!;
+    await act(() => { picker.value = "+create"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+    const title = [...root.querySelectorAll("input")][1]!;
+    await act(() => { title.value = "Scout"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    const create = buttons().find(b => b.textContent === "Create Bot")!;
+    const leave = buttons().find(b => b.getAttribute("aria-label") === "Close")!;
+    await act(() => {
+      if (action === "create") create.click();
+      else leave.click();
+      create.click();
+    });
+    const requests = calls.mock.calls.filter(([name]) => name === "agent.bot.create.v1");
+    expect(requests).toEqual(action === "create" ? [["agent.bot.create.v1", expect.objectContaining({ title: "Scout" })]] : []);
+    if (action === "create") {
+      expect(create.disabled).toBe(true);
+      await act(async () => { release({ conversationId: "new_bot", title: "Scout" }); await pending; });
+      expect(chatSelect(root)?.value).toBe("new_bot");
+    } else expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { release({ conversationId: "new_bot", title: "Scout" }); await pending; render(null, root); });
+    root.remove();
+    vi.restoreAllMocks();
+  }
+});
