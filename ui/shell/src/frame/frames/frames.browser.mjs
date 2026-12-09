@@ -497,6 +497,37 @@ CASES.leaf = async (page, width) => {
   } else if (!near(line.width, 1.5, 0.01) || !near(line.left, LEAF.width - 1, 0.5)) {
     problems.push(`the margin line is ${line.width}px wide from ${line.left}px, not 1.5px from ${LEAF.width - 1}px`);
   }
+  // ── Pencil ── Under each sidebar colour's wash the leaf's faint text (the shortcut, the workspace) holds 4.5:1, and the pencil colour
+  // holds 3:1 where it is drawn and 4.5:1 where it is read (a working chat's note), whatever accent the person chose.
+  {
+    const bad = await page.evaluate(() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+      const rgba = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+      const over = (f, b) => [0, 1, 2].map((i) => f[i] * f[3] + b[i] * (1 - f[3])).concat(1);
+      const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+      const lum = (p) => 0.2126 * f(p[0]) + 0.7152 * f(p[1]) + 0.0722 * f(p[2]);
+      const ratio = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const shell = document.querySelector('.shell'); const leaf = document.querySelector('.leaf');
+      const probe = (v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; leaf.appendChild(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+      const out = [];
+      const was = shell.getAttribute('data-tint');
+      for (const tint of ['orange', 'green', 'blue']) {
+        shell.setAttribute('data-tint', tint);
+        const cs = getComputedStyle(leaf); let bg = over(rgba(cs.backgroundColor), [255, 255, 255, 1]);
+        const wash = cs.backgroundImage.match(/linear-gradient\(((?:rgba?|color)\([^)]*\))/); if (wash) bg = over(rgba(wash[1]), bg);
+        for (const sel of ['.leaf-key kbd', '.leaf-ctx']) {
+          const el = leaf.querySelector(sel); if (!el) continue;
+          const r = ratio(over(rgba(getComputedStyle(el).color), bg), bg);
+          if (r < 4.5) out.push(`${sel} is ${r.toFixed(2)}:1 under the ${tint} wash`);
+        }
+        const mark = ratio(over(rgba(probe('--leaf-mark')), bg), bg); if (mark < 3) out.push(`the pencil colour is ${mark.toFixed(2)}:1 under the ${tint} wash`);
+        const text = ratio(over(rgba(probe('--leaf-accent-text')), bg), bg); if (text < 4.5) out.push(`the pencil as text is ${text.toFixed(2)}:1 under the ${tint} wash`);
+      }
+      if (was === null) shell.removeAttribute('data-tint'); else shell.setAttribute('data-tint', was);
+      return out;
+    });
+    for (const b of bad) problems.push(b);
+  }
   const cover = await boxOf(page, '.leaf-cover');
   if (narrow) {
     if (!cover || !near(cover.width, 44) || !near(cover.height, 44)) problems.push(`the strip button is ${cover ? `${cover.width}x${cover.height}` : 'missing'}, not 44x44`);

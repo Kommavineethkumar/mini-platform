@@ -11,6 +11,11 @@
   --leaf-rule: var(--x-rule, var(--faint)); --leaf-ease: var(--ease);
   /* The mock's body line height (1.55; the kit's steps are 1.45 and 1.65): sets how tall a label is, so where the wave under it sits. */
   --leaf-lh: 1.55;
+  /* The pencil colour where it is drawn (marks, rings, icons: 3:1 against the leaf) and where it is read (text: 4.5:1). The user's accent
+     presets and the sidebar colour's wash take the plain accent below 3:1 in the dark and 4.5:1 in the light, so the dark marks lean a
+     quarter, and the text two thirds, toward the kit's text-safe accent. The Pencil pack's own red is barely moved. */
+  --leaf-mark: var(--sys-accent); --leaf-faint: var(--faint);
+  --leaf-accent-text: color-mix(in oklab, var(--sys-accent) 35%, var(--accent-text, var(--sys-accent)));
   --leaf-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 6' preserveAspectRatio='none'%3E%3Cpath d='M1 3.4 C25 1.2 45 5 75 3 S125 4.6 155 2.6 S188 4 199 2.8' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
   --leaf-scrawl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 8' preserveAspectRatio='none'%3E%3Cpath d='M1 6 L9 2 L15 6.5 L23 1.5 L30 6 L38 2.5 L45 6.5 L53 2 L59 5' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
   --leaf-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 14'%3E%3Cpath d='M1.5 7.8 L5.6 12 L14.6 2' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -25,6 +30,10 @@
   :root[data-frame="leaf"] { --frame-left: var(--leaf-strip); }
   :root[data-frame="leaf"]:has(.shell.traffic) { --frame-top: var(--traffic-h); }
 }
+:root.dark[data-frame="leaf"] { --leaf-mark: color-mix(in oklab, var(--sys-accent) 75%, var(--accent-text, var(--sys-accent))); }
+/* The sidebar colour (Appearance) washes the leaf's ground: the faint ink (the shortcut, the workspace, a chat's time) would fall under
+   4.5:1 on it, so on a washed leaf it is half-way to the muted ink. */
+:root[data-frame="leaf"] .shell:is([data-tint="orange"], [data-tint="green"], [data-tint="blue"]) .leaf { --leaf-faint: color-mix(in srgb, var(--faint) 45%, var(--muted)); }
 /* A finger needs more room than a pointer: rows grow, the drawn marks do not. */
 :root[data-frame="leaf"][data-pointer="coarse"] { --leaf-row: 44px; }
 
@@ -49,9 +58,9 @@
   border: 0; border-bottom: 1px solid var(--leaf-rule); background: none; color: var(--muted);
   font: inherit; font-size: var(--fs-lead); text-align: left; cursor: pointer; transition: color .15s, border-color .15s;
 }
-:root[data-frame="leaf"] .leaf-key:is(:hover, :focus-visible) { color: var(--ink); border-bottom-color: var(--sys-accent); outline: none; }
+:root[data-frame="leaf"] .leaf-key:is(:hover, :focus-visible) { color: var(--ink); border-bottom-color: var(--leaf-mark); outline: none; }
 :root[data-frame="leaf"] .leaf-key > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line at any text size */
-:root[data-frame="leaf"] .leaf-key kbd { flex: none; margin-left: auto; font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--faint); }
+:root[data-frame="leaf"] .leaf-key kbd { flex: none; margin-left: auto; font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--leaf-faint); }
 
 :root[data-frame="leaf"] .leaf-run { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="leaf"] .leaf-run::-webkit-scrollbar { display: none; }
@@ -71,23 +80,23 @@
   flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); height: var(--leaf-row); padding: 0;
   border: 0; background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: pointer;
 }
-:root[data-frame="leaf"] .leaf-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: 2px; border-radius: 3px; }
+:root[data-frame="leaf"] .leaf-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--leaf-mark)); outline-offset: 2px; border-radius: 3px; }
 :root[data-frame="leaf"] .leaf-lb {
   position: relative; display: block; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* The label is as wide as its words (the wave under it is as wide as they are) and has room below for the wave. */
 :root[data-frame="leaf"] .leaf-hit .leaf-lb { flex: 0 1 auto; padding: var(--sp-05) 0 var(--sp-1); line-height: var(--leaf-lh); }
-:root[data-frame="leaf"] .leaf-hit:hover .leaf-lb { text-decoration: underline; text-decoration-color: var(--sys-accent); text-underline-offset: 4px; }
+:root[data-frame="leaf"] .leaf-hit:hover .leaf-lb { text-decoration: underline; text-decoration-color: var(--leaf-mark); text-underline-offset: 4px; }
 :root[data-frame="leaf"] .leaf-row[data-st="new"] .leaf-lb { font-weight: var(--fw-semibold); }
 /* A chat's second text (when, or "Working"/"New reply"), written small at the right end of its line. */
 :root[data-frame="leaf"] .leaf-hint {
   flex: none; max-width: 84px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-style: normal; font-size: calc(12px * var(--text-scale, 1)); color: var(--faint);
+  font-style: normal; font-size: calc(12px * var(--text-scale, 1)); color: var(--leaf-faint);
 }
-:root[data-frame="leaf"] .leaf-row[data-st="working"] .leaf-hint { color: var(--sys-accent); }
+:root[data-frame="leaf"] .leaf-row[data-st="working"] .leaf-hint { color: var(--leaf-accent-text); }
 :root[data-frame="leaf"] .leaf-row[data-st="new"] .leaf-hint { font-weight: var(--fw-semibold); color: var(--ink); }
-:root[data-frame="leaf"] .leaf-x { width: var(--hit, 28px); height: 28px; color: var(--faint); opacity: 0; transition: opacity .15s, color .15s; }
+:root[data-frame="leaf"] .leaf-x { width: var(--hit, 28px); height: 28px; color: var(--leaf-faint); opacity: 0; transition: opacity .15s, color .15s; }
 :root[data-frame="leaf"] .leaf-row:is(:hover, :focus-within) .leaf-x,
 :root[data-frame="leaf"] .leaf-hit[aria-current="true"] ~ .leaf-x { opacity: 1; }
 @media (hover: none) { :root[data-frame="leaf"] .leaf-x { opacity: 1; } }
@@ -98,15 +107,15 @@
   flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round;
   color: var(--muted); transition: color .15s;
 }
-:root[data-frame="leaf"] .leaf-hit:is(:hover, :focus-visible, [aria-current="true"]) .leaf-mk { color: var(--sys-accent); }
-:root[data-frame="leaf"] .leaf-mk-tick { stroke: var(--sys-accent); stroke-width: 1.6; }
+:root[data-frame="leaf"] .leaf-hit:is(:hover, :focus-visible, [aria-current="true"]) .leaf-mk { color: var(--leaf-mark); }
+:root[data-frame="leaf"] .leaf-mk-tick { stroke: var(--leaf-mark); stroke-width: 1.6; }
 
 /* ───────────── the red marks, drawn on in one stroke ───────────── */
 /* The current line: a wave under its label. Working: a scrawl. Both are clipped in from the left. */
 :root[data-frame="leaf"] .leaf-hit[aria-current="true"] .leaf-lb::after,
 :root[data-frame="leaf"] .leaf-row[data-st="working"] .leaf-lb::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; pointer-events: none;
-  background: var(--sys-accent); -webkit-mask: var(--leaf-wave) center / 100% 100% no-repeat; mask: var(--leaf-wave) center / 100% 100% no-repeat;
+  background: var(--leaf-mark); -webkit-mask: var(--leaf-wave) center / 100% 100% no-repeat; mask: var(--leaf-wave) center / 100% 100% no-repeat;
   animation: leaf-draw .5s var(--leaf-ease) both;
 }
 :root[data-frame="leaf"] .leaf-row[data-st="working"] .leaf-lb::after {
@@ -117,7 +126,7 @@
 
 /* The focused pane in a split: a tick, 17×14, before its title. */
 :root[data-frame="leaf"] .leaf-tick {
-  flex: none; display: inline-block; width: 17px; height: 14px; background: var(--sys-accent);
+  flex: none; display: inline-block; width: 17px; height: 14px; background: var(--leaf-mark);
   -webkit-mask: var(--leaf-tick) center / contain no-repeat; mask: var(--leaf-tick) center / contain no-repeat;
   animation: leaf-draw .35s var(--leaf-ease) both;
 }
@@ -139,7 +148,7 @@
 /* The name, and under it the active organisation or workspace, smaller. */
 :root[data-frame="leaf"] .leaf-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 :root[data-frame="leaf"] .leaf-ctx {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); color: var(--faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); color: var(--leaf-faint);
 }
 
 /* ───────────── narrow: the strip and the drawer ───────────── */
@@ -156,7 +165,7 @@
     background: color-mix(in srgb, var(--sys-accent) 78%, transparent);
   }
   :root[data-frame="leaf"] .leaf-ib.leaf-cover { --hit: 44px; --draw: 44px; color: var(--muted); }
-  :root[data-frame="leaf"] .leaf-cover[aria-expanded="true"] { color: var(--sys-accent); }
+  :root[data-frame="leaf"] .leaf-cover[aria-expanded="true"] { color: var(--leaf-mark); }
   :root[data-frame="leaf"] .leaf {
     left: calc(var(--safe-left, 0px) + var(--leaf-strip)); z-index: 7; width: var(--leaf-drawer);
     transform: translateX(-100%); visibility: hidden;
@@ -182,27 +191,27 @@
 :root[data-frame="leaf"] .leaf-ib { --hit: 36px; --draw: 36px; color: var(--muted); }
 :root[data-frame="leaf"][data-pointer="coarse"] .leaf-ib { --hit: 44px; }
 :root[data-frame="leaf"] .leaf-ib:is(:hover, :focus-visible) { color: var(--ink); }
-:root[data-frame="leaf"] .leaf-ib[aria-pressed="true"] { color: var(--sys-accent); }
+:root[data-frame="leaf"] .leaf-ib[aria-pressed="true"] { color: var(--leaf-mark); }
 /* The mock's hover and focus mark on every small control: a hand-drawn blob, 1.5px in the accent, drawn on the control's own shape
    (::after of .frame-hit) so the ring follows the button rather than the browser's square outline. */
 :root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x):is(:hover, :focus-visible):not(:disabled)::after {
-  border-radius: var(--leaf-blob); box-shadow: inset 0 0 0 var(--bw-md) var(--sys-accent);
+  border-radius: var(--leaf-blob); box-shadow: inset 0 0 0 var(--bw-md) var(--leaf-mark);
 }
 :root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x):focus-visible { outline: none; }
 :root[data-frame="leaf"] .leaf-status {
   display: inline-flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-15); border: 0; background: none;
   color: var(--muted); font: inherit; font-size: calc(13px * var(--text-scale, 1)); cursor: pointer;
 }
-:root[data-frame="leaf"] .leaf-status:is(:hover, :focus-visible) { color: var(--ink); text-decoration: underline; text-decoration-color: var(--sys-accent); }
+:root[data-frame="leaf"] .leaf-status:is(:hover, :focus-visible) { color: var(--ink); text-decoration: underline; text-decoration-color: var(--leaf-mark); }
 /* Pressed: the mock has none; the pen presses the paper, a 1px push down on the button's ink, so a press reads before release. */
 :root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x, .leaf-key, .leaf-me, .leaf-status):active:not(:disabled) > *,
 :root[data-frame="leaf"] .leaf-hit:active .leaf-lb { transform: translateY(1px); }
 :root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x, .leaf-key, .leaf-status):active:not(:disabled),
-:root[data-frame="leaf"] .leaf-me:active svg { color: var(--sys-accent); }
+:root[data-frame="leaf"] .leaf-me:active svg { color: var(--leaf-mark); }
 /* The mock's account hover: the name underlined in the accent. */
-:root[data-frame="leaf"] .leaf-me:is(:hover, :focus-visible) .leaf-lb { text-decoration: underline; text-decoration-color: var(--sys-accent); text-underline-offset: 4px; }
+:root[data-frame="leaf"] .leaf-me:is(:hover, :focus-visible) .leaf-lb { text-decoration: underline; text-decoration-color: var(--leaf-mark); text-underline-offset: 4px; }
 :root[data-frame="leaf"] .leaf-scrawl {
-  display: inline-block; width: 36px; height: 8px; background: var(--sys-accent);
+  display: inline-block; width: 36px; height: 8px; background: var(--leaf-mark);
   -webkit-mask: var(--leaf-scrawl) center / 100% 100% no-repeat; mask: var(--leaf-scrawl) center / 100% 100% no-repeat;
   animation: leaf-scrawl 1.8s linear infinite;
 }
