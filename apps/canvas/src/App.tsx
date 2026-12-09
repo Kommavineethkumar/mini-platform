@@ -8,6 +8,7 @@ import { wantsChat } from "./chat";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { tally, threads, type Note } from "./feedback";
+import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
@@ -158,6 +159,10 @@ export function App() {
     ? `canvas-chat-draft:v1:${JSON.stringify([room.scope.key, chat.me, chat.conversation.id])}` : undefined;
   const draftWorkspace = mini.context?.workspace;
   const feedbackMod = useLazyPanel(loadFeedbackPanel, feedbackOpen && !!room);
+  // Tag a bot on the board (Labs, off by default): with the switch off this is inert.
+  const tagBotsSwitch = useTagBotsSwitch(mini);
+  const frameNameRef = useRef<(id: ShapeId) => string>(() => "a frame");
+  const tagBots = useBoardBots({ on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id) });
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
 
   // Drawing: at most once per animation frame, and only when something changed.
@@ -590,6 +595,7 @@ export function App() {
   const frameNo = new Map<ShapeId, number>();
   for (const id of order) if (store.current.doc.get(id)?.kind === "frame") frameNo.set(id, frameNo.size + 1);
   const frameName = (id: ShapeId) => (frameNo.has(id) ? `Frame ${frameNo.get(id)}` : "a removed frame");
+  frameNameRef.current = frameName;
   const onlySelected = selection.length === 1 ? selection[0] : undefined;
   const focus = onlySelected !== undefined && frameNo.has(onlySelected) ? onlySelected : null;
   const canComment = !!feedback.room && !fs.readOnly;
@@ -689,7 +695,8 @@ export function App() {
           <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
-            composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)} />
+            composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)}
+            {...(tagBots.on ? { tagBots } : {})} />
         )}
         {workshopOpen && team && workshopMod && (
           <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}

@@ -1027,9 +1027,11 @@ function TeammateBar({ s }: { s: TeammateSession }) {
   const over = phase === "ended" || phase === "revoked";
   const canFollow = state.access === "invited" && !state.ended;
   const [saving, setSaving] = useState(false);
+  const remembering = useRef(false);
   const binding = walkthroughBinding(mini.context, s.room.scope);
   const remember = async () => {
-    if (!binding || !canFollow || !following(follower) || !sameWalkthroughBinding(binding)) return;
+    if (remembering.current || !binding || !canFollow || !following(follower) || !sameWalkthroughBinding(binding)) return;
+    remembering.current = true;
     setSaving(true);
     const current = () => following(follower) && sameWalkthroughBinding(binding) &&
       follower.state().access === "invited" && !follower.state().ended;
@@ -1041,7 +1043,10 @@ function TeammateBar({ s }: { s: TeammateSession }) {
       if (current()) mini.ui.toast("Walkthrough remembered in this project.");
     } catch {
       if (current()) mini.ui.toast("Mini could not remember this walkthrough.");
-    } finally { if (following(follower)) setSaving(false); }
+    } finally {
+      remembering.current = false;
+      if (following(follower)) setSaving(false);
+    }
   };
   return (
     <section aria-label="Live walkthrough">
