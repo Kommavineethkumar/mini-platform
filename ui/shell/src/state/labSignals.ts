@@ -39,3 +39,6 @@ export const labGlance = signal(false);
 export const labGlide = signal(false);
 export const labAgentIds = signal(false);
 export const labReel = signal(false);
+
+/** Rehearsal: the getting-started list that shows each step done on your screen first (labs.rehearse). */
+export const labRehearse = signal(false);
