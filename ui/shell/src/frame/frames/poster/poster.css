@@ -74,9 +74,10 @@
 /* More rows below (data-more, PosterFrame.tsx): a flat block of the field's colour stands on the foot's rule and says so, in place of
    a row cut through by the rule. No gradient: the mock's only marks are flat colour and heavy rules. */
 :root[data-frame="poster"] .po-run[data-more]::after {
-  content: "More \2193" / ""; position: sticky; bottom: 0; display: block; box-sizing: border-box; min-height: var(--po-more-h, 0px); padding: var(--sp-1) var(--sp-1) var(--sp-15); background: var(--c); color: var(--k);
+  content: attr(data-below) " more \2193" / ""; position: sticky; bottom: 0; display: block; box-sizing: border-box; min-height: var(--po-more-h, 0px); padding: var(--sp-1) var(--sp-1) var(--sp-15); background: var(--c); color: var(--k);
   font-size: var(--fs-meta); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; pointer-events: none;
 }
+:root[data-frame="poster"] .po-run[data-bare] .po-h { display: none; }
 :root[data-frame="poster"] .po-grp { margin-bottom: var(--sp-5); }
 :root[data-frame="poster"] .po-h {
   margin: 0; padding: var(--sp-15) 0 var(--sp-1); border-top: 4px solid var(--k);
