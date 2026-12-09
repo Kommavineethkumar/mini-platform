@@ -68,6 +68,28 @@ describe("picking the profile for new tabs with the keyboard", () => {
     expect(chose).toHaveBeenCalledWith({ kind: "project", key: "prj-acme" });
   });
 
+  it("does not switch the default profile from composing or held keys", async () => {
+    const chose = vi.fn();
+    await show(h(ProfilePicker, { onChose: chose }));
+    const list = root.querySelector('[role="listbox"]')!;
+    const press = (key: string, init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      list.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await act(() => {
+      expect(press("3", { isComposing: true })).toBe(false);
+      expect(press("Enter", { keyCode: 229 })).toBe(false);
+      press("2", { repeat: true });
+      press("Enter", { repeat: true });
+    });
+    expect(chose).not.toHaveBeenCalled();
+    await act(() => { press("ArrowDown", { repeat: true }); });
+    expect(list.getAttribute("aria-activedescendant")).toBe("id-opt-1");
+    await key(list, "Enter");
+    expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-acme" });
+  });
+
   it("a digit picks directly", async () => {
     const chose = vi.fn();
     await show(h(ProfilePicker, { onChose: chose }));
