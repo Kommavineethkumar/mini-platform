@@ -3243,7 +3243,7 @@ async function visitPack(browser, { pack, frame }, part) {
   }
   if (wide) {
     // Tint's strip under a finger at the wide width: see tintWideCoarse.
-    if (frame === 'tint' && onlyMode !== 'dark') await tintWideCoarse(browser, pack);
+    if (frame === 'tint' && onlyMode !== 'dark') { await tintWideCoarse(browser, pack); await tintStripWidths(browser, pack); await tintMenuClearOfButtons(browser, pack); }
     return;
   }
   // One pane at 390, light and dark, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of
@@ -3289,6 +3289,102 @@ async function tintWideCoarse(browser, pack) {
       await check('strip, one pane', async (p) => { await reopen(p, { panes: 1 }); await p.emulateMedia({ reducedMotion: 'reduce' }); await twoFrames(p); return [...tintPillProblems(await tintPillsOff(p), 'one pane, coarse'), ...(await tintNavProblems(p))]; });
     });
   }
+}
+
+/**
+ * Tint's browser strip in the narrow panes its CSS has container rules for (tint.css: the name that slides in only from 520px, the
+ * address field's floor of 80px under 460px and 36px under 340px, no tab chip under a finger below 460px). A strip never runs wider
+ * than its pane and each of its buttons lies inside it, at rest and with the pointer on it, with Back and either Forward and Reload
+ * or the More menu that holds them. Without those rules More and More actions sat 44-78px past the card.
+ */
+async function tintStripWidths(browser, pack) {
+  const cases = [
+    { name: '390 one pane, finger', width: 390, panes: 1, coarse: true },
+    { name: '460 one pane, finger', width: 460, panes: 1, coarse: true },
+    { name: '600 two panes', width: 600, panes: 2, coarse: false },
+    { name: '600 two panes, finger', width: 600, panes: 2, coarse: true },
+  ];
+  for (const c of cases) {
+    const where = `${pack} strip ${c.name}`;
+    await visit(where, browser, { width: c.width, coarse: c.coarse }, async (page) => {
+      await openLab(page, { pack, panes: c.panes });
+      const check = checksOn(where, page, { pack, panes: c.panes }, c.width);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await check('strips stay inside their panes', async (p) => {
+        await twoFrames(p);
+        const problems = [];
+        const count = await p.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((s) => s.getClientRects().length > 0).length);
+        let withField = 0;
+        for (let i = 0; i < count; i++) {
+          const strip = p.locator('.shell .tint-strip').locator('visible=true').nth(i);
+          const read = () => strip.evaluate((s) => {
+            const box = s.getBoundingClientRect();
+            const buttons = [...s.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).map((b) => ({ name: b.getAttribute('aria-label') || b.getAttribute('data-testid') || b.textContent.trim(), r: b.getBoundingClientRect() }));
+            return {
+              extra: s.scrollWidth - s.clientWidth,
+              out: buttons.filter((b) => b.r.left < box.left - 0.5 || b.r.right > box.right + 0.5).map((b) => `${b.name} ${Math.round(b.r.left)}-${Math.round(b.r.right)} in ${Math.round(box.left)}-${Math.round(box.right)}`),
+              field: !!s.querySelector('.tint-field'),
+              named: buttons.map((b) => b.name),
+            };
+          });
+          await p.mouse.move(2, 700);
+          await twoFrames(p);
+          const rest = await read();
+          if (rest.field) withField++;
+          if (rest.extra > 0) problems.push(`${c.name}: strip ${i} is ${rest.extra}px wider than its pane at rest`);
+          for (const o of rest.out) problems.push(`${c.name}: strip ${i} at rest, ${o}`);
+          const box = await strip.boundingBox();
+          if (box) { await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await p.waitForTimeout(450); }
+          const hover = await read();
+          if (hover.extra > 0) problems.push(`${c.name}: strip ${i} is ${hover.extra}px wider than its pane with the pointer on it`);
+          for (const o of hover.out) problems.push(`${c.name}: strip ${i} with the pointer on it, ${o}`);
+          if (rest.field) {
+            const has = (re) => rest.named.some((n) => re.test(n));
+            if (!has(/^Back/)) problems.push(`${c.name}: strip ${i} has no Back button`);
+            if (!(has(/^Forward/) && has(/^Reload/)) && !rest.named.includes('band-more') && !has(/^More$/)) problems.push(`${c.name}: strip ${i} lost Forward and Reload and has no More menu for them`);
+          }
+        }
+        if (!withField) problems.push(`${c.name}: no browser strip (address field) was drawn to measure`);
+        await p.mouse.move(2, 700);
+        return problems;
+      });
+    });
+  }
+}
+
+/**
+ * Tint's browser More menu in a window about as tall as the menu, beside the macOS window buttons (the lab's mac=1): the kit places a menu at
+ * max(8px, ...) of its own height, so a menu as tall as the window sat at y=8 and, opened in the left pane, under the buttons' 80x40.
+ * tint.css caps its height, so it scrolls and its top stays below them.
+ */
+async function tintMenuClearOfButtons(browser, pack) {
+  const where = `${pack} 600 menu beside the window buttons`;
+  await visit(where, browser, { width: 600 }, async (page) => {
+    await openLab(page, { pack, panes: 2, mac: true });
+    const check = checksOn(where, page, { pack, panes: 2, mac: true }, 600);
+    await check('a More menu as tall as the window stays out from under the window buttons', async (p) => {
+      await p.setViewportSize({ width: 600, height: 150 }); // shorter than the lab's 148px More menu plus its margins
+      await twoFrames(p);
+      const more = p.locator('.shell .tint-strip [data-testid="band-more"]').locator('visible=true').first();
+      if (!(await more.count())) return ['no More button in a strip'];
+      await more.click();
+      await p.waitForTimeout(500);
+      const m = await p.evaluate(() => {
+        const el = document.querySelector('.mini-menu[role="menu"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), scrolls: el.scrollHeight > el.clientHeight, traffic: !!document.querySelector('.shell.traffic') };
+      });
+      await p.keyboard.press('Escape');
+      if (!m) return ['the More menu did not open'];
+      const problems = [];
+      if (!m.traffic) problems.push('the lab has no window buttons (.shell.traffic) to keep clear of');
+      if (m.left < 80 && m.top < 40) problems.push(`the menu at ${m.left},${m.top} ${m.w}x${m.h} lies under the window buttons (80x40)`);
+      if (m.top + m.h > 150) problems.push(`the menu at ${m.left},${m.top} ${m.w}x${m.h} runs past the window's bottom edge`);
+      return problems;
+    });
+  });
 }
 
 // ------------------------------------------------------------------ full screen
