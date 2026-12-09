@@ -11,10 +11,12 @@ import { AppIcon, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/
 import { api } from "../../api/client";
 import { accentFor, accentPref, contrastPref } from "../../state/appearance";
 import { appLooks, effectiveLook } from "../../state/appLooks";
+import { setTabsSort, tabsSort, weightOf } from "../../state/gravity";
+import { labGravity } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
 import { CORE } from "../../state/layout";
 import { appName, entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
-import { keyOf, pileSubtitle, type Pile, type SbEntry } from "../../state/sidebarModel";
+import { TABS_SORTS, WEIGHT_WORD, keyOf, pileSubtitle, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
 import { appById, focusView, focused, layout, resolvedTheme } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
@@ -159,6 +161,40 @@ export function ThreadHeader() {
   );
 }
 
+// ---------------------------------------------------------------- Gravity (lab)
+
+/** The Tabs lens's order, shown only with the Gravity lab on: a radio group like the lens control (arrow keys move the choice). */
+function SortControl() {
+  const cur = tabsSort.value;
+  const ref = useRef<HTMLDivElement>(null);
+  const items = TABS_SORTS.map((s) => ({ value: s.id }));
+  const move = (ev: KeyboardEvent) => {
+    const key = ev.key === "ArrowDown" ? "ArrowRight" : ev.key === "ArrowUp" ? "ArrowLeft" : ev.key;
+    const next = rovingNext(items, cur, key);
+    if (!next) return;
+    ev.preventDefault();
+    setTabsSort(next.value as TabsSort);
+    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+  };
+  return (
+    <div ref={ref} class="th-lens th-sort" role="radiogroup" aria-label="Sort tabs" onKeyDown={move}>
+      <span class="th-sort-l" aria-hidden="true">Sort</span>
+      {TABS_SORTS.map((s) => {
+        const on = s.id === cur;
+        return (
+          // biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radiogroup of styled buttons, per the ARIA radio group pattern
+          <button key={s.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={s.hint} onClick={() => setTabsSort(s.id)}>{s.label}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A tab's weight as one to three small dots. Decorative: the row's label says "light", "medium" or "heavy weight". */
+const WeightCue = ({ level }: { level: 1 | 2 | 3 }) => (
+  <span class="th-weight" data-level={level} aria-hidden="true"><i class="th-wd" /><i class="th-wd" /><i class="th-wd" /></span>
+);
+
 // ---------------------------------------------------------------- the list
 
 /** Tabs touched per hour today, coloured by stack. Read as a picture; the label gives the numbers. */
@@ -201,7 +237,10 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const t = now.value;
   const day = lens === "day" ? buildThread(list, t, appName, v.ctx, chosen) : null;
   const stacks = lens === "stacks" ? buildLensStacks(list, t, appName, v.ctx) : null;
-  const tabs = lens === "tabs" ? buildLensTabs(list, t, appName, v.ctx) : null;
+  // Gravity (lab): "By weight" re-sorts the same rows, heaviest first. With the lab off `tabsSort` is always "recent".
+  const gravity = labGravity.value;
+  const lensTabs = lens === "tabs" ? buildLensTabs(list, t, appName, v.ctx) : null;
+  const tabs = lensTabs && tabsSort.value === "weight" ? { ...lensTabs, ...weighLens(lensTabs, (e) => weightOf(e, t), t) } : lensTabs;
 
   // Rows slide to their place when the lens (or the order) changes: a stable key per row (the entry's key).
   const order: string[] = [lens];
@@ -341,16 +380,23 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // ---- Tabs: one list, newest first, a dot for the stack
   const tabsView = (m: NonNullable<typeof tabs>) => {
     const earlierOpen = m.earlier ? isOpen("thread:earlier", false) : false;
-    const dot = (r: { color: string | null; stack: string | null }) => ({
+    const stackDot = (r: { color: string | null; stack: string | null }) => ({
       meta: r.color ? <span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /> : undefined,
       metaLabel: r.stack ? `in ${r.stack}` : undefined,
     });
-    // Filter by typing: rows that do not match hide; the rest keep their recency order.
+    const dot = (r: { entry: SbEntry; color: string | null; stack: string | null }) => {
+      const level = gravity && r.entry.kind === "tab" ? weightLevel(weightOf(r.entry, t)) : 0;
+      if (!level) return stackDot(r);
+      const base = stackDot(r);
+      return { meta: <><WeightCue level={level} />{base.meta}</>, metaLabel: [base.metaLabel, `${WEIGHT_WORD[level]} weight`].filter(Boolean).join(", ") };
+    };
+    // Filter by typing: rows that do not match hide; the rest keep their order (recency, or weight with Gravity on).
     const q = tabQuery.trim().toLowerCase();
     const hits = q ? m.rows.filter((r) => r.entry.title.toLowerCase().includes(q)) : m.rows;
     return (
       <>
         <div class="sb-filter"><Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} /></div>
+        {gravity && <div class="sb-filter"><SortControl /></div>}
         {q && <div class="sb-sechead" role="status">{hits.length} of {m.rows.length} tabs match</div>}
         {hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
         {m.earlier && (
