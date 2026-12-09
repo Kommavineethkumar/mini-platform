@@ -87,5 +87,5 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
 - Tests: Browser 1415 pass; SDK 1315 pass; Shell 3433 pass and 1 fails (`storeRemoteLayout.test.ts`, the same failure ROOMS-BUILT.md records on the base commit); Agent 2902 pass and 1 fails, a composer paste test in `ui-wave2.test.tsx` that passes and fails across reruns with or without this change.
-- Round two: `pnpm typecheck` and `lint:style` pass. Agent 2916 pass; SDK 1317 pass; Shell 3539 pass with the same `storeRemoteLayout.test.ts` failure. Under heavy parallel load a few slow UI tests (`importOrder.ui`, `palette.actions.ui`, the Agent paste test) can time out; each passes alone.
+- Round two: `pnpm typecheck` and `lint:style` pass. On latest main (with PR 8 and the Trust host PR 9 merged): Agent 2921 pass and 1 fails, `bot-face-sites.test.tsx`, which fails on main too; SDK 1317 pass; Shell 3554 pass with the same `storeRemoteLayout.test.ts` failure. Under heavy parallel load a few slow UI tests (`importOrder.ui`, `palette.actions.ui`, the Agent paste test) can time out; each passes alone.
 - Nothing was looked at in a running Mini.
