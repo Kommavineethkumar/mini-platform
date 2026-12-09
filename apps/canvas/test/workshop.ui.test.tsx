@@ -1146,6 +1146,25 @@ describe("a facilitated workshop", () => {
     expect(b.kv.store.has(draftKey(must(sessionIn(net), "session").id, b.room.scope.key, ben.id))).toBe(false);
   });
 
+  it("keeps only the current workshop idea privately when Add is clicked twice before repaint", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const box = must(b.host.querySelector<HTMLTextAreaElement>('section[aria-labelledby="wk-drafts"] textarea'), "idea field");
+    await b.type('section[aria-labelledby="wk-drafts"] textarea', "Earlier wording");
+    const button = must(b.button("Add idea"), "Add idea");
+    await act(() => {
+      box.value = "Final private idea";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      button.click();
+      button.click();
+    });
+    const session = must(sessionIn(net), "workshop session");
+    const key = draftKey(session.id, b.room.scope.key, ben.id);
+    await vi.waitFor(() => expect(b.kv.store.get(key)).toMatchObject([{ text: "Final private idea" }]));
+    expect(ideasIn(net)).toEqual([]);
+    expect(a.text()).not.toContain("Final private idea");
+  });
+
   it.each(["open", "closed"])("keeps both ballots consistent when a held draft save finishes with voting %s", async (voting) => {
     const net = relay();
     const { a, b, board } = await startWorkshop(net);

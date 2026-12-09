@@ -65,6 +65,25 @@ it("asks before drafting, sends no tools and publishes only fields the person ke
   expect(root.textContent).toContain("The task itself was not changed.");
 });
 
+it("shares only the final task proposal fields explicitly kept before repaint", async () => {
+  const f = fixture();
+  await show(f.mini);
+  await draft();
+  const omit = await vi.waitFor(() => need(button("Omit title"), "omit title"));
+  const share = need(button("Share reviewed proposal"), "share proposal");
+  const field = need(root.querySelector("textarea"), "proposed notes");
+  await act(() => {
+    omit.click();
+    field.value = "Final human-reviewed notes";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    share.click(); share.click();
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("The task itself was not changed."));
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toEqual([
+    ["fixture", "POST", "/tasks/t1/edit-proposals", { reviewedRevision: rev, notes: "Final human-reviewed notes" }],
+  ]);
+});
+
 it("rejects unexpected model fields, and stops a draft on a changed project", async () => {
   const f = fixture('{"title":"Draft","assignee":"someone"}');
   await show(f.mini);

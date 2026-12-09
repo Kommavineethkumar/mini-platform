@@ -79,7 +79,12 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
   const issue = useRef(0);
   const lock = useRef(false);
   const [review, setReview] = useState<Review>();
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, paintDraft] = useState<Draft>();
+  const currentDraft = useRef<Draft>();
+  const setDraft = (next?: Draft | ((current?: Draft) => Draft)) => {
+    currentDraft.current = typeof next === "function" ? next(currentDraft.current) : next;
+    paintDraft(currentDraft.current);
+  };
   const [models, setModels] = useState<Model[]>([]);
   const [modelChoice, setModelChoice] = useState("");
   const [error, setError] = useState("");
@@ -129,6 +134,7 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     setDraft(await draftWithModel(mini, params, review, model, current));
   });
   const publish = () => run(async current => {
+    const draft = currentDraft.current;
     if (!review || !draft || !validDraft(draft, review.task) || publicationAttempted) return;
     const r = scope(mini, params);
     setPublicationAttempted(true);

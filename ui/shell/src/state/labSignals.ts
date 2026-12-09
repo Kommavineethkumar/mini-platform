@@ -93,3 +93,5 @@ export const labGrow = signal(false);
 
 /** Recipes by doing (labs.recdo): Record, do a task once in Mini, Stop, and get a draft recipe of step cards to correct and save. */
 export const labRecdo = signal(false);
+/** Change it by pointing, in place (labs.pointlive): an app's plain choice changes right in the pointing panel, with Undo. */
+export const labPointLive = signal(false);
