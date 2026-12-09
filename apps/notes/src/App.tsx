@@ -130,7 +130,13 @@ export function App() {
   };
   const [purging, setPurging] = useState(false);
   const purgeFlight = useRef(false);
-  const [createLink, setCreateLink] = useState<string | null>(null);
+  type LinkReview = { title: string; workspace: string | undefined; navigation: number };
+  const [createLink, paintCreateLink] = useState<LinkReview | null>(null);
+  const activeLink = useRef<LinkReview | null>(null);
+  const setCreateLink = (review: LinkReview | null) => {
+    activeLink.current = review;
+    paintCreateLink(review);
+  };
   const rootRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -1196,19 +1202,24 @@ export function App() {
     },
     followLink: (title: string) => {
       const target = findNoteByTitle(notesRef.current ?? [], title);
-      if (target) void openNote(target.id); else if (!readOnlyRef.current) setCreateLink(title); else denied();
+      if (target) void openNote(target.id);
+      else if (!readOnlyRef.current) setCreateLink({ title, workspace: workspace.current, navigation: navigation.current });
+      else denied();
     },
     pickTag: (t: string) => { setViewScope("notes"); setTag((cur) => (cur === t ? null : t)); if (compact && selRef.current.kind !== "none") void back(); },
   };
   const toggleTask = useCallback((line: number, checked: boolean) => mdActs.current.toggleTask(line, checked), []);
   const hasNote = useCallback((title: string) => !!findNoteByTitle(notesRef.current ?? [], title), []);
   const followLink = useCallback((title: string) => mdActs.current.followLink(title), []);
-  const createLinked = async () => {
-    const title = createLink;
+  const cancelLinked = (review: LinkReview) => {
+    if (activeLink.current === review) setCreateLink(null);
+  };
+  const createLinked = async (review: LinkReview) => {
+    if (activeLink.current !== review) return;
     setCreateLink(null);
-    if (!title) return;
+    const { title, workspace: ws } = review;
+    if (review.navigation !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
     if (readOnlyRef.current) { denied(); return; }
-    const ws = workspace.current;
     const nav = ++navigation.current;
     if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
     try {
@@ -1767,9 +1778,9 @@ export function App() {
         </Dialog>
       )}
       {createLink && (
-        <Dialog title="Create this note?" sub={createLink} width={380} onClose={() => setCreateLink(null)}
-          footer={<><Button onClick={() => setCreateLink(null)}>Cancel</Button><Button kind="primary" icon="plus" onClick={() => void createLinked()}>Create note</Button></>}>
-          <span class="muted">No note is titled “{createLink}” yet.</span>
+        <Dialog title="Create this note?" sub={createLink.title} width={380} onClose={() => cancelLinked(createLink)}
+          footer={<><Button onClick={() => cancelLinked(createLink)}>Cancel</Button><Button kind="primary" icon="plus" onClick={() => void createLinked(createLink)}>Create note</Button></>}>
+          <span class="muted">No note is titled “{createLink.title}” yet.</span>
         </Dialog>
       )}
     </div>
