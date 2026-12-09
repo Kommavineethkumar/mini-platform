@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ANSI, contrast, followPackGround } from "../src/theme";
 
@@ -34,7 +34,8 @@ describe("followPackGround", () => {
 
 // Every built-in pack's ground has to carry the fixed ANSI palette the way the kit's terminal background does.
 const dir = new URL("../../../ui/shell/src/themes/", import.meta.url);
-const packs = readdirSync(dir).map((id) => JSON.parse(readFileSync(new URL(`${id}/theme.json`, dir), "utf8")).theme);
+// Only folders that hold a theme.json are packs: the themes folder also keeps test files.
+const packs = readdirSync(dir).filter((id) => existsSync(new URL(`${id}/theme.json`, dir))).map((id) => JSON.parse(readFileSync(new URL(`${id}/theme.json`, dir), "utf8")).theme);
 
 describe.each(packs.flatMap((p) => (["light", "dark"] as const).map((mode) => [p.id as string, mode, p.tokens[mode]] as const)))(
   "%s %s ground", (_id, mode, t) => {

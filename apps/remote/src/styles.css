@@ -113,7 +113,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 /* ---------------------------------------------------------------- action sheet */
 .sheet { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
-.sheet.compact { flex-direction: row; align-items: center; flex: 1; overflow-x: auto; gap: var(--sp-2); scrollbar-width: none; }
+.sheet.compact { flex-direction: row; align-items: center; flex: 1; overflow-x: auto; gap: var(--sp-2); scrollbar-width: thin; }
 .sheet-head { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .sheet.compact .sheet-head { flex: none; flex-wrap: nowrap; }
 .sheet-desc { width: 100%; font-size: var(--fs-sm); }
@@ -123,7 +123,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .sheet.compact input, .sheet.compact select { min-height: var(--icon-hit); height: var(--icon-hit); width: 150px; }
 .sheet-confirm { margin: 0; color: var(--warn-ink); font-weight: var(--fw-medium); }
 .sheet-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
-.sheet.compact .sheet-actions { flex: none; }
+.sheet.compact .sheet-actions { flex: none; position: sticky; right: 0; padding-left: var(--sp-2); background: var(--bg); } /* Cancel and Run stay in view while the fields scroll */
 .field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .field.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-25); }
 .field-label { font-size: var(--fs-sm); color: var(--muted); }
