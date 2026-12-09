@@ -6,6 +6,8 @@
 // with catch/release hysteresis (Alt bypasses), a dragged pane can be inserted between columns, swapped, docked or
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
 import { PaneRim, rimLabel } from "./Rim";
+import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../state/focusDimSignals";
+import "./focusDim.css";
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, textPx } from "@mini/kit";
@@ -267,8 +269,10 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
   const skin = skinTarget.value;
   // A pane a sidebar drop just placed snaps in once (magnet.css `pane-magnet-snap`).
   const attaching = !absorbing && lastAttached.value === item.id;
+  const dimmed = paneDimmed(item.id, focusDimmed.value, focusLit.value, focusOnePane.value, focusDimActive.value);
+  const lit = focusDimActive.value && focusLit.value === item.id;
   return (
-    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} style={style}
+    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} data-focus-dim={dimmed ? "" : undefined} data-focus-lit={lit ? "" : undefined} style={style}
       aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}${rimLabel(item.id)}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
@@ -277,6 +281,8 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && <PaneHeader item={item} onPointerDown={onDown} />}
       <LentBand item={item} />
       <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body" inert={lockedPanes.value.has(item.id) || undefined}><ViewBody item={item} /></div>
+      {/* Focus dims the world (labs.focusdim): the scrim over the pane's own chrome; its frame wears its own (frame/focusDim.css). */}
+      {dimmed && <div class="fd-scrim" aria-hidden="true" />}
     </section>
   );
 }

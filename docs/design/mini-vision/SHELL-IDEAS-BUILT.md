@@ -22,8 +22,25 @@ shell test suite.
   20 s is dropped; a private pane leaves a gap. Addresses keep origin and path only. Local, per workspace.
 - Reopen, Redo, Into a note (the Notes app's Create a note action, or copy), Keep (1, 7 or 30 days), Not this (with Draft
   again). Drafts dissolve at midnight. Keep my entries (off) in the header and in Settings › Privacy and data.
-- Missing: Reopen restores the room as it is now, not as it was; no per-pane diaries; no scroll positions.
-- Code: ui/shell/src/state/journal.ts, journalStore.ts, frame/sidebar/Journal.tsx, pages/settings/PrivacyJournal.tsx.
+- As it was (second step): beside Reopen (which still shows a room as it is now), "As it was" first shows a plain line in the
+  entry and changes nothing: what will open ("Opens the 11:25 desk from Writing: Browser at github.com/mini/pull/12 and Notes
+  side by side.") and "Not restored:" in short sentences: private tabs and windows are never reopened (and a pane that was
+  private stays empty), apps not installed here stay out, views already open are moved and keep what they show now, apps
+  without the Tape open fresh rather than on what they showed, a room arranged differently since is left alone, and pages load
+  live at the top. Only its own "Reopen as it was" button acts (Not now closes it). A room that still keeps the entry's
+  arrangement is entered; otherwise the arrangement goes back through Desk Tape's restore path (`savedLayoutFor`, then
+  `replaceLayout`), from the Tape's moment for that time when Tape is on and kept one (same workspace, room, time and apps in
+  the same columns; what each view was given comes back, cut as Tape cuts it), else from the entry, with a fresh Browser pane
+  given the address it showed. The room on screen is left first so its autosave keeps it, and no room's stored arrangement is
+  rewritten. One undo step: the toast's Undo and Undo layout change are the same step. Gaps offer nothing; the entry and the
+  tape hold nothing private, so nothing private can come back. No new switch: it is part of `labs.journal` and reads the tape
+  only while `labs.tape` is on.
+- Missing: scroll positions and selections (ROOMS-SPEC G2), a Browser pane's other tabs (only the front address is recorded),
+  putting a room back into the room itself as it was (it would rewrite the room, so the desk opens outside it), no per-pane
+  diaries. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/journal.ts (`asItWasPlan`, `tapeMomentFor`, `entryColumns`, `sameArrangement`), journalStore.ts
+  (`asItWasFor`, `reopenAsItWas`), frame/sidebar/Journal.tsx and journal.css (`.jr-asit`), pages/settings/PrivacyJournal.tsx.
+  Tests: state/journal.test.ts, state/journalAsItWas.test.ts, frame/sidebar/journal.ui.test.ts.
 
 ## Mise en place (`start.html#mise`, replaced The next thing)
 - Switch: Settings › Labs › Mise en place (`labs.mise`), off by default.
@@ -329,6 +346,14 @@ shell test suite.
   narrower pane they sit under their paragraph like footnotes. Reference numbers are buttons ("Note 3") that light and focus
   their note; their labels are drawn by CSS so selections still measure the article's own text. Wide landscape figures span the
   text and the margin.
+- Zoom (second step): the tab's zoom (Cmd + and Cmd −, the Zoom row and chip) now scales the typeset page; before, it zoomed only
+  the hidden page behind Reader. `zoomedScale` multiplies the Reader's text size by the zoom, so every step, the rhythm, the measure
+  (66 `ch`) and the margin (12 body sizes) grow together. The margin opens only while the text keeps at least 45 characters a line
+  beside it at that size (`marginFits`, about 770 px at 100 percent, close to the old 50 em rule, and wider in step when zoomed in;
+  measured with a ResizeObserver, since a container query can't read the body size), so zooming in folds the notes under their
+  paragraphs instead of squeezing the text, and your margin notes stay beside their passage. Pinch to shorten (the Reader's other
+  `zoom`, Browser setting `labsZoom`) now works in Typeset too, as in the plain Reader: the length switch, a pinch, highlights
+  kept word for word, a private tab asks first; at Full the notes and margin are untouched. Both stay behind their own switches.
 - Your notes: select text and the colour bar also offers "Add a margin note" (it marks the passage yellow and opens a note in the
   margin); pressing a mark offers "Margin note". A margin note is the highlight's thought, kept in the Browser's `storage.kv`
   with the other highlights, never from a private tab (a private tab is typeset but nothing is marked). Hovering or focusing a
@@ -337,9 +362,11 @@ shell test suite.
 - Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), page numbers and a two-page book
   spread (the page scrolls), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
   in apps/reader/src/reading; sharing would mean moving the scale and CSS into ui/kit), pictures from other sites that refuse a
-  canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. Not yet looked at in a running Mini.
+  canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. The plain Reader still ignores the tab's
+  zoom (only Typeset was in scope); the narrow-pane ragged-right rule is still a container query in root ems. Shortened text (Short,
+  One line) has no notes, since the passages they belong to are gone until Full. Not yet looked at in a running Mini.
 - Code: apps/browser/src/core/reader.ts (`TYPESET_FETCH_SCRIPT`, `takeNotes`, `placeNotes`, figures), core/typeset.ts (scale,
-  justify rule, pieces, note placement), ui/Typeset.tsx, the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
+  `zoomedScale`, `marginFits`, justify rule, pieces, note placement), ui/Typeset.tsx (`pageZoom`, `zoom`), the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
   highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
   ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
 
@@ -705,3 +732,124 @@ ui/shell/src/state/labs.ts. Off by default.
   `ConnectFields` takes `onSubmit`) and pages/onboarding/index.tsx (`Account`); `api.policyIn` in api/client.ts; Labs entry,
   signal and search words. Tests: state/door.test.ts, pages/settings/door.ui.test.ts, pages/tests/onboarding.door.ui.test.ts,
   state/labs.ui.test.ts.
+
+## Dashboard that writes itself (`apps.html`; CRITIQUE row 2/3/4: Windows Widgets suggestions, Android Smart Stack, Google Discover)
+
+- Labs: `dashwrite`, a core switch (`labs.dashwrite`), off by default. It needs both halves: the shell holds the signals (app
+  opens, Rooms, Schedule, Gravity) and the Dashboard owns its layout, so it cannot be the Dashboard's own setting.
+- What it does: a "Written for you" row above the Dashboard's grid shows up to two ghost widgets (the widget's own static preview,
+  faded, in a dashed card) with a because line of at most 80 characters ("You open Schedule most mornings") and Add, Not now and
+  Why?. Why? lists what Mini noticed ("Opened yesterday at 9:04", "Entered the room Writing Monday at 9:10", "An event today at
+  14:00", "Went back to one of them today at 9:00"), says it was worked out on this device, and has "Forget what it noticed".
+  Add places the widget through the Dashboard's ordinary `store.place`; a line "Added Up next from Schedule. Undo, for 10 min"
+  stays in the row, and Undo takes the tile off and counts as a Not now. Not now hides a proposal for two weeks; the second Not
+  now for the same one hides it for good. It also offers, at most one at a time, to remove an app widget, own widget or pinned
+  action that nobody has pressed in three weeks while the Dashboard was on screen on at least five of those days ("Not pressed in
+  4 weeks, on 9 days you had the Dashboard open"); Remove has the same ten-minute Undo, which puts the tile back where it was
+  with its title, size, settings and look. Built-in widgets (greeting, clock...) are for glancing at and are never offered.
+  Nothing is added, removed or moved without a press. Hidden while editing, locked or Presenting; nothing on a dashboard the
+  organisation fixed; nothing offered twice when the AK10 Suggested shelf already shows the same widget.
+- Where the hints come from (shell, state/dashWrite.ts + dashWriteStore.ts, pure model plus store): its own record of app opens
+  (app id and time only, in localStorage `mini.dashWrite.v1`, four weeks, kept only while the lab is on and usage counting is on,
+  fed from the existing `recordOpen` tap); the host's AK10 usage counters for an app the record has not caught yet; Rooms'
+  visits (an app in a room you entered on 3+ days in two weeks); Schedule's "Up next" rows, read through the widget runtime for
+  start times only (2+ events in the coming week); Gravity's weights (2+ tabs of one app you keep going back to, only with Gravity
+  on, never a pinned, private or redacted row, never a title). One hint per app, strongest rule's because line, every rule's
+  evidence. Sent to the Dashboard frame as bridge `dashwrite {on, hints}` on load, on `suggestions.watch` and on every change;
+  `on` is false (and nothing is noticed) while the lab is off, Mini is locked, Presenting or in Do Not Disturb, the organisation's
+  `dashboard.proactive` is off, or the person chose "Don't suggest from my usage". The Dashboard's "Forget what it noticed" sends
+  `dashwrite.clear`, accepted only from the Dashboard, which deletes the record of opens.
+- The Dashboard's half (apps/dashboard/src/core/dashWrite.ts, dashWriter.ts, ui/WrittenForYou.tsx): picks the widget for a
+  hinted app (one listing the Dashboard, not on it yet, not a Library widget), keeps per workspace in its kv (`dashwrite.v1`)
+  when each tile was first counted and last pressed (a pointer press or Enter/Space in a tile, Grid.tsx), the days the Dashboard
+  was on screen, and the Not now answers. The tally is kept only while the lab is on; Forget clears it and keeps Not now answers.
+  New `store.restore(inst, index, custom)` puts a removed tile back for Undo.
+- No network, no model: everything is counts and times on this device; the words carry app names, room names, days, times and
+  counts, never an item of an app's data.
+- Not built: the hub's "toggle what you did this week" mock (the evidence list is read-only); org policy for this lab beyond
+  `dashboard.proactive`; folding the row into The next thing (CRITIQUE suggests it; the next thing stays one suggestion on the
+  start page and this stays on the Dashboard); "looked at" is measured by presses, not by time on screen, so a widget you only
+  glance at can be offered for removal (Not now twice stops that for the tile). Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/dashWrite.ts, dashWriteStore.ts (wired in frame/Frame.tsx, posted from frame/AppFrame.tsx), usage.ts
+  `openTaps`, bridgeMsg.ts `dashwrite.clear`, sdk/types/suggestions.ts `DashWriteHint`, sdk/types/index.ts bridge messages; Labs
+  entry, signal and search words. apps/dashboard/src/core/dashWrite.ts, dashWriter.ts, ui/WrittenForYou.tsx, bridge.ts
+  `onDashWrite`, store.ts `restore` and `writer`, ui/Grid.tsx press, styles.css `.dw-*`. Tests: ui/shell state/dashWrite.test.ts,
+  dashWriteStore.test.ts, bridgeMsg.test.ts, labs.ui.test.ts; apps/dashboard test/dashWrite.test.ts, written-for-you.test.tsx.
+
+## Materials, not themes, with Theme from a photo (`settings.html#materials`; CRITIQUE row 2/2/3: Android Material You, Arc themes, Chrome theme from photo)
+- Switch: Settings › Labs › Materials, not themes (`labs.materials`), off by default. With it off the root carries no material
+  and Quick Style is exactly as before, whatever was chosen earlier.
+- Quick Style (⌘⇧L, Ctrl+Shift+L elsewhere) gets a Material tray right under Looks: Plain, Paper, Slate, Linen (and Your
+  photo once one is applied), one radio group with one tab stop. Each swatch is a slab of its material (plane, texture, "Aa"
+  in its ink). Press one, or use the arrow keys, and the whole chrome takes it at once; drag one onto the window and it
+  previews while it is over the window (the window gets a focus-ring outline), a drop keeps it, letting go over the panel or
+  pressing Escape keeps nothing. Every change has Undo for ten seconds, in the tray (a status line) and on the toast.
+- A material colours the chrome only: the continuous plane (sidebar, top band, the gutter round the panes, the floating
+  sidebar sheet) and the pane heads. App content keeps the kit's tokens and the accent. Materials are a second axis beside
+  Light and Dark: each has a light and a dark face and the theme picks which. The person's sidebar tint still washes over it.
+- Glass stays a look, not a material: while Liquid Glass draws the window the material rules step aside and the tray says so,
+  pointing at Settings › Appearance › Look.
+- Tokens: `--material-<paper|slate|linen>-<plane|head|ink|ink2|muted|faint|hair|sel|grain>` in ui/kit/src/tokens.css (light in
+  `:root`, dark in `.dark`), mapped onto `--chrome-*` by `:root[data-chrome-material="…"]`; the chrome reads only `--chrome-*`
+  (frame/materials.css). Textures are CSS gradients drawn in `--chrome-grain` (paper grain, slate streak, linen weave), no image
+  assets. Every built-in pair is tested at 4.5:1 (text) in both modes, including the faintest text over the texture and text on
+  the selected row (state/materials.test.ts parses tokens.css).
+- Theme from a photo (a panel under the tray): drop a photo or choose one. It is drawn into a 64 px canvas on this device (a blob
+  URL revoked at once, never uploaded), its main colour and its most colourful well-covered colour are taken, and a light and a
+  dark chrome palette are derived in OKLCH (the photo's hue, calm chroma). Twelve pairs are checked per mode (text, labels,
+  secondary and faintest text on the sidebar, over the texture, on the selected row and on a pane head at 4.5:1; the selection
+  mark on the sidebar and the selected row at 3:1). A failing pair is nudged (lightness away from the ground, losing a little
+  colour); the table shows Pair, Ratio, Needs and Result ("Passes", "Nudged from 3.2:1", "Fails") for Light or Dark, and says how
+  many pairs were nudged. Apply theme stays off and says why: "Pick a photo.", a file that is not a picture, a photo too large
+  (40 MB) or with too little opaque area, or a pair that would need more than the nudge allows ("… would lose the photo's
+  colour, so this photo cannot apply"). Only the derived colours are kept (`localStorage["mini.material.v1"]`), re-checked when
+  read back (anything that is not a plain colour, or any failing pair, is refused) and written as `--chrome-*` custom properties
+  in one stylesheet (`#mini-material-photo`).
+- Reduced motion: the plane changes at once (no transition). Increase contrast (Mini's or the system's): no texture, and the
+  quiet inks become the label ink. Forced colours: system colours, no texture. Materials are opaque, so Reduce transparency
+  changes nothing.
+- Not built: the material in pop-out runtime windows' bar and in Settings › Appearance (only Quick Style has the tray); a
+  material per Look or per Auto rule; before-first-paint apply (the lab switch is read from core settings, so a kept material
+  appears a moment after start); a drag over an app's frame or a native page does not preview (those surfaces do not pass drag
+  events to the shell), the drop must land on shell chrome; dropping a photo file depends on the desktop letting file drops reach
+  the webview (Choose a photo… always works). Not yet looked at in a running Mini, so the textures' paint cost is unmeasured.
+- Code: ui/shell/src/state/materials.ts (pure: pairs, checks, OKLCH, photo reading, derivation and nudging, storage, apply),
+  state/materialsStore.ts (choice, preview, Undo, wire), frame/MaterialTray.tsx + materialTray.css (tray and photo panel),
+  frame/readPhoto.ts (canvas read), frame/materials.css (the chrome rules); tokens in ui/kit/src/tokens.css; wired in
+  frame/QuickStyle.tsx, frame/Frame.tsx (`wireMaterials`) and main.tsx (CSS). Tests: state/materials.test.ts,
+  state/materialsStore.ui.test.ts, frame/materialTray.ui.test.ts, frame/quickStyle.ui.test.ts, state/labs.ui.test.ts.
+
+## Focus dims the world (`apps.html#focus-dim`)
+- Switch: Settings › Labs › Focus dims the world (`labs.focusdim`), off by default. The receiving half only (CRITIQUE.md: it owns
+  the notification hold, and Quiet focus is its "one pane lit" setting). Shutter's other half is not built and must not be: no
+  status, no "heads-down" sign, no knocks; nothing is sent to anyone.
+- Start: top bar Controls › Focus block… opens a sheet (which pane stays lit, 25/50/90 min, the "How dark the rest goes" dial
+  20 to 90, default 62, and "One pane lit", which dims the sidebar too); "Start a focus block…" or "Focus on this pane" in the
+  command bar; or a block started in the Focus app (it follows that timer: starts, pauses, resumes and ends with it, lighting the
+  pane beside the timer; "Dim when the Focus app starts a block" turns that off). The choices stay on this device. While it runs
+  the band chip reads "Focus · 3:25 PM · 2 held"; one press on it ends the block now (a Focus app block is finished there too, as
+  its own Finish early does; if that fails the digest says the timer may still be running). "Light this pane instead" moves the
+  light mid-block; moving the dial moves a running block's scrim.
+- The scrim: a black layer at the dial's strength over each dimmed pane (its chrome) and over its app frame in the frame layer, a
+  hairline in your colour on the lit pane. It never takes a press: a dimmed pane still works. It fades in, and not at all under
+  reduced motion (Mini's own setting or the system's); forced colours draw it as Canvas. A lit pane that closes lifts the scrim.
+- The hold reuses Quiet hour's rules and gate (store `setToastGate` now keeps one gate per owner, the first to take a notice keeps
+  it, so a notice is never held twice when both run): a notice is held for the digest unless it answers your own click in the
+  last 3 s; the missed-notices line stays down; inbox arrivals are not read out. Requests that arrive, and inbox mentions of you
+  and reviews waiting for you, pass through as a still soft dot on the chip (its label says how many wait), never a toast, the
+  island's "Needs you" line or a banner; other inbox rows wait silently. Nothing held is answered, approved or declined: a request
+  stays pending on the Requests page, and the dot goes out when it is answered elsewhere or the row is read.
+- The digest ("While you were focused") opens when the block ends and again from Controls or the command bar: a headline in
+  plain words, "Waited for you" (each request's fate read back from the host: still waiting with Review, answered elsewhere, ran
+  out), "Held" and "Came through", each row one press to open (a request's review, an inbox row, the pane that raised a notice)
+  and a held notice's action only while it would still have been good. Glance-safe shortens app words in it. Session only.
+- Focus app: its worker now writes its island line on pause ("Focus · paused"), resume ("Focus · 20m left") and cancel (rest), so
+  the island no longer shows a stale running timer after those, and Mini can follow it.
+- Missing: Mini's Do Not Disturb is not turned on (Quiet hour does that), so app alerts the host shows outside the window are not
+  held; native browser pages are drawn above the shell, so no scrim reaches them; the hub's Focus mode (SHL-27) is still its own
+  switch; a reload during a block loses the block and its digest; the break-through rules are fixed. Not yet looked at in a
+  running Mini.
+- Code: ui/shell/src/state/focusDimModel.ts, focusDim.ts, focusDimSignals.ts, frame/FocusDim.tsx, frame/focusDim.css,
+  frame/focusDimCommands.ts; the scrim in frame/Panes.tsx and frame/layer/FrameLayer.tsx; the hold in state/store.ts
+  (`setToastGate`, `islandEntries`), frame/Overlays.tsx and state/inbox.ts; apps/focus/src/worker.ts. Tests:
+  state/focusDimModel.test.ts, state/focusDim.ui.test.ts, frame/FocusDim.ui.test.ts, apps/focus/test/worker.test.ts.

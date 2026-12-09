@@ -1,0 +1,51 @@
+/* Focus dims the world (Labs, state/focusDim.ts). The scrim exists only while a block runs: `.fd-scrim` inside each dimmed pane
+   (over its own chrome) and `::after` on the frame-layer host of each dimmed frame (over the app's page, which sits above the
+   pane). Its strength is the person's dial, `--focusdim` (0.2 to 0.9) on the root. It never takes a press: a dimmed pane still
+   works, it just waits. Native browser pages are drawn by the desktop above the shell, so no scrim reaches them. */
+.fd-scrim { position: absolute; inset: 0; pointer-events: none; background: #000; /* style-ok: the scrim is black at the person's chosen strength */
+  opacity: var(--focusdim, .62); animation: fd-in var(--dur-slow) var(--ease); }
+:root[data-focusdim] .fl-host[data-focus-dim]::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  z-index: 1; /* style-ok: above the app's iframe, inside its own host */
+  background: #000; /* style-ok: the scrim is black at the person's chosen strength */
+  opacity: var(--focusdim, .62); animation: fd-in var(--dur-slow) var(--ease); }
+/* One pane lit: the sidebar goes down with the other panes. */
+:root[data-focusdim="one"] .sidebar::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: #000; /* style-ok: the scrim is black at the person's chosen strength */
+  opacity: var(--focusdim, .62); animation: fd-in var(--dur-slow) var(--ease); }
+/* The lit pane: a hairline in your colour, so you can see which one stays. */
+:root[data-focusdim] .pane[data-focus-lit] { box-shadow: var(--canvas-shadow), 0 0 0 1px var(--accent); }
+@keyframes fd-in { from { opacity: 0; } to { opacity: var(--focusdim, .62); } }
+:root[data-motion="reduced"] .fd-scrim, :root[data-motion="reduced"][data-focusdim] .fl-host[data-focus-dim]::after, :root[data-motion="reduced"][data-focusdim="one"] .sidebar::after { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .fd-scrim, :root:not([data-motion="full"])[data-focusdim] .fl-host[data-focus-dim]::after, :root:not([data-motion="full"])[data-focusdim="one"] .sidebar::after { animation: none; }
+}
+@media (forced-colors: active) {
+  .fd-scrim, :root[data-focusdim] .fl-host[data-focus-dim]::after, :root[data-focusdim="one"] .sidebar::after { background: Canvas; }
+  :root[data-focusdim] .pane[data-focus-lit] { outline: 2px solid Highlight; }
+}
+
+/* The band chip's soft dot: something waits for you. Still, never a pulse; it is there when you look. */
+.fd-dot { display: inline-block; width: var(--sp-15, 6px); height: var(--sp-15, 6px); margin-left: var(--sp-1); border-radius: var(--r-pill, 999px); background: var(--accent); vertical-align: middle; }
+@media (forced-colors: active) { .fd-dot { background: Highlight; } }
+
+/* The start sheet and the digest. */
+.fd-sheet { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--ink); }
+.fd-sheet fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.fd-sheet legend, .fd-label { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); margin-bottom: var(--sp-1); }
+.fd-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.fd-pick { display: flex; align-items: center; gap: var(--sp-15); }
+.fd-dial { display: flex; align-items: center; gap: var(--sp-2); }
+.fd-dial input[type="range"] { flex: 1; accent-color: var(--accent); }
+.fd-dial output { min-width: 3.5em; font-variant-numeric: tabular-nums; color: var(--ink); text-align: right; }
+.fd-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.fd-digest { display: flex; flex-direction: column; gap: var(--sp-3); max-height: min(calc(60 * var(--dvh)), 560px); overflow: auto; }
+.fd-head { margin: 0; color: var(--ink); font-size: var(--fs-sm); line-height: 1.45; }
+.fd-sec h3 { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.fd-n { font-variant-numeric: tabular-nums; color: var(--ink); }
+.fd-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.fd-item { display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink); }
+.fd-item[data-outcome="dot"] { border-left: 2px solid var(--accent); }
+.fd-when { flex: 0 0 auto; min-width: 5.5em; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; padding-top: 1px; }
+.fd-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fd-why { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+@media (forced-colors: active) { .fd-item { border: 1px solid CanvasText; } .fd-item[data-outcome="dot"] { border-left-width: 3px; } }
