@@ -268,6 +268,7 @@ export function App() {
     }
   }, [entries, filter, recentSet, searching, result]);
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
+    if (filterRef.current && filterRef.current.value !== query) return;
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
     if (entry.kind === "dir") { previewRequest.current++; closeDiskReview(); setQuery(""); setSearchResult(undefined); setFilter("all"); void loadFolder(entry.path); setSelection(null); setPreview(null); return; }
     void openFile(entry.path);
