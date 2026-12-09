@@ -286,7 +286,8 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   );
 }
 
-const AVATAR_COLORS = ["#5b6cf0", "#d9822b", "#2c9f6b", "#c2477d", "#2b8fbd", "#8a5cd6", "#6d7a86"];
+/** Every fill keeps the white initials at 4.5:1 or better (the old set sat at 2.9 to 4.7). */
+export const AVATAR_COLORS = ["#4a58d6", "#a85f10", "#1f7a50", "#b03a6c", "#1f719a", "#7646c4", "#586470"];
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
   const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
   const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
