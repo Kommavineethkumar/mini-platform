@@ -3,7 +3,7 @@ import { costLabel } from "../core/pricing";
 import type { ActivityEvent } from "@mini/types";
 import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { Fragment } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
 import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
@@ -109,17 +109,27 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<SavedRecipe | null>(null);
   const [error, setError] = useState("");
+  const active = useRef(false);
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const save = async () => {
+    if (pending.current || !active.current || live || !run.prompt) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
       const r = await c.saveRecipe(run);
+      if (!active.current) return;
       setSaved(r);
       toast(c, r.where === "recipes" ? `Saved “${r.title}” to Recipes` : r.where === "pending" ? "Saving the recipe waits for your OK in Requests" : `Saved “${r.title}” as a recipe`);
     } catch (e) {
-      setError(`Could not save the recipe: ${e instanceof Error ? e.message : String(e)}`);
+      if (active.current) setError(`Could not save the recipe: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (active.current) setBusy(false);
     }
   };
   return (
@@ -256,7 +266,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   }, [triggersOf]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
-  if (run === undefined) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
+  if (run === undefined || (run && run.id !== runId)) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
   if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
   const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
