@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Banner, Chip, LinkButton, ListRow, Section } from "@mini/kit";
 import type { ChipTone } from "@mini/kit";
 import * as api from "../portal";
@@ -55,12 +55,24 @@ function MemberWorkspaces() {
     }
   }, [s.account, org]);
   const [sent, setSent] = useState<Record<string, string[]>>({});
-  const request = (o: AccessOption) => run({ done: (r: { approvers: string[] }) => sentWords(r.approvers.length ? r.approvers : o.approvers) },
-    async () => {
-      const r = await requestWorkspaceAccess(s.account, o.workspaceId);
-      setSent((m) => ({ ...m, [o.workspaceId]: r.approvers.length ? r.approvers : o.approvers }));
-      return r;
-    }, () => asks.reload());
+  const pending = useRef(new Set<string>());
+  const [requesting, setRequesting] = useState<string[]>([]);
+  const request = async (o: AccessOption) => {
+    if (pending.current.has(o.workspaceId)) return;
+    pending.current.add(o.workspaceId);
+    setRequesting([...pending.current]);
+    try {
+      await run({ done: (r: { approvers: string[] }) => sentWords(r.approvers.length ? r.approvers : o.approvers) },
+        async () => {
+          const r = await requestWorkspaceAccess(s.account, o.workspaceId);
+          setSent((m) => ({ ...m, [o.workspaceId]: r.approvers.length ? r.approvers : o.approvers }));
+          return r;
+        }, () => asks.reload());
+    } finally {
+      pending.current.delete(o.workspaceId);
+      setRequesting([...pending.current]);
+    }
+  };
   const res = useResource<WorkspaceRow[]>(async () => {
     const list = await api.workspaces(org);
     return Promise.all(list.map(async (ws) => {
@@ -92,7 +104,7 @@ function MemberWorkspaces() {
         <li key={o.workspaceId}>
           <ListRow icon="layers" title={o.name} sub={approverWords(sent[o.workspaceId] ?? o.approvers)}
             trail={<Chip tone={asked(o) ? "ok" : "neutral"}>{asked(o) ? "Requested" : "Needs access"}</Chip>}
-            actions={asked(o) ? undefined : <LinkButton label={`Request access to ${o.name}`} onClick={() => void request(o)}>Request access</LinkButton>} />
+            actions={asked(o) ? undefined : <LinkButton label={`Request access to ${o.name}`} disabled={requesting.includes(o.workspaceId)} busy={requesting.includes(o.workspaceId)} onClick={() => void request(o)}>Request access</LinkButton>} />
         </li>
       ))}
     </ul>
