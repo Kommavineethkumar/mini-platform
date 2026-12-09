@@ -111,11 +111,50 @@ describe("the card asks the page what raised the request", () => {
     expect(root.querySelector(".ask-from")).toBeNull();
   });
 
+  it("an armed engine answers first: its pressed control, no page script, and its own outline cleared with the request", async () => {
+    const evalPage = vi.fn(async () => ({ kind: "none", vw: 1000, vh: 580 }));
+    const calls: any[] = [];
+    const anchorPage = vi.fn(async (a: any) => { calls.push(a); return a.origin ? { ...element, name: "Start video", armed: true } : { cleared: 1 }; });
+    await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab(), evalPage, anchorPage }));
+    expect(calls[0]).toMatchObject({ origin: "https://meet.example.com", draw: true, key: "r1" });
+    expect(calls[0].pressedWithin).toBeGreaterThanOrEqual(ASK_ANCHOR_FRESH_MS);
+    expect(root.querySelector(".ask-from")?.textContent).toBe("Asked right after you used “Start video”, outlined on the page.");
+    expect(evalPage).not.toHaveBeenCalled();
+    // The card going does not take the outline down while the request still waits (round thirteen); the request leaving does.
+    await act(() => { render(null, root); });
+    expect(calls).toHaveLength(1);
+    await act(() => { Live.dropTabPrompts("t1"); });
+    expect(calls[1]).toEqual({ clear: true, key: "r1" });
+  });
+
+  it("an armed engine that found nothing is believed; an unarmed one or one without the op falls back to the page script", async () => {
+    const evalPage = vi.fn(async () => element);
+    await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab(), evalPage, anchorPage: vi.fn(async () => ({ kind: "none", vw: 1000, vh: 580, armed: true })) }));
+    expect(root.querySelector(".ask-from")).toBeNull();
+    expect(evalPage).not.toHaveBeenCalled();
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "r2" }), extra: 0, privateTab: false, tab: tab(), evalPage, anchorPage: vi.fn(async () => ({ kind: "none", vw: 1000, vh: 580, armed: false })) }));
+    expect(root.querySelector(".ask-from")?.textContent).toContain("Join with camera");
+    render(null, root);
+    const evalPage3 = vi.fn(async () => element);
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "r3" }), extra: 0, privateTab: false, tab: tab(), evalPage: evalPage3, anchorPage: vi.fn(async () => { throw new Error("unsupported"); }) }));
+    expect(evalPage3).toHaveBeenCalled();
+    expect(root.querySelector(".ask-from")?.textContent).toContain("Join with camera");
+  });
+
+  it("an old request asks the engine with no press window, so only a frame can be named", async () => {
+    const anchorPage = vi.fn(async (_a: any) => ({ kind: "none", vw: 1000, vh: 580, armed: true }));
+    await mount(h(PermissionBar, { prompt: ask({ at: Date.now() - ASK_ANCHOR_FRESH_MS - 500 }), extra: 0, privateTab: false, tab: tab(), anchorPage }));
+    expect(anchorPage.mock.calls[0]![0]).toMatchObject({ pressedWithin: 0 });
+  });
+
   it("with the switch off the page is never asked", async () => {
     settings.value = { ...DEFAULT_SETTINGS };
     const evalPage = vi.fn(async () => element);
-    await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab(), evalPage }));
+    const anchorPage = vi.fn(async () => element);
+    await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab(), evalPage, anchorPage }));
     expect(evalPage).not.toHaveBeenCalled();
+    expect(anchorPage).not.toHaveBeenCalled();
   });
 
   it("the classic bar remembers every permission a request covers, so a later camera-and-microphone request is answered for both", async () => {

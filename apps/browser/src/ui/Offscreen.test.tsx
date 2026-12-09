@@ -18,6 +18,7 @@ vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../tabActions", () => ({ copyText, openTab, splitTab: vi.fn() }));
 vi.mock("../siteLayoutLive", () => ({ revertSite: vi.fn(), siteEditCount: () => 0 }));
+const { PageActions } = await import("./PageActions");
 const { PageContextMenu } = await import("./PageContextMenu");
 const { OffscreenPages } = await import("./Offscreen");
 let root: HTMLDivElement;
@@ -127,4 +128,26 @@ it("shares the context menu action lock with its Agent and Notes items", async (
   expect(send.mock.calls[0][0]).toMatchObject({ intent: "ask.agent" });
   expect(openTab).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("accepts one toolbar page action before closing, and one after an explicit reopen", async () => {
+  const close = vi.fn();
+  const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const show = (key: string) => act(async () => render(h(PageActions, { key, tabId: "a", selection: "Reviewed selection", onDone: close }), root));
+  await show("first-opening");
+  await act(async () => {
+    item("Ask Agent about Selection").click();
+    item("Ask Agent about Selection").click();
+    item("Save Selection to Notes").click();
+  });
+  expect(close).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
+    prompt: "Explain this selection from A",
+    attachments: [{ kind: "page", title: "A", url: "https://a.example/", text: "Reviewed selection" }],
+  } });
+  await show("second-opening");
+  await act(async () => item("Save Selection to Notes").click());
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ intent: "create.note" }));
 });

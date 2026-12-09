@@ -9,7 +9,9 @@ import { readFile,mkdtemp,rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve,join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-const [bin,bun] = process.argv.slice(2);
+// Append snapshot-delete to run the snapshot-revocation scenario with the same fixture.
+const [bin,bun,scenario='channel'] = process.argv.slice(2);
+assert(['channel','snapshot-delete'].includes(scenario));
 assert.equal(createHash('sha256').update(await readFile(bin)).digest('hex'),'1011be63f6f5fbe2a0b604ce05b14a6b41749751f9ae9c16d614525a6dad3272');
 const home=await mkdtemp(join(tmpdir(),'mini-portal-channel-'));
 const env={HOME:home,MINI_HOME:home,MINI_KEYSTORE:'keyfile',MINI_SHELL_ENV:'0',PATH:'/opt/homebrew/bin:/usr/bin:/bin'};
@@ -49,14 +51,15 @@ try {
   const author=await member('Author',workspace);
   const peer=await member('Teammate',workspace);
   const control=await member('Control',elsewhere);
-  stage='rendered project channel checks';
-  const test=spawn(resolve(bun),['run','test','src/messages-ui.test.ts','-t','real disposable Portal'],{cwd:resolve('apps/portal'),stdio:'inherit',env:{
-    ...env,MINI_CHANNEL_PORTAL_FIXTURE:JSON.stringify({base:base+'/portal/v1',org,workspace,project,author,peer,control}),
+  stage='rendered '+scenario+' checks';
+  const snapshot=scenario==='snapshot-delete';
+  const test=spawn(resolve(bun),['run','test',snapshot?'src/packet-history-ui.test.ts':'src/messages-ui.test.ts','-t',snapshot?'revoke one exact snapshot on a disposable Portal':'real disposable Portal'],{cwd:resolve('apps/portal'),stdio:'inherit',env:{
+    ...env,[snapshot?'MINI_SNAPSHOT_DELETE_FIXTURE':'MINI_CHANNEL_PORTAL_FIXTURE']:JSON.stringify({base:base+'/portal/v1',org,workspace,project,author,peer,control}),
   }});
   const [status]=await once(test,'exit');
   assert.equal(status,0);
-  console.log('PASS: exact project channel and excluded control');
-} catch { throw new Error('Disposable channel rehearsal stopped at '+stage); }
+  console.log('PASS: '+scenario+' rehearsal');
+} catch { throw new Error('Disposable Portal rehearsal stopped at '+stage); }
 finally {
   if(portal?.pid && portal.exitCode===null && portal.signalCode===null){
     const done=once(portal,'exit');portal.kill('SIGTERM');

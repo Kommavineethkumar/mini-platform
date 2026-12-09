@@ -7,13 +7,14 @@ import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
-import { scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
+import { heldReason, scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { plural, type Controller, type UiState } from "./controller";
 import { StainKept } from "./StainKeptList";
 import { StainSent } from "./StainSent";
+import { Notebook } from "./Notebook";
 
-type Tab = "items" | "suggested" | "tasks" | "faded" | "files" | "history";
+type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
 
 const daysLeft = (t: MemoryItem, now = Date.now()) => {
   const d = Math.max(0, Math.ceil(((t.expiresAt ?? now) - now) / 86_400_000));
@@ -85,6 +86,8 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
           {it.room && <Pill kind="neutral" icon="grid">{roomWords(it)}</Pill>}
           {it.brought && <Pill kind="neutral" icon="lock">{broughtWords(it)}</Pill>}
           {it.pinned && <Pill icon="pin">Pinned</Pill>}
+          {it.struck ? <Pill kind="neutral" icon="minus">Struck out: not used</Pill> : null}
+          {!it.struck && readSettings(c.mini.settings).memoryConfig.hold && heldReason(it) ? <Pill kind="warn" icon="warn">Waiting for you in Notebook</Pill> : null}
           {it.author === "dream" && <Pill kind="neutral">Tidied</Pill>}
           {it.status === "dormant" && <Pill kind="neutral" icon="clock">Faded</Pill>}
           {it.status === "superseded" && <Pill kind="neutral">Replaced</Pill>}
@@ -192,7 +195,9 @@ function History({ c, commits, tidying, why, open, onOpen }: { c: Controller; co
 
 export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const m = s.memory;
-  const [tab, setTab] = useState<Tab>("items");
+  // Notebook (labs): with the lab on, the sheet opens on the notebook.
+  const notebookOn = readSettings(c.mini.settings).labsNotebook;
+  const [tab, setTab] = useState<Tab>(notebookOn ? "notebook" : "items");
   const [note, setNote] = useState("");
   const noteRevision = useRef(0);
   const savingNote = useRef(false);
@@ -232,6 +237,9 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   useEffect(() => {
     if (m.open && scope === "person" && !m.personWide) setScope("workspace");
   }, [m.open, m.personWide]);
+  useEffect(() => {
+    if (!notebookOn && tab === "notebook") setTab("items");
+  }, [notebookOn, tab]);
   if (!m.open) return null;
   const cfg = readSettings(c.mini.settings);
   const off = !cfg.memory;
@@ -294,6 +302,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         value={tab}
         onChange={setTab}
         items={[
+          ...(notebookOn ? [{ value: "notebook" as const, label: "Notebook" }] : []),
           { value: "items", label: `Remembered${live.length ? ` · ${live.length}` : ""}` },
           { value: "suggested", label: `Suggested${proposed.length ? ` · ${proposed.length}` : ""}` },
           { value: "tasks", label: `Tasks${tasks.length ? ` · ${tasks.length}` : ""}` },
@@ -312,7 +321,9 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       )}
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
-      ) : tab === "items" ? (
+      ) : tab === "notebook" && notebookOn ? (
+        <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} />
+      ) : tab === "items" || tab === "notebook" ? (
         <>
           <Field label="Add something" value={note} onInput={value => { noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>

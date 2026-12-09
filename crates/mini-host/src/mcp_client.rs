@@ -853,6 +853,7 @@ impl McpHub {
             view: None,
             reads: None,
             card: None,
+            preview: None,
         })
     }
 

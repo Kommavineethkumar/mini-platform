@@ -82,7 +82,8 @@ fn pkg(dir: &Path, manifest: &Value) -> PathBuf {
     out
 }
 
-/// An app that exercises what the shell keeps: widget privacy, a topbar, a First look intro, capability constraints and privacy, `input.required`.
+/// An app that exercises what the shell keeps: widget privacy, a topbar, a First look intro, capability constraints and privacy, `input.required`,
+/// an action preview (and an invalid one, `{id}` not being a key of that action's input, which is dropped).
 fn rich() -> Value {
     json!({
         "schema": "mini.app/v1", "id": "dev.test.rich", "name": "Rich", "version": "1.2.0", "publisher": {"id": "test", "name": "Test"},
@@ -92,8 +93,10 @@ fn rich() -> Value {
         "actions": [
             {"id": "rich.note.add.v1", "title": "Add a note", "description": "Adds a note.", "sideEffect": "local", "handler": "worker", "timeoutMs": 5000,
              "input": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "description": "The note"}}},
-             "output": {"type": "object", "properties": {"id": {"type": "string"}}}},
-            {"id": "rich.open.v1", "title": "Open", "sideEffect": "none", "handler": "ui", "view": "main", "reads": "notes"},
+             "output": {"type": "object", "properties": {"id": {"type": "string"}}},
+             "preview": {"kind": "text", "template": "Adds a note: “{text}”"}},
+            {"id": "rich.open.v1", "title": "Open", "sideEffect": "none", "handler": "ui", "view": "main", "reads": "notes",
+             "preview": {"kind": "text", "template": "Opens {id}"}},
             {"id": "rich.widget.v1", "title": "Widget", "sideEffect": "none", "handler": "worker"}
         ],
         "capabilities": [
@@ -279,5 +282,26 @@ async fn other_view_values_and_overview_readers_are_unchanged() {
     let overview = t.text("/api/v1/apps?context=current", &tok).await;
     assert_eq!(t.text("/api/v1/apps?context=current&view=slim", &tok).await, overview);
     assert!(!overview.contains("\"manifest\""));
+    t.host.stop().await.unwrap();
+}
+
+/// CONTRACT § 3 "Action previews": a valid `preview` reaches `GET /actions` (the palette's source) and both kinds of app row,
+/// camelCase as declared; an invalid one is dropped everywhere and the app still installs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn action_previews_reach_the_action_list_and_app_rows() {
+    let t = with_apps().await;
+    let want = json!({"kind": "text", "template": "Adds a note: “{text}”"});
+    let acts = t.get("/api/v1/actions?context=current", &t.shell).await;
+    let act = |id: &str| acts.as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("{id} is listed")).clone();
+    assert_eq!(act("rich.note.add.v1")["preview"], want);
+    assert_eq!(act("rich.note.add.v1")["appId"], "dev.test.rich");
+    assert!(act("rich.open.v1").get("preview").is_none(), "an invalid preview is dropped");
+    assert!(act("rich.widget.v1").get("preview").is_none(), "no preview, no field");
+    for q in ["", "&view=slim"] {
+        let rows = by_id(&t.get(&format!("/api/v1/apps?context=current{q}"), &t.shell).await);
+        let actions = &rows["dev.test.rich"]["manifest"]["actions"];
+        assert_eq!(actions[0]["preview"], want, "{q}");
+        assert!(actions[1].get("preview").is_none(), "{q}");
+    }
     t.host.stop().await.unwrap();
 }

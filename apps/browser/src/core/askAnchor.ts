@@ -1,8 +1,11 @@
 // Labs, Ask from where it asked (browse.html#ask-where), second step: the pure part of finding what on the page asked, outlining it
 // while the card is up, pointing the card at it, and the small mark the task's answers leave in the address.
 //
-// No engine reports which element raised a permission request, so the Browser asks the page itself, through its page-script path
-// (pages.ts `evalIn`, the same path Look again's marks use), and only where the answer is not a guess:
+// Where the engine draws the page in place and the page was armed (askArm.ts), its page layer answers (CONTRACT § 3.1.1 `anchor`):
+// the control the person actually pressed, read from trusted presses in the page's isolated world, or the one frame from the
+// asking origin, outlined in its own closed layer. Otherwise (an engine without the op, a page armed after it loaded) the Browser
+// asks the page itself, through its page-script path (pages.ts `evalIn`, the same path Look again's marks use), and only where
+// the answer is not a guess:
 //   an embedded frame   the asking origin is not the page's own, and exactly one visible frame on the page loads from it;
 //   a control           the page asked itself, within ASK_ANCHOR_FRESH_MS of the request, while the page still has a recent user
 //                       gesture (navigator.userActivation, where the engine has it), and a control has focus or sits under the
@@ -130,6 +133,17 @@ export function tidyName(s: string, max = ASK_NAME_MAX): string {
   const cut = t.slice(0, max - 1);
   const sp = cut.lastIndexOf(" ");
   return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,.:;-]+$/, "")}…`;
+}
+
+/**
+ * Whether the engine's own page layer gave an answer to go by (`anchor`, CONTRACT § 3.1.1): something found, or nothing found on a
+ * page that was remembering presses. On a page that was not (armed before the switch went on, or an engine without the op), the
+ * Browser falls back to its page-script guess.
+ */
+export function engineAnswered(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const r = raw as Record<string, unknown>;
+  return r.kind === "element" || r.kind === "frame" || (r.kind === "none" && r.armed === true);
 }
 
 /** What the page answered, checked: null for "none", anything malformed, or a box that is not on screen. */

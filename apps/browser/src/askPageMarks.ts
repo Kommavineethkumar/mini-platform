@@ -9,7 +9,7 @@ import { clearScript, type AskAnchor } from "./core/askAnchor";
 import { prompts } from "./live";
 
 type Run = (script: string) => Promise<unknown>;
-export interface KeptMark { anchor: AskAnchor | null; run: Run }
+export interface KeptMark { anchor: AskAnchor | null; run?: Run; clearEngine?: () => Promise<unknown> }
 
 const kept = new Map<string, KeptMark>();
 let watching = false;
@@ -20,13 +20,17 @@ function sweep() {
   for (const [id, k] of [...kept]) {
     if (waiting(id)) continue;
     kept.delete(id);
-    void k.run(clearScript(id)).catch(() => {});
+    if (k.clearEngine) void k.clearEngine().catch(() => {});
+    if (k.run) void k.run(clearScript(id)).catch(() => {});
   }
 }
 
-/** The card found `anchor` (or nothing) for this request and outlined it through `run`, the tab's page script. */
-export function keepPageMark(requestId: string, anchor: AskAnchor | null, run: Run): void {
-  kept.set(requestId, { anchor, run });
+/**
+ * The card found `anchor` (or nothing) for this request and outlined it through `run`, the tab's page script, or through the
+ * engine's page layer (`clearEngine` takes that outline down).
+ */
+export function keepPageMark(requestId: string, anchor: AskAnchor | null, run?: Run, clearEngine?: () => Promise<unknown>): void {
+  kept.set(requestId, { anchor, ...(run ? { run } : {}), ...(clearEngine ? { clearEngine } : {}) });
   if (!watching) {
     watching = true;
     effect(() => { void prompts.value; void askWhereOn.value; untracked(sweep); });

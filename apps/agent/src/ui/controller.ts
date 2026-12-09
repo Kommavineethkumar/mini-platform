@@ -2864,6 +2864,37 @@ export class Controller {
     this.set({ memory: { ...this.state.memory, undo: undefined } });
   }
 
+  /**
+   * Notebook (labs): strike a line out (the agent stops using it, the person still sees it) or take the strike back.
+   * Offers Undo, like an edit.
+   */
+  async strikeMemory(id: string, on: boolean): Promise<boolean> {
+    try {
+      const text = this.state.memory.items.find((m) => m.id === id)?.text ?? "";
+      const undo = await this.memory.strike(id, on, this.memoryContext());
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, error: undefined, notice: undo ? (on ? "Struck out. The agent no longer uses this line." : "Back in. The agent may use this line again.") : undefined, undo: undo ? { id: undo, text } : undefined } });
+      return !!undo;
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      return false;
+    }
+  }
+
+  /** Notebook (labs): keep a line that was waiting for the person, so the agent may use it. Offers Undo. */
+  async keepHeldMemory(id: string): Promise<boolean> {
+    try {
+      const text = this.state.memory.items.find((m) => m.id === id)?.text ?? "";
+      const undo = await this.memory.keepHeld(id, this.memoryContext());
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, error: undefined, notice: undo ? "Kept. The agent may use this line from now on." : undefined, undo: undo ? { id: undo, text } : undefined } });
+      return !!undo;
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      return false;
+    }
+  }
+
   async acceptMemory(id: string) {
     await this.memory.accept(id, this.memoryContext());
     await this.loadMemory();

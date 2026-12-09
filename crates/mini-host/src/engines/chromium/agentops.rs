@@ -351,6 +351,17 @@ impl Chromium {
         Ok(t.auto.sites_read(now_ms()))
     }
 
+    /// `anchor` (Ask from where it asked): arm the top document to remember the person's last press, find what raised a
+    /// permission request (`origin`), or clear its outline; run by the page agent in the top document's isolated world.
+    pub async fn anchor_op(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+        let o = autoplan::parse_anchor(args)?;
+        let (t, b) = self.owned(id, app)?;
+        let frames = self.collect_frames(&t, &b).await?;
+        let m = self.main_of(&t, &frames)?;
+        let (session, frame) = (m.session.clone(), m.id.clone());
+        self.agent_call(&t, &b, &session, &frame, "anchor", &[o]).await
+    }
+
     pub async fn overlay(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
         let mut o = autoplan::parse_overlay(args)?;
         let (t, b) = self.owned(id, app)?;
