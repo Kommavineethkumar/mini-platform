@@ -1019,6 +1019,16 @@ fn a_blocked_task_does_not_start_until_its_blocker_is_done_and_then_waits_for_a_
 #[test]
 #[ignore = "requires offline-installed Agent UI dependencies and Corepack"]
 fn rendered_agent_reviews_the_exact_held_report_before_posting() {
+    rehearse_rendered_held_report(false);
+}
+
+#[test]
+#[ignore = "requires offline-installed Agent UI dependencies and Corepack"]
+fn rendered_agent_reviews_the_exact_held_report_before_declining() {
+    rehearse_rendered_held_report(true);
+}
+
+fn rehearse_rendered_held_report(decline: bool) {
     use sha2::{Digest, Sha256};
     let p = start();
     let t = team(&p);
@@ -1042,10 +1052,18 @@ fn rendered_agent_reviews_the_exact_held_report_before_posting() {
         .env("MINI_P211_ORG", &t.org)
         .env("MINI_P211_WORKSPACE", &c.w.eng)
         .env("MINI_P211_TASK", id)
+        .env("MINI_P211_DECISION", if decline { "decline" } else { "post" })
         .status().unwrap();
     assert!(status.success());
     let comments = p.ok(p.get(&format!("/tasks/{id}/comments"), &c.priya));
     let rows = comments["comments"].as_array().unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["body"], "Edited and reviewed fixture B.");
+    if decline {
+        assert!(rows.is_empty(), "turning down a report must not post it");
+        let current = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul));
+        assert_eq!(current["task"]["work"]["errorCode"], "declined");
+        assert!(current["task"]["work"]["held"].is_null());
+    } else {
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["body"], "Edited and reviewed fixture B.");
+    }
 }
