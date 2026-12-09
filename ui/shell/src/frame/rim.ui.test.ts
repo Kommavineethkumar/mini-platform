@@ -15,7 +15,7 @@ import { columns, weights, type ShellLayout } from "../state/layout";
 import { apps, focusedId, islands, layout, pendingRequests, winH, winW } from "../state/store";
 import { labGlance, labRim, resetLabsForTest } from "../state/labs";
 import { presenting } from "../state/audience";
-import { resetGlanceForTest, setGlanceAudience } from "../state/glanceSafeStore";
+import { receiveScreenShared, resetGlanceForTest, setGlanceAudience } from "../state/glanceSafeStore";
 import { toolbarStates } from "../state/toolbar";
 import { activityState } from "../state/islandActivities";
 import { emptyActivities } from "@mini/sdk/activities";
@@ -144,6 +144,16 @@ describe("with the switch on", () => {
     expect(rimOn("a")!.dataset.strength).toBe("whisper");
     act(() => setGlanceAudience("away"));
     expect(rimOn("a")).toBeNull();
+  });
+
+  it("goes out while the screen is shared, with Glance-safe off too", () => {
+    islands.value = { [A]: { appId: A, kind: "working", text: "", at: 1 } };
+    show(three());
+    expect(rimOn("a")).not.toBeNull();
+    act(() => { receiveScreenShared(true); });
+    expect(rimOn("a")).toBeNull();
+    act(() => { receiveScreenShared(false); });
+    expect(rimOn("a")).not.toBeNull();
   });
 
   it("lights the top bar's edge for the one view alone on the stage, with its glyph and word", () => {
