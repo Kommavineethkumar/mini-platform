@@ -66,6 +66,17 @@ describe("viewOfSnapshot", () => {
     const v = viewOfSnapshot({ columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }], tasks: [{ title: "A", column: "todo" }, { title: "B", column: "done" }, { title: "C", column: "todo" }] });
     expect(v).toEqual({ kind: "columns", columns: [{ name: "To do", items: ["A", "C"] }, { name: "Done", items: ["B"] }] });
   });
+  it("shows a saved Team Board report by column without reinterpreting other JSON reports", () => {
+    const board = { id: "board", columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] };
+    const tasks = [{ title: "First task", column: "todo" }, { title: "Finished task", column: "done", notes: "Shared note" }];
+    const saved = { board, view: "board", filter: {}, counts: { shown: 2, total: 3 }, tasks };
+    expect(viewOfSnapshot(JSON.stringify(saved))).toEqual({ kind: "board", columns: [
+      { name: "To do", tasks: [{ title: "First task", notes: null }] },
+      { name: "Done", tasks: [{ title: "Finished task", notes: "Shared note" }] },
+    ] });
+    const unrelated = JSON.stringify({ board, tasks, output: "Ordinary report text" });
+    expect(viewOfSnapshot(unrelated)).toEqual({ kind: "text", text: unrelated });
+  });
   it("lists items and flat records", () => {
     expect(viewOfSnapshot({ widgets: [{ name: "Spend" }, { title: "Runs" }] })).toEqual({ kind: "list", items: ["Spend", "Runs"] });
     expect(viewOfSnapshot({ runs: 4, ok: true })).toEqual({ kind: "pairs", rows: [["runs", "4"], ["ok", "true"]] });
