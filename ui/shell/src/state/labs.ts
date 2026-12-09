@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -34,11 +34,13 @@ export const BUILDER_APP = "dev.mini.builder";
 export const CREATIVE_APP = "dev.mini.creative";
 export const PORTAL_APP = "dev.mini.portal";
 export const TERMINAL_APP = "dev.mini.terminal";
+export const CAPITAL_APP = "dev.mini.capital";
+export const SCHEDULE_APP = "dev.mini.schedule";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
 /** The apps that own a lab switch, by the name Mini shows them under. */
-const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal" };
+const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule" };
 
 /**
  * The app a lab needs that is not installed here, by name, or null. An app lab keeps its switch in that app's settings,
@@ -556,6 +558,45 @@ export const LABS: readonly Lab[] = [
     where: "Terminal, at the prompt",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsCopilot" },
   },
+  // Apps hub: Capital in plain sentences (apps.html#capital-sentences). Lives in the Capital app (sentences.ts), so the switch is
+  // Capital's own setting. Fixed rules and templates over the weekly patterns Capital already counts on this device: no network, no
+  // model; it only reads, never changes a record, and states facts rather than advice.
+  {
+    id: "capitalwords",
+    name: "Capital in plain sentences",
+    sentence: "Above the numbers on Capital's 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, such as which category grew or which day was fullest. Tap a number to see the figure it rests on. Worked out on this computer; it only reads and gives no advice.",
+    where: "Capital, 7-Day Patterns",
+    switch: { kind: "app", app: CAPITAL_APP, key: "labsCapitalWords" },
+  },
+  // Apps hub: The day as a river (apps.html, "The day as a river"). Lives entirely in Schedule (river.ts, RiverView.tsx), so the
+  // switch is Schedule's own setting. It reads only Schedule's events and the Team board tasks Schedule already shows, and a
+  // planned block is an Only me event on this device: nobody is invited, told or emailed, and events with guests are never changed.
+  {
+    id: "river",
+    name: "The day as a river",
+    sentence: "Schedule shows a day as one river: events are stones, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo.",
+    where: "Schedule, the River view",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
+  },
+  // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
+  // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.
+  {
+    id: "notebook",
+    name: "Memory as a notebook",
+    sentence: "What the Agent remembers about you reads as a plain notebook: each line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it, or see which lines the last answer used. A line whose words came from a web page, a file or another tool, or that reads like an instruction, waits for you and is not used until you keep it.",
+    where: "Agent › Memory, the Notebook tab",
+    switch: { kind: "app", app: AGENT_APP, key: "labsNotebook" },
+  },
+  // Start hub: The door (start.html#door). Joining an organisation by invite shows the door first: the organisation, who
+  // invited you, and what it can manage, see and never see, from the invite preview and Portal's role matrix. Nothing is
+  // joined until the person presses Accept, which runs the same join as the old button (state/door.ts, pages/settings/Door.tsx).
+  {
+    id: "door",
+    name: "The door",
+    sentence: "Before you join an organisation from an invite, Mini shows its door: the organisation's name, who invited you, your role, and three equal lists of what it will be able to manage, see and never see, taken from the invite and Portal's own role matrix, with anything Mini cannot know said plainly. Nothing changes until you press Accept and step inside; then a lobby shows what is being set up.",
+    where: "Settings › Accounts › Connect a portal › I have an invite, and the Join step of setup",
+    switch: { kind: "core", key: "labs.door" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -564,9 +605,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

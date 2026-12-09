@@ -1,3 +1,4 @@
+import { useRef } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
 import { sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { tabs } from "../state";
@@ -18,7 +19,13 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
 }
 
 export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): boolean | void }) {
-  const run = (action: PageAction) => { if (onDone() !== false) void sharePageAction(tabId, action, selection, source); };
+  const used = useRef(false);
+  const claim = () => {
+    if (used.current) return false;
+    used.current = true;
+    return onDone() !== false;
+  };
+  const run = (action: PageAction) => { if (claim()) void sharePageAction(tabId, action, selection, source); };
   return <>
     <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
     <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>
@@ -29,6 +36,6 @@ export function PageActions({ tabId, selection, source, onDone }: { tabId: strin
       <MenuItem icon="code" onClick={() => run("editor")}>Open Selection in Editor</MenuItem>
       {(!selection || selection.length <= 2000) && <MenuItem icon="play" onClick={() => run("speak")}>Read Selection Aloud</MenuItem>}
     </>}
-    <PageLayoutItems tabId={tabId} onDone={onDone} />
+    <PageLayoutItems tabId={tabId} onDone={claim} />
   </>;
 }

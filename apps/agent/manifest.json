@@ -3390,6 +3390,13 @@
       "title": "Labs: Porthole",
       "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsNotebook",
+      "type": "boolean",
+      "title": "Labs: Notebook",
+      "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

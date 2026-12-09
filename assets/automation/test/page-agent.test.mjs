@@ -472,6 +472,19 @@ test('xray outlines visible things that load from other origins, labelled with t
   w.happyDOM.abort();
 });
 
+test('xray reaches into open shadow roots, in document order', () => {
+  const html = `<!doctype html><body><img id="a" src="https://one.example/a.png"><div id="host"></div><img id="c" src="https://three.example/c.png"></body>`;
+  const { api, doc, shadow, w } = handsPage(html);
+  const sr = doc.getElementById('host').attachShadow({ mode: 'open' });
+  sr.innerHTML = '<span><img id="b" src="https://two.example/b.png"></span>';
+  const at = (el, x, y) => { el.getBoundingClientRect = () => ({ left: x, top: y, right: x + 100, bottom: y + 60, width: 100, height: 60, x, y }); };
+  at(doc.getElementById('a'), 0, 100); at(sr.getElementById('b'), 0, 200); at(doc.getElementById('c'), 0, 300);
+  api.overlay({ xray: true });
+  assert.deepEqual([...shadow().querySelectorAll('.xr')].map((b) => b.textContent), ['one.example', 'two.example', 'three.example']);
+  assert.equal(shadow().querySelectorAll('.xr')[1].style.top, '200px');
+  w.happyDOM.abort();
+});
+
 test('xray hold: armed, holding Option (Alt) alone shows the outlines until let go; arming alone adds nothing', async () => {
   const html = `<!doctype html><body><img id="cdn" src="https://cdn.example/pic.png"><input id="f"></body>`;
   const { api, doc, shadow, w } = handsPage(html);
