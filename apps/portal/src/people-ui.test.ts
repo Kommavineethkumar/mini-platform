@@ -104,6 +104,45 @@ describe("person sheet", () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
+  it("saves the latest title and manager once when input, Enter and Save arrive before repaint", async () => {
+    const saved = await mount(session("dee", "admin"), people[0]!);
+    act(() => {
+      const field = input("Title");
+      const manager = select("Manager");
+      field.value = "Founder";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      manager.value = "dee";
+      manager.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      const field = input("Title");
+      field.value = "Executive chair";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      const manager = select("Manager");
+      manager.value = "";
+      manager.dispatchEvent(new Event("change", { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      button(/^Save Amy/).click();
+    });
+    expect(calls.patch).toEqual([{ user: "amy", body: { title: "Executive chair" } }]);
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save a stale enabled button after Close or after entering an invalid title", async () => {
+    await mount(session("dee", "admin"), people[0]!);
+    const typeTitle = (value: string) => {
+      const field = input("Title");
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    act(() => typeTitle("Founder"));
+    await act(async () => { typeTitle("a".repeat(81)); button(/^Save Amy/).click(); });
+    expect(calls.patch).toEqual([]);
+    act(() => typeTitle("Founder"));
+    await act(async () => { button(/^Close$/).click(); button(/^Save Amy/).click(); });
+    expect(calls.patch).toEqual([]);
+  });
+
   it("is read-only for someone else", async () => {
     await mount(session("dee", "member"), people[1]!);
     expect(root.querySelector("input")).toBeNull();
