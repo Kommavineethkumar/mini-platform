@@ -354,3 +354,29 @@ shell test suite.
   Welcome and Done hooks in pages/onboarding/index.tsx, `leaveOnboardingInPlace` in pages/common/shell.ts, and two quiet
   season helpers in seasonsStore.ts. Tests: state/fifteen.test.ts, state/fifteenStore.test.ts,
   pages/tests/onboarding.fifteen.ui.test.ts.
+
+## Intent tiling (`shell.html#intent-tiling`)
+- Switch: Settings › Labs › Intent tiling (`labs.intenttile`), off by default.
+- Type what you are about to do ("compare these two flights", "write the reply while reading the thread", "debug with
+  agent below", "just the browser") in the field at the top of the band's Arrange menu, or in the palette ("Arrange for …",
+  shown only when the words read as an arrangement). The preview shows a glyph of the panes, one because sentence that
+  names the word behind each choice ("Because “write” gives Notes the most space and “thread” keeps Browser “Re: launch
+  thread” beside it."), the line-by-line reasons, and two alternatives (Even split, the other view leads). Nothing moves
+  until Arrange.
+- Local and deterministic: a small rule-based reader (no model, no network). Clauses split at while / with / beside /
+  and / commas. Each clause finds, in order: an open view whose title has your word (a named app keeps it to its own
+  views), "these two" / "both" / "this" (the columns on screen, the focused view), a named app, then the verb's usual app
+  (write → Notes, read → Browser, code → Editor, run → Terminal, ask → Agent, plan → Schedule). "compare" / "even" split
+  evenly, "just" leaves one view, "below" docks its clause; otherwise the view you write or code in leads at 2:1 and takes
+  the focus. A sentence that is a room's name ("the launch brief room") enters the room. Private panes are never matched
+  by title or quoted. No on-device model API exists in the shell, so there is no ranker.
+- Arrange is one undo step through `replaceLayout` (or `enterRoom`). Nothing is closed: views that do not fit stay open
+  as hidden columns (as Restore default layout does), the sidebar panel stays. At most three columns, fewer when the
+  window is narrow, each left-out view named. Undo arrangement: the toast, the palette for 10 minutes, and "Why it looks
+  like this" in the Arrange menu while the panes are still the ones the words made (a room is left first so its autosave
+  keeps the room as it was). It may open an app's view you named; it never runs the Agent, sends, edits or loads a page.
+- Missing: the "agent call only for fuzzy phrases" fallback from the hub (deliberately not built: it would send words off
+  the device), a vocabulary for left/right/above placement and sizes ("a third"), a pane's own content beyond its title,
+  pressing a because line to change that one decision, and the because record reused for agent-made changes (PRODUCT.md).
+- Code: ui/shell/src/state/intentTile.ts (pure), intentTileStore.ts, frame/IntentTile.tsx (in frame/LayoutPicker.tsx),
+  intentTile.css, frame/intentTileCommands.ts.

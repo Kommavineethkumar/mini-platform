@@ -45,6 +45,7 @@ import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, readSnippets, saveSnippets, type Snippet } from "./palette/content";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
 import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, recallClueItems, recallPaletteItems } from "./recallCommands";
+import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import {
   clearClipboardHistory, clipboardHistory, closeFloatingPalette, dispatchPalettePayload,
@@ -530,6 +531,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     // "Layouts I had" (labs.recall): recorded layouts this query finds; none with the lab off or nothing typed.
     if (scope === "all" && !locked && !standalone) extra.push(...recallPaletteItems(query), ...recallClueItems(query));
+    // Intent tiling (labs.intenttile): "Arrange for …" when the words read as an arrangement; none with the lab off.
+    if (scope === "all" && !locked && !standalone) extra.push(...intentTilePaletteItems(query));
     if (scope === "all" || scope === "snippets") {
       for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
         extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippet.text, keywords: ["snippet"], data: { snippet } });

@@ -54,3 +54,6 @@ export const labRehearse = signal(false);
 
 /** Fifteen seconds (labs.fifteen): setup's one-sentence first run. */
 export const labFifteen = signal(false);
+
+/** Intent tiling: say what you are doing and the panes arrange themselves, with a because line (labs.intenttile). */
+export const labIntentTile = signal(false);

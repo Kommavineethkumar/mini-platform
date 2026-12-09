@@ -55,6 +55,7 @@ import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneR
 import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
+import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
@@ -284,6 +285,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...PALETTE_COMMANDS,
     // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
     ...misePaletteCommands(),
+    // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
+    ...intentTilePaletteCommands(),
     // Seasons (labs.seasons; frame/seasonsCommands.ts): change season, go back one step, edit seasons.
     ...seasonsPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
@@ -312,6 +315,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(RECALL_PREFIX)) return runRecallCommand(name);
   // Mise en place (labs.mise; frame/miseCommands.ts): set a desk up, or put the panes back.
   if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
+  // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): arrange for the words typed, or undo that.
+  if (name.startsWith(TILE_PREFIX) || name === TILE_UNDO || name === TILE_OPEN) return runIntentTileCommand(name);
   // Seasons (labs.seasons; frame/seasonsCommands.ts).
   if (name.startsWith(SEASON_PREFIX) || name === SEASON_BACK || name === SEASON_EDIT) return runSeasonsCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
