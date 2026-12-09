@@ -161,8 +161,8 @@ mod tests {
         {
             assert_eq!(scanned.len(), 1);
             assert!(scanned[0].name.eq_ignore_ascii_case("Calculator"));
-            assert!(validate_app_path_in(&app_path.to_string_lossy(), &[apps_dir.clone()]).is_ok());
-            assert!(validate_app_path_in("/etc/passwd", &[apps_dir.clone()]).is_err());
+            assert!(validate_app_path_in(&app_path.to_string_lossy(), std::slice::from_ref(&apps_dir)).is_ok());
+            assert!(validate_app_path_in("/etc/passwd", std::slice::from_ref(&apps_dir)).is_err());
             assert!(validate_app_path_in(&format!("{}/../secret.app", apps_dir.display()), &[apps_dir]).is_err());
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]

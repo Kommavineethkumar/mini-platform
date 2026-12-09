@@ -54,6 +54,8 @@ mod macos;
 #[cfg(target_os = "linux")]
 mod auto_gtk;
 #[cfg(target_os = "linux")]
+mod lift_gtk;
+#[cfg(target_os = "linux")]
 mod gtk_cookies;
 #[cfg(windows)]
 mod auto_win;

@@ -61,9 +61,10 @@ pub fn paint_message(gen: u64, shots: &[Shot]) -> serde_json::Value {
 /// How a window gets the shell's overlays above its native pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// Swap the pages for pictures the shell paints (Linux, Windows; macOS when lifting is not possible).
+    /// Swap the pages for pictures the shell paints (Windows; Linux and macOS when lifting is not possible).
     Snapshot,
-    /// Lift the shell's webview above the live pages (macOS): no pictures; the pages keep painting and scrolling.
+    /// Keep the pages live under the shell's overlays (macOS lifts the shell's webview above them; Linux cuts a hole in
+    /// each page for each overlay box): no pictures; the pages keep painting and scrolling.
     /// Used only when the shell says every open overlay can be drawn that way (`occlude` with `lift: true`).
     Lift,
 }
