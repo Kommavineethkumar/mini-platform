@@ -1,6 +1,6 @@
 // Asking to join a workspace you are not in, and deciding those requests (docs/PORTAL_API.md § Workspace access
 // requests). One small module so portal.ts stays untouched; the Workspaces page and Approvals share it.
-import { mini, toPortalError } from "./host";
+import { mini, PortalError, toPortalError } from "./host";
 
 const enc = encodeURIComponent;
 
@@ -44,6 +44,23 @@ export function normWorkspaceAccess(raw: any): WorkspaceAccess {
 
 export async function workspaceAccess(account: string, org: string): Promise<WorkspaceAccess> {
   return normWorkspaceAccess(await req(account, "GET", `/orgs/${enc(org)}/workspace-access`));
+}
+
+/** Prefer the exact read. Only a Portal lacking the route needs the paged compatibility read. */
+export async function checkWorkspaceRequest(account: string, org: string, workspace: string, id: string): Promise<string | undefined> {
+  try {
+    const reply = await req(account, "GET", `/workspaces/${enc(workspace)}/access-requests/${enc(id)}`);
+    const row = reply?.request;
+    if (row?.id !== id || row.workspaceId !== workspace || typeof row.status !== "string") {
+      throw new Error("Portal returned a different workspace access request.");
+    }
+    return row.status;
+  } catch (e) {
+    if (!(e instanceof PortalError) || e.status !== 404) throw e;
+    if (e.message !== "No such endpoint.") return undefined;
+    const { mine } = await workspaceAccess(account, org);
+    return mine.find(row => row.id === id && row.workspaceId === workspace)?.status;
+  }
 }
 
 /** Ask to join. Asking again while a request is pending answers with it, so a retry is safe. */
