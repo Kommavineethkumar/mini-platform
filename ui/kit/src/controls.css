@@ -11,7 +11,7 @@
    strokes so it follows the theme. Apps do not add their own: a second chevron would double-draw. */
 select.inp {
   appearance: none; -webkit-appearance: none; cursor: default; text-overflow: ellipsis;
-  padding-right: calc(var(--sp-2) * 3 + 6px); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+  padding-right: calc(var(--sp-2) * 3 + var(--sp-15)); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
   background-repeat: no-repeat;
   background-size: 6px 6px, 6px 6px;
   background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
@@ -42,7 +42,7 @@ textarea.inp::-webkit-scrollbar-track, textarea.inp::-webkit-scrollbar-corner { 
 textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 52%, var(--faint) 52% 58%, transparent 58% 72%, var(--faint) 72% 78%, transparent 78%); }
 
 /* ---------------------------------------------------------------- Range */
-.mini-range-row { display: flex; align-items: center; gap: var(--sp-3, 12px); }
+.mini-range-row { display: flex; align-items: center; gap: var(--sp-3, var(--sp-3)); }
 .mini-range-v { min-width: 3ch; text-align: right; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 .mini-range {
   -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; width: 100%; margin: 0; padding: 0; border: 0;
@@ -98,6 +98,9 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .inp[type="datetime-local"] ::-webkit-datetime-edit-hour-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-minute-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-ampm-field:focus {
   background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r-xs); outline: none;
 }
+/* The edit area keeps the width of its own text (min-width: max-content), so at 1x the browser cannot clip the last glyph of AM/PM under the picker button. */
+.inp[type="date"]::-webkit-datetime-edit, .inp[type="time"]::-webkit-datetime-edit, .inp[type="datetime-local"]::-webkit-datetime-edit,
+.inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { flex: 1 1 auto; min-width: max-content; overflow: visible; }
 /* The picker button: the browser's icon replaced by a token-coloured mask, so it reads in every theme and scheme. */
 .inp[type="date"]::-webkit-calendar-picker-indicator, .inp[type="datetime-local"]::-webkit-calendar-picker-indicator, .inp[type="month"]::-webkit-calendar-picker-indicator, .inp[type="week"]::-webkit-calendar-picker-indicator,
 .inp[type="time"]::-webkit-calendar-picker-indicator {
