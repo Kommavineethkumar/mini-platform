@@ -171,6 +171,9 @@ pub struct PageLogs {
     /// Whether the page's overlay asked for presses on the agent's cursor (Visible hands, `overlay {grab: true}`).
     grab: bool,
     last_grab_event: Option<Instant>,
+    /// Gathered highlights: the marks asked for presses.
+    mark_press: bool,
+    last_mark_event: Option<Instant>,
     /// X-ray: the other origins the current top-level document sent requests to (`origins`).
     sites: mini_host::engines::sites::SiteCounts,
 }
@@ -184,7 +187,7 @@ pub const GRAB_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis
 
 impl PageLogs {
     pub fn new(network_complete: bool) -> PageLogs {
-        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None, grab: false, last_grab_event: None, sites: Default::default() }
+        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None, grab: false, last_grab_event: None, mark_press: false, last_mark_event: None, sites: Default::default() }
     }
 
     /// The overlay asked for presses on the agent's cursor (`true`), or stopped asking or went (`false`).
@@ -199,6 +202,21 @@ impl PageLogs {
         if emit {
             self.last_grab_event = Some(now);
             self.grab = false;
+        }
+        emit
+    }
+
+    /// The page's marks asked for presses (`true`), or were set without them, cleared or went (`false`).
+    pub fn set_mark_press(&mut self, on: bool) {
+        self.mark_press = on;
+    }
+
+    /// A press on a mark arrived: whether to send a `marksPressed` event. Only while the marks ask for presses, at most
+    /// one per [`GRAB_EVENT_GAP`]; the marks stay pressable.
+    pub fn mark_notice(&mut self, now: Instant) -> bool {
+        let emit = self.mark_press && self.last_mark_event.is_none_or(|t| now.duration_since(t) >= GRAB_EVENT_GAP);
+        if emit {
+            self.last_mark_event = Some(now);
         }
         emit
     }
@@ -302,6 +320,8 @@ pub enum HookEvent {
     Dom,
     /// The person pressed the agent's cursor (Visible hands).
     Grab,
+    /// The person pressed one of their marks (Gathered highlights).
+    Mark,
 }
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
@@ -342,6 +362,7 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
             // One per message counts: a batch of them says no more than one.
             Some("d") if !out.contains(&HookEvent::Dom) => out.push(HookEvent::Dom),
             Some("g") if !out.contains(&HookEvent::Grab) => out.push(HookEvent::Grab),
+            Some("m") if !out.contains(&HookEvent::Mark) => out.push(HookEvent::Mark),
             _ => {}
         }
     }
@@ -787,6 +808,21 @@ mod tests {
         logs.set_grab(true);
         logs.set_grab(false);
         assert!(!logs.grab_notice(t0 + Duration::from_secs(5)), "stopped asking");
+    }
+
+    #[test]
+    fn a_press_on_a_mark_reaches_the_app_only_while_the_marks_ask_and_stays_pressable() {
+        let msg = json!({"n": "secret", "b": [{"k": "m", "ts": 5}, {"k": "m"}]}).to_string();
+        assert_eq!(parse_hook_message(&msg, "secret"), vec![HookEvent::Mark]);
+        let t0 = Instant::now();
+        let mut logs = PageLogs::new(false);
+        assert!(!logs.mark_notice(t0), "the marks did not ask for presses: dropped");
+        logs.set_mark_press(true);
+        assert!(logs.mark_notice(t0));
+        assert!(!logs.mark_notice(t0 + Duration::from_millis(10)), "inside the gap");
+        assert!(logs.mark_notice(t0 + GRAB_EVENT_GAP), "the marks stay pressable");
+        logs.set_mark_press(false);
+        assert!(!logs.mark_notice(t0 + Duration::from_secs(5)), "cleared");
     }
 
     #[test]

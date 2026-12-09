@@ -23,5 +23,12 @@ export function liveMarks(page: PageHighlights | undefined, max = LIVE_MARKS_MAX
   return out;
 }
 
+/** The highlight a mark's key belongs to (`<id>:<part>`), or null for anything else. */
+export function highlightOfMark(key: string | null | undefined): string | null {
+  if (typeof key !== "string") return null;
+  const at = key.lastIndexOf(":");
+  return at > 0 && /^\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : null;
+}
+
 /** The key of a highlight's first mark, for `focus`. */
 export const firstMarkKey = (id: string) => `${id}:0`;

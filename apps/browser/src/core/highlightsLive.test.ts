@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstMarkKey, liveMarks, LIVE_MARK_CHARS } from "./highlightsLive";
+import { firstMarkKey, highlightOfMark, liveMarks, LIVE_MARK_CHARS } from "./highlightsLive";
 import type { PageHighlights } from "./highlights";
 
 const page = (items: PageHighlights["items"]): PageHighlights => ({ url: "https://a.test/p", title: "P", items, updatedAt: 1 });
@@ -16,6 +16,7 @@ describe("live marks", () => {
     expect(m[0].text).toBe("Ring buffers keep");
     expect(m[2].text.length).toBe(LIVE_MARK_CHARS);
     expect(firstMarkKey("h1")).toBe("h1:0");
+    expect([highlightOfMark("h1:0"), highlightOfMark("a:b:12"), highlightOfMark("h1"), highlightOfMark(":0"), highlightOfMark("h1:x"), highlightOfMark(null)]).toEqual(["h1", "a:b", null, null, null, null]);
   });
   it("caps the count and sends nothing for a page with no highlights", () => {
     const items = Array.from({ length: 80 }, (_, i) => ({ id: `h${i}`, color: "yellow" as const, at: i, parts: [{ block: i, start: 0, end: 3, text: `passage ${i}` }] }));
