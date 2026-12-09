@@ -207,7 +207,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "gathered",
     name: "Gathered highlights",
-    sentence: "Mark passages while you read an article in Reader, and they gather beside it as small snippets to copy, share, send to Notes or jump back to.",
+    sentence: "Mark passages while you read in Reader and add a thought to any of them. They gather beside the article and across everything you read, to copy, send to Notes, ask the Agent about or jump back to.",
     where: "Browser, in Reader",
     switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
   },

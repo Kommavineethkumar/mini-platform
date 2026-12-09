@@ -27,6 +27,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
+| Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -216,6 +217,22 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 - Themes: every colour, radius and shadow is a token, so a theme pack restyles it; a pack's own token `x-glide` colours the backdrop.
 - Not built: the chord inside an app frame (keys there do not reach the shell; the palette works from anywhere), and live pictures of the apps on their cards.
 - Files: `ui/shell/src/state/glide.ts` (pure), `state/glideStore.ts`, `frame/Glide.tsx`, `frame/glide.css`, `frame/glideCommands.ts`; tests `state/glide.test.ts`, `frame/glide.ui.test.ts`, `ui/kit/src/spring.test.ts`.
+
+### Gathered highlights (from a reference, not in the hub's queue)
+
+From a mymind post on highlights that gather next to your notes (PR 18). Browser app setting `labsGathered`, off by default.
+
+- The first step: select text in Reader and pick a colour. The passage is marked and gathers in a rail beside the article, to jump back to (it glows), copy, share, remove, or send to Notes as one note that cites the page. Pressing a mark recolours or removes it. Kept in the Browser's `storage.kv` (`browser.highlights`) by address without its fragment, found again when the article changed, never from a private tab. The pure rules are `apps/browser/src/core/highlights.ts`, the store `src/highlights.ts`, the view `src/ui/Highlights.tsx`.
+- A thought beside a highlight: "Add a thought" writes a few lines under the passage in the rail (Enter saves, Escape keeps it as it was). It goes under its quote when copied, shared to Notes or handed to the Agent, and marking the passage again moves the thought to the new mark instead of losing it.
+- Across your reading: the rail's "All reading" lists every page's highlights, the page marked most recently first, with a search over passages, thoughts, titles and sites (so `#queue` finds the thoughts tagged with it). What it finds can be copied or sent to Notes as one note, each page under its title and address.
+- From your other reading: under this page's highlights, up to three passages kept on other pages that this article touches. They must share three uncommon words, or two when the article keeps coming back to one; rarer words across everything kept count for more, and at most two come from one page. Each says which words it shares. Worked out on this device; nothing is sent anywhere to find them.
+- Jump back across pages: pressing a passage kept on another page opens that page in the tab that already shows it, or a new tab beside this one; once it loads, Reader opens there and scrolls to the passage. Moving to another tab first calls it off; a passage the article no longer has says so.
+- Ask the agent: "Ask the agent about your highlights" opens the Agent beside the article with the highlights and thoughts attached, the article as the page, and a question waiting in the composer, not sent. From "All reading" it hands over what the search found, each passage with its source, up to about 36,000 characters, and says how many did not fit. It is the same hand-off as Reader's "Ask the agent about this article", so the Agent gets no new action or permission, and a private tab hands nothing over.
+- Notes and Stream: a note of highlights ends with `#highlights`. Notes reads tags and Stream shows each tag as a list, so everything sent from the rail also gathers in Stream's "highlights" list, and #tags written in thoughts become lists there too, with no new link between the apps.
+- Every Browser view shows the same marks: a change made in another pane or window is read again when the store changes.
+- Defaults taken: echoes match words, not meaning (no model is asked); the `#highlights` tag is added to every note sent from the rail; highlights are kept per address, not per project profile, so "All reading" lists pages from every profile.
+- Not built: marks on live pages (an engine draws those), Stain marks on passages the Agent read, Kin (where a page came from) on the gathered pages, a Rooms or Voice view of highlights, recolouring a mark from the keyboard (the rail's buttons cover everything else).
+- Checked: Browser `pnpm typecheck` passes and its tests pass (1561, 4 skipped), with new cases in `core/highlights.test.ts`, `ui/Highlights.test.tsx` and `ui/Main.gathered.test.ts`; `lint:style` passes. Not looked at in a running Mini.
 
 ## Checked, and not checked
 
