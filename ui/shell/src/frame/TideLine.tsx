@@ -12,7 +12,15 @@
 // workspace the row says so instead. A shell notice has no Open. No notice ever runs an app action from here except its
 // own Undo: any other app action keeps only its label, and Open takes the person to the app to do it there.
 // Urgency: notices that need the person (an error, or an action still to do) sort above plain information
-// (`tideUrgency`), and the count takes the tone of the most urgent one.
+// (`tideUrgency`), and the count takes the tone of the most urgent one. Within the same urgency, notices from the app in
+// the focused pane sit first (the hub's "items from the focused app sit first").
+//
+// Triage like sorting mail (command.html#tide): a row can be swiped, with a finger or pen, a mouse drag, or a two-finger
+// trackpad swipe (`tideSwipe`): right is Done, left is Keep, the same as the arrows and the buttons. The row follows the
+// gesture and only acts once it has gone past TIDE_SWIPE_PX; anything less springs back. After a trackpad swipe acts,
+// the rest of that swipe (its momentum) is ignored, so one swipe never takes two rows. A notice marked Done, however,
+// can be brought back from the tray until the tray closes or another is marked Done ("Bring back"). A swipe only sorts
+// the tray: it never runs a notice's action and never opens anything.
 //
 // Native pages (drawn above the shell) and the line: the 2 px line itself never holds occlusion (a hold for as long as
 // anything is missed would keep the pages as pictures off macOS). The count slides along the bottom edge to the nearest
@@ -22,7 +30,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { Button, Icon } from "@mini/kit";
-import { activeWorkspaceId, appById, clearTide, dropTideItems, endTideActions, focusView, keepTideItems, layout, runTideAction, tide, tideActionLeft, type NoticeSource, type TideItem } from "../state/store";
+import { activeWorkspaceId, appById, clearTide, dropTideItems, endTideActions, focusView, focusedId, keepTideItems, layout, restoreTideItems, runTideAction, tide, tideActionLeft, type NoticeSource, type TideItem } from "../state/store";
 import { findItem, type ShellLayout } from "../state/layout";
 import { openOnStage } from "../state/stageMode";
 import { focusFrontView } from "./focusReturn";
@@ -96,10 +104,10 @@ const appName = (t: Pick<TideItem, "source" | "from">) => t.from ?? (t.source ? 
 /** One row of the tray: a notice, or the same notice said more than once (none of them with an action still good). */
 export interface TideGroup { key: number; ids: number[]; item: TideItem; times: number; kept: boolean }
 
-/** The tray's rows: kept first, then the rest; in each, the more urgent first (`tideUrgency`), then newest. Notices
- *  with the same words and icon, from the same place and with no live action, fold into one row (newest on top). A
- *  notice whose action is still good always has its own row. */
-export function tideGroups(items: readonly TideItem[], now: number): TideGroup[] {
+/** The tray's rows: kept first, then the rest; in each, the more urgent first (`tideUrgency`), then those from the
+ *  focused pane's app (`focusApp`), then newest. Notices with the same words and icon, from the same place and with no
+ *  live action, fold into one row (newest on top). A notice whose action is still good always has its own row. */
+export function tideGroups(items: readonly TideItem[], now: number, focusApp?: string | null): TideGroup[] {
   const out: TideGroup[] = [];
   const byKey = new Map<string, TideGroup>();
   for (const t of [...items].reverse()) {
@@ -112,7 +120,8 @@ export function tideGroups(items: readonly TideItem[], now: number): TideGroup[]
     if (k != null) byKey.set(k, row);
     out.push(row);
   }
-  const rank = new Map(out.map((g, i) => [g, (g.kept ? 0 : 3) + (2 - tideUrgency(g.item, now)) + i / (out.length + 1)]));
+  const here = (g: TideGroup) => !!focusApp && g.item.source?.app === focusApp;
+  const rank = new Map(out.map((g, i) => [g, (g.kept ? 0 : 3) + (2 - tideUrgency(g.item, now)) + (here(g) ? 0 : 0.5) + i / (out.length + 1) / 2]));
   return out.sort((a, b) => rank.get(a)! - rank.get(b)!);
 }
 
@@ -137,6 +146,26 @@ export function clearSpot(viewW: number, w: number, top: number, bottom: number,
     if (best == null || Math.abs(c - mid) < Math.abs(best - mid)) best = c;
   }
   return best;
+}
+
+/** How far a row must travel before a swipe acts, in CSS px. */
+export const TIDE_SWIPE_PX = 72;
+/** A horizontal move of less than this is not yet a swipe (a press, or a scroll that wobbled). */
+export const TIDE_SWIPE_START_PX = 8;
+/** A trackpad swipe is over once no wheel event has come for this long. */
+export const TIDE_WHEEL_GAP_MS = 180;
+/** What a swipe of `dx` px (positive is to the right) does on release: Done to the right, Keep to the left, else nothing. */
+export function tideSwipe(dx: number, threshold = TIDE_SWIPE_PX): "done" | "keep" | null {
+  if (dx >= threshold) return "done";
+  if (dx <= -threshold) return "keep";
+  return null;
+}
+/** A wheel event's horizontal move as the fingers went, in px (positive is to the right). Browsers report trackpad
+ *  scrolling as the content's move, the opposite of the fingers under natural scrolling (the default on macOS, and what
+ *  precision touchpads report), so the sign is flipped. Line and page units are turned into px. */
+export function wheelFingerDx(e: Pick<WheelEvent, "deltaX" | "deltaMode">): number {
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+  return -e.deltaX * unit;
 }
 
 const countLabel = (n: number, needing = 0) => `${n} missed ${n === 1 ? "notice" : "notices"}${needing ? `, ${needing} ${needing === 1 ? "needs" : "need"} you` : ""}`;
@@ -207,8 +236,15 @@ export function TideLine() {
   const headId = useId();
   const { x, overPage } = usePlacement(root, open, n);
   const held = useTideHold(open, overPage);
+  /** The row being swiped and how far it has moved. */
+  const [drag, setDrag] = useState<{ key: number; dx: number } | null>(null);
+  const pointer = useRef<{ id: number; key: number; x: number; y: number; on: boolean } | null>(null);
+  const wheel = useRef<{ key: number | null; dx: number; timer: ReturnType<typeof setTimeout> | null; spent: boolean }>({ key: null, dx: 0, timer: null, spent: false });
+  /** The last notices marked Done in this opening of the tray, so they can be brought back. */
+  const [lastDone, setLastDone] = useState<TideItem[] | null>(null);
 
-  if (!n && open) setOpen(false);
+  if (!open && lastDone) setLastDone(null);
+  if (!n && open && !lastDone) setOpen(false);
   const toggle = () => { const t = Date.now(); endTideActions(t); setNow(t); setOpen(!open); };
   const close = (refocus: boolean) => { setOpen(false); if (refocus) count.current?.focus(); };
 
@@ -231,6 +267,8 @@ export function TideLine() {
   }, [open, held]);
 
   // A press outside the line and its tray closes the tray (focus stays where the press put it).
+  useEffect(() => () => { if (wheel.current.timer) clearTimeout(wheel.current.timer); }, []);
+
   useEffect(() => {
     if (!open) return;
     const down = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
@@ -238,8 +276,11 @@ export function TideLine() {
     return () => document.removeEventListener("pointerdown", down, true);
   }, [open]);
 
-  if (!n) return null;
-  const groups = tideGroups(items, now);
+  if (!n && !(open && lastDone)) return null;
+  const l = layout.value;
+  const focusItem = focusedId.value;
+  const focusApp = focusItem ? l.items.find((i) => i.id === focusItem)?.appId ?? null : null;
+  const groups = tideGroups(items, now, focusApp);
   const kept = groups.some((g) => g.kept);
   /** After a row went: focus the row that took its place, else the tray. */
   const after = (index: number) => {
@@ -254,13 +295,89 @@ export function TideLine() {
     if (!runTideAction(g.item.id, t)) { setNow(t); return; }
     after(index);
   };
-  const done = (g: TideGroup, index: number) => { dropTideItems(g.ids); after(index); };
+  const done = (g: TideGroup, index: number) => {
+    const ids = new Set(g.ids);
+    setLastDone(items.filter((t) => ids.has(t.id)));
+    dropTideItems(g.ids);
+    after(index);
+  };
+  const bringBack = () => {
+    if (!lastDone) return;
+    restoreTideItems(lastDone);
+    setLastDone(null);
+    requestAnimationFrame(() => tray.current?.querySelector<HTMLElement>(".tide-item")?.focus());
+  };
   /** Open: focus the pane that raised it (nothing else runs), and put the keyboard there. The notice stays. */
   const openPane = (item: string) => { close(false); openOnStage(() => focusView(item)); focusFrontView(); };
-  const l = layout.value;
   const ws = activeWorkspaceId.value;
   const { tone, needing } = tideTone(items, now);
   const keep = (g: TideGroup) => keepTideItems(g.ids, !g.kept);
+  /** A swipe that went far enough acts on its row, as the button would. */
+  const swiped = (key: number, dx: number) => {
+    const i = groups.findIndex((g) => g.key === key);
+    const g = groups[i];
+    const v = tideSwipe(dx);
+    if (!g || !v) return false;
+    if (v === "done") done(g, i); else keep(g);
+    return true;
+  };
+  const rowKey = (target: EventTarget | null): number | null => {
+    const el = (target as Element | null)?.closest?.(".tide-item");
+    const k = el?.getAttribute("data-key");
+    return k == null ? null : Number(k);
+  };
+  const onPointerDown = (e: JSX.TargetedPointerEvent<HTMLUListElement>) => {
+    if (e.button !== 0 || (e.target as Element).closest("button, a")) return;
+    const key = rowKey(e.target);
+    if (key == null) return;
+    pointer.current = { id: e.pointerId, key, x: e.clientX, y: e.clientY, on: false };
+  };
+  const onPointerMove = (e: JSX.TargetedPointerEvent<HTMLUListElement>) => {
+    const p = pointer.current;
+    if (!p || p.id !== e.pointerId) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (!p.on) {
+      if (Math.abs(dy) > TIDE_SWIPE_START_PX && Math.abs(dy) >= Math.abs(dx)) { pointer.current = null; return; }
+      if (Math.abs(dx) < TIDE_SWIPE_START_PX || Math.abs(dx) < Math.abs(dy)) return;
+      p.on = true;
+      const row = (e.target as Element).closest?.(".tide-item") as HTMLElement | null;
+      try { row?.setPointerCapture?.(e.pointerId); } catch { /* the pointer is already gone */ }
+    }
+    e.preventDefault();
+    setDrag({ key: p.key, dx });
+  };
+  const onPointerEnd = (e: JSX.TargetedPointerEvent<HTMLUListElement>, cancelled: boolean) => {
+    const p = pointer.current;
+    if (!p || p.id !== e.pointerId) return;
+    pointer.current = null;
+    if (p.on && !cancelled) swiped(p.key, e.clientX - p.x);
+    setDrag(null);
+  };
+  const onWheel = (e: JSX.TargetedWheelEvent<HTMLUListElement>) => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || e.ctrlKey) return;
+    e.preventDefault();
+    const w = wheel.current;
+    if (w.timer) clearTimeout(w.timer);
+    w.timer = setTimeout(() => {
+      const { key, dx, spent } = w;
+      w.key = null; w.dx = 0; w.spent = false; w.timer = null;
+      if (!spent && key != null) swiped(key, dx);
+      setDrag(null);
+    }, TIDE_WHEEL_GAP_MS);
+    if (w.spent) return; // the rest of a swipe that already acted
+    if (w.key == null) { w.key = rowKey(e.target); w.dx = 0; }
+    if (w.key == null) return;
+    w.dx += wheelFingerDx(e);
+    if (tideSwipe(w.dx)) {
+      // Act as soon as it has gone far enough, and ignore the rest of this swipe.
+      const key = w.key, dx = w.dx;
+      w.spent = true; w.key = null; w.dx = 0;
+      setDrag(null);
+      swiped(key, dx);
+      return;
+    }
+    setDrag({ key: w.key, dx: w.dx });
+  };
   const style = { "--tide-lv": tideLevel(n), ...(x != null ? { "--tide-x": `${Math.round(x)}px` } : {}) } as JSX.CSSProperties;
   return (
     <div ref={root} class={`tide${open ? " open" : ""}`} style={style} data-over-pages={held ? "" : undefined} data-tone={tone ?? undefined}
@@ -274,26 +391,35 @@ export function TideLine() {
         <section ref={tray} id={trayId} class="tide-tray" aria-labelledby={headId} tabIndex={-1} data-waiting={ready ? undefined : ""}>
           <div class="tide-head">
             <h2 id={headId} class="tide-title">Missed while you were away</h2>
-            {kept
+            {n > 0 && (kept
               ? groups.some((g) => !g.kept) && <Button size="sm" kind="ghost" onClick={() => { clearTide(false); after(0); }}>Clear the rest</Button>
-              : <Button size="sm" kind="ghost" onClick={() => { clearTide(); close(false); }}>Clear all</Button>}
+              : <Button size="sm" kind="ghost" onClick={() => { clearTide(); close(false); }}>Clear all</Button>)}
           </div>
-          <ul class="tide-list">
+          <ul class="tide-list" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={(e) => onPointerEnd(e, false)}
+            onPointerCancel={(e) => onPointerEnd(e, true)} onWheel={onWheel}>
             {groups.map((g, i) => {
               const pane = tidePane(g.item.source, l, ws, appName(g.item));
               return <TideRow key={g.key} g={g} now={now} pane={pane} onOpen={pane && "item" in pane ? () => openPane(pane.item) : undefined}
-                onRun={() => run(g, i)} onDone={() => done(g, i)} onKeep={() => keep(g)} />;
+                onRun={() => run(g, i)} onDone={() => done(g, i)} onKeep={() => keep(g)} dx={drag?.key === g.key ? drag.dx : 0} />;
             })}
           </ul>
-          <p class="tide-hint">On a row, Right arrow is Done and Left arrow is Keep.</p>
+          {lastDone?.[0] && (
+            <p class="tide-back" role="status">
+              <span>{lastDone.length === 1 ? `Done: ${lastDone[0].text}` : `Done: ${lastDone[0].text} (${lastDone.length} times)`}</span>
+              <Button size="sm" kind="ghost" onClick={bringBack}>Bring back</Button>
+            </p>
+          )}
+          {n > 0 && <p class="tide-hint">Swipe a row right or press Right arrow for Done; swipe left or press Left arrow to keep it.</p>}
         </section>
       )}
     </div>
   );
 }
 
-function TideRow({ g, now, pane, onOpen, onRun, onDone, onKeep }: {
+function TideRow({ g, now, pane, onOpen, onRun, onDone, onKeep, dx = 0 }: {
   g: TideGroup; now: number; pane: ReturnType<typeof tidePane>; onOpen?: () => void; onRun: () => void; onDone: () => void; onKeep: () => void;
+  /** How far the row is being swiped, in px (0 at rest). */
+  dx?: number;
 }) {
   const whyId = useId();
   const t = g.item;
@@ -301,13 +427,17 @@ function TideRow({ g, now, pane, onOpen, onRun, onDone, onKeep }: {
   const from = t.source ? `From ${appName(t)}` : "";
   const meta = [agoText(now - t.missedAt), from, g.times > 1 ? `${g.times} times` : "", a?.live ? `${t.action} for ${leftText(a.left)} more` : "", g.kept ? "Kept" : ""].filter(Boolean).join(" · ");
   const label = g.times > 1 ? `${t.text} (${g.times} times)` : t.text;
+  const swipe = dx ? tideSwipe(dx) : null;
+  const cue = swipe === "done" ? "Done" : swipe === "keep" ? (g.kept ? "Stop keeping" : "Keep") : null;
   return (
-    <li class={`tide-item${t.icon === "warn" ? " warn" : ""}${g.kept ? " kept" : ""}`} tabIndex={-1} aria-label={label}
+    <li class={`tide-item${t.icon === "warn" ? " warn" : ""}${g.kept ? " kept" : ""}${dx ? " swiping" : ""}`} tabIndex={-1} aria-label={label}
+      data-key={g.key} data-swipe={swipe ?? undefined} style={dx ? { transform: `translateX(${Math.round(dx)}px)` } : undefined}
       onKeyDown={(e) => {
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         if (e.key === "ArrowRight") { e.preventDefault(); onDone(); }
         else if (e.key === "ArrowLeft") { e.preventDefault(); onKeep(); }
       }}>
+      {cue && <span class="tide-cue" aria-hidden="true">{cue}</span>}
       <span class="tide-ic"><Icon name={t.icon ?? "check"} size={14} /></span>
       <span class="tide-body">
         <span class="tide-text">{t.text}</span>

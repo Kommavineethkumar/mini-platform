@@ -630,6 +630,17 @@ export function runTideAction(id: number, now = Date.now()): boolean {
 export const dropTideItem = (id: number) => { tide.value = tide.value.filter((t) => t.id !== id); };
 /** Drop several at once (a group of the same notice marked Done). */
 export const dropTideItems = (ids: readonly number[]) => { const set = new Set(ids); tide.value = tide.value.filter((t) => !set.has(t.id)); };
+/** Put notices marked Done back (the tray's "Bring back"), in the order they were missed; any already there stay once. */
+export const restoreTideItems = (items: readonly TideItem[]) => {
+  const have = new Set(tide.peek().map((t) => t.id));
+  const back = items.filter((t) => {
+    if (have.has(t.id)) return false;
+    have.add(t.id);
+    return true;
+  });
+  if (!back.length) return;
+  tide.value = trimTide([...tide.peek(), ...back].sort((a, b) => a.missedAt - b.missedAt || a.id - b.id));
+};
 /** Keep (or stop keeping) notices: kept ones stay through Clear and are never pushed out. */
 export const keepTideItems = (ids: readonly number[], kept: boolean) => {
   const set = new Set(ids);
