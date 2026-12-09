@@ -1637,6 +1637,21 @@ CASES.sheet = async (page, width) => {
   if (!bar) return [...problems, 'no bar'];
   problems.push(...barProblems(bar, narrow));
   problems.push(...(await sheetFit(page)));
+  // Matte: the tray (the drag handle peeking out of the bar's left end) is a button whose box never overlaps a control in the bar.
+  const trayOver = await page.evaluate(() => {
+    const t = document.querySelector('.mt-tray')?.getBoundingClientRect();
+    if (!t || !t.width) return [];
+    return [...document.querySelectorAll('.mt-body button, .mt-body input, .mt-body a')].filter((el) => el.getClientRects().length > 0).filter((el) => {
+      const b = el.getBoundingClientRect();
+      return b.left < t.right - 0.5 && b.right > t.left + 0.5 && b.top < t.bottom - 0.5 && b.bottom > t.top + 0.5;
+    }).map((el) => el.getAttribute('aria-label') || el.title || el.className);
+  });
+  if (trayOver.length) problems.push(`the tray's box overlaps ${trayOver.join(', ')}`);
+  // Matte: the list cannot be pinned in a narrow window. The pin key stays in the strip but is disabled, unpressed and says why; wide, it is live.
+  const pin = await page.evaluate(() => { const e = document.querySelector('.mt-pin'); return e ? { disabled: e.disabled, pressed: e.getAttribute('aria-pressed'), title: e.title } : null; });
+  if (!pin) problems.push('no pin key');
+  else if (narrow && (!pin.disabled || pin.pressed === 'true' || !/too narrow/.test(pin.title))) problems.push(`the pin key is not disabled and unpressed with a reason when narrow (${JSON.stringify(pin)})`);
+  else if (!narrow && pin.disabled) problems.push('the pin key is disabled in a wide window');
   // Every key and row in the app list shows its whole focus ring (no ancestor clips it), and the restored-session strip follows the sheet's corners.
   // The lab holds few apps, so twelve more keys are cloned in to make the list scroll, as it does with the real catalogue; the first and last must show their whole ring.
   await page.evaluate(() => {
