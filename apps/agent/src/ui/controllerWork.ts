@@ -85,6 +85,11 @@ export class ControllerWork {
     };
     on("portal.invalidate");
     on("portal.resync");
+    try {
+      this.offs.push(this.h.mini.collab.onScope(() => {
+        if (this.h.state.work) void this.load();
+      }));
+    } catch { /* outside Mini */ }
   }
 
   stop() {

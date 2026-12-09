@@ -418,6 +418,42 @@ describe("bots' mail and work load apart from the view", () => {
     } finally { finish({ tasks: [] }); await m.done(); }
   });
 
+  it("clears the previous team's Work rows on scope change and ignores a late older read", async () => {
+    const m = await make();
+    let finishOld!: (value: unknown) => void, finishNew!: (value: unknown) => void;
+    const delayOld = new Promise(resolve => { finishOld = resolve; });
+    const delayNew = new Promise(resolve => { finishNew = resolve; });
+    try {
+      await m.c.createBot("Scout", "Researcher");
+      const bot = m.c.state.convs.find(row => row.bot)!;
+      let scope = TEAM;
+      let changed = () => {};
+      (m.mini as { collab?: unknown }).collab = { scope: () => scope,
+        onScope: (cb: () => void) => { changed = cb; return () => { changed = () => {}; }; } };
+      const reads: string[] = [];
+      (m.mini as { portal?: unknown }).portal = { request: async (account: string, _method: string, path: string) => {
+        if (!path.includes("/work?")) return { bots: [] };
+        reads.push(account);
+        return reads.length === 2 ? delayOld : account === "next-account" ? delayNew : { tasks: [] };
+      } };
+      await m.c.loadWork();
+      expect(m.c.state.work?.bots.map(row => row.id)).toEqual([bot.id]);
+      const old = m.c.loadWork();
+      await vi.waitFor(() => expect(reads).toEqual(["a", "a"]));
+      scope = { ...TEAM, account: "next-account", orgId: "next-org", workspaceId: "ws/next" };
+      changed();
+      expect(m.c.state.work?.bots).toEqual([]);
+      await vi.waitFor(() => expect(reads).toEqual(["a", "a", "next-account"]));
+      finishOld({ tasks: [] });
+      await old;
+      expect(m.c.state.work).toMatchObject({ loading: true, bots: [] });
+      finishNew({ tasks: [] });
+      await vi.waitFor(() => expect(m.c.state.work?.loading).toBe(false));
+      expect(m.c.state.work?.bots.map(row => row.id)).toEqual([bot.id]);
+      expect(reads).toHaveLength(3);
+    } finally { finishOld({ tasks: [] }); finishNew({ tasks: [] }); await m.done(); }
+  });
+
   it("gives a view closed while the work controller loaded nothing: no watchers, no Work page", async () => {
     const m = await make();
     const load = m.c.loadWork();
