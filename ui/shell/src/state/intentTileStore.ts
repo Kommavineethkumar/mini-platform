@@ -77,11 +77,23 @@ export function previewIntent(text: string): TilePreview | null {
   return { result, alts: alternatives(result.plan, input), same: sameAsScreen(result.plan) };
 }
 
+/** A panes plan that names a view which is no longer open was read against an older screen: applying it would reopen what was closed. */
+function planIsStale(p: TilePlan): boolean {
+  if (p.kind !== "panes") return false;
+  const open = new Set(layout.peek().items.map((v) => v.id));
+  return [...p.cols, ...(p.dock ? [p.dock] : [])].some((part) => "id" in part.ref && !open.has(part.ref.id));
+}
+
 /** Undo arrangement is offered for 10 minutes after Arrange, while the panes are still the ones it set. */
 export const canUndoIntent = computed(() => {
   const d = tileDone.value;
   return !!d && labIntentTile.value && tileClock.value - d.at <= UNDO_MS && screenSig(layout.value, maxPanes.value) === d.sig;
 });
+/** `canUndoIntent`, also checked against the clock now (the signal alone does not change when the 10 minutes pass). */
+export function undoOffered(): boolean {
+  const d = tileDone.peek();
+  return canUndoIntent.value && !!d && Date.now() - d.at <= UNDO_MS;
+}
 /** The because of the arrangement on screen, while it is still the one the words made (for "Why it looks like this"). */
 export const tileWhy = computed<TileDone | null>(() => {
   const d = tileDone.value;
@@ -94,6 +106,10 @@ export const tileWhy = computed<TileDone | null>(() => {
  */
 export function arrangeIntent(p: TilePlan): boolean {
   if (!labIntentTile.peek() || lockedNow.peek()) return false;
+  if (planIsStale(p)) {
+    toast("The open views changed since this was read, so nothing was arranged. Describe it again.", { icon: "info" });
+    return false;
+  }
   if (sameAsScreen(p)) { announce("The panes already look like this."); return false; }
   if (p.kind === "room") {
     if (!enterRoom(p.roomId)) return false;

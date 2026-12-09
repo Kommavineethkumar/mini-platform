@@ -351,6 +351,7 @@ function CrossedPanel() {
  * "Lent to" strip. Each is drawn only where the record says so; nothing here moves a pane but the person's press.
  */
 export function LentBand({ item }: { item: ViewItem }) {
+  if (!labPaper.value) return null;
   const passId = borrowed.value.get(item.id) ?? askedHere.value.get(item.id);
   if (!passId) return <LentToStrip item={item} />;
   const p = paper.value.passes.find((x) => x.id === passId);
