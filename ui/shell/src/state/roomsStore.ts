@@ -330,6 +330,20 @@ export function moveEntryToRoom(e: SbEntry, roomId: string) {
   if (roomsState.peek() !== before && r) toast(`Moved to ${NAME_OF(r)}.`);
   else if (e.private || e.redacted) announce("Private tabs are not kept in rooms");
 }
+/**
+ * Passing paper (labs.paper, state/paperRoomsStore.ts): change one room's saved arrangement on the person's own press (a pane
+ * passed into it, or taken back out). `f` returns the room as it should be, or the same room to change nothing.
+ */
+export function updateRoom(id: string, f: (r: Room) => Room): boolean {
+  const before = roomsState.peek();
+  const r = before.rooms.find((x) => x.id === id);
+  if (!r) return false;
+  const next = f(r);
+  if (next === r) return false;
+  commit(putRoom(before, next));
+  return roomsState.peek() !== before;
+}
+
 /** Take an entry out of its room: it goes to the hallway. */
 export function moveEntryToHallway(e: SbEntry) { commit(removeMember(roomsState.peek(), e, Date.now())); }
 

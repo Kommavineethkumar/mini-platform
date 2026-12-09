@@ -1,7 +1,8 @@
 // Replay (labs, app setting `labsReplay`): the scrubber. A "Replay" control in the chat header opens the kit's
 // RewindScrubber over this chat's turns. Dragging or arrowing through it previews, read only, the chat as it was after
 // that turn: the later items are dimmed in the thread, and a side summary lists each file the kept checkpoints cover as
-// it was then and what the later turns did that no rewind takes back. Nothing changes until "Rewind to here", which
+// it was then and what the later turns did that no rewind takes back. Below it, "the world at this step" (ReplayWorld)
+// shows each file as it was then, the change since and the tool steps so far. Nothing changes until "Rewind to here", which
 // takes the existing path (`Controller.rewindToMessage`, to just before the next turn's message, so this turn is kept).
 // Escape closes it; it is closed while a run goes.
 import { Button, Icon, RewindScrubber, reducedMotion, type RewindItem } from "@mini/kit";
@@ -10,6 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { replayAt, replayTurns } from "../core/replay";
 import type { Conversation } from "../core/types";
 import type { Controller } from "./controller";
+import { ReplayWorld } from "./ReplayWorld";
 import type { UiState } from "./uiState";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -179,6 +181,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose }: Repla
           </div>
         )}
       </aside>
+      <ReplayWorld c={c} conv={conv} runs={s.runs} turn={k} />
     </div>
   );
 }

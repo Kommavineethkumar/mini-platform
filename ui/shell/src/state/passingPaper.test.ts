@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_LOG, MAX_PASSES, MAX_SNAPSHOT_BYTES, capped, emptyPaper, entryText, giverKeeps, holderMayEdit, holderSees, lendEnd, parsePaper, passPane,
-  revoke, serialisePaper, sweep, type PassInput, type PaperState,
+  MAX_LOG, MAX_PASSES, MAX_SNAPSHOT_BYTES, capped, emptyPaper, entryText, giverKeeps, holderMayEdit, holderRoomId, holderSees, isRoomHolder, lendEnd, markCleared, paneStanding,
+  parsePaper, passPane, placedLive, revoke, roomHolder, serialisePaper, sweep, undoGive, type PassInput, type PaperState,
 } from "./passingPaper";
 
 const pane = (key = "v1", title = "Venue shortlist") => ({ key, appId: "dev.mini.notes", viewId: "main", title });
@@ -189,5 +189,83 @@ describe("serialisation", () => {
     expect(back.passes[1]).toMatchObject({ canEdit: true });
     expect(must(back.passes[1]).revokedAt).toBeUndefined();
     expect(back.log).toHaveLength(1);
+  });
+});
+
+describe("on this device (a pass to a room)", () => {
+  const room = roomHolder({ id: "rm_bbbb2222", name: "Client Birch" });
+  const place = { roomId: "rm_bbbb2222", key: "c1", appId: "dev.mini.notes", viewId: "main", grew: true as const };
+  const from = { name: "Research", roomId: "rm_aaaa1111", key: "c0" };
+
+  it("names a room as a holder", () => {
+    expect(room).toEqual({ userId: "room:rm_bbbb2222", name: "Client Birch" });
+    expect(isRoomHolder(room)).toBe(true);
+    expect(isRoomHolder(priya)).toBe(false);
+    expect(holderRoomId(room)).toBe("rm_bbbb2222");
+    expect(holderRoomId(priya)).toBeNull();
+  });
+
+  it("keeps where the pane went and came from, and stays placed while the lend lasts", () => {
+    const r = pass(emptyPaper(), { mode: "lend", holder: room, place, from });
+    expect(r.pass.place).toEqual(place);
+    expect(r.pass.from).toEqual(from);
+    expect(placedLive(r.pass, T + 1)).toBe(true);
+    const v = revoke(r.state, r.pass.id, T + 5);
+    expect(placedLive(must(v.state.passes[0]), T + 6)).toBe(false);
+    // a pass to a person has no place
+    expect(placedLive(pass(emptyPaper(), { mode: "copy" }).pass, T)).toBe(false);
+  });
+
+  it("a lend given back by the holder ends as given back", () => {
+    const r = pass(emptyPaper(), { mode: "lend", holder: room, place, from });
+    const v = revoke(r.state, r.pass.id, T + 9, "holder");
+    expect(v.changed).toBe(true);
+    const p = must(v.state.passes[0]);
+    expect(p).toMatchObject({ revokedAt: T + 9, returned: true });
+    expect(lendEnd(p, T + 10)).toEqual({ at: T + 9, why: "returned" });
+    expect(v.state.log[0]).toMatchObject({ endedAt: T + 9, ended: "returned" });
+  });
+
+  it("a give can be undone once; then the pane is yours to pass again", () => {
+    const r = pass(emptyPaper(), { mode: "give", holder: room, place, from });
+    expect(paneStanding(r.state, "v1", T + 1).given).toBeDefined();
+    expect(revoke(r.state, r.pass.id, T + 2).changed).toBe(false);
+    const u = undoGive(r.state, r.pass.id, T + 3);
+    expect(u.changed).toBe(true);
+    const p = must(u.state.passes[0]);
+    expect(p.undoneAt).toBe(T + 3);
+    expect(holderSees(p, T + 4)).toBe(false);
+    expect(holderMayEdit(p, T + 4)).toBe(false);
+    expect(placedLive(p, T + 4)).toBe(false);
+    expect(u.state.log[0]).toMatchObject({ ended: "undone", endedAt: T + 3 });
+    expect(paneStanding(u.state, "v1", T + 4).given).toBeUndefined();
+    expect(undoGive(u.state, r.pass.id, T + 5).changed).toBe(false);
+    // a lend or a copy has no undo
+    const c = pass(emptyPaper(), { mode: "copy", holder: room, place });
+    expect(undoGive(c.state, c.pass.id, T + 1).changed).toBe(false);
+  });
+
+  it("marks a place cleared once", () => {
+    const r = pass(emptyPaper(), { mode: "lend", holder: room, place });
+    const m = markCleared(r.state, r.pass.id);
+    expect(must(m.passes[0]).place).toMatchObject({ cleared: true });
+    expect(markCleared(m, r.pass.id)).toBe(m);
+    expect(markCleared(m, "nope")).toBe(m);
+  });
+
+  it("stores and reads back place, from, given back and undone, and drops a malformed place", () => {
+    const g = ids();
+    let s = pass(emptyPaper(), { mode: "lend", holder: room, place, from }, T, g).state;
+    s = revoke(s, must(s.passes[0]).id, T + 1, "holder").state;
+    const give = passPane(s, { pane: pane("v2"), mode: "give", holder: room, place: { ...place, key: "dock", newDock: true }, from: { name: "your Loose panes" } }, T + 2, g);
+    if (!give.ok) throw new Error(give.message);
+    s = undoGive(give.state, give.pass.id, T + 3).state;
+    expect(parsePaper(serialisePaper(s), T + 4)).toEqual(s);
+    const raw = JSON.parse(serialisePaper(s)) as { passes: Record<string, unknown>[] };
+    raw.passes[0]!.place = { roomId: "rm_x", key: 3 };
+    raw.passes[0]!.from = { roomId: "rm_x" };
+    const back = parsePaper(JSON.stringify(raw), T + 4);
+    expect(must(back.passes[0]).place).toBeUndefined();
+    expect(must(back.passes[0]).from).toBeUndefined();
   });
 });

@@ -12,7 +12,7 @@ import type { ViewItem } from "../state/layout";
 import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
-import { recordAppCrossing } from "../state/seamsCrossed";
+import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
 import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
@@ -386,6 +386,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "seam.crossed": // Living seams (labs): something arrived in this pane from outside; kinds only, a no-op with the lab off
           if (!hid) recordAppCrossing({ app: a.id, item: it.id }, msg);
+          break;
+        case "seam.lifted": // Living seams (labs): this pane copied or started a drag; a hidden frame's copy only makes the last copy unknown
+          recordAppLift({ app: a.id, item: it.id }, msg, { hidden: hid });
           break;
         case "glass.panels":
           glass.report(msg.panels);

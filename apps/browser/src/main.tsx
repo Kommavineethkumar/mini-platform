@@ -15,6 +15,7 @@ import { KV } from "./core/types";
 import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
 import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
 import { loadProfiles } from "./profiles";
+import { watchSeams } from "./seams";
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
@@ -55,6 +56,7 @@ async function start() {
     ]);
     registerAgentActions();
     render(<Main />, root);
+    watchSeams();
     startOrgPolicy();
     startSiteLayout();
   } catch (e) {

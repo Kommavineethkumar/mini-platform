@@ -8,14 +8,35 @@
 //          only asked back (the holder's decision, once there is a network).
 //  - copy: the holder gets a snapshot as it is now. Nothing stays linked, so ending or revoking never touches a copy.
 //
+// On this device (round two): a pane can also be passed to another Room. Then it really moves, with no network: the record
+// carries `place` (the room's pane it went to) and `from` (the room it came from), and state/paperRooms*.ts do the moving.
+// Passes to a person stay a preview.
+//
 // Everything above the "store" line is pure and tested in passingPaper.test.ts.
 import { computed, signal } from "@preact/signals";
 
 export type PassMode = "lend" | "give" | "copy";
 export const PASS_MODES: readonly PassMode[] = ["lend", "give", "copy"];
 
-/** Someone a pane can be passed to. `userId` is the organisation's id (state/sharedLayouts.ts `findPeople`), or `local:<name>` for a name typed in this preview. */
+/**
+ * Someone a pane can be passed to. `userId` is the organisation's id (state/sharedLayouts.ts `findPeople`), `local:<name>` for a
+ * name typed in this preview, or `room:<roomId>` for a Room on this device.
+ */
 export interface Holder { userId: string; name: string }
+
+export const ROOM_PREFIX = "room:";
+/** A Room on this device as a holder. */
+export const roomHolder = (room: { id: string; name: string }): Holder => ({ userId: ROOM_PREFIX + room.id, name: room.name });
+export const isRoomHolder = (h: Pick<Holder, "userId">) => h.userId.startsWith(ROOM_PREFIX);
+export const holderRoomId = (h: Pick<Holder, "userId">) => (isRoomHolder(h) ? h.userId.slice(ROOM_PREFIX.length) : null);
+
+/**
+ * On this device: the room's pane the pass put the pane in. `grew`: the room gained a column for it; `newDock`: the room had no
+ * dock before. Both let taking it back leave the room as it was. `cleared`: it has been taken out of the room again.
+ */
+export interface PanePlace { roomId: string; key: string; appId: string; viewId: string; grew?: true; newDock?: true; cleared?: true }
+/** On this device: where the pane came from. `roomId` and `key` only when it was in a room (a lend then follows that pane). */
+export interface PaneFrom { name: string; roomId?: string; key?: string }
 
 /** The pane as it was when it crossed: enough to name it in the log. `params` is kept only for a copy (its snapshot). */
 export interface PaneRef { key: string; appId: string; viewId: string; title: string }
@@ -39,9 +60,17 @@ export interface PanePass {
   keptCopy?: boolean;
   /** Copy only (and a give's kept copy): the pane as it was. Revoking never touches it. */
   snapshot?: PaneSnapshot;
+  /** Lend only: the holder gave it back (with `revokedAt`), rather than you ending it. */
+  returned?: true;
+  /** Give only: undone at once from its notice, on this device. A give that is undone never happened for the holder. */
+  undoneAt?: number;
+  /** On this device: where it went, and where it came from. */
+  place?: PanePlace;
+  from?: PaneFrom;
 }
 
-export type EndReason = "ended" | "expired";
+export type EndReason = "ended" | "expired" | "returned" | "undone";
+const END_REASONS: readonly EndReason[] = ["ended", "expired", "returned", "undone"];
 
 /** One line of "What crossed": what, to whom, how, when, and when it ended. */
 export interface CrossedEntry {
@@ -72,6 +101,7 @@ const clip = (s: string, n = MAX_TEXT) => (s.length > n ? `${s.slice(0, n - 1)}â
 // ---------------------------------------------------------------- reading a record
 /** Whether the holder can still see it at `now`. A lend ends when revoked or at its end time; a give or a copy does not end. */
 export function holderSees(p: PanePass, now: number): boolean {
+  if (p.mode === "give") return p.undoneAt === undefined || p.undoneAt > now;
   if (p.mode !== "lend") return true;
   if (p.revokedAt !== undefined && p.revokedAt <= now) return false;
   return p.until === undefined || now < p.until;
@@ -79,7 +109,7 @@ export function holderSees(p: PanePass, now: number): boolean {
 
 /** Whether the holder may edit at `now`: a lend only while it lasts and only with `canEdit`; a give or a copy is theirs. */
 export function holderMayEdit(p: PanePass, now: number): boolean {
-  if (p.mode !== "lend") return true;
+  if (p.mode !== "lend") return holderSees(p, now);
   return p.canEdit && holderSees(p, now);
 }
 
@@ -96,9 +126,14 @@ export const isActiveLend = (p: PanePass, now: number) => p.mode === "lend" && h
 export function lendEnd(p: PanePass, now: number): { at: number; why: EndReason } | undefined {
   if (p.mode !== "lend") return undefined;
   const r = p.revokedAt, u = p.until;
-  if (r !== undefined && (u === undefined || r <= u) && r <= now) return { at: r, why: "ended" };
+  if (r !== undefined && (u === undefined || r <= u) && r <= now) return { at: r, why: p.returned ? "returned" : "ended" };
   if (u !== undefined && u <= now) return { at: u, why: "expired" };
   return undefined;
+}
+
+/** On this device: the pass still puts the pane in its room (a lend that lasts, a give not undone, a copy). */
+export function placedLive(p: PanePass, now: number): boolean {
+  return !!p.place && holderSees(p, now);
 }
 
 // ---------------------------------------------------------------- passing
@@ -114,6 +149,9 @@ export interface PassInput {
   keepCopy?: boolean;
   /** The pane's view params, for a copy's snapshot (and a give's kept copy). */
   params?: unknown;
+  /** On this device: the room's pane it goes to (state/paperRooms.ts `placeInRoom`), and the room it comes from. */
+  place?: PanePlace;
+  from?: PaneFrom;
 }
 
 export type PassResult = { ok: true; state: PaperState; pass: PanePass } | { ok: false; state: PaperState; message: string };
@@ -129,7 +167,7 @@ function snapshotOf(title: string, params: unknown, at: number): PaneSnapshot {
 /** The pane's current standing: an active lend of it, or a give that took it away. */
 export function paneStanding(s: PaperState, key: string, now: number): { lend?: PanePass; given?: PanePass } {
   const mine = s.passes.filter((p) => p.pane.key === key);
-  return { lend: mine.find((p) => isActiveLend(p, now)), given: mine.find((p) => p.mode === "give") };
+  return { lend: mine.find((p) => isActiveLend(p, now)), given: mine.find((p) => p.mode === "give" && holderSees(p, now)) };
 }
 
 /** Pass a pane. A pane that is lent must be taken back before it is lent or given again; a pane you gave away is no longer yours to pass. */
@@ -156,22 +194,65 @@ export function passPane(s: PaperState, input: PassInput, now: number, newId: ()
   if (input.mode === "lend" && input.until !== undefined) pass.until = input.until;
   if (input.mode === "give" && input.keepCopy) { pass.keptCopy = true; pass.snapshot = snapshotOf(title, input.params, now); }
   if (input.mode === "copy") pass.snapshot = snapshotOf(title, input.params, now);
+  const place = cleanPlace(input.place), from = cleanFrom(input.from);
+  if (place) pass.place = place;
+  if (from) pass.from = from;
   const entry: CrossedEntry = { id: newId(), passId: pass.id, what: title, to: pass.holder.name, mode: pass.mode, canEdit: pass.canEdit, at: now };
   return { ok: true, pass, state: capped({ passes: [...s.passes, pass], log: [entry, ...s.log] }, now) };
 }
 
+function cleanPlace(v: unknown): PanePlace | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  if (!str(o.roomId) || !str(o.key) || !str(o.appId) || !str(o.viewId)) return undefined;
+  const p: PanePlace = { roomId: clip(o.roomId), key: clip(o.key), appId: clip(o.appId), viewId: clip(o.viewId) };
+  if (o.grew === true) p.grew = true;
+  if (o.newDock === true) p.newDock = true;
+  if (o.cleared === true) p.cleared = true;
+  return p;
+}
+function cleanFrom(v: unknown): PaneFrom | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  if (!str(o.name)) return undefined;
+  const f: PaneFrom = { name: clip(o.name, 120) };
+  if (str(o.roomId) && str(o.key)) { f.roomId = clip(o.roomId); f.key = clip(o.key); }
+  return f;
+}
+
 export type RevokeResult = { changed: true; state: PaperState } | { changed: false; state: PaperState; message: string };
 
-/** End a lend. A give or a copy cannot be revoked: the state comes back untouched (the same object). */
-export function revoke(s: PaperState, passId: string, now: number): RevokeResult {
+/**
+ * End a lend: you end it (`by` "owner"), or the holder gives it back ("holder", on this device). A give or a copy cannot be
+ * revoked: the state comes back untouched (the same object).
+ */
+export function revoke(s: PaperState, passId: string, now: number, by: "owner" | "holder" = "owner"): RevokeResult {
   const p = s.passes.find((x) => x.id === passId);
   if (!p) return { changed: false, state: s, message: "That pass is no longer on record." };
   if (p.mode === "copy") return { changed: false, state: s, message: `A copy is ${p.holder.name}'s own. Nothing stays linked, so it cannot be taken back.` };
   if (p.mode === "give") return { changed: false, state: s, message: `You gave it to ${p.holder.name}. Only they can hand it back.` };
   if (!holderSees(p, now)) return { changed: false, state: s, message: "That lend has already ended." };
-  const passes = s.passes.map((x) => (x.id === passId ? { ...x, revokedAt: now } : x));
-  const log = s.log.map((e) => (e.passId === passId && e.endedAt === undefined ? { ...e, endedAt: now, ended: "ended" as const } : e));
+  const why: EndReason = by === "holder" ? "returned" : "ended";
+  const passes = s.passes.map((x) => (x.id === passId ? { ...x, revokedAt: now, ...(by === "holder" ? { returned: true as const } : {}) } : x));
+  const log = s.log.map((e) => (e.passId === passId && e.endedAt === undefined ? { ...e, endedAt: now, ended: why } : e));
   return { changed: true, state: { passes, log } };
+}
+
+/** Undo a give on this device (its notice's Undo). Only a give, and only once. */
+export function undoGive(s: PaperState, passId: string, now: number): RevokeResult {
+  const p = s.passes.find((x) => x.id === passId);
+  if (!p || p.mode !== "give") return { changed: false, state: s, message: "There is no give to undo." };
+  if (p.undoneAt !== undefined) return { changed: false, state: s, message: "That give was already undone." };
+  const passes = s.passes.map((x) => (x.id === passId ? { ...x, undoneAt: now } : x));
+  const log = s.log.map((e) => (e.passId === passId && e.endedAt === undefined ? { ...e, endedAt: now, ended: "undone" as const } : e));
+  return { changed: true, state: { passes, log } };
+}
+
+/** Mark a pass's pane as taken out of its room again. The same object when there is nothing to mark. */
+export function markCleared(s: PaperState, passId: string): PaperState {
+  const p = s.passes.find((x) => x.id === passId);
+  if (!p?.place || p.place.cleared) return s;
+  return { ...s, passes: s.passes.map((x) => (x.id === passId ? { ...x, place: { ...p.place!, cleared: true as const } } : x)) };
 }
 
 /** Close the log lines of lends whose end time has passed. Returns the same object when nothing changed. */
@@ -197,7 +278,7 @@ export function capped(s: PaperState, now: number): PaperState {
   let passes = s.passes;
   if (passes.length > MAX_PASSES) {
     const over = passes.length - MAX_PASSES;
-    const ended = passes.filter((p) => p.mode === "lend" && !holderSees(p, now)).sort((a, b) => a.at - b.at).slice(0, over).map((p) => p.id);
+    const ended = passes.filter((p) => p.mode !== "copy" && !holderSees(p, now)).sort((a, b) => a.at - b.at).slice(0, over).map((p) => p.id);
     const drop = new Set(ended);
     if (drop.size < over) for (const p of [...passes].sort((a, b) => a.at - b.at)) { if (drop.size >= over) break; if (!isActiveLend(p, now)) drop.add(p.id); }
     passes = passes.filter((p) => !drop.has(p.id));
@@ -249,8 +330,12 @@ function readPass(v: unknown): PanePass | null {
     holder: { userId: clip(holder.userId), name: clip(holder.name, 120) },
     canEdit: o.mode === "lend" ? o.canEdit === true : true,
   };
-  if (o.mode === "lend") { if (num(o.until)) p.until = o.until; if (num(o.revokedAt)) p.revokedAt = o.revokedAt; }
+  if (o.mode === "lend") { if (num(o.until)) p.until = o.until; if (num(o.revokedAt)) { p.revokedAt = o.revokedAt; if (o.returned === true) p.returned = true; } }
   if (o.mode === "give" && o.keptCopy === true) p.keptCopy = true;
+  if (o.mode === "give" && num(o.undoneAt)) p.undoneAt = o.undoneAt;
+  const place = cleanPlace(o.place), from = cleanFrom(o.from);
+  if (place) p.place = place;
+  if (from) p.from = from;
   if ((o.mode === "copy" || p.keptCopy) && o.snapshot && typeof o.snapshot === "object") {
     const sn = o.snapshot as Record<string, unknown>;
     p.snapshot = snapshotOf(typeof sn.title === "string" ? clip(sn.title) : p.pane.title, sn.params, num(sn.at) ? sn.at : p.at);
@@ -263,7 +348,7 @@ function readEntry(v: unknown): CrossedEntry | null {
   const o = v as Record<string, unknown>;
   if (!str(o.id) || !str(o.passId) || typeof o.what !== "string" || !str(o.to) || !mode(o.mode) || !num(o.at)) return null;
   const e: CrossedEntry = { id: o.id, passId: o.passId, what: clip(o.what), to: clip(o.to, 120), mode: o.mode, canEdit: o.mode === "lend" ? o.canEdit === true : true, at: o.at };
-  if (num(o.endedAt) && (o.ended === "ended" || o.ended === "expired")) { e.endedAt = o.endedAt; e.ended = o.ended; }
+  if (num(o.endedAt) && (END_REASONS as readonly unknown[]).includes(o.ended)) { e.endedAt = o.endedAt; e.ended = o.ended as EndReason; }
   return e;
 }
 
@@ -292,6 +377,8 @@ function persist(s: PaperState): void {
 }
 
 export const paper = signal<PaperState>(load());
+// Another window of this Mini recorded a pass (or ended one): follow it, so a lend ended there ends here at once.
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === PAPER_KEY) paper.value = load(); });
 /** The pane the "Pass this paneâ€¦" dialog is about, or null. */
 export const passDialogFor = signal<{ pane: PaneRef; params?: unknown } | null>(null);
 /** Whether the "What crossed" panel is open. */
@@ -324,6 +411,26 @@ export function endLend(passId: string, now = Date.now()): RevokeResult {
   if (r.changed) commit(r.state);
   return r;
 }
+
+/** The holder gives a lend back (on this device: the band's "Give it back"). */
+export function giveBack(passId: string, now = Date.now()): RevokeResult {
+  const r = revoke(sweep(paper.peek(), now), passId, now, "holder");
+  if (r.changed) commit(r.state);
+  return r;
+}
+
+/** Undo a give (its notice's Undo, on this device). */
+export function undoGiven(passId: string, now = Date.now()): RevokeResult {
+  const r = undoGive(paper.peek(), passId, now);
+  if (r.changed) commit(r.state);
+  return r;
+}
+
+/** Write lends that reached their end time as ended (the log keeps why). Nothing is written when none did. */
+export function settlePaper(now = Date.now()): void { commit(sweep(paper.peek(), now)); }
+
+/** Record that a pass's pane is out of its room again. */
+export function clearPlace(passId: string): void { commit(markCleared(paper.peek(), passId)); }
 
 /** The record behind a log line. */
 export const passById = (id: string): PanePass | undefined => paper.peek().passes.find((p) => p.id === id);
