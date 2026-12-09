@@ -1,0 +1,16 @@
+// The shell-side lab switches as plain signals, with no store or host imports, so page components that apps also
+// import (pages/common/ui.tsx) can read a switch without pulling the shell store into an app's build. labs.ts keeps
+// them in step with core settings.
+import { signal } from "@preact/signals";
+
+/** Shell-side lab switches, followed from core settings. */
+export const labKin = signal(false);
+export const labPoint = signal(false);
+export const labPaper = signal(false);
+export const labCustoms = signal(false);
+export const labTouch = signal(false);
+export const labBar = signal(false);
+export const labPremended = signal(false);
+export const labRecall = signal(false);
+export const labSeams = signal(false);
+export const labGravity = signal(false);

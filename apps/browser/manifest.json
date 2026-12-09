@@ -2030,6 +2030,20 @@
       "title": "Labs: Visible hands",
       "description": "Press the Agent cursor to pause the run, and show a short trail of its last targets. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLookAgain",
+      "type": "boolean",
+      "title": "Labs: Look again",
+      "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAskWhere",
+      "type": "boolean",
+      "title": "Labs: Ask from where it asked",
+      "description": "Answer a site's permission request under its address: allow once, allow for this task, or don't allow. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

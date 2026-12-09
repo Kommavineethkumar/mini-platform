@@ -17,7 +17,7 @@ export function Vault(props: PageProps) {
   return (
     <>
       <SectionHead title="Vault" sub="Logins, keys and notes. Mini fills them in; the agent never sees them." />
-      {status.error && !st ? <ErrorState error={status.error} onRetry={status.reload} title="Mini cannot reach the vault" />
+      {status.error && !st ? <ErrorState error={status.error} onRetry={status.reload} title="Mini cannot reach the vault" safe="Nothing in the vault was changed." />
         : !st ? <Loading rows={3} />
         : !st.initialized || st.locked ? <Unlock initialized={st.initialized} onDone={() => { void status.reload(); }} />
         : <Items {...props} count={st.itemCount} onChanged={() => void status.reload()} />}
