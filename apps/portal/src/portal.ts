@@ -1501,7 +1501,8 @@ export async function packetReviews(org: string, projectId: string, packetId: st
 export const projectSearch = async (p: string, q: string): Promise<ProjectSearch> => normSearch(await req("GET", `/projects/${enc(bare(p))}/search${qs({ q: cleanQuery(q) })}`), p);
 /** One task through the normal checks (`GET /tasks/{id}`). */
 export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask(r?.task ?? r); };
-export const deleteSnapshot = (id: string) => req("DELETE", `/snapshots/${enc(id)}`);
+export const deleteSnapshot = (org: string, id: string, targetAccount: string) =>
+  req("DELETE", `/orgs/${enc(org)}/snapshots/${enc(id)}`, undefined, targetAccount);
 /** `POST /orgs/{o}/snapshots/{id}/pin`: pin a project-scoped snapshot to its project's home, or unpin it (Prompt 21). */
 export const pinSnapshot = async (o: string, id: string, pinned: boolean) => {
   const r: any = await req("POST", `/orgs/${enc(o)}/snapshots/${enc(id)}/pin`, { pinned });
