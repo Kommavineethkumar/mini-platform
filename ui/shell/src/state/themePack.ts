@@ -213,6 +213,30 @@ const surfaces = (p: PackPalette): Record<string, string> =>
 const accentBound = (p: PackPalette, mode: PackMode): Record<string, string> =>
   ({ [mode === "light" ? "accent-text-max" : "accent-text-min"]: String(accentTextBound(mode, Object.values(surfaces(p)), p.accent)) });
 
+/** The kit's Increase contrast greys and how strong its hairline is there (tokens.css `[data-contrast="more"]`; themePack.test.ts keeps them equal). */
+export const KIT_CONTRAST_MORE = { light: { muted: "#3d3f48", faint: "#5a5c67", hair: 0.22 }, dark: { muted: "#c4c6ce", faint: "#a3a5ae", hair: 0.2 } } as const;
+const alphaHex = (opaque: string, a: number): string => `${hex(rgb(opaque))}${Math.round(a * 255).toString(16).padStart(2, "0")}`;
+/** A colour that may carry transparency, as it is drawn on an opaque one. */
+const drawnOn = (c: string, bg: string): Rgb => { const p = parseColor(c); return p ? blendOver(p.rgb, p.alpha, rgb(bg)) : rgb(bg); };
+/**
+ * A pack under Increase contrast, in the shell. The two greys are whichever reads better on the pack's own surfaces, the
+ * kit's stronger ones or the pack's own (Poster's and Tint's are already past the kit's, and must not step back). A pack that
+ * draws its own hairline gets it at the kit's strength, in the pack's ink, unless its own is stronger still. A pack with no
+ * hairline of its own gets none here either: the kit's applies.
+ */
+export function packContrastMore(p: PackPalette, mode: PackMode): Record<string, string> {
+  const surf = surfaceRgbs(p);
+  const worst = (c: string) => Math.min(...surf.map((s) => contrastRatio(rgb(c), s)));
+  const kit = KIT_CONTRAST_MORE[mode];
+  const out: Record<string, string> = { muted: worst(p.muted) > worst(kit.muted) ? p.muted : kit.muted, faint: worst(p.faint) > worst(kit.faint) ? p.faint : kit.faint };
+  if (p.hair) {
+    const strong = alphaHex(p.ink, kit.hair);
+    const line = (c: string) => Math.min(...surf.map((s) => contrastRatio(drawnOn(c, hex(s)), s)));
+    out.hair = line(p.hair) > line(strong) ? p.hair : strong;
+  }
+  return out;
+}
+
 /**
  * A pack's tokens for one app frame (the `pack` message, CONTRACT § 5), under the same three rules as the stylesheet below:
  * the surfaces are left out under Liquid Glass unless the pack is solid, the two greys are left out under Increase contrast,
@@ -224,9 +248,14 @@ export function packTokens(pack: ThemePack, mode: PackMode, opts: { liquid: bool
     ...radii(pack),
     ...(opts.liquid && pack.material === "any" ? {} : surfaces(p)),
     ink: p.ink, ink2: p.ink2, ...accentBound(p, mode),
-    ...(opts.contrastMore ? {} : { muted: p.muted, faint: p.faint }),
+    ...(opts.contrastMore ? ownStrongerGreys(p, mode) : { muted: p.muted, faint: p.faint }),
     ...p.x,
   };
+}
+/** Under Increase contrast an app frame keeps the kit's stronger greys; a pack's own grey is sent only where it is stronger still. */
+function ownStrongerGreys(p: PackPalette, mode: PackMode): Record<string, string> {
+  const more = packContrastMore(p, mode);
+  return { ...(more.muted === p.muted ? { muted: p.muted } : {}), ...(more.faint === p.faint ? { faint: p.faint } : {}) };
 }
 
 /** A pack's accent for one mode, in the shape of the `accent` message, or null when the pack names none. */
@@ -318,6 +347,11 @@ export function themePackCss(pack: ThemePack): string {
     if (p.find && p.onFind) { extra.find = p.find; extra["on-find"] = p.onFind; }
     rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...extra, ...p.x })}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
+    // Increase contrast, chosen in Mini or asked for by the system: CSS cannot put a media query and a selector in one list,
+    // so the rule is written twice. The second carries the :not() so it out-ranks the greys just above while the system asks.
+    const more = decl(packContrastMore(p, mode));
+    rules.push(`${root}[data-contrast="more"]{${more}}`);
+    rules.push(`@media (prefers-contrast: more){${root}:not([data-contrast="more"]){${more}}}`);
     // A pack's own accent and ink are a pair checked together (4.5:1), so the fill behind text is that accent as it is.
     if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent, "accent-fill": p.accent })}}`);
     for (const l of packAccentLifts(p, mode)) {
