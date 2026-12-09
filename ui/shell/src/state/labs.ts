@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -36,11 +36,12 @@ export const PORTAL_APP = "dev.mini.portal";
 export const TERMINAL_APP = "dev.mini.terminal";
 export const CAPITAL_APP = "dev.mini.capital";
 export const SCHEDULE_APP = "dev.mini.schedule";
+export const SYSMON_APP = "dev.mini.sysmon";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
 /** The apps that own a lab switch, by the name Mini shows them under. */
-const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule" };
+const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor" };
 
 /**
  * The app a lab needs that is not installed here, by name, or null. An app lab keeps its switch in that app's settings,
@@ -629,6 +630,16 @@ export const LABS: readonly Lab[] = [
     sentence: "Starting a focus block dims every pane but the one you chose (as dark as you like, or one pane lit with the sidebar dimmed too) and holds notices until the block ends, then shows one digest of what waited, each a press away. Mentions of you and approvals waiting for you show only as a soft dot, never a banner. Nothing is answered for you and nobody is told.",
     where: "Top bar: Controls › Focus block, the command bar, or starting a block in the Focus app",
     switch: { kind: "core", key: "labs.focusdim" },
+  },
+  // Apps hub: System Monitor as a pond (apps.html, "System Monitor as a pond"; CRITIQUE row 3/1/4). Lives entirely in System
+  // Monitor (core/pond.ts, ui/Pond.tsx), so the switch is its own setting. It only reads the process groups host.metrics
+  // already reports; no network, no model, and no new way to stop or quit anything.
+  {
+    id: "pond",
+    name: "System Monitor as a pond",
+    sentence: "System Monitor's Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use. A part using more than Mini expects sinks and glows warm, and a plain sentence leads with what it is using and why it might be heavy. Press a creature for its numbers; List says the same as text, and Numbers is the usual page.",
+    where: "System Monitor › Diagnostics",
+    switch: { kind: "app", app: SYSMON_APP, key: "labsPond" },
   },
 ];
 
