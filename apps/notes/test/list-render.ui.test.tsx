@@ -230,6 +230,25 @@ describe("an open search while notes are saved", () => {
     expect(titles()).toEqual([]);
   });
 
+  it("retries the same failed search without refreshing notes or Trash", async () => {
+    await mount();
+    vi.useFakeTimers();
+    apiMocks.search.mockRejectedValueOnce(new Error("Search temporarily unavailable"));
+    await searchFor("body");
+    expect(host.textContent).toContain("Search temporarily unavailable");
+    expect(host.textContent).not.toContain("No matches");
+    const before = [apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length];
+    const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
+    expect(retry).toBeDefined();
+    apiMocks.search.mockResolvedValueOnce([hit(3)]);
+    await act(() => { retry!.click(); });
+    await advance(); await tick();
+    expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
+    expect([apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length]).toEqual(before);
+    expect(titles()).toEqual(["Note 3"]);
+    expect(host.textContent).not.toContain("Search temporarily unavailable");
+  });
+
   it("drops a late answer that belongs to the workspace the person has left", async () => {
     const shell = (await import("@mini/sdk")).mini as unknown as { context: { workspace: string } };
     try {

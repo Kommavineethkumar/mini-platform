@@ -87,7 +87,8 @@ export function App() {
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   /** The answer to a search, with the exact query it answers: it is shown only while the box still holds that query. */
-  const [hits, setHits] = useState<{ query: string; list: SearchHit[] } | null>(null);
+  const [hits, setHits] = useState<{ query: string; list: SearchHit[]; error?: string } | null>(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -434,16 +435,16 @@ export function App() {
   useEffect(() => {
     if (!query.trim()) { setHits(null); return; }
     // This query's own earlier answer stays up while a save re-runs it; any other query's answer goes.
-    setHits((cur) => (cur?.query === query ? cur : null));
+    setHits((cur) => (cur?.query === query && !cur.error ? cur : null));
     let live = true;
     const from = store.current, ws = workspace.current;
     const stillHere = () => live && from === store.current && ws === workspace.current && ws === mini.context?.workspace;
     const t = setTimeout(() => {
       from.search(query).then((list) => { if (stillHere()) setHits({ query, list }); })
-        .catch((e) => { if (stillHere()) { setHits({ query, list: [] }); setError(explain(e)); } });
+        .catch((e) => { if (stillHere()) setHits({ query, list: [], error: explain(e) }); });
     }, 160);
     return () => { live = false; clearTimeout(t); };
-  }, [query, notes]);
+  }, [query, notes, searchAttempt]);
 
   // ---- navigation
   const openNote = useCallback(async (id: string) => {
@@ -1033,12 +1034,16 @@ export function App() {
             </div>
           )}
           {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(); }}>Try again</Button></div></div>}
+          {!inTrash && hits?.query === query && hits.error && <div class="pad">
+            <ErrorNote error={hits.error} />
+            <Button size="sm" icon="refresh" onClick={() => { setHits(null); setSearchAttempt(n => n + 1); }}>Retry search</Button>
+          </div>}
           {inTrash && trashError !== null && <div class="pad">
             <ErrorNote error={`Could not verify Trash: ${trashError}`} />
             <Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Retry Trash</Button>
           </div>}
           <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">
-            {inTrash && trashError !== null && !shown?.length ? null : shown === null || notes === null ? (
+            {(inTrash && trashError !== null && !shown?.length) || (!inTrash && hits?.query === query && hits.error) ? null : shown === null || notes === null ? (
               <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
             ) : inTrash && shown.length === 0 ? (
               <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
