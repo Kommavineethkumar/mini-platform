@@ -367,6 +367,26 @@ describe("new conversations", () => {
     expect(world.calls).toContainEqual(["create", { kind: "channel", title: "launch-room", scope: { kind: "project", id: "p1" }, members: ["user:bea"] }]);
   });
 
+  it("does not create a channel in the previous workspace when changing its destination and clicking immediately", async () => {
+    await mount();
+    await newOne();
+    await kind("Channel");
+    await type(dialog().querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')!, "project-only");
+    const select = dialog().querySelector("select")!;
+    const create = button(/^Create channel$/);
+    const calls = () => world.calls.filter(([call]) => call === "create");
+    await act(() => {
+      select.value = "project:p1";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      create.click();
+    });
+    expect(calls()).toEqual([]);
+    expect(dialog()).toBeTruthy();
+    await act(() => button(/^Create channel$/).click());
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(calls()).toEqual([["create", { kind: "channel", title: "project-only", scope: { kind: "project", id: "p1" }, members: [] }]]);
+  });
+
   it("submits a new channel only once and keeps its form after a refusal", async () => {
     let refuse!: () => void;
     const waiting = new Promise<void>((_, reject) => { refuse = () => reject(new Error("Fixture creation refused")); });
