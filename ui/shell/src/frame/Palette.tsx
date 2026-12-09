@@ -28,6 +28,8 @@ import { callLine } from "./palette/call";
 import { PASTED_GROUP_KEY, PASTED_ID, PASTED_MISS_ID, isPastedRow, parseCallLine, pastedValues, type PastedCall } from "./palette/pasteCall";
 import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey } from "./palette/callToggle";
 import { callsToggled, copyCallLine, hideCalls, toggleCalls, useCallsShown } from "./callView";
+import { findControl, showPastedHand } from "./PastedHand";
+import { controlSentence } from "./palette/pastedControl";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
 import { galleryList } from "../pages/themes/themesModel";
 import { wipeToTarget } from "../state/themeWipe";
@@ -218,8 +220,9 @@ export function readBarSelection(focusedId: string | null | undefined): BarSelec
   return null;
 }
 
-/** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. */
-async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string } = {}) {
+/** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. Answers how it ended
+ *  (the host's status), or undefined when the call failed. */
+async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string } = {}): Promise<string | undefined> {
   try {
     const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
     const r = await api.invoke({ action: a.id, input });
@@ -245,7 +248,8 @@ async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { 
     } else {
       toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
     }
-  } catch (e) { failToast(e); }
+    return r.status;
+  } catch (e) { failToast(e); return undefined; }
 }
 
 /** The toast's Undo: an undo that changes only Mini runs on this press; one that deletes opens the bar on its confirm step. */
@@ -790,6 +794,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
   // A pasted line's row starts from the line's values (and takes new ones as the line is edited); every other row from defaults.
   const pastedCur = isPastedRow(cur?.id) && pasted ? pasted : null;
+  // The control on screen that runs a pasted line's action, named in its confirm step. The main window's palette only: the
+  // floating palette cannot see the window's controls.
+  const pastedWhere = !standalone && labCopyCall.value && confirm && isPastedRow(confirm.itemId)
+    ? findControl({ appId: confirm.action.appId, actionId: confirm.action.id, title: confirm.action.title, input: confirm.input })
+    : null;
   const pastedForm = useMemo(() => (pastedCur ? pastedValues(fields, pastedCur.input) : null), [pastedCur, fields]);
   useEffect(() => { setValues(pastedForm ? pastedForm.values : initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
   // A confirm step belongs to its row: moving to another row or typing puts it away.
@@ -967,7 +976,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!c) return;
     close();
     if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input }); return; }
-    void runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length) } : {});
+    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length) } : {});
+    // A pasted line that ran: Mini points at the control on screen that runs the same action (PastedHand.tsx). It only shows.
+    if (isPastedRow(c.itemId)) {
+      const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
+      void ran.then((status) => { if (status === "ok") showPastedHand(run); });
+    }
   };
   /** The bar's one undo, on the person's press (Return, a click, ⌘Z or the detail's button). One that deletes or sends
    *  waits for the confirm step's own press, as any such action in the bar does; the rest run now. */
@@ -1257,6 +1271,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {confirm?.itemId === cur.id ? (
                 <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
                   <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{isPastedRow(confirm.itemId) ? `${isRisky(a) ? `${riskSentence(a)} ` : ""}This line came from outside Mini, so Mini asks before it runs.` : riskSentence(a)} Run it?</div>
+                  {pastedWhere && <div class="muted" style={{ fontSize: textPx(12.5) }} data-testid="pal-pasted-control">{controlSentence(pastedWhere.match)} Mini points to it once the line has run.</div>}
                   <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                     <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
                     <Button size="sm" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
