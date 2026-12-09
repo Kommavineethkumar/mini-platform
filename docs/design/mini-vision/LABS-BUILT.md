@@ -14,7 +14,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Customs | Core setting `labs.customs` | The Agent's memory, inside a room | Off: wall built; needs a check in a running Mini |
 | What it can touch | Core setting `labs.touch` | Installing or updating an app; an app's Library page | **On** |
 | The bar knows the pane | Core setting `labs.bar` | ⌘K inside the window | **On** |
-| Earned leash | none yet | Not shown: a model and card for the Trust owner to wire in | Not wired in |
+| Earned leash | Core setting `labs.leash` | Settings › Agent and access (the Trust ledger) and Requests: a "1 proposal" strip; the leash beads in a pane's header (TRUST-BUILT.md) | Off: it widens what agents may do once you accept, so it stays your choice |
 | Pre-mended | Core setting `labs.premended` | Error messages across Mini | **On** |
 | Look again | Browser app setting `labsLookAgain` | Browser: a chip by the address bar and the diff; History: "Forget what Mini saw" | Off: keeps page text on the device; sign-in detection is a guess |
 | Half-remembered | Core setting `labs.recall` | Palette: "Layouts I had"; Privacy: "Forget layout history" | Off: keeps a record of what you had open |
