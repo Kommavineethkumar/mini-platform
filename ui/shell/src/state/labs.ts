@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "tabletrooms" | "sayland" | "pocket";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "tabletrooms" | "sayland" | "pocket" | "nightcrew";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -793,6 +793,17 @@ export const LABS: readonly Lab[] = [
     sentence: "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar.",
     where: "Remote on a phone",
     switch: { kind: "app", app: REMOTE_APP, key: "labsPocket" },
+  },
+  // frontier.html#night-crew: three named colleagues (researcher, bookkeeper, scribe) work through a board of tasks on this
+  // device when the person presses Run the night, within a token budget, and leave a standup with the questions that need
+  // them at the top. Each only reads, within what the person already lets the Agent read; what needs a yes becomes a
+  // question, and nothing is sent (apps/agent/src/core/nightcrew.ts, ui/NightCrew.tsx). Lives entirely in the Agent.
+  {
+    id: "nightcrew",
+    name: "The night crew",
+    sentence: "Queue tasks on a board for three named colleagues (Wren researches, Tally checks figures, Ode drafts), set a budget in tokens and press Run the night. Each only reads what you already let the Agent read and stops at its share of the budget; anything that needs your yes is not done but waits at the top of the morning standup. Nothing is sent, nothing runs until you press, and Stop ends them all at once.",
+    where: "Agent palette: \"Open the night crew\"",
+    switch: { kind: "app", app: AGENT_APP, key: "labsNightCrew" },
   },
 ];
 

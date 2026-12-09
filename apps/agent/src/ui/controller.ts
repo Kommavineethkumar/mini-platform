@@ -32,6 +32,7 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
@@ -1421,6 +1422,22 @@ export class Controller {
     const started = await this.send(prepared.prompt, { literal: true });
     if (prepared.playbook.portalPublisherId && started !== true) throw new Error("The shared playbook run could not start.");
     return conv.id;
+  }
+
+  // ---------------------------------------------------------------- Labs · the night crew
+
+  /**
+   * What the night crew (core/nightcrew.ts) builds each colleague's run from: this view's platform and the person's own
+   * options for a new run, read when the night starts. The crew only narrows them (read mode, its own read actions, the
+   * person's deny and ask rules, no asking at night); it runs through the engine's `runTurn`, as Playbooks and Schedules do.
+   */
+  nightCrewHost(): NightCrewHost {
+    return {
+      platform: this.platform,
+      base: () => this.runOptions(),
+      catalog: () => this.platform.listTools(),
+      runTurn: async () => (await loadEngine()).runTurn,
+    };
   }
 
   /** A new, empty chat. Runs in other chats keep going. */
