@@ -30,7 +30,8 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   const needs = s.requests.length;
   const alerts = ctl.settings.showTopbarActivities ? alertCount(s) : 0;
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
-  // Say it, land it (labs.sayland): only on a paired phone, and only once the Mac publishes its Rooms (or captures wait here).
+  // Say it, land it (labs.sayland): only on a paired phone, and only while the Mac publishes its Rooms. With the lab
+  // off there is no tab at all: captures still on their way stay in this phone's queue and go when the lab is back.
   const phone = ctl.via !== "mini";
   const sendSay = useCallback((params: SayWire) => ctl.source.send(wireCommand(params), null), [ctl.source]);
   const land = useSayLand({
@@ -40,7 +41,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   // Phone as a remote hand (labs.remotehand): only on a paired phone, and only while the Mac publishes the hand's state.
   const hand = phone && !!s.remotehand;
   const sendHand = useCallback((params: HandWire) => ctl.source.send(handCommand(params), null), [ctl.source]);
-  const capture = phone && (land.on || land.queue.some((x) => x.state === "waiting" || x.state === "sent" || x.state === "parked"));
+  const capture = phone && land.on;
   const sys = (op: "set_dnd" | "set_presenting") => {
     ctl.haptic();
     const on = op === "set_dnd" ? !s.shell.dnd.enabled : !s.shell.presenting;

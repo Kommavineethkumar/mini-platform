@@ -11,11 +11,13 @@ import type { RemoteActionSchema } from "./protocol";
 /** Stops on the arc, the search stop included. */
 export const POCKET_STOPS = 4;
 /** The arc's radius, in px from the button's centre. */
-export const ARC_RADIUS = 168;
+export const ARC_RADIUS = 190;
 /** The arc runs from near the horizontal (first stop) up to near the vertical (the search stop), in degrees, for a
  *  right thumb anchored at the bottom right (180° points left, 90° straight up). A left thumb mirrors it. */
 export const ARC_FROM = 168;
-export const ARC_TO = 100;
+export const ARC_TO = 105;
+/** The least a full fan's stops rise one above the next: a stop is a 44 px pill, so any less and two would overlap. */
+export const ARC_RISE = 48;
 /** Where the person's choices on this device are kept (which hand, docked or floating). */
 export const POCKET_PREFS_KEY = "mini.remote.pocket";
 
@@ -108,11 +110,12 @@ export interface ArcPoint { dx: number; dy: number }
  */
 export function arcPoints(n: number, hand: Hand, radius = ARC_RADIUS): ArcPoint[] {
   const out: ArcPoint[] = [];
+  const from = Math.sin((ARC_FROM * Math.PI) / 180), to = Math.sin((ARC_TO * Math.PI) / 180);
   for (let i = 0; i < n; i++) {
-    const deg = n === 1 ? ARC_TO : ARC_FROM + ((ARC_TO - ARC_FROM) * i) / (n - 1);
-    const rad = (deg * Math.PI) / 180;
-    const dx = Math.round(radius * Math.cos(rad));
-    out.push({ dx: (hand === "left" ? -dx : dx) || 0, dy: Math.round(-radius * Math.sin(rad)) || 0 });
+    // Even steps of height, not of angle: near the vertical an even angle barely rises, and the pills ran into each other.
+    const rise = n === 1 ? to : from + ((to - from) * i) / (n - 1);
+    const dx = Math.round(-radius * Math.sqrt(Math.max(0, 1 - rise * rise)));
+    out.push({ dx: (hand === "left" ? -dx : dx) || 0, dy: Math.round(-radius * rise) || 0 });
   }
   return out;
 }

@@ -33,7 +33,7 @@ function pointerMedia(coarse: boolean) {
   const subs = new Set<(e: { matches: boolean }) => void>();
   const mq = { matches: coarse, media: "(pointer: coarse)", addEventListener: (_: string, f: (e: { matches: boolean }) => void) => subs.add(f), removeEventListener: (_: string, f: (e: { matches: boolean }) => void) => subs.delete(f) };
   const matchMedia = vi.fn((q: string) => (q === "(pointer: coarse)" ? mq : { matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} }));
-  return { matchMedia, set(c: boolean) { mq.matches = c; for (const f of subs) f({ matches: c }); } };
+  return { matchMedia, listeners: () => subs.size, set(c: boolean) { mq.matches = c; for (const f of subs) f({ matches: c }); } };
 }
 
 /** Resize the window as a person would: the width the window reports, then its resize event (store.ts follows it). */
@@ -111,7 +111,9 @@ describe("with the lab off nothing changes, at any width or pointer", () => {
     for (const [w, coarse] of [[800, false], [800, true], [1366, true], [640, false]] as const) {
       sizeWindow(w);
       act(() => media.set(coarse));
-      expect(coarsePointer.value).toBe(coarse);
+      // Off, nothing listens for the pointer changing either.
+      expect(media.listeners()).toBe(0);
+      expect(coarsePointer.value).toBe(false);
       expect(tabletMode.value).toBe(false);
       expect(maxPanes.value).toBe(maxPanesFor(w));
       draw(h("div", null, h(Panes, {}), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
@@ -388,5 +390,69 @@ describe("room swipes", () => {
     act(() => { labTabletRooms.value = true; });
     act(swipe);
     expect(currentRoomId.value).toBe(a.id);
+  });
+});
+
+describe("what a verification round found", () => {
+  const touch = (type: string, id: number, x: number, y: number, target: EventTarget = document.body) =>
+    target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  const swipeLeft = (target?: EventTarget) => { touch("pointerdown", 1, 500, 300, target); touch("pointerdown", 2, 540, 360, target); touch("pointerup", 1, 360, 305, target); touch("pointerup", 2, 400, 365, target); };
+  const swipeRight = () => { touch("pointerdown", 1, 360, 300); touch("pointerdown", 2, 400, 360); touch("pointerup", 1, 500, 305); touch("pointerup", 2, 540, 365); };
+
+  it("with the lab off nothing listens for the pointer changing; on, one listener; off again, none", () => {
+    expect(media.listeners()).toBe(0);
+    act(() => { labTabletRooms.value = true; });
+    expect(media.listeners()).toBe(1);
+    sizeWindow(1400);
+    act(() => media.set(true));
+    expect(tabletMode.value).toBe(true);
+    act(() => { labTabletRooms.value = false; });
+    expect(media.listeners()).toBe(0);
+    expect(document.documentElement.hasAttribute("data-tablet-rooms")).toBe(false);
+  });
+
+  it("a swipe on the dimmed screen behind the open Rooms sheet does not change the room underneath", () => {
+    act(() => { labTabletRooms.value = true; });
+    sizeWindow(800, 820);
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    const a = saveAsRoom({ name: "A" });
+    layout.value = THREE;
+    const b = saveAsRoom({ name: "B" });
+    if (!a || !b) throw new Error("rooms not saved");
+    draw(h(RoomsSheetMount, {}));
+    act(() => { openRoomsSheet(); });
+    act(() => swipeLeft(q(".tr-scrim", document.body)));
+    expect(currentRoomId.value).toBe(b.id);
+    expect(roomsSheetOpen.value).toBe(true);
+    act(() => closeRoomsSheet());
+    act(() => swipeLeft());
+    expect(currentRoomId.value).toBe(a.id);
+  });
+
+  it("in no room yet, a swipe back goes to the last room and a swipe forward to the first", () => {
+    act(() => { labTabletRooms.value = true; });
+    sizeWindow(800, 820);
+    for (const name of ["A", "B", "C"]) saveAsRoom({ name });
+    if (rooms.value.length !== 3) throw new Error("rooms not saved");
+    // The list is most recently visited first, so it is read again at each step.
+    const last = () => rooms.value[rooms.value.length - 1]?.id;
+    const first = () => rooms.value[0]?.id;
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(5000);
+      act(() => { currentRoomId.value = null; });
+      const back = last();
+      act(swipeRight);
+      expect(currentRoomId.value).toBe(back);
+      // One switch at a time: let the first settle.
+      vi.advanceTimersByTime(5000);
+      act(() => { currentRoomId.value = null; });
+      const forward = first();
+      act(() => swipeLeft());
+      expect(currentRoomId.value).toBe(forward);
+      vi.advanceTimersByTime(5000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

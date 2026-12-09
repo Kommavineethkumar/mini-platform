@@ -140,12 +140,21 @@ describe("command parser", () => {
   it.each(commands)("accepts $op", (cmd) => {
     expect(parseShellRemoteCommand({ type: "remote.command", at: 1, ...cmd })).toEqual(cmd);
   });
+  it("reads the host's null for an absent view, slot or menu as absent, so a phone's command is not dropped", () => {
+    // What the host really emits for a capture from the phone (remote.rs writes `"slot": null`).
+    const say = { sayland: 1, kind: "capture", id: "sl_1", line: "Review the contrast", room: "rm_1", roomName: "Notes", to: "notes", at: 1 };
+    expect(parseShellRemoteCommand({ type: "remote.command", at: 1, op: "focus_app", appId: "core", viewId: "sayland", slot: null, params: say, openIfClosed: false }))
+      .toEqual({ op: "focus_app", appId: "core", viewId: "sayland", slot: undefined, params: say, openIfClosed: false });
+    expect(parseShellRemoteCommand({ type: "remote.command", op: "open_view", appId: "editor", viewId: null, slot: null, params: null }))
+      .toEqual({ op: "open_view", appId: "editor", viewId: undefined, slot: undefined, params: null });
+    expect(parseShellRemoteCommand({ type: "remote.command", op: "status_act", appId: "editor", menuId: null })).toEqual({ op: "status_act", appId: "editor", menuId: undefined });
+  });
   it.each([
     null, [], "bad", {}, { op: "open_view", appId: "editor" },
     { type: "other", op: "open_view", appId: "editor" },
     ...[
       { op: "unknown" }, { op: "focus_app", appId: "" }, { op: "open_view", appId: 1 },
-      { op: "open_view", appId: "editor", viewId: null }, { op: "open_view", appId: "editor", slot: 2 },
+      { op: "open_view", appId: "editor", viewId: 3 }, { op: "open_view", appId: "editor", slot: 2 },
       { op: "open_view", appId: "editor", targetRelaySession: "" },
       { op: "focus_app", appId: "editor", openIfClosed: "false" },
       { op: "set_relay_follow", relaySession: "", enabled: true },

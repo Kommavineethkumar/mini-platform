@@ -1568,21 +1568,13 @@ async fn close_pairing(p: ActivePairing) {
     }
 }
 
-// Only token-protected phone routes are exposed on the LAN; shell and management APIs remain loopback-only.
-async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Result<u16, ApiError> {
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", 0))
-        .await
-        .map_err(|e| {
-            err(
-                ErrorCode::Internal,
-                format!("Could not open the direct pairing listener: {e}"),
-            )
-        })?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?
-        .port();
-    let app = Router::new()
+/// What a phone on a direct link may ask for: its own session's routes (each checks the session and its token) and
+/// the kit's shared stylesheet and fonts, which Remote's page links by absolute path (`/shared/v1/kit.css`) like every
+/// app page. Those are the same public, static files for everyone; without them the phone's page has no styles.
+fn direct_router(state: S) -> Router {
+    Router::new()
+        .route("/shared/v1/fonts/{name}", get(crate::assets::shared_font))
+        .route(crate::assets::SHARED_KIT_CSS, get(crate::assets::shared_kit_stylesheet))
         .route(
             "/api/v1/remote/client/{session}/pair",
             post(http_direct_pair),
@@ -1602,7 +1594,24 @@ async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Res
         .route("/remote/{session}", get(http_direct_ui_index))
         .route("/remote/{session}/", get(http_direct_ui_index))
         .route("/remote/{session}/{*path}", get(http_direct_ui_path))
-        .with_state(state);
+        .with_state(state)
+}
+
+// Only token-protected phone routes are exposed on the LAN; shell and management APIs remain loopback-only.
+async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Result<u16, ApiError> {
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", 0))
+        .await
+        .map_err(|e| {
+            err(
+                ErrorCode::Internal,
+                format!("Could not open the direct pairing listener: {e}"),
+            )
+        })?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?
+        .port();
+    let app = direct_router(state);
     tokio::spawn(async move {
         let result = axum::serve(listener, app)
             .with_graceful_shutdown(async move {
@@ -2415,6 +2424,9 @@ pub fn spawn(state: S, mut stop_rx: watch::Receiver<bool>) {
                         | "apps.changed"
                         | "context.changed"
                         | "settings.changed"
+                        // An app's own settings ride in the snapshot (the phone reads Remote's Labs switches from
+                        // there), so a change reaches a paired phone now, not at its next resync.
+                        | "app.settings"
                         | "running.changed"
                         | "schedule.fired"
                         | "schedule.paused"
@@ -2519,6 +2531,49 @@ mod tests {
         .unwrap();
         std::fs::write(app.join("index.html"), "fixture").unwrap();
         crate::apps::dev_link(state, &app).unwrap();
+    }
+
+    /// The phone's page links the kit's stylesheet by absolute path, so the direct listener has to answer it (and
+    /// its fonts), and still nothing of the shell or the management API.
+    #[tokio::test]
+    async fn the_direct_listener_serves_the_shared_kit_and_nothing_of_the_shell() {
+        use tower::ServiceExt;
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        let state = host.state.clone();
+        let get = |path: String| {
+            let app = direct_router(state.clone());
+            async move {
+                app.oneshot(axum::http::Request::get(path).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+            }
+        };
+        let css = get("/shared/v1/kit.css".into()).await;
+        assert_eq!(css.status(), StatusCode::OK);
+        assert!(css.headers()[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/css"));
+        let bytes = axum::body::to_bytes(css.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        let font = text
+            .split("url(\"/shared/v1/fonts/")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("the kit names a shared font");
+        assert_eq!(get(format!("/shared/v1/fonts/{font}")).await.status(), StatusCode::OK);
+        for closed in ["/", "/index.html", "/api/v1/apps", "/api/v1/settings/core", "/shared/v1/other.css"] {
+            assert_eq!(get(closed.into()).await.status(), StatusCode::NOT_FOUND, "{closed}");
+        }
+        host.stop().await.unwrap();
     }
 
     #[tokio::test]
