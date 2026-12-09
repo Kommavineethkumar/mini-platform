@@ -362,6 +362,14 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
 .btn:active:not(:disabled), .ib:active:not(:disabled) { transform: scale(.97); }
 .ib:hover { background: var(--hover); color: var(--ink); }
+/* IconButton (components.tsx). Its resting ink, its on state and its disabled state are rules, not inline styles, so the hover above
+   can darken the icon and a theme frame can recolour the button. On is the selected fill with a hairline, which the hover fill
+   (almost the same tint) does not have, so a hovered neighbour is not mistaken for the one that is on. */
+.ib.mini-ib { color: var(--muted); }
+.ib.mini-ib:hover:not(:disabled) { color: var(--ink); }
+.ib.mini-ib[data-active], .ib.mini-ib[data-active]:hover:not(:disabled) { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
+.ib.mini-ib[data-active]:hover:not(:disabled) { background-image: linear-gradient(var(--hover), var(--hover)); }
+.ib.mini-ib:disabled { opacity: .4; }
 .row:hover { background: var(--hover); }
 .tbl tbody tr:hover td { background: var(--hover); }
 .card { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }

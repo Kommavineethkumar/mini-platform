@@ -20,6 +20,15 @@ import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle,
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useOptimisticCurrent } from "../useCurrent";
 
+/**
+ * Chromium leaves a title reached with Tab cut off by the strip's edge (WebKit scrolls it into view by itself). Keyboard focus
+ * only: scrolling under a press would move the title out from under the pointer before the click lands.
+ */
+function showFocusedTitle(e: FocusEvent): void {
+  const t = e.target as HTMLElement | null;
+  if (t?.matches?.(":focus-visible")) t.closest(".lamp-tb")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
 /** The light keeps this much room on either side of the current title when it scrolls the strip to show it (as the mock). */
 const SCROLL_MARGIN = 24;
 
@@ -151,7 +160,7 @@ function Strip() {
 
   return (
     <DragRegion label="Window" class="lamp-strip" {...trafficProps()} data-working={working ? "" : undefined}>
-      <div ref={box} class="lamp-tabs">
+      <div ref={box} class="lamp-tabs" onFocusIn={showFocusedTitle}>
         <ul class="lamp-tl" aria-label={f ? `${itemTitle(f).app} titles` : "Titles"}>
           {rows.map((e) => {
             const key = keyOf(e);

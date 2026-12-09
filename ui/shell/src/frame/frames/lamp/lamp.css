@@ -56,8 +56,8 @@
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib)::after { border-radius: 9px; background: none; transition: background .2s; }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--ink); }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"])::after { background: var(--field); }
-:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible { outline: none; }
-:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible::after { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -2px; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):focus-visible { outline: none; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):focus-visible::after { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -2px; }
 :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-ib[aria-pressed="true"]) { color: var(--ink); }
 :root[data-frame="lamp"] .lamp-rb[data-open]::before { content: ""; position: absolute; left: calc(3px + var(--lamp-rb-in)); top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: var(--r-round); background: var(--x-dim); }
 /* The rail's marks, at the drawn square's top right: working (the mock's breathing light), else needs attention (an island that
@@ -141,7 +141,7 @@
 :root[data-frame="lamp"] .lamp-field::before, :root[data-frame="lamp"] .lamp-field::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; pointer-events: none; }
 :root[data-frame="lamp"] .lamp-field::before { height: 1px; background: var(--lamp-line); }
 :root[data-frame="lamp"] .lamp-field::after { height: 2px; border-radius: var(--r-2xs); background: var(--x-lamp); box-shadow: var(--lamp-glow); transform: scaleX(0); transform-origin: 0 50%; transition: transform .4s var(--lamp-ease); }
-:root[data-frame="lamp"] .lamp-field:focus-within::after { transform: none; }
+:root[data-frame="lamp"] .lamp-field:has(.bb-text:focus-visible, .bb-pill.open)::after { transform: none; }
 /* The band's buttons keep the shell's 24/44px target floor through frames.css (.frame-field), shared by every frame. */
 :root[data-frame="lamp"][data-pointer="coarse"] .lamp-field { min-height: 52px; }
 

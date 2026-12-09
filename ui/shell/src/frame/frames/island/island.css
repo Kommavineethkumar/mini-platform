@@ -91,8 +91,12 @@
 :root[data-frame="island"] .is-tools { grid-area: tools; display: flex; justify-self: end; }
 :root[data-frame="island"] .is-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color .15s; }
 :root[data-frame="island"] .is-ib::after { border-radius: var(--r-round); transition: background .15s; }
+/* A hit box takes its drawn circle's radius, so the keyboard ring goes round the circle and not a square about it. */
+:root[data-frame="island"] :is(.is-ib, .is-add, .is-x) { border-radius: var(--r-round); }
 :root[data-frame="island"] .is-ib:hover:not(:disabled), :root[data-frame="island"] .is-ib[aria-pressed="true"] { color: var(--ink); }
 :root[data-frame="island"] .is-ib:hover:not(:disabled)::after, :root[data-frame="island"] .is-ib[aria-pressed="true"]::after { background: var(--is-fill); }
+/* A tool that is on has the hovered tool's fill already, so the pointer over it darkens that fill a step. */
+:root[data-frame="island"] .is-ib[aria-pressed="true"]:hover::after { background-image: linear-gradient(var(--hover), var(--hover)); }
 
 /* the well: the one place you type */
 :root[data-frame="island"] .is-well {
@@ -113,7 +117,7 @@
   grid-area: well; display: flex; align-items: center; gap: var(--sp-05); min-width: 0; height: 44px; padding: 0 var(--sp-15) 0 18px; border-radius: 22px;
   background: var(--is-fill); --frame-field-grow: 1;
 }
-:root[data-frame="island"] .is-field:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); }
+:root[data-frame="island"] .is-field:has(.bb-text:focus-visible, .bb-pill.open) { box-shadow: inset 0 0 0 1.5px var(--ink); }
 :root[data-frame="island"] .is-field .bb-left { min-width: 0; }
 :root[data-frame="island"] .is-field .bb-pill {
   max-width: none; height: 44px; margin-left: 0; padding: 0; color: var(--ink); font-size: var(--is-well-fs);
@@ -203,7 +207,9 @@
   border: 0; border-radius: var(--is-tag-r); background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
   box-shadow: var(--is-edge); font: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--faint);
 }
-:root[data-frame="island"] button.is-tag { cursor: pointer; }
+:root[data-frame="island"] button.is-tag { cursor: pointer; transition: color .15s; }
+/* A tag that can be pressed darkens to the ink under the pointer (the mock, a still, draws no hover). */
+:root[data-frame="island"] button.is-tag:hover { color: var(--ink); }
 :root[data-frame="island"] .is-tag .is-dot { display: none; flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--ink); }
 :root[data-frame="island"] .is-tag[aria-current="true"] .is-dot { display: block; }
 :root[data-frame="island"] .is-tag .is-tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

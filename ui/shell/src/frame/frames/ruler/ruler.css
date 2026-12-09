@@ -139,12 +139,14 @@
 }
 :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-field { flex: 1 1 0; max-width: 620px; margin-left: var(--sp-3); }
 :root[data-frame="ruler"] .ruler-field:hover { border-color: var(--ruler-pale); }
-:root[data-frame="ruler"] .ruler-field:focus-within { border-color: var(--sys-accent); box-shadow: 0 1px 0 var(--sys-accent); }
+:root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: var(--sys-accent); box-shadow: 0 1px 0 var(--sys-accent); }
 :root[data-frame="ruler"] .ruler-tools { flex: none; display: flex; align-items: center; height: 56px; margin-left: auto; margin-right: var(--sp-3); }
 :root[data-frame="ruler"] .ruler-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-ib { --hit: 44px; }
 :root[data-frame="ruler"] .ruler-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
 :root[data-frame="ruler"] .ruler-ib[aria-pressed="true"] { color: var(--ink); }
+/* A tool that is on has the hovered tool's ink already, so the pointer over it lays a wash under the icon. */
+:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"]:hover::after { background: var(--hover); }
 /* Pressed: the mock's one press state (its send button's scale(.9)), on every rail and header key so a press reads before release. */
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x):active:not(:disabled) svg,
 :root[data-frame="ruler"] .ruler-me:active .ruler-av { transform: scale(.9); }
@@ -182,7 +184,7 @@
   :root[data-frame="ruler"] .ruler-mark::before { background: CanvasText; forced-color-adjust: none; }
   :root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-mark::before { width: calc(var(--w) + 12px); background: Highlight; }
   :root[data-frame="ruler"] .ruler-row[data-st="working"] .ruler-mark::before, :root[data-frame="ruler"] .ruler-caret { background: Highlight; forced-color-adjust: none; }
-  :root[data-frame="ruler"] .ruler-field:focus-within { border-color: Highlight; }
+  :root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: Highlight; }
   :root[data-frame="ruler"] .ruler[data-open] { border-right: 1px solid CanvasText; }
 }
 
