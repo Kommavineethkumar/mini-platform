@@ -15,7 +15,7 @@ import { callFrame, frameById, handleCentrally } from "../frame/bridge";
 import type { FrameCommandReply } from "./bridgeMsg";
 import { announce } from "./announce";
 import { visibleFrames } from "./frames";
-import { labSurface } from "./labs";
+import { labSurface, labsKnown } from "./labs";
 import { PREVIEW } from "./packPreview";
 import { appById, openView, toast } from "./store";
 import {
@@ -138,7 +138,8 @@ export function onSurfaceMessage(itemId: string, app: string, msg: SurfaceMessag
   if (!labSurface.peek()) return;
   const now = deps.now();
   let book = expire(surfaceBook.peek(), now);
-  if (book !== surfaceBook.peek()) commit(book);
+  // A "Put on …" that ran out of time: every view hears it, so the one that asked stops waiting and can ask again.
+  if (book !== surfaceBook.peek()) { commit(book); push(); }
   switch (msg.type) {
     case "surface.hello": {
       push([app]);
@@ -190,7 +191,7 @@ export function wireSurface(): void {
   if (stops) return;
   const types = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open"] as const;
   for (const t of types) handleCentrally(t, (ctx, msg) => onSurfaceMessage(ctx.itemId, ctx.appId, msg as SurfaceMessage));
-  let was = false;
+  let was = false, swept = false;
   const onStorage = (e: StorageEvent) => {
     if (e.key !== SURFACE_KEY || !labSurface.peek()) return;
     surfaceBook.value = parseBook(deps.load());
@@ -199,6 +200,12 @@ export function wireSurface(): void {
   if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
   const stopLab = effect(() => {
     const on = labSurface.value;
+    // Links left on this device by a window that closed before it could forget them (the lab went off elsewhere, or the
+    // write failed): forgotten once the settings have been read and say off, so turning the lab on later starts clean.
+    if (labsKnown.value && !swept) {
+      swept = true;
+      if (!on && !was && deps.load() != null) deps.save(null);
+    }
     if (on && !was) surfaceBook.value = parseBook(deps.load());
     if (!on && was) {
       // Off forgets the links; the items stay as they are in their apps.

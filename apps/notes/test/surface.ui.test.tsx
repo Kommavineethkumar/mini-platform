@@ -20,11 +20,12 @@ const view = vi.hoisted(() => ({ params: { noteId: "n_1" } as Record<string, unk
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", async () => {
   const { makeSurface } = await import("../../../sdk/js/src/oneSurface");
+  const { makeDuplicate } = await import("../../../sdk/js/src/viewDuplicate");
   const handle = (name: string, fn: (input: unknown) => unknown) => { handlers.set(name, fn); return () => { if (handlers.get(name) === fn) handlers.delete(name); }; };
   return {
     mini: {
       context: { workspace: "local:ws_1" }, settings: {}, view,
-      on: () => () => {}, handle, surface: makeSurface((type, payload) => { posted.push({ type, payload }); }, handle),
+      on: () => () => {}, handle, duplicate: makeDuplicate(handle), surface: makeSurface((type, payload) => { posted.push({ type, payload }); }, handle),
       sidebar: { on: () => () => {} }, ui,
     },
   };
@@ -136,5 +137,22 @@ describe("One surface in Notes", () => {
     expect(apiMocks.remove).toHaveBeenCalledWith("n_1", "local:ws_1");
     expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "deleted" }]);
     expect(ui.toast).toHaveBeenCalledWith("Note moved to Trash. Still on Launch canvas.", expect.anything());
+  });
+
+  it("a note trashed by Passing paper's discard is unlinked too, and says the sticky stays", async () => {
+    const copy = { ...PLAN, id: "n_copy", text: "Copy of Plan\nfirst line", title: "Copy of Plan" };
+    apiMocks.create.mockResolvedValue({ id: "n_copy", note: copy });
+    await act(async () => { await need(handlers.get("view.duplicate"), "view.duplicate")({ params: { noteId: "n_1" } }); });
+    await tick();
+    apiMocks.list.mockResolvedValue([PLAN, copy]);
+    const st = linked(copy.text);
+    await state({ on: true, objects: [{ ...need(st.objects[0], "object"), here: [{ scope: "local:ws_1", item: "n_copy", rev: 1 }] }] });
+    let out: unknown;
+    await act(async () => { out = await need(handlers.get("view.duplicate.discard"), "discard")({ params: { noteId: "n_copy" } }); });
+    await tick();
+    expect(out).toEqual({ deleted: true });
+    expect(apiMocks.remove).toHaveBeenCalledWith("n_copy", "local:ws_1");
+    expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "deleted" }]);
+    expect(ui.toast).toHaveBeenCalledWith("Note moved to Trash. Still on Launch canvas.");
   });
 });

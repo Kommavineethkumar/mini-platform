@@ -67,10 +67,8 @@ describe("grounding", () => {
     if (g.ok) expect(textOf(g.sources)).toEqual(["Toss the tomatoes, garlic, oil and chilli on a tray and roast them for 55 minutes."]);
   });
 
-  it("grounds a sentence that merges two of the page's sentences in both", () => {
-    const g = ground("Heat the oven to 160 °C and boil the spaghetti in salted water for 9 minutes.", ix);
-    expect(g.ok).toBe(true);
-    if (g.ok) expect(g.sources.length).toBe(2);
+  it("won't ground a sentence that merges two of the page's sentences: no one sentence says it", () => {
+    expect(ground("Heat the oven to 160 °C and boil the spaghetti in salted water for 9 minutes.", ix)).toEqual({ ok: false, why: "Not all of its words are in one sentence of the page." });
   });
 
   it("won't ground words the page doesn't have", () => {
@@ -86,6 +84,31 @@ describe("grounding", () => {
     expect(ground("Skip the pasta water, because it makes the sauce glossy.", ix)).toMatchObject({ ok: false });
     expect(ground("Don't heat the oven to 160 °C.", ix)).toMatchObject({ ok: false });
     expect(ground("Don't skip the pasta water: it makes the sauce glossy.", ix)).toMatchObject({ ok: true });
+  });
+});
+
+describe("grounding against a page of people and facts", () => {
+  const people = indexOf(sentencesOf([{
+    t: "p",
+    text: "Alice Johnson founded Acme Robotics in Boston in 2015. Bob Smith joined Acme Robotics in 2016 as chief engineer. The robots were not approved for outdoor use.",
+  }]));
+
+  it.each([
+    ["people swapped", "Bob Smith founded Acme Robotics in Boston in 2015."],
+    ["an invented person", "Alice Johnson founded Acme Robotics in Boston in 2015 with Carol Diaz."],
+    ["an invented city", "Alice Johnson founded Acme Robotics in Denver in 2015."],
+    ["a changed verb", "Alice Johnson sold Acme Robotics in Boston in 2015."],
+    ["two sentences merged into a false one", "Alice Johnson founded Acme Robotics in 2015 as chief engineer."],
+  ])("is not grounded: %s", (_what, text) => {
+    expect(ground(text, people)).toMatchObject({ ok: false });
+  });
+
+  it.each([
+    ["a shortening", "Alice Johnson founded Acme Robotics in 2015.", 0],
+    ["a reordering", "In 2016 Bob Smith joined Acme Robotics as chief engineer.", 1],
+    ["a function word added", "The robots were also not approved for outdoor use.", 2],
+  ])("stays grounded in its one page sentence: %s", (_what, text, src) => {
+    expect(ground(text, people)).toEqual({ ok: true, sources: [src] });
   });
 });
 
@@ -150,8 +173,27 @@ describe("rewrites by the person's model", () => {
     expect(c.text).toHaveBeenCalledWith({ text: articleText(BLOCKS), level: "short", kind: "article" });
     expect(rw.engine).toBe("model");
     expect(rw.paragraphs.flatMap((p) => p.sentences.map((s) => s.text))).toEqual(["Heat the oven to 160 °C.", "Roast the tomatoes, garlic, oil and chilli for 55 minutes.", "Finish with the basil and serve at once."]);
-    expect(rw.unchecked).toEqual([{ text: "This pasta won a prize in Rome.", why: "Too few of its words are in the page." }]);
+    expect(rw.unchecked).toEqual([{ text: "This pasta won a prize in Rome.", why: "Not all of its words are in one sentence of the page." }]);
     expect(rw.dropped.some((d) => d.text.includes("She never wrote anything down."))).toBe(true);
+  });
+
+  it("falls back to this device, with a plain note, when the model's answer has nothing that grounds", async () => {
+    for (const answer of ["", "Aliens landed in Rome and ate a prize.", "---"]) {
+      const { rewrite: rw, modelFailed } = await makeRewrite(BLOCKS, { mode: "shorter" }, condenser(answer));
+      expect(rw.engine).toBe("local");
+      expect(rw.paragraphs.length).toBeGreaterThan(0);
+      expect(rw.note).toBe("Your model's answer was not usable (its answer wasn't usable), so this keeps the page's own sentences, chosen on this device.");
+      expect(modelFailed).toBe("its answer wasn't usable");
+    }
+  });
+
+  it("never asks the model about a page with no sentences", async () => {
+    const c = condenser("Anything.");
+    const { rewrite: rw, modelFailed } = await makeRewrite([{ t: "figure", text: "A picture", alt: "" }], { mode: "shorter" }, c);
+    expect(c.text).not.toHaveBeenCalled();
+    expect(modelFailed).toBeUndefined();
+    expect(rw.sentences).toEqual([]);
+    expect(rw.paragraphs).toEqual([]);
   });
 
   it("sends a goal's matching passages as keep, and never the goal itself", async () => {
