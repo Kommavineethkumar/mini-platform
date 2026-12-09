@@ -149,6 +149,10 @@ button { -webkit-tap-highlight-color: transparent; }
   transition: background-color var(--t-quick) var(--e-quick), transform var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
 .grip.v::before { top: 0; bottom: 0; left: 5px; width: 1px; }
 .grip.h::before { left: 0; right: 0; top: 5px; height: 1px; }
+/* The line is 1px and the track 11px; the hit area is 25px (2.5.8) by a transparent strip either side, so nothing looks different. */
+.grip::after { content: ""; position: absolute; }
+.grip.v::after { top: 0; bottom: 0; left: -7px; right: -7px; }
+.grip.h::after { left: 0; right: 0; top: -7px; bottom: -7px; }
 .grip:hover::before, .grip:focus-visible::before, .grip.on::before { background: var(--sys-accent); }
 .grip[data-snapped]::before { background: var(--progress); box-shadow: 0 0 10px 1px color-mix(in srgb, var(--progress) 45%, transparent); }
 .grip.v:hover::before, .grip.v:focus-visible::before, .grip.v.on::before, .grip.v[data-snapped]::before { transform: scaleX(3); }
