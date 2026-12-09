@@ -107,6 +107,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
+  const [firstLook, setFirstLook] = useState(() => { try { return host.settings?.()?.labsFirstLook === true; } catch { return false; } });
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
     error: host.store.persistenceError,
@@ -124,7 +125,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [talkLab, setTalkLab] = useState(() => { try { return setupTalkOn(host.settings?.()); } catch { return false; } });
   const [talking, setTalking] = useState(false);
   const [talked, setTalked] = useState(false);
-  useEffect(() => { host.onSettings?.((s) => { const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); }); }, []);
+  // One listener for Builder's Labs switches (Set up by talking, First look): a host may keep only the last one it was given.
+  useEffect(() => { host.onSettings?.((s) => { const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true); }); }, []);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
   useEffect(() => {
@@ -323,7 +325,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore
-              ? <workshopMod.Workshop store={workshopStore} />
+              ? <workshopMod.Workshop store={workshopStore} firstLook={firstLook} />
               : <p class="muted pad" role="status">Loading workshop…</p>
           )}
 
@@ -403,7 +405,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           {showShip && (
             <div class="panel">
               {shipMod
-                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} />
+                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} set={firstLook ? update : undefined} />
                 : <p class="muted pad" role="status">Loading export…</p>}
             </div>
           )}

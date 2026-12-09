@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "glide";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "glide" | "firstlook";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -31,6 +31,8 @@ export const AGENT_APP = "dev.mini.agent";
 export const BROWSER_APP = "dev.mini.browser";
 export const CANVAS_APP = "dev.mini.canvas";
 export const BUILDER_APP = "dev.mini.builder";
+/** Builder's id under the name First look uses (FirstLook.tsx). */
+export const BUILDER_LAB_APP = BUILDER_APP;
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
 export const LABS: readonly Lab[] = [
@@ -326,6 +328,14 @@ export const LABS: readonly Lab[] = [
     sentence: "Hold Control and tap Tab to pull back from the app you are in: your open views stand on one canvas, the camera glides to the next on a spring, and letting go of Control lands you there.",
     where: "Control-Tab (Ctrl+Tab off a Mac), or the palette: \"Glide between apps\"",
     switch: { kind: "core", key: "labs.glide" },
+  },
+  // Not from the hub's ranking: a post of a "New" callout an app shows once; here an app published to the organisation introduces itself.
+  {
+    id: "firstlook",
+    name: "First look",
+    sentence: "Apps your organisation publishes can introduce themselves with a short note the first time you open each new version, and Builder lets you write one.",
+    where: "Opening a new app; Builder › Ship and Workshop",
+    switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsFirstLook" },
   },
 ];
 

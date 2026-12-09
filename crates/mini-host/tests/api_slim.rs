@@ -82,7 +82,7 @@ fn pkg(dir: &Path, manifest: &Value) -> PathBuf {
     out
 }
 
-/// An app that exercises what the shell keeps: widget privacy, a topbar, capability constraints and privacy, `input.required`.
+/// An app that exercises what the shell keeps: widget privacy, a topbar, a First look intro, capability constraints and privacy, `input.required`.
 fn rich() -> Value {
     json!({
         "schema": "mini.app/v1", "id": "dev.test.rich", "name": "Rich", "version": "1.2.0", "publisher": {"id": "test", "name": "Test"},
@@ -104,7 +104,8 @@ fn rich() -> Value {
         "settings": [{"key": "color", "type": "string", "title": "Colour", "description": "The note colour.", "default": "blue"}],
         "widgets": [{"id": "list", "title": "Notes", "description": "Recent notes.", "action": "rich.widget.v1", "sizes": ["s", "m"], "defaultSize": "m",
                      "placements": ["sidebar", "dashboard"], "privacy": "private", "preview": {"kind": "list", "title": "Notes", "items": []}}],
-        "topbar": {"actions": [{"id": "add", "title": "Add a note", "icon": "plus", "action": "rich.note.add.v1"}]}
+        "topbar": {"actions": [{"id": "add", "title": "Add a note", "icon": "plus", "action": "rich.note.add.v1"}]},
+        "intro": {"badge": "New", "notes": [{"title": "Rich is here", "body": "Notes now live in their own pane.", "view": "main"}]}
     })
 }
 
@@ -230,6 +231,7 @@ async fn slim_rows_keep_everything_but_the_drop_set() {
         assert!(rich.get(k).is_some(), "fixture has `{k}`");
     }
     let rich_slim = &slim["dev.test.rich"]["manifest"];
+    assert_eq!(rich_slim["intro"]["notes"][0]["title"], "Rich is here", "the shell shows the First look note from the slim row");
     assert_eq!(rich_slim["actions"][0]["input"], json!({ "required": ["text"] }));
     assert!(rich_slim["actions"][1].get("input").is_none(), "an action without required inputs sends no input");
     assert_eq!(rich_slim["capabilities"][0], json!({ "id": "storage.kv" }));
