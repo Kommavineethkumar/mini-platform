@@ -18,7 +18,10 @@ const flush = async () => { await act(async () => { await new Promise((r) => set
 const editorView = () => vi.waitFor(() => {
   const el = root.querySelector<HTMLElement>(".cm-editor");
   if (!el) throw new Error("the editor is not showing yet");
-  return EditorView.findFromDOM(el) as EditorView;
+  const view = EditorView.findFromDOM(el) as EditorView;
+  // Under load the file can still be loading; paste into the view that holds it, not one about to be replaced.
+  if (view.state.doc.toString() !== "a") throw new Error("the file is not open yet");
+  return view;
 });
 
 beforeEach(async () => {
@@ -52,14 +55,14 @@ it("reports text pasted into the open file, and never the code", async () => {
   const view = await editorView();
   await fire(view.contentDOM, "paste", ["text/plain"], { "text/plain": "const secret = 1;" });
   expect(view.state.doc.toString()).toContain("const secret = 1;"); // CodeMirror took it
-  expect(sent).toEqual([{ kind: "text" }]);
+  await vi.waitFor(() => expect(sent).toEqual([{ kind: "text" }]));
   expect(JSON.stringify(sent)).not.toContain("secret");
 });
 
 it("reports a link pasted into the open file as a link", async () => {
   const view = await editorView();
   await fire(view.contentDOM, "paste", ["text/plain"], { "text/plain": "https://example.com/docs" });
-  expect(sent).toEqual([{ kind: "link" }]);
+  await vi.waitFor(() => expect(sent).toEqual([{ kind: "link" }]));
 });
 
 it("does nothing on an SDK without seams", async () => {
