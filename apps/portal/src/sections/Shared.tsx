@@ -236,6 +236,20 @@ export function SnapshotSheet({ id, onOpen, onClose, onDelete }: { id: string; o
 export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: Map<number, ReviewView[]> }) {
   switch (view.kind) {
     case "text": return <p class="portal-prose">{view.text}</p>;
+    case "board": return (
+      <div role="region" aria-label="Shared board tasks" style={{ display: "grid", gap: "var(--sp-3)" }}>
+        {view.columns.map((column, index) => (
+          <Section key={index} title={column.name} sub={plural(column.tasks.length, "task")} gap={4}>
+            {column.tasks.length ? <ul class="portal-list">{column.tasks.map((task, row) => (
+              <li key={row} style={{ padding: "var(--sp-15) 0" }}>
+                <strong>{task.title}</strong>
+                {task.notes && <p class="muted" style={{ margin: "var(--sp-05) 0", whiteSpace: "pre-wrap" }}>{task.notes}</p>}
+              </li>
+            ))}</ul> : <p class="muted">No shared tasks in this column.</p>}
+          </Section>
+        ))}
+      </div>
+    );
     case "columns": return (
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
         {view.columns.map((c) => (
