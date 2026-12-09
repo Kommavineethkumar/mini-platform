@@ -2,7 +2,7 @@
 
 After Rooms and the approval card + Trust ledger merged (PR 7), the next four ideas in the hub's final ranking (CRITIQUE.md §8.3) were built on branch `claude/project-thread-ho08o6`. Each is the first PR-sized step from the build queue in [BUILD.md](BUILD.md), and each sits behind its own switch in **Settings › Labs**. Every switch is off by default, and with it off Mini behaves exactly as before.
 
-Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). Rank 5, Earned leash, lives in the Trust ledger code (`trustModel.ts`), which another branch is changing for the Rust host half of Trust, so it waits for that work.
+Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round, stacked on the same branch, built ranks 5 to 8 and 10 (see Round two below). Rank 9, Pre-mended, is next in line.
 
 | Lab | Switch | Where it shows |
 |---|---|---|
@@ -10,6 +10,11 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page |
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" |
+| Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed" |
+| Customs | Core setting `labs.customs` | The Agent's memory, inside a room |
+| What it can touch | Core setting `labs.touch` | Installing or updating an app; an app's Library page |
+| The bar knows the pane | Core setting `labs.bar` | ⌘K inside the window |
+| Earned leash | none yet | Not shown: a model and card for the Trust owner to wire in |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -44,8 +49,43 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - The palette command "Change it by pointing" (only with the lab on) starts pointing mode: hovering outlines the innermost part with its name, Tab and the arrows move in reading order, Enter or a click opens a popover of that part's settings with "Open in Settings", which opens the section and lights the row. The first Esc closes the popover, the second leaves. It holds native-page occlusion like the Lasso layer.
 - Not built: the ⌘, gesture, inline toggles in the popover, parts inside app frames, touch long-press.
 
+## Round two
+
+### Earned leash (rank 5)
+
+- `ui/shell/src/state/leash.ts`: a clean-use streak per (kind, place) from an append-only history. A denial, a strike, a rewind that wasn't forgiven or an error the person reported resets it; a use from a run the guard flagged doesn't count. `maxLeash(kind, risk)` reads the existing Trust matrix: send, delete and share top out at level 2, pay, install, connect and update stay at 1, high risk is always 1. `leashProposal` follows TRUST-SPEC §6.12: a streak of 2 gives nothing, 3 gives level 2, 8 at level 2 gives level 3, one step at a time, never above the matrix or an org ceiling. Harness, org and app lines never get a proposal.
+- Expiry reuses `expiryFor` (30 days, capped by the line's risk). "Not now" cuts a widened line to 7 days at most.
+- `frame/LeashProposal.tsx`: the card in the approval card's look, with only "Not now" and "Widen for 30 days", never an Always.
+- **Not wired in and no Labs switch.** The spec puts this in `trustModel.ts` and the ledger, which the Trust branch is changing now, so it lives in its own files for the Trust owner to move or re-export.
+- Defaults taken: forced high risk to level 1 though the spec's formula would give a saved-login fill level 2; a forgiven rewind counts as clean; a renewal after expiry starts again at level 2.
+
+### Passing paper (rank 6)
+
+- `ui/shell/src/state/passingPaper.ts`: lend (until ended or an end time, edit only with "Can edit"), give (theirs, can't be revoked, a copy only if asked) and copy (a frozen snapshot that revoking never touches), plus the "What crossed" log. Capped at 200 records and 500 log lines, saved on this device only.
+- With the lab on, a pane's View options gains "Pass this pane…" (Lend / Give / Copy, a person from the same people search as Share layout, or a typed name) and "What crossed", where an active lend has "End lend".
+- **A preview: nothing is sent.** Both screens say so. Not built: the network relay, the dashed "Lent to" strip on the pane (needs Panes.tsx), the other person's side, "Ask for it back", a shortcut.
+
+### Customs (rank 7)
+
+- Agent notes, recorded tasks and tidy-pass notes carry `room` and `roomName` when written in a room. A run in room A reads only untagged notes and room A's, through every path (prompt, recall, files tool, history, forget, edits by id), and can't change room B's. Old notes read as shared; a run with no room behaves as before. Digests and tidy passes never mix rooms.
+- The shell passes the room in a new `room` bridge message (`frame/customsRoom.ts`, `mini.room` in the SDK, `RoomContext` in `@mini/types`, `docs/CONTRACT.md` §5). Only the Agent is told, and nothing is sent while the lab is off. No Rust change was needed: the shell posts this message itself.
+- The Memory sheet shows a room chip on tagged notes.
+- Not built: the wall itself (a stop at the border and a customs note); notes typed in the sheet stay shared; a renamed room shows its old name on older notes.
+
+### What it can touch (rank 8)
+
+- `pages/common/CapabilityMap.tsx` and `touchMap.ts`: tiles in five areas for every capability Mini knows, lit for what the app asks, dim for the rest, amber when sensitive, outlined with "New" for access an update adds. One Tab stop, arrows move, and each tile reads as a sentence for screen readers.
+- With the lab on it replaces the permission list in the install, update and incoming reviews; pressing a lit tile declines that permission, as the list's checkbox did. On an app's Library page the map sits above the Granted table and pressing a lit tile revokes it through the existing `revokeGrant`.
+- Not built: undo after a revoke (no re-grant API), the "In plain words" side list, "Allow once", the compact two-column form.
+
+### The bar knows the pane (rank 10)
+
+- With the lab on, ⌘K in the window opens over the focused pane, centred, under its header, for panes 420px wide or more (bar at most 640px), with a small tab pointing at the pane and an outline on it. The app's own commands lead under "In Notes" with nothing typed (up to 8), and get a small boost while typing, not a pin. Narrow panes, no pane and the global-hotkey palette keep today's centred palette.
+- Not built: previews of a verb's result (the next step), dimming only the other panes, Tab to the next pane, an in-window ⇧⌘K.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
 - Tests: Browser 1415 pass; SDK 1315 pass; Shell 3433 pass and 1 fails (`storeRemoteLayout.test.ts`, the same failure ROOMS-BUILT.md records on the base commit); Agent 2902 pass and 1 fails, a composer paste test in `ui-wave2.test.tsx` that passes and fails across reruns with or without this change.
+- Round two: `pnpm typecheck` and `lint:style` pass. Agent 2916 pass; SDK 1317 pass; Shell 3539 pass with the same `storeRemoteLayout.test.ts` failure. Under heavy parallel load a few slow UI tests (`importOrder.ui`, `palette.actions.ui`, the Agent paste test) can time out; each passes alone.
 - Nothing was looked at in a running Mini.

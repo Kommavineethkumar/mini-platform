@@ -350,7 +350,8 @@ QUEUE = [
     dict(n='Earned leash', href='agent.html#probation', S=4, U=4, F=3, top=5, size='M',
          spec='TRUST-SPEC.md §6.12, steps 9b and 9c', after='the Trust ledger (merged on the TypeScript side; the Rust host half is being built)', flows=['AGT-12', 'AGT-15'],
          ev=[('missing', 'None found: no clean-use counter, rewind-aware reset, proposal card or ceilings.', 'agent-trust.md §8')],
-         pr='The pure half of TRUST-SPEC step 9b on the TypeScript side: leashProposal and maxLeash in ui/shell/src/state/trustModel.ts with the spec\'s table (streak 2 gives none, 3 gives level 2, send and delete never pass 2, pay and install never propose).'),
+         pr='The pure half of TRUST-SPEC step 9b on the TypeScript side: leashProposal and maxLeash in ui/shell/src/state/trustModel.ts with the spec\'s table (streak 2 gives none, 3 gives level 2, send and delete never pass 2, pay and install never propose).',
+         built=LABS + ': the pure model in ui/shell/src/state/leash.ts (streak per kind and place, maxLeash read off the Trust matrix, leashProposal, accept, decline and rewind) and the proposal card frame/LeashProposal.tsx. Kept out of trustModel.ts because the Trust branch is changing it; no Labs switch, because nothing shows until the card is wired into the ledger.'),
     dict(n='Visible hands: grab to steer', href='agent.html#hands', S=4, U=4, F=3, top=2, size='M',
          spec='agent.html#hands; screen 05', flows=['AGT-68', 'AGT-09'],
          ev=[('partial', 'Browser only: an agent cursor, highlight and label, and a control bar with Pause and Take over. No named cursor per agent, no trail, no grab to take over.', 'agent-trust.md §8 (read)')],
@@ -359,20 +360,24 @@ QUEUE = [
     dict(n='Passing paper: lend, give, copy', href='frontier.html#passing-paper', S=4, U=4, F=2, top=6, size='L',
          spec='frontier.html#passing-paper; screen 92', after='Rooms and the approval card (merged)',
          ev=[('missing', 'Screen 92: no symbols for it anywhere in ui/shell, ui/kit or apps.', 'portal.md §2b')],
-         pr='Pure model: a pane-share record {mode lend | give | copy, holder, canEdit, revokedAt} and a "What crossed" log entry in ui/shell/src/state, with tests that revoking ends a lend and never touches a copy. No network yet.'),
+         pr='Pure model: a pane-share record {mode lend | give | copy, holder, canEdit, revokedAt} and a "What crossed" log entry in ui/shell/src/state, with tests that revoking ends a lend and never touches a copy. No network yet.',
+         built=LABS + ': the model and a local store (ui/shell/src/state/passingPaper.ts), "Pass this pane…" and "What crossed" in a pane\'s View options, with Lend / Give / Copy and End lend. A preview: nothing is sent, the record stays on this device.'),
     dict(n='Customs: a wall for what it remembers', href='moonshots.html#customs', S=4, U=4, F=2, top=7, size='L',
          spec='moonshots.html#customs; CRITIQUE.md §8.1', after='Rooms (merged)',
          ev=[('missing', 'No report searched for Customs; it stands on Rooms, which have 0 of 26 requirements shipped.', 'shell-sidebar.md §11; CRITIQUE.md §8.1')],
-         pr='Tag each agent memory write with the room it was made in (apps/agent/src/core/memory) so a later run can be limited to one room; no wall yet, only the tag and a test that a run in room A cannot read room B\'s tagged items.'),
+         pr='Tag each agent memory write with the room it was made in (apps/agent/src/core/memory) so a later run can be limited to one room; no wall yet, only the tag and a test that a run in room A cannot read room B\'s tagged items.',
+         built=LABS + ': Agent notes carry the room they were written in, a run in a room reads only shared notes and its own room\'s, and the shell tells only the Agent its room through a new room bridge message (CONTRACT §5). The Memory sheet shows a room chip. No wall at the border yet.'),
     dict(n='What it can touch', href='portal.html#touch', S=3, U=5, F=4, top=8, size='M', first=5,
          spec='portal.html#touch; screens 14 and 47', flows=['LIB-03', 'LIB-04', 'LIB-05', 'LIB-09', 'BLD-02'],
          ev=[('partial', 'capabilityInfo gives one sentence per capability, shown as a list: no lit map, no press-to-revoke, no new access lit on update.', 'portal.md §2b')],
-         pr='A CapabilityMap component over ui/shell/src/pages/common/capabilities.ts (lit tiles, amber for sensitive, each tile also a sentence for screen readers), shown in InstallFlow\'s permission review in place of the list.'),
+         pr='A CapabilityMap component over ui/shell/src/pages/common/capabilities.ts (lit tiles, amber for sensitive, each tile also a sentence for screen readers), shown in InstallFlow\'s permission review in place of the list.',
+         built=LABS + ': CapabilityMap in the install, update and incoming reviews (lit, dim, amber, New on update, each tile pressable to decline), and press-to-revoke on an app\'s Library page through the existing revokeGrant. No undo after a revoke yet.'),
     dict(n='The bar knows the pane', href='command.html#bar', S=3, U=5, F=3, top=10, size='L', first=3,
          spec='command.html#bar; start-command.md §7 item 18',
          flows=['SRC-01', 'SRC-02', 'SRC-05', 'SRC-06', 'SRC-15', 'SRC-16', 'SRC-17', 'SRC-18'],
          ev=[('partial', 'Screen 07: the palette is centred in the window, not anchored to the pane; no previews.', 'start-command.md §3')],
-         pr='Anchor ⌘K to the focused pane: Palette.tsx reads the focused pane\'s rect from Panes.tsx, opens over it and lists that app\'s own verbs first. Previews of a verb\'s result are the next PR.'),
+         pr='Anchor ⌘K to the focused pane: Palette.tsx reads the focused pane\'s rect from Panes.tsx, opens over it and lists that app\'s own verbs first. Previews of a verb\'s result are the next PR.',
+         built=LABS + ': ⌘K opens over the focused pane (panes 420px wide or more) with a tab pointing at it, and the app\'s own commands lead under "In <app>" with a small boost while typing. The global hotkey palette stays unanchored. Previews not built.'),
     dict(n='Ask from where it asked', href='browse.html#ask-where', S=3, U=5, F=3, top=None, size='S',
          spec='browse.html#ask-where; browse.md §12 item 9', flows=['BRW-12', 'BRW-15'],
          ev=[('partial', 'Screen 10: a permission bar with Allow / Block and a remember box, not anchored to the asking element.', 'browse.md screens')],
@@ -514,8 +519,8 @@ w('## Next build queue')
 w('')
 w('Ranked by value times gap. **Value** is Surprise x Usefulness from `CRITIQUE.md` (§2, §7.1, §8.1; the top ten of §8.3 is marked). **Gap** is the concept\'s own status in the reports (Missing 1, Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card + Trust ledger are not in the queue: they are merged to main (PR 7, from `%s`), shipped on the TypeScript side and opt-in, and the Rust host half of Trust is being built separately on its own branch. Items that stood on them say so in the After column and can start now.' % BRANCH)
 w('')
-w('Four items have a first step built on `%s`, each behind an off-by-default switch in Settings › Labs (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
-    LABS_BRANCH, ', '.join('%d %s' % (c['rank'], c['n']) for c in queue_out if c['built'])))
+w('%d items have a first step built on `%s`, each behind an off-by-default switch in Settings › Labs except Earned leash, which has nothing to show until it is wired into the Trust ledger (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
+    sum(1 for c in queue_out if c['built']), LABS_BRANCH, ', '.join('%d %s' % (c['rank'], c['n']) for c in queue_out if c['built'])))
 w('')
 w('| # | Concept | S x U | Gap | Score | Size | Comes from | After | First PR-sized step | Built so far |')
 w('|---|---|---:|---:|---:|:-:|---|---|---|---|')
