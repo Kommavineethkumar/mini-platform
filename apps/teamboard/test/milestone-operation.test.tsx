@@ -47,3 +47,38 @@ it.each(["cancel", "delete", "save"] as const)("keeps the intended milestone ope
     root.remove();
   }
 });
+
+it("saves the current milestone fields together even before repaint", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Early title", description: "Early notes", dueDate: "2040-04-05", status: "open" };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async () => { throw new Error("Fixture refused the save"); });
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one" onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+    const title = root.querySelector<HTMLInputElement>("#ms-title");
+    const notes = root.querySelector<HTMLTextAreaElement>("#ms-desc");
+    const status = root.querySelector<HTMLSelectElement>("#ms-status");
+    if (!title || !notes || !status) throw new Error("Milestone controls missing");
+    const edit = (control: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+      control.value = value;
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => edit(title, "Intermediate title"));
+    await act(() => { edit(title, "   "); button("Save")?.click(); });
+    expect(save).not.toHaveBeenCalled();
+    await act(() => edit(title, "Intermediate title"));
+    await act(() => {
+      edit(title, "Last title"); edit(notes, "Last notes");
+      status.value = "closed"; status.dispatchEvent(new Event("change", { bubbles: true }));
+      button("Clear")?.click();
+      button("Save")?.click(); button("Save")?.click();
+    });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Last title", description: "Last notes", dueDate: null, status: "closed" });
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture refused the save"));
+    expect(title.value).toBe("Last title");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
