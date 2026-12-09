@@ -1256,3 +1256,45 @@ change to that spec, previewed on the same value the Tools surface already previ
   ui/Reader.tsx (`onRewrite`); setting in core/types.ts, state.ts and manifest.json; Labs entry in ui/shell/src/state/labs.ts.
   Tests: core/rewrite.test.ts, rewrite.test.ts, ui/Rewrite.test.tsx, ui/Main.rewrite.test.ts, settings.rewrite.test.ts,
   ui/shell/src/state/labs.ui.test.ts.
+
+## Rooms on a tablet (`mobile.html#tablet-rooms`; CRITIQUE row 1/3/3: iPadOS Stage Manager, Split View and Slide Over)
+- Switch: core `labs.tabletrooms` (Settings › Labs › Rooms on a tablet), off by default. Shell only: no Rust, no native code,
+  no new app, storage key or permission. With it off `tabletMode` is false at every width and pointer, so the panes, their
+  breakpoints, `maxPanes`, the band and the Rooms sidebar are exactly as before (tested at 640, 800 and 1366 px, mouse and touch).
+- The mode (`state/tabletRooms.ts` `tabletModeFor`, `tabletMode` in store.ts): the lab is on and the window is 640 to 1024 px
+  wide, or the main pointer is a finger (`(pointer: coarse)`, followed as a convertible switches) at 640 px or wider. A wide
+  window with a mouse is never in it, so nothing changes at desktop widths. While it is on, `html[data-tablet-rooms]` lifts
+  the kit's hit-target tokens (`--hit`, `--hit-sm`, `--icon-hit`, `--row`, `--menu-row`, `--seg-h`) to 44 px, and every
+  control the mode adds is at least 44 px.
+- Two panes and a slide-over (`frame/Panes.tsx`): in the mode a split may hold three columns (`maxPanes` is 3), two stand side
+  by side and never stack (Panes writes `data-tablet` instead of `data-cols`, so the reflow rules leave them alone; 2 x 280 px
+  and the rail fit from 640 px), and the third waits on the trailing edge as a slide-over. Shut, its pane is not drawn and a
+  tab on the edge names it ("Slide over Terminal"); out, it lies over the right pane (its frame rides on a new frame-layer
+  stack, `over`, z 5) with a bar of Pin in left, Pin in right and Close. Pin in swaps it into that side of the split in one
+  undo step and the pane it replaces waits in the slide-over, so two always stand side by side. Escape, Close, or focusing a
+  side-by-side pane puts it back; the tab gets the focus back. A three-pane room from the desktop folds this way and says so
+  when entered ("Entered Ferry, 2 panes side by side and Terminal in the slide-over"); its miniature's third cell says "in the
+  slide-over".
+- The Rooms sheet (`frame/TabletRooms.tsx`): a Rooms button in the top band (only in the mode) and the palette's "Show rooms as
+  cards" open a modal bottom sheet of room cards, each drawn with the Rooms miniature, named for assistive tech by the room,
+  its panes and "you are here". The room you are in takes the focus; arrows (rows aware), Home and End move between cards, Tab
+  goes round inside, Escape, Done, the scrim or a drag down on the grabber close it and give the focus back. A card enters its
+  room; "Save this screen" saves the panes as a room. It closes by itself when the window leaves the mode.
+- Swipes (`installSwipes`): on the shell's own surfaces, two fingers travelling level the same way, or one finger along the
+  bottom 24 px of the window, at least 80 px and twice as far across as down: left is the next room, right the previous one
+  (`stepRoom`, the palette's Next and Previous room). Never on a field, a dialog, a grip, the sheet or the slide-over, never
+  with a mouse, and not at all outside the mode.
+- Reduced motion: the slide, the sheet's rise and the bar's fade are off (`data-motion="reduced"` and the system setting).
+- Palette: Show rooms as cards, Show or hide the slide-over, Pin the slide-over in on the left / right (listed only in the mode).
+- Defaults taken: the slide-over is `min(max(280px, 42%), 420px)` wide; an edge swipe is the bottom edge (the iPadOS app
+  switcher's), so the left and right edges stay the page's back gesture and the slide-over's tab.
+- Not built, or not checked: an app's frame keeps its own touches, so a two-finger swipe over a page does not reach the shell
+  (only over the band, the rail, the gaps and the dock); while the slide-over is out it holds the overlay like other shell
+  overlays, so native pages show as pictures until it goes back in; no landscape/portrait rail switch (the hub's portrait
+  overlay rail); no iPadOS scenes or Android freeform mapping (needs a mobile host). Not yet looked at in a running Mini or on
+  a touch screen: the slide-over's frame placement and the sheet's look are unseen.
+- Code: ui/shell/src/state/tabletRooms.ts (pure), state/tabletRoomsStore.ts, frame/TabletRooms.tsx, frame/tabletRooms.css,
+  frame/tabletRoomsCommands.ts; changes in state/store.ts (`coarsePointer`, `tabletMode`, `maxPanes`), state/roomsStore.ts (the
+  enter announcement), frame/Panes.tsx, frame/layer/FrameLayer.tsx and geometry.ts, frame/sidebar/Miniature.tsx (the cell's
+  label), frame/TopBand.tsx, frame/FrameOverlays.tsx, frame/Frame.tsx, frame/commands.ts; Labs entry in state/labs.ts.
+  Tests: state/tabletRooms.test.ts, frame/tabletRooms.ui.test.ts, frame/layer/geometry.test.ts, state/labs.ui.test.ts.

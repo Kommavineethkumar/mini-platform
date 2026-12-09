@@ -45,6 +45,7 @@ import { navigate } from "../state/store";
 import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
 import { SeasonChip } from "./SeasonChip";
+import { TabletRoomsButton } from "./TabletRooms";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -246,6 +247,8 @@ export function TopBand() {
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
       <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
         <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
+        {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
+        <TabletRoomsButton />
         {bv ? (
           <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} />
         ) : solo ? (
