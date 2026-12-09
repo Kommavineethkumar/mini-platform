@@ -8,13 +8,14 @@ import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf 
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
-  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toasts, toast,
+  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, toast,
 } from "../state/store";
 import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { labTide } from "../state/labSignals";
+import { labTide, labTideLine } from "../state/labSignals";
+import { TideLine } from "./TideLine";
 import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, placeIsSite, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
@@ -95,8 +96,9 @@ function requestToasts(): StackToast[] {
 }
 
 /** The kit's toast timer props under the Tide lab (BUILD.md row 18): the stack times plain toasts, waits while hovered
- *  or focused, shows the time left, and keeps a toast with an action (Undo) up for the undo window. */
-export const TIDE_TOAST_PROPS = { pauseOnHover: true, countdown: true, undoWindowMs: UNDO_WINDOW_MS } as const;
+ *  or focused and while the window is hidden, shows the time left, and keeps a toast with an action (Undo) up for the
+ *  undo window. A toast whose timer runs out while the person is elsewhere collects in the tide line (TideLine.tsx). */
+export const TIDE_TOAST_PROPS = { pauseOnHover: true, pauseWhenHidden: true, countdown: true, undoWindowMs: UNDO_WINDOW_MS } as const;
 
 export function Toasts() {
   const ref = useRef<HTMLDivElement>(null);
@@ -121,10 +123,13 @@ export function Toasts() {
   }, [n]);
   return (
     <div ref={ref} class="toasts">
-      <ToastStack items={items} label="Notifications" {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id) => {
+      <ToastStack items={items} label="Notifications" {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {
+        // Requests are never timed and never collect in the tide line.
         if (typeof id === "string" && id.startsWith("req:")) dismissedRequests.value = new Set([...dismissedRequests.value, id.slice(4)]);
+        else if (reason === "timeout") toastTimedOut(id as number);
         else dismissToast(id as number);
       }} />
+      {tide && labTideLine.value && <TideLine />}
     </div>
   );
 }

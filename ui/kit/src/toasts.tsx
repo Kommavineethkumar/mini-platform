@@ -2,7 +2,9 @@
 // focusing the stack fans it out. Each toast can carry inline actions (Approve / Deny …), is dismissed with its
 // close button, a sideways swipe or Esc while it has focus. Timers belong to the owner (it removes items), unless a
 // toast carries a `duration`: then the stack dismisses it itself, and the opt-in timer props apply (start-command.md
-// §7 item 3, Tide's first piece): `pauseOnHover`, `countdown` and `undoWindowMs`. Without them nothing changes.
+// §7 item 3, Tide's first piece): `pauseOnHover`, `pauseWhenHidden`, `countdown` and `undoWindowMs`. Without them
+// nothing changes. `onDismiss` is told whether the person closed a toast or its timer ran out (`DismissReason`), so an
+// owner can keep the timed-out ones somewhere (the shell's tide line, start-command.md §7 item 10).
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "./components";
@@ -21,6 +23,9 @@ export interface StackToast {
   duration?: number;
 }
 
+/** Why a toast left: the person closed it (close button, Esc, a swipe), or its own timer ran out. */
+export type DismissReason = "closed" | "timeout";
+
 /** The undo window the shell asks for under Tide: a toast with an action stays up at least this long (8 s). */
 export const UNDO_WINDOW_MS = 8000;
 
@@ -32,10 +37,12 @@ export function toastDuration(t: Pick<StackToast, "duration" | "actions">, undoW
 
 const GAP = 8;
 
-export function ToastStack({ items, onDismiss, max = 3, label = "Notifications", center, pauseOnHover, countdown, undoWindowMs }: {
-  items: StackToast[]; onDismiss: (id: StackToast["id"]) => void; max?: number; label?: string; center?: boolean;
+export function ToastStack({ items, onDismiss, max = 3, label = "Notifications", center, pauseOnHover, pauseWhenHidden, countdown, undoWindowMs }: {
+  items: StackToast[]; onDismiss: (id: StackToast["id"], reason: DismissReason) => void; max?: number; label?: string; center?: boolean;
   /** Timed toasts wait while the pointer is over the stack or focus is inside it, and resume with the time they had left. */
   pauseOnHover?: boolean;
+  /** Timed toasts wait while the window is hidden (`document.visibilityState`), and resume with the time they had left. */
+  pauseWhenHidden?: boolean;
   /** Timed toasts show a thin bar of the time left (still under reduced motion); screen readers get it as text on focus. */
   countdown?: boolean;
   /** A timed toast with an action stays up at least this long (see UNDO_WINDOW_MS). */
@@ -85,7 +92,8 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   useLayoutEffect(() => {
     if (focused && !regionRef.current?.contains(document.activeElement)) setFocused(false);
   }, [ids, focused]);
-  const paused = !!pauseOnHover && (hovered || focused);
+  const pageHidden = usePageHidden(!!pauseWhenHidden);
+  const paused = (!!pauseOnHover && (hovered || focused)) || pageHidden;
   // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
   // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
   if (!order.length) {
@@ -97,7 +105,7 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   let y = 0;
   const ys = order.map((t) => { const v = y; y += (heights[String(t.id)] ?? 44) + GAP; return v; });
   const total = Math.max(0, y - GAP);
-  const hidden = Math.max(0, order.length - max);
+  const folded = Math.max(0, order.length - max);
   const fh = heights[String(order[0]!.id)] ?? 44;
   return (
     <section ref={regionRef} class={`mini-toasts${open ? " open" : ""}${center ? " center" : ""}`} aria-label={label} aria-live="polite"
@@ -105,19 +113,33 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
       onFocusIn={() => { setOpen(true); setFocused(true); }}
       onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) { setOpen(false); setFocused(false); } }}
       style={{ height: open ? Math.min(total, innerHeight - 32) : 0, pointerEvents: open ? "auto" : "none" }}>
-      {hidden > 0 && <span class="more" aria-hidden="true" style={{ bottom: (heights[String(order[0]!.id)] ?? 44) + 6 + Math.min(max - 1, order.length - 1) * 10 }}>{hidden} more</span>}
+      {folded > 0 && <span class="more" aria-hidden="true" style={{ bottom: (heights[String(order[0]!.id)] ?? 44) + 6 + Math.min(max - 1, order.length - 1) * 10 }}>{folded} more</span>}
       {order.map((t, i) => (
         <ToastCard key={t.id} t={t} i={i} y={ys[i]!} hidden={!open && i >= max} behind={!open && i > 0} fh={fh} z={100 - i}
           refFn={(el) => { if (el) refs.current.set(String(t.id), el); else refs.current.delete(String(t.id)); }}
           ms={toastDuration(t, undoWindowMs)} paused={paused} pauseOnHover={!!pauseOnHover} countdown={!!countdown}
-          onDismiss={() => onDismiss(t.id)} />
+          onDismiss={(reason) => onDismiss(t.id, reason)} />
       ))}
     </section>
   );
 }
 
+/** True while the window is hidden, followed through `visibilitychange`; always false when not asked to follow. */
+function usePageHidden(follow: boolean): boolean {
+  const read = () => follow && typeof document !== "undefined" && document.visibilityState === "hidden";
+  const [hidden, setHidden] = useState(read);
+  useEffect(() => {
+    setHidden(read());
+    if (!follow || typeof document === "undefined") return;
+    const on = () => setHidden(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, [follow]);
+  return hidden;
+}
+
 function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, paused, pauseOnHover, countdown }: {
-  t: StackToast; i: number; y: number; z: number; hidden: boolean; behind: boolean; fh: number; refFn: (el: HTMLElement | null) => void; onDismiss: () => void;
+  t: StackToast; i: number; y: number; z: number; hidden: boolean; behind: boolean; fh: number; refFn: (el: HTMLElement | null) => void; onDismiss: (reason: DismissReason) => void;
   /** This toast's own timer, when the stack times it. */
   ms?: number; paused: boolean; pauseOnHover: boolean; countdown: boolean;
 }) {
@@ -126,7 +148,10 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
   const drag = useRef<{ x0: number; dx: number; id: number } | null>(null);
   const el = useRef<HTMLElement | null>(null);
   const gone = useRef(false);
-  const leave = (dir: 1 | -1 = 1) => { if (gone.current) return; gone.current = true; setLeaving(dir); setTimeout(onDismiss, 150); };
+  const leave = (dir: 1 | -1 = 1, reason: DismissReason = "closed") => {
+    if (gone.current) return;
+    gone.current = true; setLeaving(dir); setTimeout(() => onDismiss(reason), 150);
+  };
   // The dismiss timer: `left` ms remain, counted from `at` while it runs. A pause banks the time that passed.
   const timer = useRef<{ total: number; left: number; at: number } | null>(null);
   const running = !!ms && !paused && !leaving;
@@ -136,7 +161,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
     const s = timer.current;
     if (!running) return;
     s.at = Date.now();
-    const h = setTimeout(() => { s.left = 0; leave(); }, s.left);
+    const h = setTimeout(() => { s.left = 0; leave(1, "timeout"); }, s.left);
     return () => { clearTimeout(h); s.left = Math.max(0, s.left - (Date.now() - s.at)); };
   }, [ms, running]);
   // What is left, as words for a screen reader, written once when focus comes in: never ticking, never announced.

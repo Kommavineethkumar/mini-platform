@@ -71,8 +71,8 @@ describe("Toasts host and the Tide lab", () => {
     toast("Slow", { ttl: 12_000 });
     pendingRequests.value = [request];
     draw();
-    expect(TIDE_TOAST_PROPS).toEqual({ pauseOnHover: true, countdown: true, undoWindowMs: UNDO_WINDOW_MS });
-    expect(last()).toMatchObject({ label: "Notifications", pauseOnHover: true, countdown: true, undoWindowMs: 8000 });
+    expect(TIDE_TOAST_PROPS).toEqual({ pauseOnHover: true, pauseWhenHidden: true, countdown: true, undoWindowMs: UNDO_WINDOW_MS });
+    expect(last()).toMatchObject({ label: "Notifications", pauseOnHover: true, pauseWhenHidden: true, countdown: true, undoWindowMs: 8000 });
     expect(items().map((t) => [t.text, t.duration])).toEqual([["Copied", 4500], ["Deleted the note", 7000], ["Slow", 12_000], ["Which day works?", undefined]]);
     expect("duration" in items()[3]!).toBe(false);
   });
