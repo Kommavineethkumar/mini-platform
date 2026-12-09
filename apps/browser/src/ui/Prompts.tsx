@@ -5,10 +5,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { askWhereOn, forgetTaskAnswer, noteTaskAnswer, taskAnswersOf } from "../askWhere";
-import { ASK_ANCHOR_FRESH_MS, anchorLine, anchorTip, cardAt, clearScript, locateScript, permissionsOfKey, readAnchor, type AskAnchor } from "../core/askAnchor";
+import { ASK_ANCHOR_FRESH_MS, anchorLine, anchorTip, cardAt, clearScript, engineAnswered, locateScript, permissionsOfKey, readAnchor, type AskAnchor } from "../core/askAnchor";
 import { authHost } from "../core/url";
 import { grantFor, rememberAnswer, settlePrompt } from "../live";
-import { wv } from "../webview";
+import { wv, type AnchorArgs } from "../webview";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
 
@@ -21,8 +21,8 @@ const failed = (what: string) => (e: unknown) => mini.ui.toast(`${what} ${(e as 
  * A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. With the
  * Labs switch `labsAskWhere` on it is the AskWhere card instead: three answers, under the address the request came from.
  */
-export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab; evalPage?: PageEval }) {
-  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} evalPage={props.evalPage} /> : <PermissionBarClassic {...props} />;
+export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab; evalPage?: PageEval; anchorPage?: PageAnchor }) {
+  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
 }
 
 function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
@@ -76,6 +76,8 @@ function useAddressAnchor(ref: { current: HTMLElement | null }) {
 
 /** Runs a script in the asking tab's page (pages.ts `evalIn` for that tab). */
 export type PageEval = (script: string) => Promise<unknown>;
+/** Asks the engine's own page layer what raised the request (pages.ts `anchorIn`, CONTRACT § 3.1.1 `anchor`). */
+export type PageAnchor = (a: AnchorArgs) => Promise<unknown>;
 
 /**
  * Where the request came from on the page (core/askAnchor.ts): looked for once, when the card appears, through the tab's page script.
@@ -83,15 +85,27 @@ export type PageEval = (script: string) => Promise<unknown>;
  * thing found is outlined in the page until the card goes, and `place` puts the card's pointer above it. With no answer (an engine
  * that can't run page scripts, a script asking on load, a page that hides it), the card stays under the address as before.
  */
-function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionPrompt, evalPage?: PageEval) {
+function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionPrompt, evalPage?: PageEval, anchorPage?: PageAnchor) {
   const [anchor, setAnchor] = useState<AskAnchor | null>(null);
   const [place, setPlace] = useState<{ left: number; tip: number } | null>(null);
   useEffect(() => {
-    if (!evalPage) return;
+    if (!evalPage && !anchorPage) return;
     let live = true;
-    const run = evalPage;
-    const gesture = Date.now() - prompt.at <= ASK_ANCHOR_FRESH_MS;
-    run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true })).then((raw) => {
+    const run = evalPage ?? (async () => null);
+    const age = Date.now() - prompt.at;
+    const gesture = age <= ASK_ANCHOR_FRESH_MS;
+    // The engine's page layer first, where it is armed: it knows the control the person pressed, read from trusted presses
+    // in the page's isolated world. The page-script guess is the fallback.
+    const find = async (): Promise<unknown> => {
+      if (anchorPage) {
+        try {
+          const r = await anchorPage({ origin: prompt.origin, pressedWithin: gesture ? age + ASK_ANCHOR_FRESH_MS : 0, draw: true, key: prompt.requestId });
+          if (engineAnswered(r)) return r;
+        } catch { /* an engine without the op: the page script below */ }
+      }
+      return evalPage ? run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true })) : null;
+    };
+    find().then((raw) => {
       if (!live) return;
       const a = readAnchor(raw);
       setAnchor(a);
@@ -104,7 +118,11 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
       if (tip !== null) setPlace(cardAt(tip, f.width, el.offsetWidth || 440));
     }).catch(() => {});
     // The outline goes with the card: answered, dropped when the engine gave up, or another tab shown.
-    return () => { live = false; void run(clearScript(prompt.requestId)).catch(() => {}); };
+    return () => {
+      live = false;
+      if (anchorPage) void anchorPage({ clear: true, key: prompt.requestId }).catch(() => {});
+      if (evalPage) void run(clearScript(prompt.requestId)).catch(() => {});
+    };
   }, []);
   return { anchor, place };
 }
@@ -125,11 +143,11 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
  * Second step: where the page can tell (usePageAnchor), the card points at what asked, the control just used or the embedded
  * frame, which is outlined on the page while the card is up; the answers stay exactly the same.
  */
-export function AskWhere({ prompt, extra, tab, evalPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; evalPage?: PageEval }) {
+export function AskWhere({ prompt, extra, tab, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; evalPage?: PageEval; anchorPage?: PageAnchor }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const x = useAddressAnchor(ref);
-  const at = usePageAnchor(ref, prompt, evalPage);
+  const at = usePageAnchor(ref, prompt, evalPage, anchorPage);
   const { lead, site } = originParts(prompt.origin);
   const what = permissionsPhrase(prompt);
   const taskTab: TaskTab = tab ?? { id: prompt.tabId, url: prompt.top || prompt.origin };

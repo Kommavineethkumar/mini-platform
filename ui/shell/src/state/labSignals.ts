@@ -66,3 +66,6 @@ export const labCables = signal(false);
 
 /** The next thing (labs.nextthing): one suggestion on the start page, with a because line. */
 export const labNextThing = signal(false);
+
+/** The door (labs.door): see an organisation's door, and what it can manage, see and never see, before joining. */
+export const labDoor = signal(false);

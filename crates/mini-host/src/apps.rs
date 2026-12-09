@@ -103,6 +103,7 @@ pub(crate) fn parse_package_manifest(bytes: Vec<u8>) -> MiniResult<(ParsedPackag
     let manifest: Manifest =
         serde_json::from_slice(&raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
     manifest.validate()?;
+    warn_dropped_previews(&raw, &manifest);
     if let Some(ui) = &manifest.entry.ui {
         check_entry_name(ui)?;
         if zip.by_name(ui).is_err() {
@@ -507,6 +508,22 @@ pub fn find_app(state: &HostState, id: &str) -> MiniResult<Option<InstalledApp>>
     Ok(best.or_else(|| fallback.cloned().map(guarded)).map(runtime_guard))
 }
 
+/// Log each action `preview` that reading the manifest dropped (CONTRACT § 3 "Action previews"): a bad hint never fails an
+/// install, but the developer can see why ⌘K shows no preview for that action.
+fn warn_dropped_previews(raw: &[u8], manifest: &Manifest) {
+    let Ok(v) = serde_json::from_slice::<Value>(raw) else { return };
+    for a in v.get("actions").and_then(Value::as_array).into_iter().flatten() {
+        let Some(preview) = a.get("preview") else { continue };
+        let id = a.get("id").and_then(Value::as_str).unwrap_or_default();
+        if manifest.actions.iter().any(|d| d.id == id && d.preview.is_some()) {
+            continue;
+        }
+        if let Err(why) = mini_contract::action_preview::check_action_preview(preview, a.get("input")) {
+            tracing::warn!(app = %manifest.id, action = %id, error = %why, "the action's preview is ignored");
+        }
+    }
+}
+
 pub fn app_json(app: &InstalledApp) -> Value {
     app_json_view(app, ManifestView::Full)
 }
@@ -530,13 +547,14 @@ pub fn manifest_json(m: &mini_contract::Manifest, view: ManifestView) -> Value {
 /// The slim manifest: only what the shell reads from its `apps` list, borrowed from the full one. Each kept field
 /// serialises as in `Manifest` (same name, same skip rule). Dropped:
 /// - manifest: `schema settings orgSettings roles minHost maxHost dataVersion engine skills retention extends contributes webExtension background`
-/// - each action: `description output`, and `input` keeps only `required` (the whole of `input` is left out when it has none)
+/// - each action: `description output card`, and `input` keeps only `required` (the whole of `input` is left out when it has none);
+///   `preview` stays, already checked against the full `input`
 /// - each capability: `reason` (its id, `privacy` and other constraints stay)
 ///
 /// The shell reads the rest lazily: `GET /apps/{id}` (settings, the full manifest) and `GET /actions` (input schemas).
 mod slim {
     use mini_contract::{
-        ActionDef, CapabilityRequest, Consume, Entry, Handler, IntentDef, IntroBlock, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
+        ActionDef, ActionPreview, CapabilityRequest, Consume, Entry, Handler, IntentDef, IntroBlock, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
     };
     use serde::Serialize;
     use serde_json::{Map, Value};
@@ -593,6 +611,9 @@ mod slim {
         view: Option<&'a String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reads: Option<&'a String>,
+        /// Already checked against the full `input` when the manifest was read (CONTRACT § 3 "Action previews").
+        #[serde(skip_serializing_if = "Option::is_none")]
+        preview: Option<&'a ActionPreview>,
     }
 
     #[derive(Serialize)]
@@ -618,6 +639,7 @@ mod slim {
                 timeout_ms: a.timeout_ms,
                 view: a.view.as_ref(),
                 reads: a.reads.as_ref(),
+                preview: a.preview.as_ref(),
             };
             let capability = |c: &'a CapabilityRequest| SlimCapability { id: &c.id, constraints: &c.constraints };
             SlimManifest {
@@ -1874,6 +1896,7 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     let raw = std::fs::read(folder.join("manifest.json")).map_err(|_| bad("The folder has no manifest.json."))?;
     let manifest: Manifest = serde_json::from_slice(&raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
     manifest.validate()?;
+    warn_dropped_previews(&raw, &manifest);
     // A development folder may use a `dev.mini.*` id (to work on a first-party app), but only with the host in developer mode, and
     // the install is marked `dev`: it is never first party and never wins over a first-party copy in another scope.
     if claims_first_party_namespace(&manifest) && !state.dev {

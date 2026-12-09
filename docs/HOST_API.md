@@ -74,7 +74,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
-| GET | `/api/v1/actions?context=current` | S C X A | Invocable actions: `[{id, appId, title, description, input, output, sideEffect, handler}]`. Tools of the MCP servers the person started appear as `mcp.<server>.<tool>` with `appId: "mcp"` (CONTRACT § 3.10) |
+| GET | `/api/v1/actions?context=current` | S C X A | Invocable actions: `[{id, appId, title, description, input, output, sideEffect, handler, preview?}]` (`preview` only when the manifest declares a valid one, CONTRACT § 3 "Action previews"). Tools of the MCP servers the person started appear as `mcp.<server>.<tool>` with `appId: "mcp"` (CONTRACT § 3.10) |
 | POST | `/api/v1/actions/invoke` | S C X A | See CONTRACT.md § 4 (context, input and approval rules for non-person callers). Optional `mode: "read"\|"ask"\|"full"` for agent and external actors is a downgrade only: the stricter of `mode` and the core `agent.mode` applies (read < ask < full); rules still win. `actions.invoke/invoke` takes the same field. Optional `claim` (one line, at most 300 characters; kept as `detail.claim` on an external actor's request only) and `stain {from: string[], to?}` (1 to 8 lower-case hosts; anything else is `invalid_input`; a stained call always asks and only `allow_once` or `deny` decide it) |
 | POST | `/api/v1/actions/ui-result` | S, A (own) | `{invocation, output? , error?}` completes a `handler: "ui"` invocation |
 | GET | `/api/v1/grants?app=` | S | Grants |

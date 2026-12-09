@@ -562,3 +562,146 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   (drawing; text only, never markup), live.ts (`refreshCopilot`, → in `input`), linetrack.ts (`current`), settings.ts and
   manifest.json (`labsCopilot`), App.tsx (`copilotHistory` hook), the `.copilot` rules in styles.css. Tests:
   apps/terminal/test/copilot.test.ts, copilot.ui.test.ts; ui/shell/src/state/labs.ui.test.ts.
+
+## Capital in plain sentences (`apps.html#capital-sentences`; CRITIQUE row 2/3/5: Apple Screen Time summary text, Health summaries, Monarch AI recaps)
+- Switch: Capital app setting `labsCapitalWords` (Settings › Labs › Capital in plain sentences), off by default. It lives entirely
+  in Capital; Labs entry `capitalwords` in ui/shell/src/state/labs.ts (`CAPITAL_APP`, now also named in `LAB_APP_NAMES`). No new
+  capability, action, store or host change.
+- What Capital is: despite the name, Capital keeps *hours* (planned and closed-out hours by category, work mode, time of day,
+  outputs, interruptions), not money. So the sentences are about time, as the hub mock-up has it ("Change the hours on the left").
+- What it does: on 7-Day Patterns, above the KPI tiles, up to five plain sentences say what changed since the seven days before
+  and what stands out: how many hours were closed (count or percent change), the category that clearly leads, the category that
+  moved by two or more hours, the fullest day, the part of the day most hours started in (60% or more), how many hours ended with
+  a written output, interruptions against the week before, and how many hours the Agent ran or you oversaw. Rules are ranked so
+  the most important five are kept, then shown in a natural reading order, "how much" first. With nothing closed in two weeks it
+  says there is nothing to describe yet.
+- Grounded: every number in a sentence is a button. Pressing it opens that sentence's "Why this sentence?" (the rule in one line
+  and a real table of the figures it rests on, this week and the week before) and lights the matching row of the table below
+  (closed hours, outputs, interruptions, a category, a day, a work mode or a part of the day). Tests check that each number in a
+  sentence is one of its figures and that each figure equals the table's value.
+- Tone: past tense facts only; never advice, grades, praise or scolding, and no single score (the self-rated value of an hour is
+  never summarised). A test runs 60 generated weeks against a list of banned words ("should", "only", "too", "score",
+  "consider", ...) and exclamation marks. The existing recommendation line under it is unchanged.
+- Private: worked out in the Capital view from the hours it already loaded (`twoWeeks` = `weeklyAnalytics` for today and for
+  today−7); no network, no model, no new worker call; it never writes a record. It is shown on the Patterns page alone: the two
+  `private` widgets and the agent-callable `capital.analytics.weekly.v1` are untouched, so the sentences never appear where
+  Capital's numbers are marked private. Capital has no in-app "hide numbers" mode to honour.
+- Not built: a Sentences/Numbers switch or hiding the table in a narrow pane (the sentences simply sit above the table); a
+  sentence in the widgets (they are private); comparing more than the week before; other languages (the templates are
+  English). Not yet looked at in a running Mini.
+- Code: apps/capital/src/sentences.ts (pure rules and templates), src/PlainSentences.tsx, PatternsView.tsx (`data-ref` rows and
+  the lit row), App.tsx (setting followed live), the `.cw-*` rules in src/styles.css, manifest `settings`. Tests:
+  test/sentences.test.ts, test/ui.sentences.test.tsx.
+
+## The day as a river (apps hub, Labs `river`, Schedule's own `labsRiver`, off by default)
+
+CRITIQUE row 3/3/4 ("Sunsama, Morgen, Fantastical timeline, Reclaim. River is a skin."): the river alone adds nothing, so
+this build puts the value in words and in one safe write.
+
+- Where: Schedule gets a fourth view, River, beside Week, Day and Agenda, only while the lab is on (followed live from
+  Schedule's settings; turning it off drops back to Day). It shows one day, with the usual previous/next day and Today.
+- The river: one vertical channel, 8 AM to 6 PM widened to whole hours for early or late events and for now. Events are
+  stones (the kind's colour, side by side where they overlap, a lock on Only me ones); they open the usual event dialog and
+  are never dragged, resized or deleted from the river. Free time is open water, each stretch labelled in plain words from
+  what is still ahead: "45 minutes free before Design review", "2 hours free after Standup", "10 hours free, nothing
+  planned". Where events overlap, the banks pull in and it says "1:1 and Design review overlap for 30 minutes". "Now" is a
+  marker that drifts down (a short transition) as the 30-second clock moves. The free list and the overlaps are repeated as
+  text beside the river, so a pane or a screen reader gets the same answer.
+- Planning: the side lists open Team board tasks with a due date (the tasks Schedule already reads for "Tasks due"): due
+  that day, then overdue, then due within a week. Drag one into open water, or pick it and press "Plan here" in a stretch
+  (the keyboard path). It becomes an hour (or up to the next stone) starting on the quarter hour of the drop, never before
+  now, as an ordinary `build` event with nobody else on it and a note saying the River planned it. It is written only
+  where it stays on this device: the Only me room, or the schedule itself when it is a local workspace; with neither, the
+  River says so and plans nothing. "Undo" removes that block, only if it is still the version that was written.
+- Safety: no invite, notice or mail; no accepting or declining; no change to any existing event; nothing new leaves the
+  device (the Team board read is Schedule's existing overlay read).
+- Motion: the decorative flow in the water stops under prefers-reduced-motion, Mini's reduced motion setting and in a
+  hidden frame; the drift of now is a transition only where motion is welcome.
+- Not built: check-ins as buoys and the horizontal layout of the hub sketch; the "next two islands" compact form for a
+  narrow pane (the pane layout stacks the list above the river instead); a week of rivers; Focus and Capital times in the
+  river (they stay in Day/Week); choosing a block length other than an hour; touch long-press drag (pick + Plan here works
+  on touch). Not looked at in a running Mini (happy-dom tests only).
+- Code: apps/schedule/src/river.ts (window, open water, narrows, words, `planSpan`, `taskBlock`, `planTarget`,
+  `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
+  `.river-*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
+  apps/schedule/test/river.test.ts, river.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+## Memory as a notebook (`agent.html`; CRITIQUE row: ChatGPT/Claude memory manager. Injection hold is a good detail, not a new idea.)
+
+Labs id `notebook`, Agent's own setting `labsNotebook` (manifest.json, settings.ts), `{kind:"app"}` switch in
+ui/shell/src/state/labs.ts. Off by default.
+
+- No new store: the Agent already keeps typed memory items with scope, author, source (chat, run, sites read, guard flag)
+  and a Suggested state (core/memory). The notebook is a re-skin of that with provenance first, plus two narrowing controls.
+- Agent › Memory opens on a **Notebook** tab while the lab is on. Each line shows "Your words" or "Inferred", then who
+  (You wrote this / You rewrote this; the agent first inferred it / The agent inferred this / The agent tidied this /
+  Another tool wrote this / Carried over from the agent's older notes) and where (which chat, when, what sites the run had
+  read). Lines can be edited (an edit makes the line the person's own words), struck out, restored or forgotten; strike and
+  keep offer Undo.
+- **Struck out**: a struck line stays on the page, crossed out, and is never put in front of the agent, with the lab on or
+  off (the old Remembered tab marks it "Struck out: not used").
+- **Waiting for you** (the injection hold): with the lab on, a line whose words came from outside the person (the run had
+  read a web page, or results from another tool such as a file read; another tool wrote it through the CLI or MCP; the
+  injection guard flagged the run) or that reads like an instruction (the memory screen's rules, the guard's scan, a few
+  extra "you must…"/"ignore previous…" patterns, and links/addresses/trust-granting) waits there with Keep and Forget, beside
+  the existing proposals. Something the person typed or rewrote is never held. Finished tasks are held only when flagged or
+  instruction-like (their text is the person's own request). Keeping lifts the hold and leaves the provenance as it was.
+- The hold is enforced in the engine (`MemoryEngine.usable`), on every read that reaches the agent: the prompt's core and
+  recall blocks, the one-pager (a page drawn from a held line no longer validates), `agent.memory.recall.v1`,
+  `agent.memory.files.v1` (files and their history), the Customs border check and the tidy pass's pool. The sheet still
+  shows the person everything. Runs in the UI, the worker and bots all read it from `memoryConfig.hold`.
+- **Show what the last answer used**: with the lab on, a run records on itself the ids of the notes it was shown
+  (`run.memory.ids`, local only); the toggle lights up those lines.
+- It only narrows: no new memory writes, nothing sent anywhere, no permission widened. The one new piece of provenance is
+  `source.tools` (up to 3 action ids of other tools the run had read when it saved a note), recorded on new saves from
+  the worker beside the existing `source.web`.
+- Not built: team/shared memory (the hub's "editing a line from someone else is not allowed"); scope chips beyond what the
+  old sheet already shows; a pane-beside-chat layout (it lives in the Memory sheet); per-line "used" for notes the agent
+  pulled in mid-run with its recall tool (only what the run was shown at the start is recorded); recording `tools` for task
+  records and for saves made in the UI loop (the worker's remember action is where agent saves happen); a Markdown-folder
+  export specific to the notebook (the existing Export applies). Not yet looked at in a running Mini.
+- Code: apps/agent/src/core/memory/notebook.ts (model: `heldReason`, `usableNote`, `readsLikeInstruction`, `saidBy`,
+  `whereWords`, `notebookPage`, `toolsRead`), engine.ts (`usable`, `strike`, `keepHeld`, `tools` provenance), config.ts
+  (`hold`), types.ts (`struck`, `cleared`, `Source.tools`), loop.ts (`run.memory.ids`), worker.ts (`tools` in `caller`),
+  ui/Notebook.tsx, MemorySheet.tsx, controller.ts (`strikeMemory`, `keepHeldMemory`), the `.nb-*` rules in agent.css. Tests:
+  apps/agent/test/memory-notebook.test.ts, memory-notebook-ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+## The door (`start.html#door`; CRITIQUE row: MDM enrolment screens, Slack Connect invites, Android work-profile consent)
+- Switch: core setting `labs.door` (Settings › Labs › The door), off by default. Off, the invite form in Settings › Accounts ›
+  Connect a portal and the Join step of setup read and behave exactly as before ("Join and register" joins at once; a UI test
+  checks no preview is read). No host or Rust change, no new permission.
+- What it does: on an invite form, the main button reads Continue (Enter does the same). A form with mistakes goes to the
+  existing submit, which only shows them. Otherwise Mini reads the invite preview the portal already serves to anyone holding
+  the link (`GET {portal}/portal/v1/invites/{token}/preview`: a plain GET with no credentials, the token only, to the same
+  portal address the join uses) and shows the door: a door picture with the organisation's name on the plaque (and Guest under
+  it for a guest), who invited you, your role and Portal's own one-line description of it, the invite's note and expiry, then
+  three equal columns, They can manage, They can see, They can't see, each line with where it comes from. Not now goes back to
+  the form with what was typed and joins nothing. Accept and step inside calls the form's own `go()`, the same
+  `api.connectAccount` call with the same body the old button sent, on that press only. A failed join goes back to the form
+  with the existing error. In Settings a good join ends in a lobby (the organisation's workspaces from Mini's own list, its
+  required apps in that workspace, and its policy in force as plain sentences from Policy you can read's table, via the host's
+  existing `GET /api/v1/policy` for that workspace), and Done or closing finishes as before (toast, refresh). In setup the next
+  step, Your organisation, is the lobby, unchanged.
+- Where the lists come from (state/door.ts): Portal's role matrix (apps/portal/src/perms.ts `PERMISSIONS`, imported, not
+  copied), so "Owners and admins can change your role or remove you", who decides your agent's high-risk requests, who
+  publishes team skills, who reads the audit log, and every cell the matrix marks `policy` for your role ("Whether you may
+  publish (submit) an app"); Portal's policy areas (apps/portal/src/policy.ts `AREAS`); the invite's workspaces and projects;
+  and what Mini's join itself sends (name, email, the computer's name, system and Mini version). They can't see names only what
+  Mini can stand behind: the Personal workspace (only events in organisation workspaces go to its audit log, as Settings ›
+  Accounts already says) and, for non-guests, the matrix's "nobody sees another team's inputs or results" for shared compute.
+  Every list ends with a plain "Not known yet" line: which rules this organisation actually set cannot be read before joining
+  (Portal shows its policy only to members), the audit log's retention is part of that policy, and Portal publishes no list
+  of what an organisation cannot see. Guests get a shorter list only where the matrix says an item does not apply to guests
+  (the AI Gateway, shared compute, policy cells). An unreadable preview still shows the door with the portal's host, says why,
+  and keeps every role-dependent line (nothing is left out that Mini cannot rule out).
+- Not built: the door from a `mini://` invite link or a first-run team step opening in the main pane (it shows where the
+  invite form is today); the sidebar's lock marks during the lobby (they come with the existing refresh on Done); a door for
+  "Sign in" to an organisation you already belong to; focus moving to the field a failed join names after coming back from the
+  door (the error shows, focus stays at the top). The preview read is a new request to the portal, made only on the person's
+  press of Continue, carrying only the invite token: if that should need a yes of its own, it is the one network call to look
+  at. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/door.ts (preview parsing and read, `doorModel`, `lobbyModel`), pages/settings/Door.tsx
+  (`useDoorGate`, `DoorPanel`, `LobbyPanel`, `DoorButtons`), door.css; wired in pages/settings/Accounts.tsx (`ConnectDialog`,
+  `ConnectFields` takes `onSubmit`) and pages/onboarding/index.tsx (`Account`); `api.policyIn` in api/client.ts; Labs entry,
+  signal and search words. Tests: state/door.test.ts, pages/settings/door.ui.test.ts, pages/tests/onboarding.door.ui.test.ts,
+  state/labs.ui.test.ts.
