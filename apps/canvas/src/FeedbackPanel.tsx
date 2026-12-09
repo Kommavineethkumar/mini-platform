@@ -221,7 +221,12 @@ function SavedFeedbackComposer(p: {
   const d = useFeedbackDraft(p.storage.kv, p.storage.workspace, p.storageKey);
   const { kind, id: targetId } = p.target;
   const [waiting, setWaiting] = useState(false);
-  const [discardText, confirmDiscard] = useState<string>();
+  const [discardReview, paintDiscardReview] = useState<{ text: string }>();
+  const currentDiscardReview = useRef<typeof discardReview>();
+  const confirmDiscard = (text?: string) => {
+    currentDiscardReview.current = text === undefined ? undefined : { text };
+    paintDiscardReview(currentDiscardReview.current);
+  };
   const discardVisible = d.canDiscard && feedbackDraftKey(p.room, p.room.scope.self?.id ?? p.me.id, targetId, kind) === p.storageKey;
   useEffect(() => { confirmDiscard(undefined); }, [p.visible, p.storageKey, d.text]);
   useEffect(() => {
@@ -258,7 +263,7 @@ function SavedFeedbackComposer(p: {
           {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>Close reply</Button>}
         </div>
       : <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true } : {})}
-        label={p.label} draft={d.text} setDraft={d.edit} submit={kind === "reply" ? "Reply" : "Comment"}
+        label={p.label} draft={d.text} setDraft={text => { confirmDiscard(); d.edit(text); }} submit={kind === "reply" ? "Reply" : "Comment"}
         readOnly={!d.ready || !!d.sending || d.discarding} onSubmit={async (text) => {
           const target = p.target;
           const id = noteId(target.kind === "reply" ? "r" : "t");
@@ -282,12 +287,13 @@ function SavedFeedbackComposer(p: {
           });
         }} />}
     {discardVisible && <div class="chat-note">
-      {discardText === d.text ? <>
+      {discardReview?.text === d.text ? <>
         <p>Discard this unsent draft from this device?</p>
         <Button size="sm" kind="ghost" onClick={() => confirmDiscard(undefined)}>Keep draft</Button>
         <Button size="sm" kind="danger" onClick={() => {
-          if (discardVisible && discardText === d.text) void d.discard();
-          confirmDiscard(undefined);
+          if (currentDiscardReview.current !== discardReview || !discardVisible || discardReview?.text !== d.text) return;
+          confirmDiscard();
+          void d.discard();
         }}>Discard local copy</Button>
       </> : <Button size="sm" kind="ghost" class="flush" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
     </div>}

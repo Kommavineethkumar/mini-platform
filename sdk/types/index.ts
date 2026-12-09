@@ -90,10 +90,9 @@ export interface FsReadRange { size: number; offset: number; length: number; eof
 export interface FsByteRange { start: number; end: number }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
 
-export type CapabilityId =
-  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model" | "condense"
-  | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "speech" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
+import type { CAPABILITY_IDS } from "./capabilities";
+export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
+export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
 export interface Manifest {
   schema: "mini.app/v1";
