@@ -781,6 +781,10 @@ async fn a_harness_yes_lives_with_its_agent_and_striking_it_ends_the_agent() {
     for kind in ["trust.created", "trust.revoked"] {
         assert!(acts.as_array().unwrap().iter().any(|a| a["kind"] == kind && a["detail"]["line"] == line_id.as_str()), "{kind}: {acts}");
     }
+    // The line ended with its process: `trust.ended` (TRUST-HOST.md Part 4).
+    let ended = acts.as_array().unwrap().iter().find(|a| a["kind"] == "trust.ended" && a["detail"]["line"] == line_id.as_str()).cloned();
+    let ended = ended.unwrap_or_else(|| panic!("trust.ended: {acts}"));
+    assert_eq!((&ended["detail"]["endsWith"], &ended["detail"]["struck"]), (&json!("session"), &json!(true)), "{ended}");
 
     // Struck after the turn (the default), mid-turn: the line shows struck until the turn ends, then the agent is not kept.
     let (_, line) = allowed("conv-c").await;

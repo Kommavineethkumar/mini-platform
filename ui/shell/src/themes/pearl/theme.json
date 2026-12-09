@@ -9,6 +9,7 @@
     "layout": {
       "sidebar": "rail"
     },
+    "backdrop": {"particles": "snow", "density": 0.4, "speed": 0.7, "light": "top-left", "glow": 0.55, "shade": 0.2, "grain": 0.1},
     "tokens": {
       "light": {
         "ground": "#eceef2",

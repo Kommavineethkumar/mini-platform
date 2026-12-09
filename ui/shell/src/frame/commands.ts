@@ -21,6 +21,7 @@ import { layoutMode, setLayoutMode } from "../state/layoutMode";
 import { LAYOUT_MODES, surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { questionDecision, requestFromApp, type QuestionAnswerMsg } from "../state/bridgeMsg";
 import { api, explain } from "../api/client";
+import { refusalWords } from "../state/refusalWords";
 import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
@@ -320,7 +321,8 @@ export async function answerFromApp(ctx: FrameCtx, msg: QuestionAnswerMsg): Prom
     await api.decide(r!.id, d.decision, undefined, undefined, d.answer);
     reply(true);
   } catch (e) {
-    reply(false, explain(e));
+    // A refusal is said in the card's plain words (TRUST-HOST.md "Decide"), here and in the thread that asked.
+    reply(false, refusalWords(e, explain));
   }
   try { await refreshRequests(); } catch { /* the event stream refreshes it too */ }
 }

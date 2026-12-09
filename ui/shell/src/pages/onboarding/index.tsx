@@ -32,6 +32,8 @@ import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../lib
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
+import { labBackdrop } from "../../state/labSignals";
+import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
   DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
   agentSummary, destinationKey, foundSummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
@@ -188,7 +190,8 @@ export function OnboardingPage(props: PageProps) {
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
     <Page>
-      <div class="onb-wrap">
+      {labBackdrop.value && <OnboardingBackdrop />}
+      <div class={`onb-wrap${labBackdrop.value ? " has-backdrop" : ""}`}>
         <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} />
           <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
@@ -288,6 +291,7 @@ function Welcome(c: Ctx & { onQuick: () => Promise<void>; note?: string }) {
           {busy ? <><Spinner size={12} />Setting up…</> : "Quick start"}
         </button>
       </div>
+      {labBackdrop.value && <LookPicker />}
       <div class="muted onb-desc onb-fine" role="status" aria-live="polite">{c.note}</div>
       <div id="onb-quick-what" class="muted onb-desc onb-fine">Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.</div>
     </div>

@@ -9,6 +9,7 @@
     "layout": {
       "sidebar": "rail"
     },
+    "backdrop": {"particles": "dust", "flow": "swirl", "light": "center", "glow": 0.6, "shade": 0.5, "grain": 0.25},
     "tokens": {
       "light": {
         "ground": "#f4f4f2",

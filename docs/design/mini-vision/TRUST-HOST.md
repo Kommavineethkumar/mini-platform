@@ -154,3 +154,141 @@ interface TrustLine {
 
 - `POST /api/v1/trust/{harness line}/revoke` takes an optional body `{ when: "after_turn" | "now" }` (default `after_turn`) and ends the kept agent process (`Sessions::end_thread`). A turn ended now fails with "Mini ended this agent because you struck its permission." Restore is refused with `conflict`, `reason: "harness_cannot_restore"`.
 - For ACP agents (T6) the lasting choice is kept with a plain warning in the card's note: "This agent keeps this choice itself. Mini can end it by ending the agent."
+
+# Part 4: earned leash, host (spec step 9b)
+
+The pure model is `crates/mini-host/src/leash.rs`, the twin of `ui/shell/src/state/leash.ts`. Both run the shared cases in `sdk/js/contract/leash-proposal.cases.json` (`maxLeash` for every kind and risk, and 69 proposal cases with their expected counters). The Rust test is `leash::tests::proposals_equal_the_shared_cases`, and the TS test is the "shared cases" block in `leash.test.ts`. Days in the cases are written as ISO dates (`2026-12-04`). The host writes them as "4 December" in UTC.
+
+## Levels, read off the line
+
+There is no leash field on `Rule`. The level comes from the rule and its rows in `leash_history`:
+
+| Level | The line | Meaning |
+|---|---|---|
+| 3 | an `allow` rule | runs without asking |
+| 2 | an `ask` rule with a standing `widened` row at level 2, a future `expiresAt` and an end at most 30 days after the widening | asks once per task. The card is narrowed to the task yes (primary) and Don't allow. The host still takes `allow_once`. |
+| 1 | any other `ask` rule | asks every time |
+| none | a `deny` rule, or a line that is not a local rule | none |
+
+- **Ceilings:**
+  - `max_leash(kind, risk)` follows the matrix: send, delete and share never reach 3, and pay, install and high risk earn nothing.
+  - The source caps it: `you` 3, `guest` and `task` 2, the others 1.
+  - A wildcard pattern (`*` or `?`) caps at 2 unless the kind is edit or guest.
+  - A run line made in Settings (no request origin, no risk) counts as high risk.
+  - An org ceiling (`limit_mode` below full, or `policy::high_risk`) means no proposal.
+- **Proposals** are made only for local `ask` rules whose actor is `agent` or `external`, and only while the core setting `labs.leash` is `true`. **The default is `false`.** Shortening and expiry work whatever the setting. Widening happens only through the accept endpoint, which is the person's own act.
+- **Earning:**
+  - 3 clean uses propose level 2.
+  - 8 clean uses propose level 3.
+  - After a "Not now" or a rewind, 3 more clean uses are needed.
+  - A run counts once per line, however many calls it makes. A further call in the same run is not a new use, unless the run has been flagged since, or something reset the streak.
+- **Where uses come from:**
+  - an allow line's `approvedBy: "rule:<id>"`
+  - the yes the person gave on a request raised by an ask line (`detail.leash = { line, level }`), when the call then ran
+  - calls covered by a task yes given on such a request
+- **Flagged runs:** a stained call (Part 2) flags its task in kv `core:leash-flagged/<task>`. Uses in a flagged task are recorded with `flaggedRun: true` and do not count. While the last use is flagged, nothing is proposed.
+- **What resets the streak:** a rewind, a strike (`struck`), a Deny on a request the line raised (`denied`) and `reported`. A "Not now" (`declined`) only cools. A strike never writes `declined`.
+
+## Store
+
+Migration v8 adds:
+
+```sql
+CREATE TABLE leash_history (id INTEGER PRIMARY KEY AUTOINCREMENT, line_id TEXT NOT NULL, at INTEGER NOT NULL,
+  event TEXT NOT NULL, run_id TEXT, because TEXT, detail_json TEXT);
+CREATE INDEX leash_history_line ON leash_history (line_id, at, id);
+CREATE INDEX activity_task ON activity (task, kind);
+```
+
+- **`line_id`** is a trust line id (`rule:<id>` or `req:<id>`).
+- **`event`** is one of `used`, `rewound`, `forgiven`, `proposed`, `widened`, `declined`, `shortened`, `expired`, `struck`, `denied` or `reported`.
+- **The store API:**
+  - `leash_apply(rule, rows)` changes the rule and appends its rows in one transaction. It refuses a `widened` row above level 1 on a rule with no `expiresAt` (`reason: "leash_needs_end"`).
+  - `leash_append(rows)`
+  - `leash_history(line_id)`
+  - `activity_for_task(task, kind, limit)`
+  - History keeps at most 500 rows per line.
+
+## On `/trust` lines
+
+Each local rule line carries `leash: LeashMeta` (`sdk/types`). Ask and deny rules are listed only with `GET /api/v1/trust?include=blocks`, so a level 1 or level 2 line appears there. Level 3 lines are allow lines and are listed by default.
+
+```ts
+interface LeashMeta {
+  level: 1 | 2 | 3;
+  since: number;               // when the line reached this level
+  endsAt: number | null;       // = expiresAt at levels 2 and 3; null at level 1
+  uses: number;                // since `since`
+  rewinds: number; forgiven: number; cleanStreak: number;
+  coolUntilClean?: number;     // absent when 0
+  lastUseFlagged?: boolean;    // absent when false
+  max: 1 | 2 | 3;              // the most this line could ever earn
+  because?: string;            // the newest sentence saying why it is as it is
+  proposal?: LeashMetaProposal; // only while labs.leash is on and the line has earned one
+}
+interface LeashMetaProposal {
+  from: 1 | 2; to: 2 | 3; title: string; because: string;
+  what: { text: string; sub?: string }; where: { text: string; sub?: string };
+  cost: { text: string; sub?: string }; undo: { text: string; sub?: string };
+  acceptLabel: string;         // "Widen for 30 days"; there is never an Always
+  offeredAt: number; endsAt: number;
+  counters: { uses: number; rewinds: number; forgiven: number; cleanStreak: number; streakSince: number | null;
+              forgivenInStreak: number; coolUntilClean: number; lastUseFlagged: boolean };
+}
+```
+
+A request raised by an ask line carries `detail.leash = { line: "rule:<id>", level: 1 | 2 }`. Every `action.invoke` activity row now also carries:
+- `trustLine: "req:<id>"`, the task yes or once-yes that let the call run
+- `leashLine: "rule:<id>"`, the ask line whose question was answered
+
+These sit beside the existing `approvedBy`.
+
+## Endpoints
+
+These are shell only, and refused for a relay (phone) session or a surface token.
+
+- **`POST /api/v1/trust/{lineId}/leash/accept`** with body `{ to?: 2 | 3, via?: "main" | "settings" | "ledger" | "requests" }` returns `{ line: TrustLine }`.
+  - It widens one level: level 2 becomes `ask` with an end, and level 3 becomes `allow` with an end.
+  - `expiresAt = now + min(the risk's longest end, 30 days)`, so it is never more than 30 days.
+  - It writes a `widened` row with `detail { level, endsAt, wasEndsAt, via }` and `because: "You widened this to <phrase> on <day>. It ends <day>."`
+  - It logs `leash.widened` with `{ line, level, expiresAt, via }` and emits `trust.changed` and `rules.changed`.
+- **`POST /api/v1/trust/{lineId}/leash/decline`** with body `{ via? }` ("Not now") returns `{ line }`.
+  - A line above level 1 whose end is more than 7 days away is cut to `now + 7 days`, with "Because you said not now, this ends <day> (was <day>)."
+  - Otherwise it says "Because you said not now, Mini won't propose again until 3 more clean uses."
+  - It writes `declined` and logs `leash.declined` with `{ line, expiresAt, was, via }`.
+- **`POST /api/v1/trust/leash/rewound`** with body `{ task: string, actions?: string[] }` returns `{ shortened: string[], touched: string[] }`.
+  - The shell reports a Replay rewind of a run's steps.
+  - Apps report their own runs with the capability op `actions.invoke/rewound`, which takes the same body and reads only that app's calls.
+  - The host reads which line approved each step from its own `action.invoke` rows (`approvedBy`, `trustLine`, `leashLine`). It never takes this from the caller.
+
+Refusals (`error.detail.reason`):
+
+| Reason | Error | When |
+|---|---|---|
+| `surface_not_allowed` | `forbidden` | `via` is anything but the four above (island, menubar, phone, lock, portal, run, dashboard, ...), or the call comes from a relay session or a surface token. An app token gets `forbidden` from `need_shell`. |
+| `no_proposal` | `conflict` | proposals are off, not yet earned, cooling down, after a flagged run, under a ceiling, or decline with nothing proposed |
+| `proposal_changed` | `conflict` | `to` is not what is proposed now |
+| `not_a_leash_line` | `not_found` or `forbidden` | not a `rule:` line (`not_found`), or not a local rule for an `agent` or `external` actor (`forbidden`) |
+| `bad_task` | `invalid_input` | an empty or over-long `task` |
+
+## Shortening (on by default)
+
+- **Rewind:**
+  - An allow line, or a widened ask line, that approved a rewound step goes back to `ask` with no end. The `rewound` and `shortened` rows (`detail { level: 1, wasLevel, wasEndsAt }`) and the rule change are written in one transaction, with `because: "Because you rewound it on <day>, it asks every time again."` It logs `leash.shortened` with `{ line, from, run }` and is listed in `shortened`.
+  - A task yes is struck (`revokedAt`), with the same rows and activity.
+  - An ask line at level 1, a once-yes, or a step nobody approved changes nothing. The line's history only gets `rewound`, and the line is listed in `touched`.
+- **Expiry:**
+  - A widened line whose end passes goes back to `ask` with no end, without being deleted. A deleted ask rule in Full mode would let the action run unasked. The host writes `expired` with "Ended <day>. It asks every time again." and logs `leash.expired`.
+  - A plain allow rule still ends as before.
+- **Strike:** striking a rule line records `struck`.
+
+## Activity kinds
+
+| Kind | Detail |
+|---|---|
+| `leash.proposed` | `{ line, to, because }`, once per proposal |
+| `leash.widened` | `{ line, level, expiresAt, via }` |
+| `leash.declined` | `{ line, expiresAt, was, via }` |
+| `leash.shortened` | `{ line, from?, run }` |
+| `leash.expired` | `{ line, level, expiresAt }` |
+| `trust.ended` | `{ line: "harness:<id>", harness, agent, struck, endsWith: "session" }`, written when a harness line ends with its agent's process, whether it was struck or ended on its own |

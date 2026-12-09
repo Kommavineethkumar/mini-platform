@@ -4,10 +4,13 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, Pill } from "@mini/kit";
+import { Button, ErrorNote, IconButton, Pill, Spinner } from "@mini/kit";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type ThreadView } from "./feedback";
 import { FILLS, type Doc, type DocOp, type Fill, type Shape, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
+import type { Change, Compare, Piece } from "./nextVersion";
+import { FILL_TOKENS } from "./render";
+import type { Draft } from "./useVersions";
 import {
   FILL_LABEL, KIND_LABEL, NUMBER_FIELDS, fieldValue, isFill, numberPatch, patchOps, shapeName, shared, textPatch,
   type NumberField,
@@ -197,5 +200,148 @@ function PinnedComments(p: ReviewPanelProps & { shape: ShapeId; kind: string; on
         </div>
       )}
     </Section>
+  );
+}
+
+// ------------------------------------------------------------------ next version (Review round, part 2)
+
+export interface RoundAnswer { comment: string; done: boolean; note: string }
+
+export interface NextVersionProps {
+  frame: ShapeId;
+  /** What the frame is called on the board, with its round. */
+  label: string;
+  /** How many open comments this round would answer. */
+  open: number;
+  /** The frame's lineage, first round first. */
+  chain: readonly { id: ShapeId; label: string; exists: boolean }[];
+  /** This device's draft, when it is for this frame. */
+  draft: Draft | null;
+  /** Another frame's draft is in progress or waiting to be placed. */
+  busyElsewhere: boolean;
+  /** Why a round cannot start now, or null when it can. */
+  blocked: string | null;
+  /** The ready draft, or this round beside the one before, for the picture. */
+  compare: Compare | null;
+  /** The ready draft's answers, with the comment each one answers. */
+  answers: readonly RoundAnswer[];
+  placing: boolean;
+  onDraft(): void;
+  onPlace(): void;
+  onDiscard(): void;
+  onShow(id: ShapeId): void;
+}
+
+export function NextVersion(p: NextVersionProps) {
+  const ready = p.draft?.status === "ready" ? p.draft : null;
+  const idx = p.chain.findIndex((c) => c.id === p.frame);
+  const before = idx > 0 ? p.chain[idx - 1] : undefined;
+  return (
+    <>
+      <Section title="Next version">
+        {p.draft?.status === "drafting" && (
+          <p class="chat-note review-drafting" role="status"><Spinner /> Mini is drawing the next version from {plural(p.open, "comment")}…</p>
+        )}
+        {p.draft?.status === "problem" && <p class="chat-note" role="alert">{p.draft.problem}</p>}
+        {ready ? (
+          <>
+            {ready.proposal.summary && <p class="review-summary">{ready.proposal.summary}</p>}
+            {p.compare && <Onion compare={p.compare} then="Now" next="Draft" />}
+            {p.answers.length > 0 && (
+              <ul class="review-answers" aria-label="What happens to each comment">
+                {p.answers.map((a, i) => (
+                  <li key={i} data-done={a.done ? "" : undefined}>
+                    <Pill kind={a.done ? "ok" : "neutral"}>{a.done ? "Done" : "Left as is"}</Pill>
+                    <span class="review-answer-text"><q>{a.comment}</q>{a.note && <> {a.note}</>}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p class="review-hint">Only you can see this draft. Placing it adds it beside {p.label} for everyone on the board, as one change you can undo, and answers each comment in its thread.</p>
+            <div class="review-actions">
+              <Button size="sm" kind="ghost" onClick={p.onDiscard} disabled={p.placing}>Discard</Button>
+              <Button size="sm" kind="primary" onClick={p.onPlace} disabled={p.placing || !!p.blocked}>{p.placing ? "Placing…" : `Place beside ${p.label}`}</Button>
+            </div>
+          </>
+        ) : p.draft?.status !== "drafting" && (
+          <>
+            <p class="review-hint">{p.open ? `Mini can turn the ${plural(p.open, "open comment")} on ${p.label} into its next version, drawn beside it.` : `When ${p.label} has open comments, Mini can turn them into its next version.`}</p>
+            {p.blocked && p.open > 0 && <p class="review-hint" role="note">{p.blocked}</p>}
+            {p.busyElsewhere && <p class="review-hint" role="note">Mini is already drafting another frame's next version.</p>}
+            <div class="review-actions">
+              <Button size="sm" kind="primary" icon="agent" disabled={!p.open || !!p.blocked || p.busyElsewhere} onClick={p.onDraft}>
+                {p.draft?.status === "problem" ? "Try again" : "Draft next version"}
+              </Button>
+            </div>
+          </>
+        )}
+      </Section>
+      {p.chain.length > 1 && (
+        <Section title="Versions">
+          <ol class="review-chain" aria-label={`Versions of ${p.label}`}>
+            {p.chain.map((c, i) => (
+              <li key={c.id}>
+                <button type="button" class="review-round" aria-current={c.id === p.frame ? "true" : undefined} disabled={!c.exists}
+                  title={c.exists ? c.label : `${c.label} (removed)`} onClick={() => p.onShow(c.id)}>v{i + 1}</button>
+              </li>
+            ))}
+          </ol>
+          {!ready && before && p.compare && <Onion compare={p.compare} then={`v${idx}`} next={`v${idx + 1}`} />}
+        </Section>
+      )}
+    </>
+  );
+}
+
+const MARK: Record<Change, string | undefined> = { new: "var(--ok)", changed: "var(--progress)", same: undefined };
+
+/**
+ * Then and Next in one picture: drag between them like tracing paper. On the newer side, added shapes are outlined green
+ * and changed ones blue; on the older side, shapes the newer one dropped are outlined red. Colours are the theme's tokens.
+ */
+export function Onion(p: { compare: Compare; then: string; next: string }) {
+  const [t, setT] = useState(100);
+  const { before: then, after: next, counts } = p.compare;
+  const w = Math.max(then.w, next.w, 1), h = Math.max(then.h, next.h, 1), pad = Math.max(w, h) * 0.02;
+  const parts = [
+    counts.added && `${counts.added} added`, counts.changed && `${counts.changed} changed`, counts.removed && `${counts.removed} removed`,
+  ].filter(Boolean).join(", ") || "No shapes changed";
+  return (
+    <figure class="review-onion">
+      <svg viewBox={`${-pad} ${-pad} ${w + pad * 2} ${h + pad * 2}`} role="img" aria-label={`${p.then} and ${p.next}: ${parts}`}>
+        <g opacity={1 - t / 100} data-layer="then">
+          <rect x={0} y={0} width={then.w} height={then.h} class="review-onion-frame" />
+          {then.pieces.map((s) => <PieceMark key={s.id} s={s} mark={then.removed.has(s.id) ? "var(--danger)" : undefined} dashed />)}
+        </g>
+        <g opacity={t / 100} data-layer="next">
+          <rect x={0} y={0} width={next.w} height={next.h} class="review-onion-frame" />
+          {next.pieces.map((s, i) => <PieceMark key={i} s={s} mark={MARK[s.change]} />)}
+        </g>
+      </svg>
+      <label class="review-onion-slide">
+        <span>{p.then}</span>
+        <input type="range" min={0} max={100} value={t} aria-label={`From ${p.then} to ${p.next}`} onInput={(e) => setT(Number((e.currentTarget as HTMLInputElement).value))} />
+        <span>{p.next}</span>
+      </label>
+      <figcaption class="review-hint">{parts}</figcaption>
+    </figure>
+  );
+}
+
+function PieceMark(p: { s: Piece; mark?: string; dashed?: boolean }) {
+  const { s } = p;
+  const [fill, stroke] = FILL_TOKENS[s.fill][0] ? [`var(${FILL_TOKENS[s.fill][0]})`, ""] : ["none", ""];
+  const line = s.stroke !== "none" ? `var(${FILL_TOKENS[s.stroke][1]})` : stroke || "none";
+  const turn = s.rot ? `rotate(${s.rot} ${s.x + s.w / 2} ${s.y + s.h / 2})` : undefined;
+  const shape = s.kind === "ellipse"
+    ? <ellipse cx={s.x + s.w / 2} cy={s.y + s.h / 2} rx={s.w / 2} ry={s.h / 2} fill={fill} stroke={line} vector-effect="non-scaling-stroke" />
+    : <rect x={s.x} y={s.y} width={s.w} height={s.h} fill={s.kind === "frame" ? "none" : fill} stroke={s.kind === "frame" ? "var(--hair3)" : line} vector-effect="non-scaling-stroke" />;
+  const words = s.kind === "text" && s.text?.trim() ? s.text.trim().split("\n")[0]!.slice(0, 60) : "";
+  return (
+    <g transform={turn}>
+      {shape}
+      {words && <text x={s.x} y={s.y + Math.min(s.h, 16)} font-size={Math.min(16, Math.max(6, s.h * 0.8))} class="review-onion-text">{words}</text>}
+      {p.mark && <rect x={s.x - 3} y={s.y - 3} width={s.w + 6} height={s.h + 6} fill="none" stroke={p.mark} stroke-width={2} stroke-dasharray={p.dashed ? "4 3" : undefined} vector-effect="non-scaling-stroke" data-mark="" />}
+    </g>
   );
 }

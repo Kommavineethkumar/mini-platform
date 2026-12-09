@@ -16,7 +16,7 @@
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" },
-    { "id": "actions.invoke", "reason": "Tag a bot on the board (Labs, off unless you turn it on): list your bots and ask the one you tag in a comment to answer in its thread" },
+    { "id": "actions.invoke", "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), and Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments)" },
     { "id": "shell.views", "reason": "Hand your canvas comments to the Agent (Labs: Comments to the Agent)" }
   ],
   "actions": [

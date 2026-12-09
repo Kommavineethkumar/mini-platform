@@ -546,6 +546,7 @@ pub fn router(state: PortalState) -> Router {
             "/templates/{id}",
             put(update_template).delete(delete_template),
         )
+        .route("/templates/{id}/reviewed", put(update_reviewed_template).delete(delete_reviewed_template))
         .route("/orgs/{org}/policy", get(effective_policy))
         .route("/orgs/{org}/kits", get(list_kits).post(publish_kit))
         .route("/orgs/{org}/kits/{name}", get(get_kit).delete(retract_kit))
@@ -2585,6 +2586,39 @@ async fn delete_template(
     Path(id): Path<String>,
 ) -> ApiResult {
     write!(s, c, |tx, u| admin::delete_template(tx, u, &id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedTemplatePatch {
+    expected_updated_at: i64,
+    #[serde(flatten)]
+    patch: admin::TemplatePatch,
+}
+
+async fn update_reviewed_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<ReviewedTemplatePatch>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::update_template_at(tx, u, &id, b.patch, Some(b.expected_updated_at))
+        .map(|t| json!({"template": t})))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedTemplateDelete {
+    expected_updated_at: i64,
+}
+
+async fn delete_reviewed_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    Q(q): Q<ReviewedTemplateDelete>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::delete_template_at(tx, u, &id, Some(q.expected_updated_at)))
 }
 
 #[derive(Deserialize, Default)]

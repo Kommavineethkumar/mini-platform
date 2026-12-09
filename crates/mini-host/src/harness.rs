@@ -18,6 +18,8 @@ pub(crate) type ProcessId = u64;
 
 /// What the host is told when a line changes.
 type OnChange = Box<dyn Fn(&str) + Send + Sync>;
+/// What the host is told when a line ends with its agent's process (it logs `trust.ended`).
+type OnEnded = Box<dyn Fn(&Line) + Send + Sync>;
 
 /// When a struck harness line ends its agent (TRUST-SPEC.md 6.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +81,8 @@ struct Inner {
     procs: Mutex<HashMap<ProcessId, Proc>>,
     /// Called with a line id when a harness line appears, is struck or ends (the host emits `trust.changed`).
     on_change: OnceLock<OnChange>,
+    /// Called with each line that ended because its process ended.
+    on_ended: OnceLock<OnEnded>,
 }
 
 impl Inner {
@@ -121,6 +125,9 @@ impl Drop for Mark {
         let Some(inner) = self.inner.upgrade() else { return };
         let ended = inner.procs.lock().unwrap().remove(&self.id);
         for line in ended.into_iter().flat_map(|p| p.lines) {
+            if let Some(f) = inner.on_ended.get() {
+                f(&line);
+            }
             inner.changed(&format!("harness:{}", line.id));
         }
     }
@@ -130,6 +137,11 @@ impl Harness {
     /// Has `f` called with a line id whenever a harness line appears, is struck or ends. Set once, by the host.
     pub(crate) fn on_change(&self, f: impl Fn(&str) + Send + Sync + 'static) {
         let _ = self.0.on_change.set(Box::new(f));
+    }
+
+    /// Has `f` called with each line that ends because its agent's process ended. Set once, by the host.
+    pub(crate) fn on_ended(&self, f: impl Fn(&Line) + Send + Sync + 'static) {
+        let _ = self.0.on_ended.set(Box::new(f));
     }
 
     /// Registers an agent process a turn started.
@@ -251,9 +263,13 @@ mod tests {
         assert_eq!(line.id, "acct:1");
         assert_eq!(h.lines().len(), 1);
         assert_eq!(h.who(mark.id()), Some(("claude", "Claude Code".into())));
+        let ended = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = ended.clone();
+        h.on_ended(move |l| log.lock().unwrap().push(l.id.clone()));
         drop(mark);
         assert!(h.lines().is_empty(), "the process ended, and its line with it");
         assert_eq!(*seen.lock().unwrap(), ["harness:acct:1", "harness:acct:1"], "appeared, then ended");
+        assert_eq!(*ended.lock().unwrap(), ["acct:1"], "the host is told the line ended, to log trust.ended");
     }
 
     #[test]

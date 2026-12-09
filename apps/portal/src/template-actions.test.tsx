@@ -4,10 +4,11 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Template } from "./types";
 
-const world = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
+const world = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), guardedSave: vi.fn(), guardedRemove: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({ org: { id: "org/fixture", name: "Fixture" } }) }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()), getAccount: () => "fixture", putTemplate: world.save, deleteTemplate: world.remove,
+  putReviewedTemplate: world.guardedSave, deleteReviewedTemplate: world.guardedRemove,
 }));
 vi.mock("./kitx", async (orig) => ({
   ...(await orig<typeof import("./kitx")>()), confirmDialog: world.confirm, toast: world.toast,
@@ -18,8 +19,8 @@ const root = document.createElement("div");
 document.body.append(root);
 afterEach(async () => { await act(() => render(null, root)); vi.resetAllMocks(); });
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
-const paint = (target = "org") => {
-  const existing = { id: `template-${target}`, items: [{ packageId: "dev.fixture.notes", required: true }] } as Template;
+const paint = (target = "org", updatedAt: number | null = 17) => {
+  const existing = { id: `template-${target}`, updatedAt: updatedAt ?? undefined, items: [{ packageId: "dev.fixture.notes", required: true }] } as Template;
   return act(() => render(h(TemplateEditor, {
     target, targetName: target === "org" ? "Fixture (everyone)" : "Pilot",
     existing, catalog: [{ id: "dev.fixture.notes", name: "Notes" }], onSaved: async () => {},
@@ -42,7 +43,8 @@ it("does not start a Save while the exact Catalog template Delete is being revie
     await act(async () => { answer(false); await review; });
     expect(button("Save template").disabled).toBe(false);
     await act(async () => { button("Save template").click(); });
-    expect(world.save).toHaveBeenCalledExactlyOnceWith("template-org", expect.objectContaining({ items: [] }));
+    expect(world.guardedSave).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 17, expect.objectContaining({ items: [] }));
+    expect(world.save).not.toHaveBeenCalled();
     expect(world.remove).not.toHaveBeenCalled();
   } finally { answer(false); }
 });
@@ -57,7 +59,40 @@ it("drops a queued Delete confirmation after switching Catalog template targets"
     await paint("ws-pilot");
     await act(async () => { answer(true); await review; });
     expect(world.remove).not.toHaveBeenCalled();
+    expect(world.guardedRemove).not.toHaveBeenCalled();
     expect(world.toast).not.toHaveBeenCalled();
     expect(button("Delete").disabled).toBe(false);
   } finally { answer(false); }
+});
+
+it("uses the reviewed revision for a Catalog template Delete", async () => {
+  world.confirm.mockResolvedValue(true);
+  await paint();
+  await act(async () => { button("Delete").click(); });
+  expect(world.guardedRemove).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 17);
+  expect(world.remove).not.toHaveBeenCalled();
+});
+
+it("keeps the editor usable but never writes an existing template without a review revision", async () => {
+  await paint("org", null);
+  await act(() => button("Remove").click());
+  expect(button("Save template").disabled).toBe(true);
+  expect(button("Delete").disabled).toBe(true);
+  expect(root.textContent).toContain("does not expose a review revision");
+  expect(world.save).not.toHaveBeenCalled();
+  expect(world.guardedSave).not.toHaveBeenCalled();
+});
+
+it.each(["conflict", "not_found"] as const)("keeps an edited template and never falls back after %s", async code => {
+  const message = code === "conflict" ? "Review its current apps before trying again." : "This Portal does not support guarded template changes.";
+  world.guardedSave.mockRejectedValueOnce(Object.assign(new Error(message), { code }));
+  await paint();
+  await act(() => button("Remove").click());
+  await act(async () => { button("Save template").click(); });
+  expect(world.toast).toHaveBeenCalledExactlyOnceWith(message, "error");
+  expect(root.textContent).toContain("This template has no apps.");
+  expect(button("Save template").disabled).toBe(false);
+  expect(world.guardedSave).toHaveBeenCalledTimes(1);
+  expect(world.save).not.toHaveBeenCalled();
+  expect(world.remove).not.toHaveBeenCalled();
 });

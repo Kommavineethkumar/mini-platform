@@ -290,6 +290,8 @@ function ScopedTemplateEditor({ target, targetName, existing, catalog, onSaved, 
   const [items, setItems] = useState<TemplateItem[]>(existing?.items ?? []);
   const [add, setAdd] = useState("");
   const { busy, mutate, editingLocked } = useCatalogMutation(account, onSaved);
+  const stamp = existing?.updatedAt;
+  const revision = typeof stamp === "number" && Number.isSafeInteger(stamp) && stamp > 0 ? stamp : undefined;
   const nameOf = (id: string) => catalog.find((c) => c.id === id)?.name ?? id;
   const dirty = JSON.stringify(items.map(({ packageId, required }) => ({ packageId, required }))) !== JSON.stringify((existing?.items ?? []).map(({ packageId, required }) => ({ packageId, required })));
   const addable = catalog.filter((c) => !items.some((i) => i.packageId === c.id));
@@ -317,12 +319,19 @@ function ScopedTemplateEditor({ target, targetName, existing, catalog, onSaved, 
         <Select label="Add an app" width={260} value={add} disabled={busy || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editingLocked()) setAdd(value); }} />
         <Button disabled={busy || !add} onClick={() => { if (editingLocked()) return; setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
         <span style={{ flex: 1 }} />
-        {existing && <Button kind="danger" disabled={busy} onClick={() => mutate("Template deleted", () => api.deleteTemplate(existing.id), {
-          title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template",
-        })}>Delete</Button>}
-        <Button kind="primary" disabled={busy || !dirty} onClick={() => mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
-          () => existing ? api.putTemplate(existing.id, body) : api.createTemplate(org, body))}>Save template</Button>
+        {existing && <Button kind="danger" disabled={busy || revision === undefined} onClick={() => {
+          if (revision === undefined) return;
+          return mutate("Template deleted", () => api.deleteReviewedTemplate(account, existing.id, revision), {
+            title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template",
+          });
+        }}>Delete</Button>}
+        <Button kind="primary" disabled={busy || !dirty || (!!existing && revision === undefined)} onClick={() => {
+          if (existing && revision === undefined) return;
+          return mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
+            () => existing && revision !== undefined ? api.putReviewedTemplate(account, existing.id, revision, body) : api.createTemplate(org, body));
+        }}>Save template</Button>
       </div>
+      {existing && revision === undefined && <Note>This Portal does not expose a review revision for this template. Existing templates cannot be saved or deleted safely.</Note>}
     </div>
   );
 }
