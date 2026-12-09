@@ -137,6 +137,28 @@ beforeEach(async () => {
 });
 afterEach(() => { render(null, root); root.remove(); });
 
+it.each([false, true])("does not prepare or send after Cancel (versioned: %s)", async (withHistory) => {
+  versioned = withHistory;
+  const onClose = vi.fn();
+  await act(() => { render(null, root); });
+  await act(() => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose }), root); });
+  const page = need(root.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]'), "page choice");
+  await act(() => page.click());
+  const label = withHistory ? "Send new packet" : "Send";
+  const send = await vi.waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+    expect(found?.disabled).toBe(false);
+    return need(found, label);
+  });
+  const cancel = need([...document.querySelectorAll("button")].find(button => button.textContent?.trim() === "Cancel"), "Cancel");
+  const before = request.mock.calls.length;
+  await act(() => { cancel.click(); send.click(); cancel.click(); });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls).toHaveLength(before);
+  expect(posts()).toEqual([]);
+  expect(stored.size).toBe(0);
+});
+
 it("asks for a new review when a long-open standalone draft can now be sent with history", async () => {
   expect(preview()?.textContent).toContain("standalone copy");
   versioned = true;
