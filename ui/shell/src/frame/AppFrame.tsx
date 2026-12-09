@@ -13,6 +13,7 @@ import { activeContext, connection, contexts, dragging, finishTabDrag, focused, 
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
+import { cableSelection } from "../state/cablesStore";
 import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
@@ -436,6 +437,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         }
         case "selection": { // Lasso: only the visible, focused frame's selection counts (a hidden tab or a side pane must not raise the panel)
           const el = ref.current;
+          // Patch cables (labs): a selection the person makes in this pane may cross a plugged cable; an empty or private one cancels.
+          if (!hid && focused.value?.id === it.id) cableSelection({ app: a.id, item: it.id }, { text: msg.text, private: msg.private });
           if (msg.text === "" || msg.private) { clearLassoSelection(a.id); break; } // empty = cleared; a private selection is never acted on
           if (hid || !el || focused.value?.id !== it.id) break;
           setLassoSelection({

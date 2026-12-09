@@ -1,4 +1,5 @@
 import { attachmentDisplayName } from "../core/launch";
+import { takeBack } from "../core/cable";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
@@ -601,6 +602,20 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     });
     return () => { live = false; };
   }, [convId, pre?.n]);
+  // Patch cables (labs): text a cable put here that the person took back from the shell's list comes out, if it is still here.
+  const back = s.takeBack;
+  useEffect(() => {
+    if (!back) return;
+    const el = ta.current;
+    const next = takeBack(el?.value ?? text, back.text);
+    if (next !== null) {
+      edits.current++;
+      setText(next);
+      setCaret(next.length);
+      c.saveDraft(convId, next);
+    }
+    c.tookBack(back.n, next !== null);
+  }, [back?.n]);
   const followUp = c.followUpDefault();
   const noModels = s.modelsLoaded && !s.models.length;
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */

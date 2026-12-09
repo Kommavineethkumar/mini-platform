@@ -44,6 +44,27 @@ shell test suite.
   queue and Agent activity as sources, opening at a position inside a pane (ROOMS-SPEC G2), and the Dashboard as a surface.
 - Code: ui/shell/src/state/mise.ts, miseStore.ts, frame/MiseCard.tsx, frame/miseCommands.ts.
 
+## The next thing (`start.html#next`, CRITIQUE row "start | The next thing")
+- Switch: Settings › Labs › The next thing (`labs.nextthing`), off by default. Built as its own lab although the hub marks it
+  superseded by Mise en place; when Mise en place has a desk to offer, its card stands alone, so the page never shows two.
+- The first empty pane (the shell's start page) shows one dashed card, never a list: the single next thing, a because line
+  and what the press opens ("Nothing is sent or run."). The palette has the same one row ("The next thing: …") and Not now.
+- Local signals only, no network and no model; each source is read only while its own lab is on. Strongest first: a
+  Schedule event in the next 30 minutes (or up to 10 minutes late; private events never) opens its room, or Schedule beside
+  Notes searched for the title; a Cairn stone left in an editing pane in the last 12 hours (kept: 7 days) is picked up; a
+  room you keep opening near this hour (Mise en place's habit rule); an arrangement you keep having near this hour, from
+  Tape's moments and Journal's entries, put out again; the tab Gravity says you keep coming back to (weight 3 or more,
+  left 30 minutes or more; never pinned or private). Mise en place's "Never for this" rules hold here too.
+- The press opens or arranges through the shell's own paths, one undo each: entering the room, `replaceLayout` (toast with
+  Undo), Cairn's reopen, Tape's put back, Journal's reopen, or activating the sidebar tab. Done is not offered again for
+  that moment. Not now hides it for the moment, counts against it (each recent one lowers it; three in 14 days and it is not
+  offered until they age out) and starts a 10-minute quiet in which only a meeting can appear; the toast has Undo. Answers
+  stay in localStorage (`mini.nextThing.v1`). Nothing is offered while locked or presenting.
+- Missing: the Dashboard app as a surface (it is an app page, not the shell's empty pane), review queue, agent runs and
+  recents as sources (the old hub mock had them), number keys from the start page, and a Settings row to forget answers.
+- Code: ui/shell/src/state/nextThing.ts, nextThingStore.ts, frame/NextThingCard.tsx, frame/nextThing.css,
+  frame/nextThingCommands.ts; tests nextThing.test.ts and frame/nextThing.ui.test.ts.
+
 ## Rewind the desk, and Tape with the time ribbon as its folded form (`shell.html#rewind-desk`, `sidebar.html#tape`)
 - Switch: Settings › Labs › Tape (`labs.tape`), off by default. Its own record, not Half-remembered's: Tape keeps each
   pane's address and has its own retention and redaction rule (PRODUCT.md, "Stored history raises privacy cost").
@@ -450,3 +471,94 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   remaining STA flows that are not shell errors (Browser's own page-load errors, DNS pages inside apps); a copy review of the 22
   kinds; and nothing has been looked at in a running Mini yet. Tests: pages/tests/kindFailures.test.ts,
   pages/tests/errorState.kind.ui.test.ts, state/failToast.ui.test.ts.
+
+## Patch cables (`frontier.html#patch-cables`; CRITIQUE row: Yahoo Pipes, Node-RED, Quartz Composer, Shortcuts. No browser has done it.)
+- Switch: Settings › Labs › Patch cables (`labs.cables`), off by default.
+- With two or more app panes on screen, each pane header shows its ports: a filled dot per output, a ring per input.
+  Drag from a dot to a ring to plug a cable in, or press the dot (Enter or Space) to pick a cable up and then press a
+  ring; fitting rings light, Escape puts it down. Only these presses plug a cable: no app message and nothing the Agent
+  does can. One output can feed two inputs; at most six cables; a pane lent view only (Passing paper) takes no cable.
+- A small, honest set of ports, each something the apps already expose. Outputs: "Selected text" in any app pane (the
+  `selection` report every SDK frame sends; a private tab's is never reported, so it never crosses), and Schedule's "Next
+  event" (its read-only widget action, asked at plugging and every minute). Inputs: Notes' "New line" (one line at the end
+  of the note open in that pane, through the same path as typing, so it saves like any edit) and the Agent's "Message
+  draft" (in the message box after what is there, `source: "cable"`, which the Agent never sends even if asked).
+- While plugged in and both panes are on screen, a selection crosses once it has stayed the same for 0.9 s (never the
+  same text twice in a row) and the next event crosses when it changes. Each landing runs a bead along the drawn cable
+  (none under reduced motion; it glows once) and is listed: the count in the middle of the cable opens the list with Undo
+  per crossing, Hold / Let it go on, and Unplug; Settings › Labs shows every cable, live or parked, with the same
+  controls. A hidden pane parks its cables until it shows again. Rate limits: 1.5 s between crossings, 20 in five
+  minutes, then the cable is held until you let it go on. With Living seams on, each landing is on the seam's ledger as
+  kind "cable" (never the words). Everything is in this window's memory only; turning the lab off unplugs and forgets it.
+- The rules, held in code: a cable carries text between apps on this device only. Notes refuses a cable in a team
+  workspace (its notes leave the device), on a view-only note, in Trash and during a conflict; the Agent only ever gets
+  a draft and nothing is run or approved; nothing writes into a web page's form.
+- Bridge: shell → app commands `cable.in {text, from, port}` and `cable.undo {text, port}`, answered `{ok}` or
+  `{ok: false, reason}` (CONTRACT § 5 "Patch cables"). No manifest change and nothing from the Rust host.
+- Missing: typed ports declared in manifests (the hub's "url-list", "table", "number series"), the dashed cable with one
+  agent step to convert a mismatch, a Browser input (deliberately not built: it would write into a page), cables that
+  survive a reload, a cable drawn over native pages (it passes under a page between its ports; its ends, count and list
+  are in the headers' row), ports in theme packs' own pane heads, ink gestures to plug and cut, and a look in a running Mini.
+- Code: ui/shell/src/state/cables.ts (pure), cablesStore.ts, frame/CablePorts.tsx, frame/CableLayer.tsx, frame/cables.css,
+  pages/settings/LabCables.tsx; the selection hook in frame/AppFrame.tsx; apps/notes/src/cables.ts and its handler in
+  App.tsx; apps/agent/src/core/cable.ts, `cableIn` / `cableUndo` in ui/controller.ts, the take-back in ui/Composer.tsx.
+
+## Engine as a lens (`browse.html#engine-lens`; CRITIQUE row: Edge IE Mode already switches engine per site, the colour ring is new)
+- Switch: Browser app setting `labsLens` (Settings › Labs › Engine as a lens), off by default. It lives entirely in the Browser,
+  on top of what it already had: the host's engine list (`GET /api/v1/engines`), the per-tab engine (`requestEngine` /
+  `reopenTab`) and the per-site rules in the Browser's `storage.kv` (`saveRule`, `KV.siteEngines`). No new host capability, no new
+  engine, nothing leaves the device.
+- The ring: with the switch on, the address field of a web page wears a 2 px ring in the colour of the engine drawing the tab
+  (green Built-in, blue WebKit pack, orange Chromium; the kit's peer hues, so light, dark and high contrast all read), and a mark
+  inside the field (dot, engine name, "site" when the site remembers it) replaces the plain engine badge. The mark's label says why
+  in one sentence: "You turned this tab to Chromium.", "huddle.example is set to always open in Chromium.", "… but this tab stayed
+  in Built-in.", or "Built-in is the engine new tabs use." The ring pulses once when the lens turns on the same tab (still when
+  motion is reduced). In the shell's top band (hosted bar) the band's engine item opens the lens instead of the engine menu.
+- The lens (a popover from the mark): one lens per engine the host listed, Built-in first. Pointing at or focusing a lens says in
+  a plain sentence what turning to it changes (what the engine is, that this tab reloads and typed-but-unsent text may be lost,
+  and that other tabs stay, or that the remembered site opens there from now on); pressing it reopens this tab in that engine.
+  Only engines that can run now can be turned to: a pack that is not downloaded, downloading, unable to start or not available on
+  this computer is shown with the honest reason and left to Engine options, so the lens never starts a download. "Always open
+  {site} in {engine}" saves or clears the existing site rule for the engine in use; once a site remembers its engine, turning the
+  lens turns the site's rule with it. With fewer than two runnable engines (or none listed), the ring and the lens still show and
+  both the switch and the tick say plainly that there is nothing to switch to. Private tabs never remember a site; a tab the Agent
+  drives cannot be turned. "Engine options" opens the full engine menu (downloads, default for new tabs, repair).
+- Not built: the ring in the shell's top band itself (that needs a field in the `toolbar.state` contract and shell rendering); one
+  ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
+  site rules (unchanged); a tidy-up view of all site rules (ENG-07); per-site reasons ("this site needs Chromium for background
+  blur") which would need site knowledge Mini does not have. Not yet looked at in a running Mini.
+- Code: apps/browser/src/engines/lens.ts (pure: colour, why, what changes, lenses offered, can a site remember), src/lens.ts
+  (`lensOn`, `lensView`, `turnLens`, `rememberSite`), ui/EngineLens.tsx (`LensRing`, `LensPanel`), Omnibox.tsx, Main.tsx (`lens`
+  menu), the `.lens-*` rules in ui/styles.css; Labs entry in ui/shell/src/state/labs.ts. Tests: engines/lens.test.ts,
+  ui/EngineLens.test.tsx, ui/Omnibox.lens.test.tsx, settings.lens.test.ts.
+
+## Co-pilot terminal (`browse.html#copilot-terminal`; CRITIQUE row: Warp AI, Amazon Q (Fig) ghost text, fish autosuggest, Copilot CLI)
+- Switch: Terminal app setting `labsCopilot` (Settings › Labs › Co-pilot terminal), off by default. It lives entirely in the
+  Terminal app; no new store, permission or host change. Labs entry `copilot` in ui/shell/src/state/labs.ts (`TERMINAL_APP`).
+- What it does: as you type at a prompt, a grey ghost after the cursor completes the line, first from your own command history
+  in Terminal (newest first; the same filtered list as the history picker, so secret-looking lines are never in it, and it is
+  kept only in memory unless "Remember command history" is on, in Terminal's own storage on this device), then from a built-in
+  catalogue of 76 common commands, each with a plain explanation (git, ls/cd, npm/pnpm, cargo, docker, ...). → fills the ghost in as typed keys; it is
+  never a newline, so Enter is always the person's, and → without a ghost is the shell's own key. Under the cursor row (above it
+  on the last row) one plain line says what the command will do ("From your history: Shows which files changed ...").
+- Risk: a heuristic per command, quote-aware, through `sudo`/`env`/`X=1` prefixes and across `&&`, `;` and pipes. Danger: rm -r/-rf,
+  force push, `git reset --hard`, `git clean -f`, `git checkout -- .`, `git branch -D`, dd `of=`, mkfs/wipefs/diskutil erase, a
+  redirect onto /dev/sd*, chmod 777, `find -delete`, curl/wget piped into a shell, the fork bomb, docker prune, kubectl delete,
+  terraform destroy, DROP/TRUNCATE in psql/mysql, rsync --delete, PowerShell Remove-Item -Recurse -Force. Caution: plain rm,
+  `--force-with-lease`, kill -9, shutdown, npm/cargo publish, scp/rsync to another host (names the host). Danger turns the line
+  red with "Check this before Enter:" and marks the risky part inside the line (wavy underline in the ghost, a red rule under
+  the cells of what was already typed); caution is amber. The words say what to check, never that a line is safe.
+- Where it stays quiet: unless the screen row really ends with what was typed (so it waits for the echo, and an echo-off
+  prompt shows nothing), after any edit Terminal cannot follow (Tab completion, arrows, Ctrl+R), at a "Password:"-style prompt,
+  in full-screen programs (alternate screen), while scrolled back, while reconnecting, in a hidden pane, when the cells the
+  ghost would cover are not empty (fish's own autosuggestion or a right prompt wins), or when the ghost would not fit the row.
+- Nothing is sent anywhere: no network and no model; it reads the screen and the keys already typed, and only → sends text.
+- Not built: the hub's agent-proposed multi-line plans (accept line by line with Tab, "Run accepted"); suggestions in the
+  Editor's terminal pane and in agent tasks; feeding a selection via Ask Agent into the next suggestion; per-shell PowerShell
+  rules beyond a few; a setting to remap accept; word-by-word accept. Terminal has no private-session idea, so there is no
+  private case to hide history from (history stays on this device either way). Not yet looked at in a running Mini (happy-dom
+  tests run the real xterm and pane; the browser suites in test/*.browser.cjs were not run).
+- Code: apps/terminal/src/copilot.ts (catalogue, tokenizer, `riskOf`, `explain`, `suggest`, `copilotView`), copilotOverlay.ts
+  (drawing; text only, never markup), live.ts (`refreshCopilot`, → in `input`), linetrack.ts (`current`), settings.ts and
+  manifest.json (`labsCopilot`), App.tsx (`copilotHistory` hook), the `.copilot` rules in styles.css. Tests:
+  apps/terminal/test/copilot.test.ts, copilot.ui.test.ts; ui/shell/src/state/labs.ui.test.ts.

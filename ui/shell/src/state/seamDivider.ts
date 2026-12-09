@@ -76,8 +76,8 @@ export function ledgerLine(d: DividerSeam, leftName: string, rightName: string, 
   return `${seamEnds(d, leftName, rightName)}: ${contentsLine(d)}, last at ${time}`;
 }
 
-const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted" };
-const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste"];
+const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted", cable: "carried by a cable" };
+const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste", "cable"];
 
 /** "1 dropped, 2 sent": how things crossed. */
 export function kindsLine(d: Pick<DividerSeam, "kinds">): string {

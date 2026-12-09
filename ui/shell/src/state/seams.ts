@@ -4,8 +4,8 @@
 // no address, no file name. The log is capped, and `seamPairs` folds it into one row per pair of panes for the drawn
 // seam. The session store that fills it behind the lab switch is seamsSession.ts.
 
-/** How a thing crossed: pasted, dropped, or sent with an intent (share, open with, ask the Agent). */
-export type SeamKind = "paste" | "drop" | "share";
+/** How a thing crossed: pasted, dropped, sent with an intent (share, open with, ask the Agent), or carried by a patch cable. */
+export type SeamKind = "paste" | "drop" | "share" | "cable";
 /** What kind of thing crossed. Only the kind is kept, never the thing. */
 export type SeamContent = "text" | "link" | "file" | "image";
 
@@ -32,7 +32,7 @@ export interface SeamPair {
 /** The most entries the session keeps; the oldest go first. */
 export const SEAM_CAP = 200;
 
-const KINDS: readonly string[] = ["paste", "drop", "share"];
+const KINDS: readonly string[] = ["paste", "drop", "share", "cable"];
 const CONTENTS: readonly string[] = ["text", "link", "file", "image"];
 const ID_MAX = 200;
 
