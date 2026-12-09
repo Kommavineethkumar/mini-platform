@@ -132,6 +132,8 @@ export function App() {
   const [gathered, setGathered] = useState<Gathered | null>(null);
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const riverRef = useRef(river);
+  riverRef.current = river;
   const [planned, renderPlanned] = useState<Planned | null>(null);
   const latestPlan = useRef<Planned | null>(null);
   const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
@@ -451,7 +453,7 @@ export function App() {
     if (problem) { setNotice(problem); return; }
     const id = crypto.randomUUID();
     target.update(id, value).then((entry) => {
-      if (roomFor(planWhere === "private") !== target) return;
+      if (!riverRef.current || roomFor(planWhere === "private") !== target) return;
       setPlanned({ id, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
     }, (e) => { if (roomFor(planWhere === "private") === target) setNotice(explain(e)); });
   };
@@ -576,6 +578,7 @@ export function App() {
           now={now}
           hour12={hour12}
           cannotPlan={cannotPlan}
+          onlyMe={planWhere === "private"}
           planned={planned ? { title: planned.title, when: planned.when } : null}
           onOpen={openOccurrence}
           onOpenTask={openTask}
