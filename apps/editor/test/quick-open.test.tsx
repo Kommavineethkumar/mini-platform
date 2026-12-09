@@ -4,6 +4,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { QuickOpen } from "../src/QuickOpen";
 
+function must<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`${what} is not there`);
+  return v;
+}
+
 it("selects the first result when indexing finishes after Arrow Down", () => {
   const root = document.createElement("div"); document.body.appendChild(root);
   const pick = vi.fn();
@@ -113,9 +118,9 @@ it("will not open a Quick Open result while the input method owns the search", (
   act(() => render(<QuickOpen files={["first.txt", "second.txt"]} open={[]} loading={false}
     truncated={false} onPick={pick} onClose={close} />, root));
   try {
-    const input = root.querySelector("input")!;
+    const input = must(root.querySelector("input"), "the Quick Open field");
     const key = (name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
-    const option = () => root.querySelector<HTMLElement>('[role="option"]')!;
+    const option = () => must(root.querySelector<HTMLElement>('[role="option"]'), "a result");
     act(() => {
       input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
       option().click();

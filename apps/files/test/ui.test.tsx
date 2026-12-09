@@ -5,6 +5,11 @@ import { act } from "preact/test-utils";
 import { App, CURRENT_ID, filesTitle, rewindItems } from "../src/App";
 import { contentHash } from "../src/core";
 
+function must<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`${what} is not there`);
+  return v;
+}
+
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
@@ -585,7 +590,7 @@ it("opens a PDF once while Reader is busy and allows a new explicit open afterwa
   sdkMocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document", size: 1 } });
   await mount();
-  const open = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader"))!;
+  const open = () => must([...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")), "Open in Reader");
   await act(() => { const button = open(); button.click(); button.click(); });
   expect(sdkMocks.send).toHaveBeenCalledTimes(1);
   expect(open().disabled).toBe(true);
@@ -604,7 +609,7 @@ it("does not try the legacy PDF handler after the workspace changes", async () =
   const originalWorkspace = sdkMocks.currentWorkspace;
   try {
     await mount();
-    const open = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader"))!;
+    const open = () => must([...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")), "Open in Reader");
     await act(() => { open().click(); });
     sdkMocks.currentWorkspace = "another-workspace";
     await act(async () => { finish({ ok: false, handler: null, status: "none" }); await new Promise(resolve => setTimeout(resolve, 0)); });

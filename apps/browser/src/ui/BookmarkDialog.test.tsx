@@ -2,6 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
+function must<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`${what} is not there`);
+  return v;
+}
+
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 
 const { BookmarkDialog, bookmarkedToast } = await import("./BookmarkDialog");
@@ -103,8 +108,8 @@ it("saves the live name and exact folder when input and Save happen before repai
 it("does not save a bookmark while its name is still being composed", async () => {
   const onSave = vi.fn(), onClose = vi.fn();
   await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose }), root); });
-  const input = root.querySelector("input")!;
-  const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+  const input = must(root.querySelector("input"), "the name field");
+  const save = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"), "the Save button");
   const key = (name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
   await act(async () => {
     input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
