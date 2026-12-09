@@ -1,4 +1,4 @@
-// Settings (A7, V1, V2, V3, PM4). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
+// Settings (A7, V1, V2, V3, PM4, SET-04). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
 // Every section keeps its id, so old links and aliases still land where the setting now lives.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, EmptyPanel, SubNav } from "@mini/kit";
@@ -23,6 +23,7 @@ import { VoiceSettings } from "./Voice";
 import { focusSettingSoon } from "./SettingsUi";
 import { McpServers } from "./McpServers";
 import { Labs } from "./Labs";
+import { Shortcuts } from "./Shortcuts";
 import { Notifications } from "./Notifications";
 import { Privacy } from "./Privacy";
 import { Running } from "./Running";
@@ -84,10 +85,10 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
   );
 }
 
-export type Section = "appearance" | "general" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "labs";
-const SECTIONS: Section[] = ["appearance", "general", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "labs"];
+export type Section = "appearance" | "general" | "shortcuts" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "labs";
+const SECTIONS: Section[] = ["appearance", "general", "shortcuts", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "labs"];
 // "appearance" and "text-size" used to land in General; the theme, motion and text size now live in Appearance, so they land there.
-const ALIAS: Record<string, Section> = { lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
+const ALIAS: Record<string, Section> = { keys: "shortcuts", keyboard: "shortcuts", "keyboard-shortcuts": "shortcuts", hotkeys: "shortcuts", hyper: "shortcuts", "hyper-key": "shortcuts", lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -98,7 +99,10 @@ type Item = { value: Section; label: string; icon: string };
 /** The eight groups. A group of one is its own item; a group of several gets a heading over them. */
 export const GROUPS: { id: string; label: string; items: Item[] }[] = [
   { id: "appearance", label: "Appearance", items: [{ value: "appearance", label: "Appearance", icon: "eye" }] },
-  { id: "general", label: "General", items: [{ value: "general", label: "General", icon: "gear" }] },
+  { id: "general", label: "General", items: [
+    { value: "general", label: "General", icon: "gear" },
+    { value: "shortcuts", label: "Shortcuts", icon: "keyboard" },
+  ] },
   { id: "notifications", label: "Notifications", items: [{ value: "notifications", label: "Notifications", icon: "bell" }] },
   { id: "voice", label: "Voice", items: [{ value: "voice", label: "Voice", icon: "mic" }] },
   { id: "agent", label: "Agent", items: [
@@ -168,7 +172,7 @@ export function SettingsPage(props: PageProps) {
   const nav = q.trim() ? [] : fullNav;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
-  const View = { appearance: Appearance, general: General, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, labs: Labs }[(picked ? "general" : section) as Section];
+  const View = { appearance: Appearance, general: General, shortcuts: Shortcuts, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, labs: Labs }[(picked ? "general" : section) as Section];
   return (
     <Page>
       <div class="set-responsive">
