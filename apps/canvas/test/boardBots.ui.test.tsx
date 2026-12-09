@@ -87,6 +87,37 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(v.remove).toHaveBeenCalledWith("k1");
   });
 
+  it("adds the current bot and purpose once, preserving them when the board refuses", async () => {
+    let refuse!: (message: string) => void;
+    const held = new Promise<string>(resolve => { refuse = resolve; });
+    const crit = { id: "bot_crit", title: "Critic" };
+    const add = vi.fn().mockReturnValueOnce(held).mockResolvedValue(null);
+    const el = mount(view({ mine: [{ id: "bot_rev", title: "Reviewer" }, crit], add }));
+    const button = (label: string) => must([...el.querySelectorAll("button")].find(b => b.textContent === label));
+    await act(() => { button("Add a bot").click(); });
+    const form = must(el.querySelector<HTMLFormElement>(".fb-bots-add"));
+    const bot = must(form.querySelector("select"));
+    const purpose = must(form.querySelector("input"));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      bot.value = crit.id;
+      bot.dispatchEvent(new Event("change", { bubbles: true }));
+      purpose.value = "Compare design alternatives";
+      purpose.dispatchEvent(new Event("input", { bubbles: true }));
+      submit(); submit(); button("Cancel").click();
+    });
+    expect(add).toHaveBeenCalledExactlyOnceWith(crit, "Compare design alternatives");
+    expect(el.querySelector(".fb-bots-add")).toBe(form);
+    await act(async () => { refuse("Board refused the addition"); await held; });
+    expect(el.textContent).toContain("Board refused the addition");
+    expect(bot.value).toBe(crit.id);
+    expect(purpose.value).toBe("Compare design alternatives");
+    await act(async () => { submit(); });
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(add).toHaveBeenLastCalledWith(crit, "Compare design alternatives");
+    expect(el.querySelector(".fb-bots-add")).toBeNull();
+  });
+
   it("gives each tagged bot its own line, and marks my bot's reply as mine and a teammate's as a bot's", () => {
     const status = new Map<ThreadId, TagStatus[]>([[T, [
       { key: "k1", kind: "waiting", bot: "Reviewer" },
