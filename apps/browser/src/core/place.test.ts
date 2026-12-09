@@ -144,7 +144,7 @@ describe("the sidebar says when a pinned tab is away", () => {
 
   it("Pin this page instead is a tab action; an unpinned tab refuses it", () => {
     const s = away();
-    expect(planAction(s, tab(s, "a"), "rehome", env)).toEqual({ actions: [{ type: "rehome", id: "a" }], effects: [{ kind: "spot", id: "a", quiet: true }] });
+    expect(planAction(s, tab(s, "a"), "rehome", env)).toEqual({ actions: [{ type: "rehome", id: "a", now: env.now }], effects: [{ kind: "spot", id: "a", quiet: true }], result: { undo: "undoPlace" } });
     const loose = open(emptyTabs(), "b");
     expect(() => planAction(loose, tab(loose, "b"), "rehome", env)).toThrow(/pinned/);
   });
