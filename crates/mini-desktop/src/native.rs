@@ -91,7 +91,12 @@ fn window_occlusion_mode() -> Mode {
         let version = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
         macos_occlusion_mode(version.majorVersion)
     }
-    #[cfg(not(target_os = "macos"))]
+    // Linux makes room in the live pages for the overlay boxes (`lift_gtk`); Windows swaps the pages for pictures.
+    #[cfg(target_os = "linux")]
+    {
+        Mode::Lift
+    }
+    #[cfg(windows)]
     Mode::Snapshot
 }
 
@@ -1190,7 +1195,7 @@ impl Native {
         w.window.set_visible(false);
         drop(w);
         if restore_focus && !self.quitting {
-            if let Some(origin) = self.windows.get(&origin).filter(|w| (&origin != MAIN_WINDOW || self.main_visible()) && w.window.is_visible()) {
+            if let Some(origin) = self.windows.get(&origin).filter(|w| (origin != MAIN_WINDOW || self.main_visible()) && w.window.is_visible()) {
                 focus_ctx(origin);
             } else if self.main_visible() {
                 focus_ctx(&self.windows[MAIN_WINDOW]);
@@ -2037,13 +2042,40 @@ impl Native {
         Some(crate::lift::Geometry { pages, boxes, modal: region.modal, keyboard: region.keyboard })
     }
 
+    /// Linux: shape this window's pages around the lifted shell's overlay boxes (`lift_gtk`). `false` when a shown
+    /// page cannot be shaped (the caller falls back to snapshots).
+    #[cfg(target_os = "linux")]
+    fn shape_pages(&self, win: &str) -> bool {
+        use crate::occlusion::Rect;
+        use gtk::prelude::*;
+        let Some(w) = self.windows.get(win) else { return false };
+        let Some(region) = w.occlusion.lift_region() else { return false };
+        let rect = |b: Bounds| Rect { x: b.x, y: b.y, w: b.w, h: b.h };
+        let scale = w.window.scale_factor();
+        let pages: Vec<crate::lift_gtk::Page> = self
+            .children
+            .iter()
+            .filter(|(_, c)| c.window == win)
+            .map(|(id, c)| crate::lift_gtk::Page {
+                widget: c.view.webview().upcast(),
+                rect: rect(geometry::snap(w.viewport.to_window(c.bounds), scale)),
+                shown: self.registry.get(id).is_some_and(|e| e.visible),
+            })
+            .collect();
+        let boxes = region.boxes.iter().map(|b| rect(w.viewport.to_window(Bounds { x: b.rect.x, y: b.rect.y, w: b.rect.w, h: b.rect.h }))).collect();
+        let g = crate::lift_gtk::Geometry { boxes, modal: region.modal, keyboard: region.keyboard };
+        crate::lift_gtk::shape(&w.main.webview().upcast(), &pages, &g)
+    }
+
     /// Redraw a lifted shell's mask and hit region (a page moved, opened, closed or changed visibility).
     fn refresh_lift(&mut self, win: &str) {
         #[cfg(target_os = "macos")]
         if let Some(g) = self.lift_geometry(win) {
             crate::lift::update(&self.windows[win].main.webview(), g);
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        let _ = self.shape_pages(win);
+        #[cfg(windows)]
         let _ = win;
     }
 
@@ -2211,7 +2243,9 @@ impl Native {
                         (Some(w), Some(g)) => crate::lift::lift(&w.main.webview(), g),
                         _ => false,
                     };
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(target_os = "linux")]
+                    let lifted = self.shape_pages(win);
+                    #[cfg(windows)]
                     let lifted = false;
                     if lifted {
                         self.run_in_shell_of(win, &scripts::occlusion_script(&json!({ "seq": gen, "lifted": true, "pages": [] })));
@@ -2227,6 +2261,12 @@ impl Native {
                     #[cfg(target_os = "macos")]
                     if let Some(w) = self.windows.get(win) {
                         crate::lift::lower(&w.main.webview());
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Some(w) = self.windows.get(win) {
+                        use gtk::prelude::*;
+                        let pages: Vec<gtk::Widget> = self.children.values().filter(|c| c.window == win).map(|c| c.view.webview().upcast()).collect();
+                        crate::lift_gtk::lower(&w.main.webview().upcast(), &pages);
                     }
                 }
                 Effect::Region => self.refresh_lift(win),

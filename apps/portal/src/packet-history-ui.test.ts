@@ -845,3 +845,58 @@ it("does not reopen a dismissed snapshot launch when a list filter changes", asy
   await act(async () => { render(h(Shared, {}), root); });
   await waitText("Exact excerpt number 1");
 });
+
+it("opens a shared Team Board report as readable columns and shows only its saved notes", async () => {
+  fx.navParams = { tab: "snapshots", snapshot: "saved-board" };
+  const base = fixtureRequest();
+  fx.request.mockImplementation(async (account, method, path) => path === "/snapshots/saved-board" ? {
+    snapshot: { id: "saved-board", title: "Reviewed board", kind: "report", projectId: "project", createdBy: { id: "author", name: "Author" } },
+    content: JSON.stringify({
+      board: { id: "board", columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, view: "board",
+      filter: { who: "everyone" }, counts: { shown: 2, total: 2 },
+      tasks: [{ title: "No notes shared", column: "todo" }, { title: "Completed handoff", column: "done", notes: "A readable saved note." }],
+    }),
+  } : base(account, method, path));
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("Reviewed board");
+  const saved = need(root.querySelector('[aria-label="Shared board tasks"]'), "structured board snapshot");
+  expect(saved.textContent).toContain("To do");
+  expect(saved.textContent).toContain("Done");
+  expect(saved.querySelectorAll("li")).toHaveLength(2);
+  expect(saved.querySelector("li")?.textContent).toBe("No notes shared");
+  expect(saved.textContent).toContain("A readable saved note.");
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
+const boardReaderFixture = process.env.MINI_TEAMBOARD_SNAPSHOT_READER;
+it.skipIf(!boardReaderFixture)("opens the saved Team Board snapshot as the intended teammate", async () => {
+  const { f, raw } = snapshotScenario(boardReaderFixture ?? "{}");
+  const { id, title, content: taskTitle } = need(f.existing, "the sender's saved snapshot");
+  fx.orgId = f.org;
+  fx.user = f.peer.id;
+  fx.navParams = {};
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect(method).toBe("GET");
+    return raw(account === "reader-account" ? f.peer.token : f.control.token, method, path);
+  });
+  const draw = () => act(async () => { render(h(Shared, {}), root); });
+  await draw();
+  const open = () => [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label")?.startsWith(title + ", Report"));
+  await vi.waitFor(() => expect(open()).toBeTruthy());
+  await act(async () => { need(open(), "exact report row").click(); });
+  await waitText(taskTitle);
+  const board = need(root.querySelector('[aria-label="Shared board tasks"]'), "the saved board columns");
+  expect(board.textContent).toContain("To do");
+  expect(board.textContent).toContain(taskTitle);
+  expect(board.textContent).not.toContain("PRIVATE-FIXTURE-NOTE");
+  expect(root.textContent).toContain("A read-only copy of what was shared");
+  expect(fx.request.mock.calls.filter(([, , path]) => path === `/snapshots/${id}`)).toHaveLength(1);
+  fx.account = "outside-account";
+  fx.user = f.control.id;
+  setAccount(fx.account);
+  await draw();
+  await waitText("Nothing shared yet");
+  expect(open()).toBeUndefined();
+  expect(root.textContent).not.toContain(taskTitle);
+  expect(fx.request.mock.calls.some(([account, , path]) => account === "outside-account" && path === `/snapshots/${id}`)).toBe(false);
+}, 10000);

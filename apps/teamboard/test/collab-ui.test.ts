@@ -609,9 +609,11 @@ describe("organisation board", () => {
     const call = must(sdk.mini.portal.request.mock.calls.find((c) => /snapshots$/.test(c[2] as string)), "sdk.mini.portal.request.mock.calls.find(");
     expect(call.slice(0, 3)).toEqual(["acct", "POST", "orgs/org_1/snapshots"]);
     const req = call[3] as any;
-    expect(req).toMatchObject({ kind: "board", share: { workspaceId: "ws_1", projectId: "prj_1" }, body: { filter: { quick: ["overdue"] }, counts: { shown: 1, total: 4 } } });
+    expect(req).toMatchObject({ kind: "report", visibility: "org", workspaceId: "ws_1", projectId: "prj_1" });
     expect(req.title).toBe("Engineering · Mini 1.4 board: Overdue (1 of 4)");
-    expect(req.body.tasks.map((t: any) => t.title)).toEqual(["Fix login redirect"]);
+    const content = JSON.parse(req.content);
+    expect(content).toMatchObject({ filter: { quick: ["overdue"] }, counts: { shown: 1, total: 4 } });
+    expect(content.tasks.map((t: any) => t.title)).toEqual(["Fix login redirect"]);
     expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("Shared with members of Engineering · Mini 1.4"));
   });
 
@@ -642,7 +644,7 @@ describe("organisation board", () => {
       });
       const writes = sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/snapshots"));
       expect(writes).toHaveLength(1);
-      expect(writes[0]?.[3]).toMatchObject({ title: "Reviewed project view", share: { workspaceId: "ws_1", projectId: "prj_1" } });
+      expect(writes[0]?.[3]).toMatchObject({ title: "Reviewed project view", visibility: "org", workspaceId: "ws_1", projectId: "prj_1" });
       expect(JSON.stringify(writes[0]?.[3])).not.toContain("PRIVATE-FIXTURE-NOTE");
       expect(document.querySelector('[role="dialog"]')).toBe(dialog);
       expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
