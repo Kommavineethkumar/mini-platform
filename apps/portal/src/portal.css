@@ -210,8 +210,8 @@
 .portal-shell :where(textarea):where(:not(.inp)) { padding: var(--sp-15) var(--sp-25); }
 .portal-shell :where(select):where(:not(.inp)), .portal-shell select.inp {
   appearance: none; -webkit-appearance: none; padding-right: var(--sp-8);
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat;
+  background-image: linear-gradient(45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%), linear-gradient(135deg, transparent 38%, var(--muted) 38% 62%, transparent 62%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%; background-size: 6px 6px, 6px 6px; background-repeat: no-repeat;
 }
 .portal-shell input[type="file"] { font: inherit; font-size: var(--fs-sm); color: var(--muted); max-width: 100%; }
 .portal-shell input[type="file"]::file-selector-button {
