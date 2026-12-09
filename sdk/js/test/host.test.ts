@@ -91,6 +91,20 @@ describe("invoke", () => {
     expect((await mini.invoke("x.y.v1")).status).toBe("denied");
   });
 
+  it("sends a stain only when given, on every invoke of invokeOrWait (TRUST-HOST.md Part 2)", async () => {
+    let invokes = 0;
+    const { mini, calls } = await readyMini((c) => {
+      if (c.url.endsWith("/actions/invoke")) return ++invokes === 1 ? { status: 202, json: { status: "pending", request: "req_s", expiresAt: 9, invocation: "i" } } : { json: { status: "ok", output: {}, invocation: "j" } };
+      return { json: { status: "allowed" } };
+    });
+    const stain = { from: ["docs.example"], to: "mail.example" };
+    await mini.invokeOrWait("mail.send.v1", { to: ["a@b.example"] }, { stain });
+    await mini.invoke("notes.list.v1", {});
+    const bodies = calls.filter((c) => c.url.endsWith("/actions/invoke")).map((c) => c.body as Record<string, unknown>);
+    expect(bodies.map((b) => b.stain)).toEqual([stain, stain, undefined]);
+    expect(bodies[2]).not.toHaveProperty("stain");
+  });
+
   it("throws for real failures (unknown action)", async () => {
     const { mini } = await readyMini(() => ({ status: 404, json: { error: { code: "not_found", message: "no such action" } } }));
     await expect(mini.invoke("nope.v1")).rejects.toMatchObject({ code: "not_found" });
