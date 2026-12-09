@@ -8,7 +8,7 @@ import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
-import { isHyperCode, isShellKey, type ShellKey } from "@mini/types/shellKeys";
+import { isGlideAct, isHyperCode, isShellKey, type GlideAct, type ShellKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
@@ -41,6 +41,8 @@ export type AppMessage =
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
   | { type: "shell.key"; combo: ShellKey }
   | { type: "shell.hyper"; code: string }
+  // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
+  | { type: "shell.glide"; act: GlideAct }
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
@@ -234,6 +236,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return isShellKey(d.combo) ? { type: "shell.key", combo: d.combo } : null;
     case "shell.hyper":
       return isHyperCode(d.code) ? { type: "shell.hyper", code: d.code } : null;
+    case "shell.glide":
+      return isGlideAct(d.act) ? { type: "shell.glide", act: d.act } : null;
     case "requestRect":
       return { type: "requestRect", id };
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)

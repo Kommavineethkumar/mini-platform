@@ -77,6 +77,7 @@ import { wireSharedLayouts } from "../state/sharedLayouts";
 import { whenIdle } from "../state/idle";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import { handleCentrally } from "./bridge";
+import { glideFromFrame } from "../state/glideStore";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 import { settingsKey } from "./layoutEdit/pointGesture";
@@ -102,6 +103,8 @@ function runShellKey(k: ShellKey) {
 function wireShellKeys() {
   handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off" && shellKeyStillBound(msg.combo)) runShellKey(msg.combo); });
   handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runForwardedHyper(msg.code); });
+  // The Glide chord from a frame (lab `labs.glide`; the frame listens for it only while the shell says the lab is on).
+  handleCentrally("shell.glide", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") glideFromFrame(msg.act); });
 }
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room

@@ -27,7 +27,9 @@ import {
   GLIDE_SCALE, appHue, canvasBox, cardStatuses, nextNeeding, canvasTransform, cameraOn, cardBox, frontLayout, glideItems, overviewCamera, pullback, stepIndex, toMinimap, viewportBox,
   type Box, type Camera, type CardStatus, type Size,
 } from "../state/glide";
-import { glideMru, glideRequest, wireGlideMru } from "../state/glideStore";
+import { glideMru, glideRelease, glideRequest, wireGlideMru } from "../state/glideStore";
+import { isGlideChord } from "@mini/types/shellKeys";
+import { broadcast } from "./bridge";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import "./glide.css";
 
@@ -62,10 +64,9 @@ const vecCam = (v: readonly number[]): Camera => ({ x: v[0] ?? 0, y: v[1] ?? 0, 
 /** Stop within half a pixel, and within 1/2000 of the scale. */
 const CAM_TOLERANCE = [0.5, 0.5, 0.0005];
 
-/** Control+Tab on a Mac (the Control key itself), Ctrl+Tab elsewhere; never with ⌘ or Alt, so no system switcher is shadowed. */
-export function isGlideChord(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">): boolean {
-  return e.key === "Tab" && e.ctrlKey && !e.metaKey && !e.altKey;
-}
+// The chord itself (Control+Tab) is `isGlideChord` in @mini/types/shellKeys: an app frame's SDK runtime matches with the
+// same function while the lab is on, because keyboard focus in a frame keeps the key from this window.
+export { isGlideChord };
 
 function sayItem(it: ViewItem, i: number, n: number): string {
   const t = itemTitle(it);
@@ -106,6 +107,14 @@ export function Glide() {
   const waypoint = useRef<((cam: Camera) => boolean) | null>(null);
 
   useEffect(() => { if (on) wireGlideMru(); }, [on]);
+  // Keyboard focus in an app frame keeps the chord from this window, so while the lab is on every frame is told to
+  // forward it (`shell.glide`), and told to stop when the lab goes off. A frame that loads later hears it with its
+  // `init` (AppFrame). With the lab never on nothing is sent, and a frame has no listener for the chord at all.
+  useEffect(() => {
+    if (!on) return;
+    broadcast({ type: "shell.chords", glide: true });
+    return () => broadcast({ type: "shell.chords", glide: false });
+  }, [on]);
   // Native pages step aside while it is up, so the canvas shows over them too.
   useOverlayHold("glide", !!session);
 
@@ -248,13 +257,27 @@ export function Glide() {
     if (it) announce(`Glide. ${sayItem(it, s.sel, s.items.length)}`, { key: "glide" });
   }, [session]);
 
-  // The palette's request.
+  // The palette's request, or the chord from an app frame (held).
   // Taken whether or not the lab is on, so a request made with it off cannot be replayed by a later mount.
   useEffect(() => glideRequest.subscribe((r) => {
     if (!r) return;
     glideRequest.value = null;
-    if (labGlide.peek()) start(r.held, r.step);
+    if (!labGlide.peek()) return;
+    // The chord opens nothing behind a dialog, wherever it was pressed (the palette's own request comes as it closes).
+    if (r.held && !live.current && document.querySelector('[aria-modal="true"]')) return;
+    start(r.held, r.step);
   }), []);
+
+  // Control let go while an app frame still had the keyboard: this window never hears that keyup, the frame says so.
+  useEffect(() => {
+    let seen = glideRelease.peek();
+    return glideRelease.subscribe((n) => {
+      if (n === seen) return;
+      seen = n;
+      const s = live.current;
+      if (s?.held && s.phase === "choose") land();
+    });
+  }, []);
 
   // Views that close while the canvas is up.
   useEffect(() => layout.subscribe(dropClosed), []);
@@ -297,13 +320,23 @@ export function Glide() {
       if (s?.held && s.phase === "choose" && e.key === "Control") { e.preventDefault(); land(); }
     };
     const onBlur = () => { if (live.current?.phase === "choose") cancel(); };
+    // A keyup nobody heard (Control let go as the keyboard moved from an app frame to this window): the pointer knows
+    // whether Control is still down, so the first move or press without it lands instead of leaving the canvas open.
+    const onPointer = (e: PointerEvent) => {
+      const s = live.current;
+      if (s?.held && s.phase === "choose" && !e.ctrlKey) land();
+    };
     window.addEventListener("keydown", onDown, true);
     window.addEventListener("keyup", onUp, true);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("pointermove", onPointer, true);
+    window.addEventListener("pointerdown", onPointer, true);
     return () => {
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("pointermove", onPointer, true);
+      window.removeEventListener("pointerdown", onPointer, true);
     };
   }, [on]);
 

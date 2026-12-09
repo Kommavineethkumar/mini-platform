@@ -25,7 +25,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
 | Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off: not yet seen in a running Mini |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
-| Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
+| Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini; the chord works from inside an app's frame (seen live in Notes and the Terminal), not from a native view |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent, or the same from the icon's or tab's menu; tap the tab in front; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
 | Reel | Core setting `labs.reel` | ⌘K: the rolling first word (⌥↑ ⌥↓, click or wheel) | Off: the motion has not been seen in a running Mini |
@@ -297,7 +297,8 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 - The camera is three springs (`ui/kit/src/spring.ts`, shared: `springAnimator`, `SPRINGS.glide`); a quick tap arcs back out while it travels and in once it is most of the way there. The cards are see-through while a view fills the panes and solid once pulled back (`--glide-p`), so the live view is what you see at both ends. Reduced motion jumps.
 - Cards, not the apps: no iframe is moved or resized (the frame layer keeps every frame where it is). Landing on a view kept behind swaps it into the focused column through `replaceLayout` (Undo layout change steps back); nothing closes.
 - Themes: every colour, radius and shadow is a token, so a theme pack restyles it; a pack's own token `x-glide` colours the backdrop.
-- Not built: the chord inside an app frame (keys there do not reach the shell; the palette works from anywhere), and live pictures of the apps on their cards.
+- From inside an app: keyboard focus in an app's frame keeps the key from the shell's window, so while the lab is on the shell tells each frame it keeps Control-Tab (`shell.chords`), and the frame's SDK runtime (`sdk/js/src/shellKeys.ts` `installGlideKeys`) forwards what happened as `shell.glide` (next, back, or Control let go). The chord stays with the shell in every app while the lab is on, the Terminal included (the listener is ahead of the app's own). With the lab off the frame has no listener for it and Ctrl+Tab is the app's own key. A keyup nobody heard cannot leave the canvas open: the frame reports a release it still hears, the shell hears it once it has the keyboard, and the first pointer move without Control lands. An app built against an older SDK does not forward the chord until it is rebuilt.
+- Not built: the chord while the keyboard is in a native view (the Browser app's real engine view in the desktop window; keys there never reach a web frame, the palette works from anywhere), and live pictures of the apps on their cards.
 - Files: `ui/shell/src/state/glide.ts` (pure), `state/glideStore.ts`, `frame/Glide.tsx`, `frame/glide.css`, `frame/glideCommands.ts`; tests `state/glide.test.ts`, `frame/glide.ui.test.ts`, `ui/kit/src/spring.test.ts`.
 
 ## Round six
