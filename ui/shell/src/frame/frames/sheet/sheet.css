@@ -7,6 +7,8 @@
 
 :root[data-frame="sheet"] {
   --mt-spring: cubic-bezier(.3, 1.35, .5, 1);
+  /* The tray's grip dots at rest: the mock's grip is 2.1:1 on its pill in light, under the 3:1 a control's mark needs, so light keeps 70% of it and takes the rest from the ink. */
+  --mt-grip-keep: 70%;
   --mt-ease: cubic-bezier(.2, .8, .2, 1);
   --mt-strip: 60px; --mt-listw: 268px; --mt-pull: 0px; --mt-top: 8px;
   --mt-bar-bg: linear-gradient(180deg, #ffffff, #f7f7f5);
@@ -32,7 +34,7 @@
    fill (its own ink reads on it), the marks are the accent as a mark, and the ring is the shell's focus ring. */
 :root[data-frame="sheet"][data-accent] { --mt-lit: var(--accent-fill); --mt-mark: var(--sys-accent); --mt-ring: var(--focus-ring); }
 :root.dark[data-frame="sheet"] {
-  --mt-lit-hover: 92%; --mt-lit-press: 84%;
+  --mt-lit-hover: 92%; --mt-lit-press: 84%; --mt-grip-keep: 100%;
   --mt-bar-bg: linear-gradient(180deg, #323436, #2a2c2e);
   --mt-bar-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px rgba(255, 255, 255, .035), 0 0 0 1px rgba(0, 0, 0, .45),
     0 14px 28px -10px rgba(0, 0, 0, .6), 0 34px 60px -24px rgba(0, 0, 0, .6);
@@ -249,7 +251,7 @@
 :root[data-frame="sheet"] .mt-tray:focus-visible::before { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
 /* The dot grip: two columns of three. */
 :root[data-frame="sheet"] .mt-dots {
-  display: block; width: 20px; height: 30px; background: radial-gradient(circle, var(--mt-dot, var(--x-grip)) 0 2.3px, transparent 2.9px) 0 0 / 10px 10px;
+  display: block; width: 20px; height: 30px; background: radial-gradient(circle, var(--mt-dot, color-mix(in srgb, var(--x-grip) var(--mt-grip-keep), var(--ink))) 0 2.3px, transparent 2.9px) 0 0 / 10px 10px;
 }
 :root[data-frame="sheet"] .mt-body {
   position: relative; display: flex; align-items: center; height: 64px; padding: 0 var(--sp-2); border-radius: 32px; background: var(--mt-bar-bg); box-shadow: var(--mt-bar-shadow);

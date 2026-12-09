@@ -53,3 +53,11 @@ describe("matte lit key hover and press", () => {
     for (const l of lines) expect(l).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 });
+
+describe("matte tray grip contrast", () => {
+  it("light mixes the grip dots toward the ink at rest, dark keeps the mock's", () => {
+    expect(css).toMatch(/--mt-grip-keep: 70%;/);
+    expect(css).toMatch(/--mt-grip-keep: 100%;/);
+    expect(css).toMatch(/radial-gradient\(circle, var\(--mt-dot, color-mix\(in srgb, var\(--x-grip\) var\(--mt-grip-keep\), var\(--ink\)\)\)/);
+  });
+});
