@@ -621,6 +621,17 @@ Six more steps, built in parallel, no new switches. Gravity and Pre-mended ride 
 - Living seams: the Editor (a session file id and line), the Browser (tab) and Canvas (shape) give ids-only places, and open them when Go to where it came from hands them back.
 - Copy as call: one Show calls toggle for the window (palette, top-bar actions, More actions, sidebar widget buttons), ⇧⌘. or Ctrl+Shift+., until pressed again or Escape; while shown, a press copies the line; nothing listens for a lone Alt off a Mac.
 
+## Round seventeen
+
+Six more steps, built in parallel, no new switches. Kin, pointing, Gravity and Pre-mended ride their on switches; Passing paper and Look again stay off.
+
+- Passing paper: the Agent answers Copy with "Copy of <title>", a new chat holding the thread up to now. No run starts, nothing is sent, and a turn still running or waiting on an approval is left out; the chat's allow rules, goal and checkpoints are not copied. Undo deletes the copy only when nobody has written in it.
+- Gravity: a pinned Agent chat is a place that keeps the message you were reading; going back opens the chat there, or at its end with a plain line when that message is gone. The shell's Places section lists pinned chats.
+- Change it by pointing: the Terminal names its screen, which opens Font size. Files and the Reader have no settings, so they name no parts yet.
+- Pre-mended (STA-07): a refused action names the rule that stopped it and opens that line in the Trust ledger.
+- Kin: a Browser download opened in the Reader names its tab (never a private one), and an Agent diff or file opened in the Editor names the chat (never an archived, walled, private or Incognito one). The shell stamps the sender, so an app can only name itself; the Editor and Reader publish opened only on pinned items.
+- Look again: going back to a pinned tab's place says "Changed since you were here" with Show changes, or that nothing changed; it stays silent for private and Agent tabs and never-store pages.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
