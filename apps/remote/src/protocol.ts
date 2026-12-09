@@ -176,6 +176,11 @@ export interface RemoteRequestCard {
   blocked?: string | null;
   flags?: string[] | null;
   note?: string | null;
+  /**
+   * Agent IDs (Labs): who an MCP tool call signs in to its server as (`{text, server, agent, subject?, workspaces?, outside?}`).
+   * Unchecked as it arrives: `phoneForm` reads it defensively. Information only; it changes no offer.
+   */
+  agentId?: unknown;
 }
 
 export interface RemoteSessionInfo {

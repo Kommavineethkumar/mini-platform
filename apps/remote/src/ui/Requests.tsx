@@ -150,6 +150,11 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
               ))}
             </dl>
           )}
+          {!lock && form.agentId && (
+            <p class="req-agent-id" data-outside={form.agentId.outside ? "" : undefined} title={form.agentId.agent}>
+              <span class="sr-only">Agent ID: </span>{form.agentId.text}
+            </p>
+          )}
           {form.note && <p class="req-note" role="note">{form.note}</p>}
           <div class="req-btns"><OfferButtons ctl={ctl} req={req} form={form} review={review} /></div>
         </>

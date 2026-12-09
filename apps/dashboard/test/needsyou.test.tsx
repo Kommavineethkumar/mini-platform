@@ -84,6 +84,34 @@ describe("Needs you shows a title only, so no yes at medium or high risk (TRUST-
   });
 });
 
+describe("Needs you shows the Agent ID quietly (Labs)", () => {
+  const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+  it("ends the row's second line with the agent, the whole sentence on hover, and offers the same buttons", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    for (const risk of ["low", "medium"] as const) {
+      draw(s, [{ ...request, risk }]);
+      expect(root.querySelector(".ny-agent")).toBeNull();
+      const before = buttons();
+      draw(s, [{ ...request, risk, agentId: { short: "agent/dev.mini.agent", text: SIGNS_IN } }]);
+      const agent = root.querySelector(".ny-agent");
+      expect(agent?.textContent).toBe(". Agent ID: agent/dev.mini.agent");
+      expect(agent?.getAttribute("title")).toBe(SIGNS_IN);
+      expect(agent?.closest(".li-s")).not.toBeNull();
+      expect(agent?.hasAttribute("data-outside")).toBe(false);
+      expect(buttons()).toEqual(before);
+    }
+    s.dispose();
+  });
+
+  it("says no agent ID here for an agent outside the fence", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    draw(s, [{ ...request, agentId: { short: "No agent ID here", text: "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only", outside: true } }]);
+    expect(root.querySelector(".ny-agent")?.textContent).toContain("No agent ID here");
+    expect(root.querySelector(".ny-agent")?.hasAttribute("data-outside")).toBe(true);
+    s.dispose();
+  });
+});
+
 describe("the toolbar", () => {
   it("does not offer editing when a fixed layout has no available widgets", async () => {
     const s = new Store({ host: host({ orgConfig: async () => ({ values: { layout: { items: ["app:dev.mini.missing:widget"] }, layoutMode: "fixed" } }) }), kv });

@@ -27,6 +27,8 @@ const show = async (m: GlanceModel | null, shape: Partial<presenter.IslandShape>
 const text = () => root.textContent ?? "";
 /** What the eye sees: the text without the words only a screen reader hears. */
 const seen = (el: Element) => { const c = el.cloneNode(true) as Element; c.querySelectorAll(".sr-only").forEach((x) => x.remove()); return c.textContent?.replace(/\s+/g, " ").trim() ?? ""; };
+/** The element, or a failed test when it is not there. */
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("not found"); return x; };
 const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
 
 beforeEach(async () => {
@@ -109,6 +111,20 @@ describe("the notch island", () => {
     expect(l2.querySelector(".isl-req-glyph")!.getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("ends line 2 with the Agent ID, the whole sentence on hover, and offers the same buttons (Labs)", async () => {
+    const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+    await show(model({ counts: { requests: 1, urgent: 0, activities: 0 }, requests: [request()] }), { expanded: true });
+    expect(root.querySelector(".isl-req-agent")).toBeNull();
+    const offers = [...root.querySelectorAll(".isl-req button")].map((b) => b.textContent?.trim());
+    await show(model({ counts: { requests: 1, urgent: 0, activities: 0 }, requests: [request({ line: { ...line, agent: { short: "agent/dev.mini.agent", text: SIGNS_IN } } })] }), { expanded: true });
+    const l2 = must(root.querySelector(".isl-req-l2"));
+    expect(seen(l2)).toBe("Free · ↺ Rewind restores it · agent/dev.mini.agent");
+    expect(l2.textContent).toContain(". Agent ID: agent/dev.mini.agent");
+    expect(l2.querySelector(".isl-req-agent")?.getAttribute("title")).toBe(SIGNS_IN);
+    expect(root.querySelectorAll(".isl-req-text > span, .isl-req-text > b").length).toBe(3);
+    expect([...root.querySelectorAll(".isl-req button")].map((b) => b.textContent?.trim())).toEqual(offers);
+  });
+
   it("offers Allow once and Don't allow only, and Allow once waits out the click-through guard", async () => {
     send.mockResolvedValueOnce({ ok: false, message: "No longer available" });
     await show(model({ counts: { requests: 3, urgent: 0, activities: 0 }, requests: [request()] }), { expanded: true });
@@ -161,6 +177,13 @@ describe("the notch island", () => {
     await show(model({ audience: "presenting", counts: { requests: 1, urgent: 0, activities: 0 }, requests: [{ id: "r1", appId: "", appName: "Mini", summary: "Needs you", risk: "low", inPlace: false, hidden: true }] }), { expanded: true });
     expect(root.querySelector(".isl-req")!.textContent).toBe("Needs youReview");
     expect(button("Review")!.getAttribute("aria-label")).toBe("Review in Mini: a request");
+  });
+
+  it("never shows an Agent ID on a presenting row (Labs)", async () => {
+    await show(model({ audience: "presenting", counts: { requests: 1, urgent: 0, activities: 0 }, requests: [{ id: "r1", appId: "", appName: "Mini", summary: "Needs you", risk: "low", inPlace: false, hidden: true,
+      line: { ...line, agent: { short: "agent/dev.mini.agent", text: "Signs in to tickets with its own agent ID (agent/dev.mini.agent)" } } }] }), { expanded: true });
+    expect(root.querySelector(".isl-req")?.textContent).toBe("Needs youReview");
+    expect(root.querySelector(".isl-req-agent")).toBeNull();
   });
 
   it("shows no content while Mini is locked", async () => {
