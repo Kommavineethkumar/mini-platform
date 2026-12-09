@@ -9,18 +9,22 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     // fall through
   }
+  if (typeof document === "undefined") return false;
+  const previousFocus = document.activeElement;
+  const ta = document.createElement("textarea");
   try {
-    const ta = document.createElement("textarea");
     ta.value = text;
     ta.setAttribute("readonly", "");
     ta.style.cssText = "position:fixed;opacity:0;left:-999px";
     document.body.appendChild(ta);
     ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
+    return document.execCommand("copy");
   } catch {
     return false;
+  } finally {
+    const hadFocus = document.activeElement === ta;
+    ta.remove();
+    if (hadFocus && previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
   }
 }
 
