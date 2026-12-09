@@ -2096,6 +2096,13 @@
       "title": "Labs: Gathered highlights",
       "description": "Mark passages while reading an article in Reader, and see them gathered beside it to copy, share, send to Notes or jump back to. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsDownloads",
+      "type": "boolean",
+      "title": "Labs: Downloads land",
+      "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

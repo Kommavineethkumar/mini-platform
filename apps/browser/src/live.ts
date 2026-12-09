@@ -1,6 +1,6 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
-import { applyDownload, storable, type Download, type DownloadEvent } from "./core/downloads";
+import { applyDownload, canOpenInReader, storable, type Download, type DownloadEvent } from "./core/downloads";
 import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
 import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
 import { noteForAgent } from "./agentNotes";
@@ -26,10 +26,14 @@ function saveDismissedHistory() {
 
 const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
+/** Told of every change a live download event makes to this view's list (not of the saved list being read back). Downloads land uses it. */
+export const downloadChanges = new Set<(before: Download[], after: Download[]) => void>();
+
 export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean }) {
   const before = downloads.value;
   const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked });
   downloads.value = next;
+  for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   downloadsUnseen.value++;
   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); }, 1500);
   return next.find((d, i) => d !== before[i])!;
@@ -52,6 +56,15 @@ export const removeDownload = (id: string) => {
   downloads.value = downloads.value.filter(d => d.id !== id);
   saveDismissedHistory();
 };
+/** Open a finished PDF in Reader through the `open.file` intent (the one open path the Browser has). Nothing else is ever opened or run. */
+export async function openDownloadInReader(d: Download): Promise<void> {
+  if (!canOpenInReader(d)) return;
+  try {
+    const result = await mini.intents.send({ intent: "open.file", data: { path: d.path!, mime: "application/pdf" } });
+    if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
+  } catch (e) { quietToast((e as Error).message); }
+}
+
 export async function loadDownloads() {
   const revision = historyRevision;
   try {
