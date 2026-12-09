@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { LENS_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, LENS_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 function must<T>(x: T | null | undefined): T {
@@ -109,6 +109,15 @@ describe("toolbarItems", () => {
     expect(byId({ ...base, downloadsBusy: 1 }).downloads?.dot).toBe("busy");
     expect(byId({ ...base, downloadsUnseen: 2 }).downloads?.dot).toBe("new");
     expect("dot" in must(byId(base).downloads)).toBe(false);
+  });
+  it("the extension-shaped hole (Labs): a band piece only on a store listing with the switch on, named for what fills it", () => {
+    expect(byId(base)[EXT_HOLE_ITEM]).toBeUndefined();
+    const hole = byId({ ...base, extHole: { label: "An extension would fill this place." } })[EXT_HOLE_ITEM];
+    expect(hole).toMatchObject({ id: "exthole", icon: "puzzle", default: "band", text: "Extension", title: "An extension would fill this place." });
+    expect(byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM]?.text).toBe("Reader");
+    const s = toolbarState({ ...base, extHole: { label: "x".repeat(300), filled: "A very long built-in name" } });
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(s.items.find((x) => x.id === EXT_HOLE_ITEM)?.title.length).toBeLessThanOrEqual(120);
   });
 });
 

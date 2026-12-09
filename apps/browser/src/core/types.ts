@@ -103,6 +103,8 @@ export interface Settings {
 
   /** Labs, Engine as a lens (engines/lens.ts): a colour ring on the address says which engine draws this tab, and its lens turns it, remembered per site. Off by default. */
   labsLens: boolean;
+  /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
+  labsExtHole: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsRewrite: false,
 
   labsLens: false,
+  labsExtHole: false,
 };
 
 export const KV = {
