@@ -420,7 +420,7 @@ describe("Checkpoints rewind", () => {
     apiMocks.rename.mockReturnValueOnce(pending);
     await mount();
     await click(host.querySelector('[aria-label="Rename file"]'));
-    await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, "renamed.md");
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]') as HTMLInputElement, "renamed.md");
     try {
       await click(byText("Rename"));
       expect(apiMocks.rename).toHaveBeenCalledExactlyOnceWith("README.md", "renamed.md");
