@@ -3,7 +3,7 @@
 .st-off { flex: 1; display: flex; align-items: center; justify-content: center; padding: var(--sp-6); color: var(--muted); text-align: center; }
 .st-off p { margin: 0; }
 
-/* The rail: Lists (and, later, companions). */
+/* The rail: Lists, then Companions. */
 .st-rail { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-35) var(--sp-15); border-right: 1px solid var(--hair); background: var(--side); overflow: auto; }
 .st-rail-head { margin: 0 var(--sp-2) var(--sp-1); }
 .st-lists { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -62,6 +62,41 @@
   .st-list { width: auto; white-space: nowrap; }
   .st-list-name { overflow: visible; }
   .st-days, .st-note, .st-composer { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+}
+
+/* Companions in the rail: face, name, what it is doing now, Manage; then Add a companion. */
+.st-companions { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-4); }
+.st-comp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.st-comp { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); }
+.st-comp > .btn { flex: none; }
+.st-comp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.st-comp-name { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-comp-state { color: var(--muted); font-size: var(--fs-meta); }
+.st-comp-state[data-state="Reading"], .st-comp-state[data-state="Thinking"], .st-comp-state[data-state="Writing"] { color: var(--agent-ink); }
+.st-comp-add { align-self: flex-start; margin-left: var(--sp-1); }
+.st-comp-form { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
+.st-comp-form .lbl { margin: var(--sp-1) 0 0; }
+.st-comp-form .st-rail-hint { margin: var(--sp-1) 0 0; }
+.st-comp-form-row { display: flex; gap: var(--sp-15); margin-top: var(--sp-1); }
+
+/* A companion's reply, hanging under its entry. */
+.st-reply-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.st-reply { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
+.st-reply > :first-child { flex: none; margin-top: var(--sp-05); }
+.st-reply-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.st-reply-head { display: flex; align-items: baseline; gap: var(--sp-2); }
+.st-reply-who { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-reply-summary { margin: 0; color: var(--ink); font-weight: var(--fw-semibold); line-height: var(--lh); overflow-wrap: anywhere; }
+.st-reply-text { color: var(--ink2); line-height: var(--lh); overflow-wrap: anywhere; }
+.st-reply-text[data-folded="true"] { max-height: calc(var(--lh) * 4em); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, black 60%, transparent); mask-image: linear-gradient(to bottom, black 60%, transparent); /* style-ok: a mask, not a colour */ }
+.st-reply-more { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.st-reply-more:hover { text-decoration: underline; }
+.st-reply-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+
+@media (max-width: 560px) {
+  .st-companions { flex-direction: row; align-items: center; margin-top: 0; }
+  .st-comp-list { flex-direction: row; }
+  .st-comp-state, .st-comp > .btn { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

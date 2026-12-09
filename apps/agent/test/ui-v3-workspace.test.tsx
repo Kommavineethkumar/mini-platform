@@ -672,3 +672,78 @@ it("retries the same failed output search without retyping or running anything",
   expect(reads).toBe(3);
   expect(store.set).not.toHaveBeenCalled();
 });
+
+it("keeps the latest search when an earlier output jump finishes late", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `new target\n${"x\n".repeat(10_000)}old target\n`;
+  let hold = false;
+  let held = false;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const store = {
+    async get<T>() {
+      if (hold) {
+        hold = false;
+        held = true;
+        await gate;
+      }
+      return output as T;
+    },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:jump" title="Late jump" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Late jump");
+  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  try {
+    await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(input(), "old target");
+    await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("old target"));
+    hold = true;
+    await click(sheet()?.querySelector(".out-match"));
+    await vi.waitFor(() => expect(held).toBe(true));
+    await type(input(), "new target");
+    await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("new target"));
+    await act(async () => { release(); await gate; });
+    await settle(50);
+    expect(input().value).toBe("new target");
+    expect(sheet()?.querySelector(".out-match")?.textContent).toContain("new target");
+    expect(sheet()?.querySelector(".out-focus")).toBeNull();
+    await click(sheet()?.querySelector(".out-match"));
+    await vi.waitFor(() => expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("new target"));
+    expect(store.set).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+});
+
+it("keeps saved-output matches and offers an exact retry when a jump cannot load its page", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"x\n".repeat(10_000)}target on the next page\n`;
+  let failNext = false;
+  const read = vi.fn(async () => {
+    if (failNext) { failNext = false; throw new Error("fixture storage temporarily unavailable"); }
+    return output;
+  });
+  const store = {
+    get: <T,>() => read() as Promise<T>,
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:retry-jump" title="Retry jump" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Retry jump");
+  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+  await type(input(), "target");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target on the next page"));
+  failNext = true;
+  await click(sheet()?.querySelector(".out-match"));
+  await vi.waitFor(() => expect(sheet()?.textContent ?? "").toContain("Could not load line 10,001"));
+  expect(input().value).toBe("target");
+  expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target on the next page");
+  expect(sheet()?.querySelector(".out-focus")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(3);
+  await click(byLabel("Retry jump to line 10,001", sheet()!));
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("target on the next page"));
+  expect(sheet()?.textContent).not.toContain("Could not load line 10,001");
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(store.set).not.toHaveBeenCalled();
+});
