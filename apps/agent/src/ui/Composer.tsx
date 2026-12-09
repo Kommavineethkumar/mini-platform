@@ -25,6 +25,16 @@ const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").t
 
 function Menu({ children, onClose, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Keep the whole menu inside the pane: the trigger can sit near either edge of a narrow window.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const edge = 8;
+    const over = r.right - (window.innerWidth - edge);
+    const shift = over > 0 ? -over : r.left < edge ? edge - r.left : 0;
+    if (shift) el.style.transform = `translateX(${Math.round(shift)}px)`;
+  }, []);
   useEffect(() => {
     const el = ref.current;
     (el?.querySelector("button") as HTMLButtonElement | null)?.focus();
@@ -43,7 +53,7 @@ function Menu({ children, onClose, label, align = "left", width = 280, below }: 
   return (
     <>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />
-      <div ref={ref} role="menu" aria-label={label} style={{ position: "absolute", [below ? "top" : "bottom"]: "calc(100% + 6px)", [align]: 0, width, maxHeight: 360, overflow: "auto", borderRadius: "var(--r-xl)", background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: "var(--sp-15)", zIndex: 35, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+      <div ref={ref} role="menu" aria-label={label} style={{ position: "absolute", [below ? "top" : "bottom"]: "calc(100% + 6px)", [align]: 0, width, maxWidth: "calc(100vw - 16px)", maxHeight: 360, overflow: "auto", borderRadius: "var(--r-xl)", background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: "var(--sp-15)", zIndex: 35, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
         {children}
       </div>
     </>

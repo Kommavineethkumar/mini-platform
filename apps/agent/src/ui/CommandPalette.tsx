@@ -177,8 +177,8 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
                 {head && <div class="menu-head" aria-hidden="true">{head}</div>}
                 <button key={cmd.id} id={`ag-pal-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} class="ag-palette-item" onMouseMove={() => i !== active && setSel(i)} onClick={() => run(cmd)}>
                   <BotFaceOf s={s} id={cmd.botId} otherwise={<Icon name={cmd.icon} size={13} />} />
-                  <span class="t" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{cmd.label}</span>
-                  {cmd.sub && <span class="muted" style={{ fontSize: "var(--fs-meta)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmd.sub}</span>}
+                  <span class="t" title={cmd.label} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{cmd.label}</span>
+                  {cmd.sub && <span class="muted" title={cmd.sub} style={{ fontSize: "var(--fs-meta)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmd.sub}</span>}
                   {cmd.keys && <Kbd>{keyLabel(cmd.keys)}</Kbd>}
                 </button>
               </>

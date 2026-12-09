@@ -109,6 +109,8 @@ const btnStarting = (text: string) => [...document.querySelectorAll("button")].f
 const byLabel = <T extends Element = HTMLElement>(label: string) => document.querySelector<T>(`[aria-label="${label}"]`);
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Wait for a condition instead of a fixed sleep: image reads finish on a timer whose length depends on machine load. */
+const until = async (check: () => void) => { await act(async () => { await vi.waitFor(check, { timeout: 5000, interval: 5 }); }); };
 const idle = async (c: Controller) => { await act(async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 5)); await c.session.idle(); } }); };
 
 // ---- fixtures
@@ -406,13 +408,15 @@ describe("4 · Images in the composer and in the thread", () => {
     await show(c);
     const ta = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
     let ev!: Event;
-    await act(async () => { ev = paste(ta, [png()]); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { ev = paste(ta, [png()]); });
+    await until(() => expect(c.state.attachments).toHaveLength(1));
     expect(ev.defaultPrevented).toBe(true);
     const a = c.state.attachments[0]!;
     expect(a).toMatchObject({ kind: "image", label: "Pasted image", mediaType: "image/png", text: "" });
     expect(a.data).toBe(toBase64(new Uint8Array(64).fill(7)));
     expect(root.querySelector(".img-chip img")!.getAttribute("src")).toBe(`data:image/png;base64,${a.data}`);
-    await act(async () => { ev = paste(ta, [png(10)], "copied words"); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { ev = paste(ta, [png(10)], "copied words"); });
+    await until(() => expect(c.state.attachments).toHaveLength(2));
     expect(ev.defaultPrevented).toBe(false); // the words still land in the box
     expect(c.state.attachments.map((x) => x.label)).toEqual(["Pasted image", "Pasted image 2"]);
     await act(() => { byLabel<HTMLButtonElement>("Remove Pasted image")!.click(); });
@@ -427,11 +431,12 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(box.classList.contains("drag")).toBe(true);
     expect(root.querySelector(".drop-hint")!.textContent).toContain("Drop images");
     let ev!: Event;
-    await act(async () => { ev = drag(box, "drop", [png(16, "shot.png")]); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { ev = drag(box, "drop", [png(16, "shot.png")]); });
+    await until(() => expect(c.state.attachments).toHaveLength(1));
     expect(ev.defaultPrevented).toBe(true);
     expect(box.classList.contains("drag")).toBe(false);
     expect(c.state.attachments.map((x) => x.label)).toEqual(["shot.png"]);
-    await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); });
     expect(root.querySelector(".composer-inner")!.textContent).toContain(IMAGE_ERRORS.type);
   });
 
@@ -440,7 +445,8 @@ describe("4 · Images in the composer and in the thread", () => {
     const { c } = await setup();
     await show(c);
     const ta = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
-    await act(async () => { paste(ta, [png(4 * 1024 * 1024 + 1, "huge.png")]); await new Promise((r) => setTimeout(r, 20)); });
+    await act(async () => { paste(ta, [png(4 * 1024 * 1024 + 1, "huge.png")]); });
+    await until(() => expect(c.state.error).toContain("huge.png"));
     expect(c.state.attachments).toEqual([]);
     expect(root.querySelector(".composer-inner")!.textContent).toContain("huge.png: This image is larger than 4 MB");
     await act(async () => { await c.attachImageFiles(Array.from({ length: MAX_IMAGES + 2 }, (_, i) => png(8, `p${i}.png`))); });
@@ -460,10 +466,12 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(input.accept).toBe("image/png,image/jpeg,image/webp,image/gif");
     expect(input.multiple).toBe(true);
     Object.defineProperty(input, "files", { value: [png(12, "diagram.png")], configurable: true });
-    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await until(() => expect(c.state.attachments).toHaveLength(1));
     expect(c.state.attachments.map((x) => x.label)).toEqual(["diagram.png"]);
     await act(() => { btn("Add")!.click(); });
-    await act(async () => { btnStarting("Browser screenshot")!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { btnStarting("Browser screenshot")!.click(); });
+    await until(() => expect(c.state.attachments).toHaveLength(2));
     expect(invoked.map((x) => x.action)).toContain("browser.screenshot.v1");
     expect(c.state.attachments[1]).toMatchObject({ kind: "image", label: "Browser screenshot", mediaType: "image/png", data: shot });
   });
