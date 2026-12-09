@@ -8,6 +8,7 @@ import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
+import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
@@ -179,6 +180,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...CAIRN_COMMANDS,
   // The data receipt (labs.receipt; frame/receiptCommands.ts).
   ...RECEIPT_COMMANDS,
+  // Glance-safe: who's looking (labs.glance; frame/glanceCommands.ts).
+  ...GLANCE_COMMANDS,
   // Desk Tape: Rewind the desk, Tape and forgetting (labs.tape; frame/tapeCommands.ts).
   ...TAPE_COMMANDS,
 };
@@ -240,6 +243,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,
   ...TAPE_PALETTE_COMMANDS,
+  ...GLANCE_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */

@@ -103,3 +103,28 @@ shell test suite.
   removes only what that import added (new Browser actions `browser.bookmarks.import.v1` and `.undo.v1`).
 - Chrome, Safari and Firefox boxes show that they need Mini's desktop app to read the profile. Passwords stay sealed and
   the shell never reads one. Host contract for profile readers and the sealed box: MOVING-BUILT.md.
+
+## Glance-safe: One glance, four audiences, with Glance-safe lock as a surface (`command.html#glance`, `shell.html#glance-lock`)
+- Switch: Settings › Labs › Glance-safe (`labs.glance`), off by default. One audience model, as CRITIQUE.md asks: the lock-screen
+  concept is a surface of it (the away card), not a second idea.
+- Four audiences, loudest first: Just you, Someone beside me, Sharing or presenting, Away. Mini uses the quietest of what you set and
+  what it notices, so noticing something can only hide more. Noticed by itself: Mini is locked (away), Presenting is on (sharing),
+  no input in Mini's window for 2, 5 (default), 10 or 15 minutes or never (away, until the next input). Set by you: someone beside
+  you, and sharing when another app shares the screen (Mini can't see that; picking Sharing turns Presenting on, picking anyone else
+  turns it off). A `__MINI_SHELL__.screenShared(bool)` slot is ready for the desktop; nothing sends it yet.
+- What steps down, in-window: notices in the Tide from an app, or carrying a request's words, become "Chat sent a notice"; request
+  notices and the island's "Needs you" lines say only "Agent is asking you something" and are never answered in place (Review only);
+  sidebar rows lose subtitle, thumbnail and chart label beside you, and while sharing their titles become the site or kind except
+  the row on screen; away, every title. Anything but "just you" also sets the shared privacy step (`audienceContext.presenting`), so
+  private sidebar rows, widgets, Mise, the menu bar popover and the notch island step down exactly as they do for Presenting.
+- The chip at the top of the window always shows the audience; one tap goes back to Just you, or from Just you to the last quieter
+  audience you picked. Its arrow lists all four with what each changes and why Mini is where it is ("Noticed" or "You set").
+  Palette: "Who's looking: …". Settings › Privacy and data › Who's looking: the switch, the away time and the plain note on what is
+  noticed and what is manual. Stepping away covers the window with the time and counts only until you press I'm back (the pointer
+  alone doesn't lift it). Everything is local: two preferences in localStorage (`mini.glance.v1`), nothing sent.
+- Missing: native notifications follow the host's own Presenting rule, not "beside" or idle away; screen-capture detection needs the
+  desktop; typing inside a native page doesn't reach the shell, so a long spell of it can read as away; pages you open yourself
+  (Requests, the review card), the runtime switcher's thumbnails and palette previews are not changed; per-widget levels from the
+  hub's lock mock are not built (widgets use the existing private/secret marks). Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/glanceSafe.ts, glanceSafeStore.ts, frame/GlanceSafe.tsx, frame/glanceCommands.ts,
+  pages/settings/PrivacyGlance.tsx.

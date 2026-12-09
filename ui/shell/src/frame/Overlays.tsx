@@ -15,6 +15,8 @@ import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
 import { labTide } from "../state/labSignals";
+import { glanceAudience } from "../state/glanceSafeStore";
+import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, placeIsSite, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
@@ -74,7 +76,7 @@ function requestToasts(): StackToast[] {
     .slice(-3)
     .map((r) => {
       const decide = async (d: Decision) => {
-        try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check" }); }
+        try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
         catch (e) { toast(explain(e), { icon: "warn" }); }
       };
       const review = () => { reviewRequestId.value = r.id; };
@@ -83,10 +85,12 @@ function requestToasts(): StackToast[] {
       // (TRUST-SPEC.md 5.11, "Line" form).
       const question = r.kind === "question";
       const card = question ? undefined : cardFor(r);
-      const quick = !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update";
+      // Glance-safe (Labs): while anyone else may be looking the notice says only who asks and what kind, and is never answered in place.
+      const seen = glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, glanceAudience.value);
+      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update";
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
-        text: r.summary, sub: `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`,
+        text: seen.text, sub: seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`,
         actions: quick
           ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: () => decide("allow_once") }]
           : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }],
@@ -101,8 +105,9 @@ export const TIDE_TOAST_PROPS = { pauseOnHover: true, countdown: true, undoWindo
 export function Toasts() {
   const ref = useRef<HTMLDivElement>(null);
   const tide = labTide.value;
+  const audience = glanceAudience.value;
   const plain: StackToast[] = toasts.value.map((t) => ({
-    id: t.id, text: t.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
+    id: t.id, text: glanceNotice(t, audience).text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
     actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
     // Requests are never timed: they stay until answered or dismissed.
     ...(tide && t.ttl ? { duration: t.ttl } : {}),

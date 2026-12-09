@@ -379,13 +379,15 @@ export const livePending = computed(() => pendingRequests.value);
 
 // ------------------------------------------------------------------ toasts
 /** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus). */
-export interface ToastItem { id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number }
+/** `from`: the app that sent it, by name. `private`: the words came from an app or a request (Glance-safe shortens both while anyone
+ *  else may be looking; state/glanceSafe.ts). */
+export interface ToastItem { id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number; from?: string; private?: boolean }
 export const toasts = signal<ToastItem[]>([]);
 let toastSeq = 0;
-export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number } = {}): number {
+export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; from?: string; private?: boolean } = {}): number {
   const id = ++toastSeq;
   const ttl = o.ttl ?? (o.action ? 7000 : 4500);
-  toasts.value = [...toasts.value.slice(-3), { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl }];
+  toasts.value = [...toasts.value.slice(-3), { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl, ...(o.from ? { from: o.from } : {}), ...(o.private ? { private: true } : {}) }];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
   // still up when the lab is turned off goes within one more ttl.
   const arm = () => setTimeout(() => {
