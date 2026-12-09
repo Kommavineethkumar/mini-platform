@@ -76,10 +76,12 @@ describe("manifest and code agree", () => {
     const handlers = makeHandlers({} as never, {} as never);
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
-  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api"]);
+  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews and its own sidebar rows", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.sidebar"]);
     expect(manifest.capabilities[2]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
+    // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
+    expect(manifest.capabilities[3]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
   });
   it("only writes through actions that say so, and never destroys", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));

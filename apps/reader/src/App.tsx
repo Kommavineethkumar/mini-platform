@@ -11,6 +11,7 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
+import { usePlaces } from "./usePlaces";
 import type { ActiveReview, ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 import type { PdfDocument } from "./pdf";
@@ -375,6 +376,15 @@ export function App() {
   const shownZoom = view === "page" && measuredZoom?.gen === s.generation ? measuredZoom.zoom : null;
 
   const go = useCallback((n: number) => session.goto(n), []);
+
+  // ---- pins as places (place.ts, usePlaces.ts) ----------------------------------------------------------------------
+  // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the
+  // view moves. Written only on the person's press: More › Pin and Remember this spot, or the sidebar row's menu.
+  const places = usePlaces({
+    session, pages: pagesHandle, openedAt: () => lastGen.current, view: () => ui.current.view(),
+    sizing: () => ({ fit: prefsRef.current.fit, zoom: prefsRef.current.zoom }), setSizing: (z) => change(z),
+    tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice,
+  });
 
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
@@ -759,6 +769,8 @@ export function App() {
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {places.canPin && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.togglePin(); }}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
+          {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.rememberSpot(); }}><Icon name="bookmark" size={14} />Remember this spot</button>}
           {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
           <button type="button" role="menuitem" disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>

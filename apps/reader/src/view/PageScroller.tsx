@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ZOOM_MAX, ZOOM_MIN } from "../core";
 import type { PdfDocument } from "../pdf";
 import {
-  CSS_PER_PT, jumpOffsets, layoutPages, PAD, readingAt, reportedPage, restoredEdge, sameShown, shownAt, spotAt, stepPage, type Layout, type PageBox,
+  CSS_PER_PT, jumpOffsets, layoutPages, PAD, readingAt, reportedPage, restoredEdge, sameShown, shownAt, spotAt, stepPage, viewPointAt, type Layout, type PageBox,
   type PagePos, type Shown, type Size, type Spot, type AltSpot,
 } from "./layout";
 import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
@@ -26,6 +26,10 @@ export interface PageScrollerHandle {
    *  mark drawn this is one jump; otherwise the page comes into view first and the mark is centred once it is drawn.
    *  The scroller always gives it; it is optional only so a stand-in handle need not. */
   showMark?(page: number): void;
+  /** Where the view is: the page at its leading edge and the point on that page at the pane's top-left, as fractions of
+   *  its box (`x` only when the pages are wider than the pane, or along a horizontal scroll). Null with no layout yet.
+   *  Read only on the person's press, to keep a place (place.ts). Optional, as `showMark` is. */
+  where?(): { page: number; y: number; x?: number } | null;
 }
 
 /** What find marks on the pages: the query and options, and the current hit, marked apart on its page. */
@@ -614,10 +618,16 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     setSizes(sizesRef.current);
   }, []);
 
+  const where = useCallback((): { page: number; y: number; x?: number } | null => {
+    const el = scrollPane(), l = layoutRef.current, p = paneRef.current;
+    if (!el || !l || !p) return null;
+    return viewPointAt(l, layoutTop(el), layoutLeft(el), inner(p), modeRef.current === "horizontal");
+  }, [layoutTop, layoutLeft]);
+
   useLayoutEffect(() => {
-    handle({ scrollToPage: (page, pos) => jump(page, pos), showMark });
+    handle({ scrollToPage: (page, pos) => jump(page, pos), showMark, where });
     return () => handle(null);
-  }, [handle, jump, showMark]);
+  }, [handle, jump, showMark, where]);
 
   // Every page gets the same find object, so a step re-marks only the pages whose current hit changes.
   const fq = find?.query ?? "", fOpts = find?.opts, hitPage = find?.hit?.page ?? 0, hitOrdinal = find?.hit?.ordinal ?? -1;
