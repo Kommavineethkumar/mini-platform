@@ -1,5 +1,5 @@
 // Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, Dialog, LinkButton } from "@mini/kit";
 import { DEFAULT_PROFILE, readProfile, splitArgs, type Profile } from "./profiles";
 import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
@@ -12,12 +12,34 @@ const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell
 
 export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile[]): void; onClose(): void }) {
   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
-  const [list, setList] = useState<Profile[]>(custom);
-  const [edit, setEdit] = useState<Draft | null>(null);
+  const [list, showList] = useState<Profile[]>(custom);
+  const currentList = useRef(list);
+  const closed = useRef(false);
+  const setList = (update: (previous: Profile[]) => Profile[]) => {
+    if (closed.current) return;
+    currentList.current = update(currentList.current);
+    showList(currentList.current);
+  };
+  const [edit, showEdit] = useState<Draft | null>(null);
+  const draft = useRef<Draft | null>(null);
+  const setEdit = (next: Draft | null) => {
+    draft.current = next;
+    showEdit(next);
+  };
+  const patch = (key: keyof Draft, value: string) => {
+    if (draft.current) setEdit({ ...draft.current, [key]: value });
+  };
 
+  const finish = (save: boolean) => {
+    if (closed.current || (save && draft.current)) return;
+    closed.current = true;
+    if (save) props.onSave(currentList.current);
+    props.onClose();
+  };
   const commit = () => {
-    if (!edit) return;
-    const p = readProfile({ ...edit, id: edit.id || `p${Date.now().toString(36)}`, args: splitArgs(edit.args), env: parseEnv(edit.env) });
+    const reviewed = draft.current;
+    if (!reviewed) return;
+    const p = readProfile({ ...reviewed, id: reviewed.id || `p${Date.now().toString(36)}`, args: splitArgs(reviewed.args), env: parseEnv(reviewed.env) });
     if (!p) return;
     setList((l) => (l.some((x) => x.id === p.id) ? l.map((x) => (x.id === p.id ? p : x)) : [...l, p]));
     setEdit(null);
@@ -25,17 +47,17 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
   const field = (k: keyof Draft, label: string, hint: string, multi = false) => (
     <label class="pfield"><span>{label}</span>
       {multi
-        ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => setEdit({ ...edit!, [k]: (e.target as HTMLTextAreaElement).value })} placeholder={hint} />
-        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => setEdit({ ...edit!, [k]: (e.target as HTMLInputElement).value })} placeholder={hint} />}
+        ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)} placeholder={hint} />
+        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)} placeholder={hint} />}
     </label>
   );
 
   return (
     <Dialog title="Terminal profiles" sub="New tabs and splits can start from a profile. Values here are stored on this computer; don't put passwords in them." width={560}
-      onClose={props.onClose}
+      onClose={() => finish(false)}
       footer={edit
         ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!edit.name.trim()}>Keep</Button></>
-        : <><Button onClick={() => setEdit(toDraft({ ...DEFAULT_PROFILE, id: "", name: "" }))}>New profile</Button><span style={{ flex: 1 }} /><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" onClick={() => { props.onSave(list); props.onClose(); }}>Save</Button></>}
+        : <><Button onClick={() => setEdit(toDraft({ ...DEFAULT_PROFILE, id: "", name: "" }))}>New profile</Button><span style={{ flex: 1 }} /><Button onClick={() => finish(false)}>Cancel</Button><Button kind="primary" onClick={() => finish(true)}>Save</Button></>}
     >
       {edit ? (
         <div class="pform">
@@ -45,7 +67,7 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
           {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
           {field("env", "Environment", "NODE_ENV=development (one per line)", true)}
           <label class="pfield"><span>Colours</span>
-            <select class="inp" value={edit.scheme} onChange={(e) => setEdit({ ...edit, scheme: (e.target as HTMLSelectElement).value })}>
+            <select class="inp" value={edit.scheme} onChange={(e) => patch("scheme", e.currentTarget.value)}>
               <option value="">Use the Terminal setting</option>
               {SCHEME_IDS.map((s) => <option key={s} value={s}>{SCHEME_NAMES[s]}</option>)}
             </select>

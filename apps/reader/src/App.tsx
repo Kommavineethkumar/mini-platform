@@ -1,6 +1,7 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { kinSourceOf } from "@mini/types";
 import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
 import { api, explain } from "./api";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -244,6 +245,8 @@ export function App() {
   useEffect(() => { if (ready) reveal(); }, [ready, view]);
 
   // ---- boot: preferences, library, theme, size, params -------------------------------------------------------
+  /** The pins (set below, every render): a hand-off that named its source tells them where the PDF came from. */
+  const placesRef = useRef<ReturnType<typeof usePlaces> | null>(null);
   useEffect(() => {
     void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});
@@ -255,12 +258,17 @@ export function App() {
       const ref = reviewTarget(p);
       if (ref) { void openReview(ref); return; }
       const target = openTarget(p);
-      if (target.path) void session.openPath(target.path, target.page).catch((e) => setNotice(explain(e)));
+      if (!target.path) return;
+      // Kin: a hand-off that names the row it came from (its sender stamped by Mini) is remembered for the PDF it opened.
+      const source = kinSourceOf(p);
+      void session.openPath(target.path, target.page)
+        .then((st) => { if (source && st.status !== "error" && st.path) placesRef.current?.openedFrom(st.path, source); })
+        .catch((e) => setNotice(explain(e)));
     };
     openParams(mini.view.params);
     const initial = mini.intents.initial();
-    if (initial) openParams({ intent: initial.intent, data: initial.data });
-    const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data }));
+    if (initial) openParams({ intent: initial.intent, data: initial.data, from: initial.from });
+    const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
     return () => { pendingReview.current = null; offTheme(); offContext(); ro.disconnect(); offIntent(); offCmd(); };
   }, []);
@@ -385,6 +393,7 @@ export function App() {
     sizing: () => ({ fit: prefsRef.current.fit, zoom: prefsRef.current.zoom }), setSizing: (z) => change(z),
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice,
   });
+  placesRef.current = places;
 
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */

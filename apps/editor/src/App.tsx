@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
+import { kinSourceOf } from "@mini/types";
 import { Banner, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
@@ -16,7 +17,7 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
-import { type FileSpot, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
+import { type FileSpot, OpenedFrom, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 import { DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { FileRefs, placeSeams, seamTarget } from "./seams";
@@ -139,6 +140,8 @@ export function App() {
   const modeRef = useRef<Mode>("edit"); modeRef.current = mode;
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
   const fileRefs = useRef(new FileRefs());
+  /** Kin: the other apps' rows files were opened from this session (a hand-off that named its source). */
+  const openedFrom = useRef(new OpenedFrom());
   const indexed = useRef(false);
   const saves = useRef(new Map<string, Promise<boolean>>());
   const wsRef = useRef(mini.context.workspace);
@@ -705,7 +708,12 @@ export function App() {
       });
       return;
     }
-    if (typeof p?.path === "string" && p.path) void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) }).catch(() => {});
+    if (typeof p?.path !== "string" || !p.path) return;
+    // Kin: a hand-off that names the row it came from (stamped with its sender by Mini) is remembered for the file it opened.
+    const source = kinSourceOf(params), seq = contextSeq.current;
+    void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) })
+      .then((path) => { if (source && live(seq) && openedFrom.current.note(path, source) && pinsRef.current.has(path)) void act.current.refreshPlaces(); })
+      .catch(() => {});
   };
 
   /** A change the Agent proposed (review.ts): shown read-only, once per id; refused for another workspace or project. */
@@ -790,7 +798,7 @@ export function App() {
       } catch (e) { status.set(p.path, (e as { code?: unknown })?.code === "not_found" ? "missing" : placeStateOf(null, p.spot)); }
     }));
     if (!live(seq) || mine !== publishSeq.current) return;
-    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null)); } catch { /* the next change publishes again */ }
+    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of)); } catch { /* the next change publishes again */ }
   };
 
   /** Read this workspace's places, show which files are pinned, and publish them (only once something was ever pinned here). */
@@ -1002,6 +1010,7 @@ export function App() {
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       setPins(new Set()); publishSeq.current++; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
+      openedFrom.current.clear(); // so does where its files were opened from
       void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });
     // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.

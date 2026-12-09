@@ -53,7 +53,7 @@
     "lint/performance/useDomNodeTextContent": 85,
     "lint/security/noGlobalEval": 7,
     "lint/style/noDescendingSpecificity": 254,
-    "lint/style/noNonNullAssertion": 10852,
+    "lint/style/noNonNullAssertion": 10849,
     "lint/style/useConst": 29,
     "lint/style/useExponentiationOperator": 6,
     "lint/style/useImportType": 41,
@@ -80,7 +80,7 @@
     "lint/suspicious/noTemplateCurlyInString": 103,
     "lint/suspicious/noThenProperty": 7,
     "lint/suspicious/noUselessEscapeInString": 1,
-    "lint/suspicious/useIterableCallbackReturn": 243,
+    "lint/suspicious/useIterableCallbackReturn": 242,
     "parse": 27,
     "suppressions/unused": 1
   },

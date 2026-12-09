@@ -236,7 +236,9 @@ export function placeActions(place: PlaceState): { id: string; label: string }[]
 }
 
 /** A pinned PDF as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). Structural type: no imports from the sdk. */
-export interface PdfEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[] }
+export interface PdfEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: PdfKin[] }
+/** Kin (CONTRACT § 3.4 `from`): where a pinned PDF was opened from this session, another app's row (a Browser tab). Ids only. */
+export interface PdfKin { rel: "opened"; id: string; appId?: string }
 
 /** How a pinned PDF stands now: its place state, or `missing` when the file is no longer in the folder. */
 export type PinStatus = PlaceState | "missing";
@@ -246,16 +248,20 @@ const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/
 /**
  * Pinned PDFs, newest pin first, for the sidebar's "Reader" section. The title is the document's title (its file name when it
  * has none); the subtitle its folder, led by "Changed since your spot" when the document changed under the kept spot. Never
- * the spot.
+ * the spot. `kinOf` gives the rows another app opened the PDF from (Kin), carried as the row's `from`.
  */
-export function sidebarEntries(places: Places, statusOf: (p: PinnedPdf) => PinStatus = (p) => placeStateOf(p.spot, null)): PdfEntry[] {
+export function sidebarEntries(
+  places: Places, statusOf: (p: PinnedPdf) => PinStatus = (p) => placeStateOf(p.spot, null), kinOf: (path: string) => readonly PdfKin[] | undefined = () => undefined,
+): PdfEntry[] {
   return [...places.pins].reverse().map((p) => {
     const status = statusOf(p);
+    const from = kinOf(p.path);
     const where = folderOf(p.path) || "Workspace folder";
     const subtitle = status === "missing" ? `Not in the folder now · ${where}` : status === "moved" ? `Changed since your spot · ${where}` : where;
     return {
       id: p.path, kind: "item" as const, title: p.title.trim() || basename(p.path), subtitle, lastActiveAt: p.at,
       actions: placeActions(status === "missing" ? null : status),
+      ...(from?.length ? { from: [...from] } : {}),
     };
   });
 }
@@ -273,3 +279,28 @@ export async function loadPlaces(kv: PlacesKv, workspace: string): Promise<{ pla
 }
 
 export const savePlaces = (kv: PlacesKv, workspace: string, places: Places): Promise<void> => kv.set(placesKey(workspace), places, workspace);
+
+/** Most PDFs whose source is remembered this session (the oldest goes first). */
+const MAX_OPENED_FROM = 200;
+
+/**
+ * Kin: the rows other apps opened PDFs from this session (the Browser tab a download came from), newest first, at most 3
+ * per PDF. Kept in memory only; a PDF shows them only while it is pinned (only a pinned PDF is a sidebar row).
+ */
+export class OpenedFrom {
+  private by = new Map<string, PdfKin[]>();
+  /** Remember that `path` was opened from `link`. True when that changed what the PDF's row would carry. */
+  note(path: string, link: { rel: string; id: string; appId?: string }): boolean {
+    if (link.rel !== "opened" || !pinnable(path)) return false;
+    const k: PdfKin = { rel: "opened", id: link.id, ...(link.appId ? { appId: link.appId } : {}) };
+    const had = this.by.get(path) ?? [];
+    const next = [k, ...had.filter((x) => !(x.id === k.id && (x.appId ?? "") === (k.appId ?? "")))].slice(0, 3);
+    if (had.length === next.length && had.every((x, i) => x.id === next[i]?.id && x.appId === next[i]?.appId)) return false;
+    this.by.delete(path);
+    this.by.set(path, next);
+    while (this.by.size > MAX_OPENED_FROM) this.by.delete(this.by.keys().next().value as string);
+    return true;
+  }
+  of = (path: string): readonly PdfKin[] | undefined => this.by.get(path);
+  clear(): void { this.by.clear(); }
+}

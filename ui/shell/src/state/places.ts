@@ -59,9 +59,10 @@ const has = (e: SbEntry, id: string) => !!e.actions?.some((a) => a.id === id);
 /**
  * An app's pinned item that keeps a place (Notes publishes each pinned note this way, round thirteen): an `item` row with
  * `unpin` and at least one of the place actions. Items have no "away": the place is the item itself, and the spot in it is
- * the app's (a heading anchor in Notes, apps/notes/src/place.ts).
+ * the app's (a heading anchor in Notes, apps/notes/src/place.ts). A pinned Agent chat is one too (a `chat` row with the same
+ * actions; its spot is the message being read, apps/agent/src/core/place.ts).
  */
-const placeItem = (e: SbEntry) => e.kind === "item" && has(e, PLACE_REMOVE_ACTION) && (has(e, PLACE_SPOT_ACTION) || has(e, PLACE_KEEP_ACTION) || has(e, PLACE_MOVED_ACTION));
+const placeItem = (e: SbEntry) => (e.kind === "item" || e.kind === "chat") && has(e, PLACE_REMOVE_ACTION) && (has(e, PLACE_SPOT_ACTION) || has(e, PLACE_KEEP_ACTION) || has(e, PLACE_MOVED_ACTION));
 
 /** A pinned tab (or an app's pinned item) that keeps a place, as its app says; never a placeholder or a private row. */
 export function placeOf(e: SbEntry): Place | null {
