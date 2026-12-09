@@ -1492,3 +1492,47 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests: apps/agent/test/nightcrew.test.ts (the
   model and the night through the real loop), test/nightcrew-ui.test.tsx (the view, Stop, the palette, the controller's
   host), ui/shell/src/state/labs.ui.test.ts.
+
+## Chrome on demand (`shell.html#chrome-on-demand`; CRITIQUE row 2/2/2: Arc and Safari compact modes, Chrome's full-screen reveal)
+- Switch: Settings › Labs › Chrome on demand (`labs.chromeond`, signal `labChromeOnDemand`), off by default. Once parked because
+  Snap Layouts needs the maximize button and people who cannot hover lost the chrome; this build keeps the window's buttons and
+  gives four ways back that need no hover.
+- Pace, per pane: a pane's View options › "Band steps aside…" offers Never, After 8 s, After 20 s, After 1 min, and the command bar
+  has "Band steps aside in this pane: …" for the focused pane. Every pane starts at Never. The choice is kept by layout item id
+  in this device's localStorage (`mini.chromeond.v1`, at most 200 panes, oldest dropped); setting a pane says so once in a toast.
+- When: one second of typing or reading in the focused pane at a time; a stretch of work keeps going across pauses up to 5 s for
+  typing and 15 s for reading (a reader pauses to read), and once it is as long as the pane's pace the band settles. Only the
+  focused pane counts: focus carries the rule, a new pane starts from nothing, and focus moving to a pane set to Never brings the
+  band back. Activity comes from the shell's own pages (keys in a pane's field, paging keys, the wheel and a finger over a
+  pane, never a page scrolling itself; the sidebar and the palette never count) and from app frames: while the lab is on the shell sends `shell.chrome {watch: true}` (and with
+  every frame's `init`), and the SDK runtime (`installChromeWatch`, sdk/js/src/shellKeys.ts) answers `shell.busy {act}` with only
+  `type` or `read`, at most once a second each, plus `f6` or `alt` for the ways back pressed in the frame. No key, character,
+  position or page content leaves the frame; every listener is passive, so the app keeps every key and scroll. With the lab off
+  a frame has no listener and nothing is sent. Nothing leaves the device.
+- The seam: the shell carries `data-chrome="seam"`; the band box shrinks to an 8 px drag strip, its controls are transparent and
+  take no pointer, and the stage moves up into the room (resume strip and docked band too). The band stays in the document and
+  in the accessibility tree (no `display: none`, `visibility: hidden`, `aria-hidden` or `inert`), and keyboard focus reaching it
+  brings it back. A grip hangs from the middle of the seam ("Show the top bar", F6 and Alt as its shortcuts), taller and wider
+  on touch (`--hit-sm`).
+- The window's buttons: macOS draws its traffic lights itself; with no sidebar under them (rail or hidden) a tab of the shell's
+  plane stands behind them in the corner. Windows (frameless): the shell's caption buttons move to a corner tab at the right, at
+  32 px high, still the same elements, so maximize keeps its place. Linux: the window manager's title bar is outside the window
+  and untouched.
+- Ways back: the grip (press, or a swipe down of 14 px on it), F6 (the shell's or forwarded by a frame; it also puts focus on the
+  band's first control), a tap of Alt on Windows and Linux (down and up within 500 ms with no other key; held Alt stays the app's),
+  the pointer within 6 px of the top edge (not over the corner tab), focus reaching the band, and "Show the top bar" in the
+  command bar. By itself: when the island has something to say (a request, an activity, a live microphone, Voice), when the layout
+  editor is on, when the lab goes off; no stepping aside while any of those holds, under a skin or the launcher strip, or where a
+  theme's frame draws its own chrome.
+- Reduced motion: the grip does not slide in and the band does not fade; it is a seam at once and back at once.
+- Missing: pages drawn natively by the Browser (its web views, outside the SDK frame) do not report reading, so a Browser pane counts
+  its own bar and Reader but not scrolling a page; the macOS tab covers about 80 by 40 px of the stage's corner when the sidebar is
+  hidden; the Alt tap is not offered on macOS (⌥ is Option there); no live announcement when the band steps aside or returns (the
+  band never leaves the tree, so a screen reader sees no change). Not yet looked at in a running desktop window on each platform.
+- Code: ui/shell/src/state/chromeOnDemandModel.ts (pace, runs, prefs), state/chromeOnDemand.ts (store, `wireChromeOnDemand` in
+  Frame), frame/ChromeSeam.tsx and frame/chromeOnDemand.css (seam, grip, tabs, ways back, `shell.busy`), frame/ChromeMenu.tsx (View
+  options rows), frame/chromeCommands.ts (palette), Frame.tsx (`data-chrome`), AppFrame.tsx (`shell.chrome` with `init`),
+  ViewActions.tsx; state/bridgeMsg.ts (`shell.busy`); sdk/types/shellKeys.ts (`ChromeAct`, `chromeActOfKey`), sdk/types/index.ts,
+  sdk/js/src/shellKeys.ts and mini.ts. Labs entry in state/labs.ts, signal in state/labSignals.ts, search words in
+  pages/settings/search.ts. Tests: state/chromeOnDemandModel.test.ts, frame/ChromeSeam.ui.test.ts, state/bridgeMsg.test.ts,
+  frame/bridgeTypes.test.ts, state/labs.ui.test.ts, sdk/js/test/shellKeys.test.ts.
