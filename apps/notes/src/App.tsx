@@ -14,7 +14,7 @@ import { NoteRow } from "./NoteRow";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine } from "./cables";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep } from "@mini/types/oneSurface";
-import { BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, listOf, separateWords, surfaceRefusal, tooLongForSticky } from "./surface";
+import { BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, tooLongForSticky } from "./surface";
 import { createLandings, landedEdit, landSeams, placeSeams, SEAM_UNDO, seamUndoRefusal, undoLanding } from "./seams";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
