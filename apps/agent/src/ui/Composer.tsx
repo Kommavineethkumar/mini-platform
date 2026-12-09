@@ -928,7 +928,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         <div ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
-          {shades && <NowStrip c={c} s={s} />}
+          {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span></div>}
           {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">

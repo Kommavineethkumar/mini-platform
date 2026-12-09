@@ -95,6 +95,15 @@ export function statusLine(run: Run): string {
   const waiting = [...steps].reverse().find((s) => s.status === "waiting");
   if (waiting) return waiting.virtual === "ask" ? "Asking you something" : `Waiting for you to allow ${stepName(waiting).replace(/^./, (x) => x.toLowerCase())}`;
   const going = [...steps].reverse().find((s) => s.status === "running" && s.kind !== "model");
+  if (going?.virtual === "delegate") {
+    // Crew: a split across sub-agents says how many are at work, as the crew card in the thread does.
+    const kids = going.children ?? [];
+    if (kids.length) {
+      const done = kids.filter((k) => k.status !== "running" && k.status !== "waiting").length;
+      return `${kids.length} sub-agents at work${done ? `, ${done} done` : ""}`;
+    }
+    return "A sub-agent is working on it";
+  }
   if (going) return verbFor(going);
   return "Thinking";
 }
@@ -167,6 +176,38 @@ export function placeOf(run: Run): Place | undefined {
   return undefined;
 }
 
+/** One stop on the run's way: a site or an app it worked in, in order. */
+export interface WakeStop { key: string; label: string; icon: string; stepIds: string[] }
+
+/** Where a single tool step was, by itself: the site for a Browser step that names one, else the app. */
+function stopOf(s: Step, lastHost: string | undefined): { label: string; icon: string } | undefined {
+  if (s.kind !== "tool" || !s.action) return undefined;
+  const app = s.action.split(".")[0];
+  if (!app) return undefined;
+  if (app !== "browser") return { label: appName(app), icon: APP_ICON[app] ?? "box" };
+  const out = asRecord(s.output);
+  const host = hostOf(str(out?.url) ?? (s.action.startsWith("browser.navigate") ? str(asRecord(s.input)?.url) : undefined)) ?? lastHost;
+  return { label: host ?? "Browser", icon: "globe" };
+}
+
+/**
+ * The run's wake: the sites and apps it went through, in order, a stop for each change of place (going back to a site
+ * makes a new stop), the newest `max`. The card shows it under the window, so you can see where it has been.
+ */
+export function wakeOf(run: Run, max = 6): { stops: WakeStop[]; hidden: number } {
+  const stops: WakeStop[] = [];
+  let lastHost: string | undefined;
+  for (const s of run.steps ?? []) {
+    const at = stopOf(s, lastHost);
+    if (!at) continue;
+    if (at.icon === "globe" && at.label !== "Browser") lastHost = at.label;
+    const prev = stops[stops.length - 1];
+    if (prev && prev.label === at.label && prev.icon === at.icon) prev.stepIds.push(s.id);
+    else stops.push({ key: s.id, label: at.label, icon: at.icon, stepIds: [s.id] });
+  }
+  return { stops: stops.slice(-max), hidden: Math.max(0, stops.length - max) };
+}
+
 /** The newest picture the run itself took (a Browser screenshot it kept in a step), as a data URL. */
 export function lastPicture(run: Run): { src: string; stepId: string } | undefined {
   const steps = run.steps ?? [];
@@ -177,6 +218,17 @@ export function lastPicture(run: Run): { src: string; stepId: string } | undefin
     if (img) return { src: `data:${img.mediaType};base64,${img.data}`, stepId: s.id };
   }
   return undefined;
+}
+
+/** Every picture the run itself kept (its own Browser screenshots), oldest first, the newest `max`. */
+export function picturesOf(run: Run, max = 6): { src: string; stepId: string }[] {
+  const out: { src: string; stepId: string }[] = [];
+  for (const s of run.steps ?? []) {
+    if (s.kind !== "tool" || !s.action?.startsWith("browser.screenshot")) continue;
+    const img = imageFromOutput(s.output, true);
+    if (img) out.push({ src: `data:${img.mediaType};base64,${img.data}`, stepId: s.id });
+  }
+  return out.slice(-max);
 }
 
 /** How long to wait between two live pictures of the same run. */

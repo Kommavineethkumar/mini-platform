@@ -10,7 +10,7 @@ import { readSettings } from "../src/core/settings";
 import type { Run, Step } from "../src/core/types";
 import { Composer } from "../src/ui/parts";
 import { ENDED_KEEP_MS, cardRun } from "../src/ui/Porthole";
-import { PEEK_GAP_MS, currentStep, hostOf, lastPicture, phaseOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, verbFor } from "../src/ui/porthole";
+import { PEEK_GAP_MS, currentStep, hostOf, lastPicture, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, verbFor, wakeOf } from "../src/ui/porthole";
 
 const step = (o: Partial<Step> & { id: string }): Step => ({ kind: "tool", title: "Working", status: "ok", startedAt: 1_000, ...o } as Step);
 const run = (steps: Step[], o: Partial<Run> = {}): Run => ({ id: "r1", conversationId: "a", title: "Find the cheapest flight", prompt: "p", status: "running", startedAt: 500, mode: "ask", research: false, maxSteps: 25, steps, segments: [], tokens: {}, ...o } as unknown as Run);
@@ -80,10 +80,31 @@ describe("Porthole: what the card says", () => {
     expect(hostOf("not a url")).toBeUndefined();
   });
 
+  it("says how many sub-agents are at work while the run splits the task (Crew)", () => {
+    const kids = [{ id: "a", subRunId: "s1", task: "x", status: "done", startedAt: 1 }, { id: "b", subRunId: "s2", task: "y", status: "running", startedAt: 1 }, { id: "c", subRunId: "s3", task: "z", status: "running", startedAt: 1 }];
+    expect(statusLine(run([step({ id: "f", virtual: "delegate", virtualKind: "fanout", status: "running", children: kids as never })]))).toBe("3 sub-agents at work, 1 done");
+    expect(statusLine(run([step({ id: "d", virtual: "delegate", status: "running" })]))).toBe("A sub-agent is working on it");
+  });
+
+  it("traces the run's wake: each change of site or app, in order, a return making a new stop", () => {
+    const w = wakeOf(run([
+      step({ id: "1", action: "browser.navigate.v1", input: { url: "https://x.com/a" } }),
+      step({ id: "2", action: "browser.read.v1", output: { url: "https://x.com/a" } }),
+      step({ id: "3", action: "browser.click.v1" }),
+      step({ id: "m", kind: "model" }),
+      step({ id: "4", action: "terminal.run.v1" }),
+      step({ id: "5", action: "browser.navigate.v1", output: { url: "https://www.github.com/k/m" } }),
+      step({ id: "6", action: "browser.navigate.v1", output: { url: "https://x.com/b" } }),
+    ]));
+    expect(w.stops.map((st) => [st.label, st.stepIds])).toEqual([["x.com", ["1", "2", "3"]], ["Terminal", ["4"]], ["github.com", ["5"]], ["x.com", ["6"]]]);
+    expect(wakeOf(run(Array.from({ length: 9 }, (_, i) => step({ id: `s${i}`, action: i % 2 ? "notes.create.v1" : "terminal.run.v1" }))), 6).hidden).toBe(3);
+  });
+
   it("uses a picture the run took itself", () => {
     const r = run([step({ id: "p", action: "browser.screenshot.v1", output: { ok: true, mime: "image/png", data: PNG } })]);
     expect(lastPicture(r)).toEqual({ src: `data:image/png;base64,${PNG}`, stepId: "p" });
     expect(lastPicture(run([step({ id: "p", action: "browser.screenshot.v1", output: "[image attached]" })]))).toBeUndefined();
+    expect(picturesOf(r)).toEqual([{ src: `data:image/png;base64,${PNG}`, stepId: "p" }]);
   });
 
   it("asks for a live picture only of the run's own tab, while open and working, once per step, spaced out, and never after a failure", () => {
@@ -229,6 +250,34 @@ describe("Porthole in the composer", () => {
     await act(() => { (root.querySelector('[aria-label="Close the card"]') as HTMLButtonElement).click(); });
     expect(root.querySelector(".ph-card")).toBeNull();
     expect(root.textContent).toContain("Checklist item");
+  });
+
+  it("shows the wake under the window, and holds an earlier picture until Back to now", async () => {
+    const r = run([
+      step({ id: "p1", action: "browser.screenshot.v1", output: { url: "https://github.com/k", mime: "image/png", data: PNG } }),
+      step({ id: "n", action: "browser.navigate.v1", output: { url: "https://x.com/a", tabId: "t1" } }),
+      step({ id: "t", action: "terminal.run.v1", title: "Run · ls", status: "running" }),
+    ], { tabId: "t1" });
+    const { c, state } = setup({ labsPorthole: true });
+    await show(c, state(running(r)));
+    const stops = [...root.querySelectorAll(".ph-wake li")].map((l) => l.textContent);
+    expect(stops).toEqual(["github.com", "x.com", "Terminal"]);
+    expect(q(".ph-wake li.here").textContent).toBe("Terminal");
+    await act(() => { q('.ph-wake button[title="See github.com as it was"]').click(); });
+    expect(q(".ph-back").textContent).toBe("Back to now");
+    expect(q(".ph-glass img").getAttribute("alt")).toContain("github.com");
+    await act(() => { q(".ph-back").click(); });
+    expect(root.querySelector(".ph-back")).toBeNull();
+  });
+
+  it("leaves the run's working line to the card when Shades is on too, but still docks a request", async () => {
+    const { c, state } = setup({ labsPorthole: true, labsShades: true }, async () => ({ status: "denied" }));
+    await show(c, state(running(browsing())));
+    expect(root.querySelector(".ag-shade-now")).toBeNull();
+    const waiting = browsing({ status: "waiting" });
+    waiting.steps.push(step({ id: "w", title: "Send mail · to x", status: "waiting", request: "req1" }));
+    await show(c, state(running(waiting)));
+    expect(q(".ag-shade-now.wait").textContent).toContain("Allow send mail?");
   });
 
   it("follows the switch as it changes", async () => {

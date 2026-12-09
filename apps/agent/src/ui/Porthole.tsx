@@ -15,7 +15,7 @@ import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { imageFromOutput } from "./images";
 import { elapsed } from "./shades";
-import { PEEK_GAP_MS, PHASE_DOT, currentStep, isLive, lastPicture, phaseOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, type Phase } from "./porthole";
+import { PEEK_GAP_MS, PHASE_DOT, currentStep, isLive, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, wakeOf, type Phase } from "./porthole";
 
 type MiniLike = {
   settings?: Record<string, unknown>;
@@ -69,14 +69,17 @@ function Ring({ phase, done, total }: { phase: Phase; done: number; total: numbe
 }
 
 /** A live picture of the run's own Browser tab, asked for under the rules in porthole.ts (`shouldPeek`). */
-function usePeek(c: Controller, s: UiState, run: Run, open: boolean): string | undefined {
+/** The live pictures one card keeps for a run, newest last. */
+export const FRAMES_KEPT = 6;
+
+function usePeek(c: Controller, s: UiState, run: Run, open: boolean): { src: string; stepId: string }[] {
   const phase = phaseOf(run);
   const place = placeOf(run);
   const action = (s.actions ?? []).filter((a) => /^browser\.screenshot\.v\d+$/.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0]?.id;
   const mini = miniOf(c);
   const state = useRef<{ runId: string; stepId?: string; at?: number; failed: boolean; busy: boolean }>({ runId: run.id, failed: false, busy: false });
   if (state.current.runId !== run.id) state.current = { runId: run.id, failed: false, busy: false };
-  const [pic, setPic] = useState<{ runId: string; src: string } | undefined>(undefined);
+  const [pics, setPics] = useState<{ runId: string; frames: { src: string; stepId: string }[] }>({ runId: run.id, frames: [] });
   // The run's own tab only: a tab the run did not open stays out of the card.
   const ownTab = !!place?.tabId && place.tabId === run.tabId;
   const [tick, setTick] = useState(0);
@@ -97,20 +100,23 @@ function usePeek(c: Controller, s: UiState, run: Run, open: boolean): string | u
     st.stepId = place.stepId;
     st.at = now;
     const runId = run.id;
+    const stepId = place.stepId;
     void mini.invoke(action, { tabId: place.tabId, runId }, { waitMs: 0 })
       .then((res) => {
         const img = res.status === "ok" ? imageFromOutput(res.output, true) : undefined;
         if (!img) { st.failed = true; return; }
-        if (state.current.runId === runId) setPic({ runId, src: `data:${img.mediaType};base64,${img.data}` });
+        if (state.current.runId !== runId) return;
+        const frame = { src: `data:${img.mediaType};base64,${img.data}`, stepId };
+        setPics((p) => ({ runId, frames: [...(p.runId === runId ? p.frames : []), frame].slice(-FRAMES_KEPT) }));
       })
       .catch(() => { st.failed = true; })
       .finally(() => { st.busy = false; });
   }, [open, phase, place?.stepId, place?.tabId, ownTab, action, run.id, tick]);
-  return pic?.runId === run.id ? pic.src : undefined;
+  return pics.runId === run.id ? pics.frames : [];
 }
 
 /** The small window onto where the run is acting: its picture, or a sketch of the page or app when there is none. */
-function Window({ run, src }: { run: Run; src: string | undefined }) {
+function Window({ run, src, pinned, onBack }: { run: Run; src: string | undefined; pinned?: string; onBack: () => void }) {
   const place = placeOf(run);
   const phase = phaseOf(run);
   const dot = PHASE_DOT[phase];
@@ -119,7 +125,7 @@ function Window({ run, src }: { run: Run; src: string | undefined }) {
     <figure class="ph-window">
       <div class={`ph-glass${src ? " pic" : ""}`}>
         {src ? (
-          <img src={src} alt={place?.title ? `The page the agent is on: ${place.title}` : "The page the agent is on"} />
+          <img src={src} alt={pinned ? `An earlier page the agent was on: ${pinned}` : place?.title ? `The page the agent is on: ${place.title}` : "The page the agent is on"} />
         ) : (
           <div class="ph-sketch" aria-hidden="true">
             <Icon name={place?.icon ?? "agent"} size={22} />
@@ -128,6 +134,7 @@ function Window({ run, src }: { run: Run; src: string | undefined }) {
             <span class="ph-sketch-lines"><i /><i /><i /></span>
           </div>
         )}
+        {pinned && <button type="button" class="ph-back" onClick={onBack}><Icon name="left" size={11} />Back to now</button>}
       </div>
       <figcaption class="ph-where">
         <span class="ph-place"><Icon name={place?.icon ?? "agent"} size={12} /><span title={place?.url}>{place?.label ?? "The agent"}</span></span>
@@ -135,6 +142,33 @@ function Window({ run, src }: { run: Run; src: string | undefined }) {
         {step && isLive(phase) && <span class="ph-step" title={step}>Step: {step}</span>}
       </figcaption>
     </figure>
+  );
+}
+
+/**
+ * The run's wake: each site or app it went through, in order. A stop where a picture was taken shows it small; pressing
+ * it holds that picture in the window until "Back to now". The last stop is where the run is.
+ */
+function Wake({ run, frames, pinned, onPin }: { run: Run; frames: { src: string; stepId: string }[]; pinned?: string; onPin: (stepId: string | undefined) => void }) {
+  const { stops, hidden } = wakeOf(run);
+  if (stops.length < 2) return null;
+  return (
+    <ol class="ph-wake" aria-label="Where it has been">
+      {hidden > 0 && <li class="ph-wake-more">+{hidden}</li>}
+      {stops.map((st, i) => {
+        const frame = [...frames].reverse().find((f) => st.stepIds.includes(f.stepId));
+        const here = i === stops.length - 1;
+        const held = !!frame && pinned === frame.stepId;
+        const body = <>{frame ? <img src={frame.src} alt="" /> : <Icon name={st.icon} size={11} />}<span>{st.label}</span></>;
+        return (
+          <li key={st.key} class={`${here ? "here" : ""}${held ? " held" : ""}`}>
+            {frame && !here ? (
+              <button type="button" aria-pressed={held} title={`See ${st.label} as it was`} onClick={() => onPin(held ? undefined : frame.stepId)}>{body}</button>
+            ) : <span class="ph-wake-stop" aria-current={here ? "location" : undefined}>{body}</span>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -154,11 +188,16 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
     return () => clearInterval(t);
   }, [run?.id, live]);
   const open = !!run && !(folded[run.id] ?? !live);
-  const peek = usePeek(c, s, run ?? EMPTY_RUN, open && !!run);
+  const liveFrames = usePeek(c, s, run ?? EMPTY_RUN, open && !!run);
+  const [pin, setPin] = useState<{ runId: string; stepId: string } | undefined>(undefined);
   if (!run || gone === run.id) return <>{fallback}</>;
   const p = progressOf(run);
   const plan = planLines(run);
-  const src = peek ?? lastPicture(run)?.src;
+  // Frames: what the run kept itself, and what the card saw; the newest is "now", one you press is held.
+  const frames = [...picturesOf(run), ...liveFrames].sort((a, b) => stepIndex(run, a.stepId) - stepIndex(run, b.stepId));
+  const pinned = pin?.runId === run.id ? frames.find((f) => f.stepId === pin.stepId) : undefined;
+  const src = pinned?.src ?? frames[frames.length - 1]?.src;
+  const pinnedLabel = pinned ? wakeOf(run, Number.POSITIVE_INFINITY).stops.find((st) => st.stepIds.includes(pinned.stepId))?.label : undefined;
   const status = stopping === run.id && live ? "Stopping…" : statusLine(run);
   const since = run.endedAt ?? now;
   const toggle = () => setFolded({ ...folded, [run.id]: open });
@@ -176,7 +215,8 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
       </div>
       {open && (
         <div class="ph-body">
-          <Window run={run} src={src} />
+          <Window run={run} src={src} pinned={pinned ? pinnedLabel ?? "an earlier page" : undefined} onBack={() => setPin(undefined)} />
+          <Wake run={run} frames={frames} pinned={pinned?.stepId} onPin={(stepId) => setPin(stepId ? { runId: run.id, stepId } : undefined)} />
           {plan.lines.length > 0 && (
             <ol class="ph-plan" aria-label={plan.fromSteps ? "Steps so far" : "Plan"}>
               {plan.hidden > 0 && <li class="ph-more">{plan.hidden} earlier {plan.hidden === 1 ? "step" : "steps"}</li>}
@@ -199,6 +239,8 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
     </section>
   );
 }
+
+const stepIndex = (run: Run, id: string) => (run.steps ?? []).findIndex((st) => st.id === id);
 
 const PLAN_SPOKEN: Record<string, string> = { done: "done", now: "in progress", next: "to do", blocked: "blocked" };
 
