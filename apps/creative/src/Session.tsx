@@ -1,11 +1,13 @@
 // One session: its board of cards, with the live-session bar and the people list of the kit on top.
 //
+// With Doorway on (Labs), people arriving and leaving move in both the stack and the people list (kit doorway.tsx).
+//
 // The board is always usable. Starting the session adds what a room of people needs while they are together: a host,
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  Banner, Button, Chip, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  Banner, Button, Chip, CollabStatusPill, DoorwayPresence, doorwayLab, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
   useCollabRoom, useLiveSession,
 } from "@mini/kit";
 import {
@@ -178,6 +180,9 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const [order, setOrder] = useState<Order>("written");
   const [people, setPeople] = useState(true);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
+  const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
 
   useEffect(() => {
     if (!room) { setLive(null); return; }
@@ -252,7 +257,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span> · {board.cards === 1 ? "1 card" : `${board.cards} cards`}</p>
         </div>
         <span class="grow" />
-        {room && <PresenceStack peers={rs.peers} />}
+        {room && (doorway ? <DoorwayPresence peers={rs.peers} /> : <PresenceStack peers={rs.peers} />)}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
         <Segmented label="Order of cards" items={ORDERS} value={order} onChange={setOrder} />
         <Button size="sm" icon="copy" onClick={() => void copy()} disabled={!room || board.cards === 0}>Copy summary</Button>
@@ -289,7 +294,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           {people && live && (
             <aside class="people" aria-label="People">
               <h2>People</h2>
-              <LivePeople session={live} focusLabel={focusLabel} />
+              <LivePeople session={live} focusLabel={focusLabel} doorway={doorway} />
             </aside>
           )}
         </div>

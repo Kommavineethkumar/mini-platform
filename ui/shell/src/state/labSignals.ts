@@ -47,3 +47,7 @@ export const labZoomOut = signal(false);
 
 /** Ambient rim (labs.rim): a soft light on the edge of the pane where something is happening. */
 export const labRim = signal(false);
+
+
+/** Rehearsal: the getting-started list that shows each step done on your screen first (labs.rehearse). */
+export const labRehearse = signal(false);

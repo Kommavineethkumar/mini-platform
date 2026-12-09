@@ -21,6 +21,7 @@ export * from "./flip";
 export * from "./zoom";
 export * from "./collab";
 export * from "./live";
+export * from "./doorway";
 export * from "./widgets";
 export * from "./connection";
 export * from "./codeInput";

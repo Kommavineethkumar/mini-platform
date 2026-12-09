@@ -28,6 +28,10 @@ export const SPRINGS = {
   settle: { stiffness: 300, damping: 2 * Math.sqrt(300), restDelta: 0.0005, restSpeed: 0.005 },
   /** Soft and slow, for large surfaces. */
   gentle: { stiffness: 120, damping: 20, restDelta: 0.0005, restSpeed: 0.005 },
+  /** Something small arriving: quick, with one soft bounce (damping ratio ≈ 0.6), e.g. a person stepping in. */
+  pop: { stiffness: 520, damping: 28, restDelta: 0.0005, restSpeed: 0.005 },
+  /** Following a moving point (a teammate's pointer between network updates): fast, barely any overshoot. */
+  follow: { stiffness: 420, damping: 38, restDelta: 0.0005, restSpeed: 0.005 },
 } as const satisfies Record<string, SpringConfig>;
 
 export interface SpringValue { x: number; v: number }

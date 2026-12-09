@@ -76,6 +76,13 @@
       "title": "Labs: Review round",
       "description": "Review a board together like a live prototype: edit any shape right on the canvas in Inspect, and pin comments to the exact shape they are about. Everyone on the board sees the edits and comments. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsDoorway",
+      "type": "boolean",
+      "title": "Labs: Doorway",
+      "description": "Teammates joining and leaving the board move like people: they step into the people here a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back into it when they go, pointers glide between updates, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": ["desktop", "server"],
