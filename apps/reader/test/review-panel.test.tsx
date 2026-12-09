@@ -56,6 +56,36 @@ async function press(label: string) {
 }
 
 describe("review panel", () => {
+  it("leaves Escape to the input method without closing the review or losing its comment", async () => {
+    const { c, request } = client();
+    const onClose = vi.fn();
+    await act(async () => { render(<ReviewPanel {...base} client={c} active={active()} onClose={onClose} selection={() => "two percent"} />, host); });
+    const box = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    box.focus();
+    await type(box, "確認したい点");
+    const escapeKey = (options: KeyboardEventInit = {}) =>
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
+    const tracked = escapeKey();
+    const flagged = escapeKey({ isComposing: true });
+    const legacy = escapeKey();
+    Object.defineProperty(legacy, "keyCode", { value: 229 });
+    await act(() => {
+      box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      box.dispatchEvent(tracked);
+      box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      box.dispatchEvent(flagged);
+      box.dispatchEvent(legacy);
+      box.dispatchEvent(escapeKey({ repeat: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect([tracked, flagged, legacy].map(e => e.defaultPrevented)).toEqual([false, false, false]);
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe("確認したい点");
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+    await act(() => { box.dispatchEvent(escapeKey()); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("quotes the passage picked in the document, tied to the revision and hash on screen", async () => {
     const { c, request } = client();
     await act(async () => { render(<ReviewPanel {...base} client={c} active={active()} selection={() => "two percent"} />, host); });

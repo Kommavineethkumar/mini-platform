@@ -137,7 +137,7 @@ it("leaves composed and already-handled shortcuts alone before a deliberate keyb
   document.body.append(root);
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
-  const control = root.querySelector<HTMLButtonElement>(".ev-body")!;
+  const control = root.querySelector(".ev-body") as HTMLButtonElement;
   control.focus();
   const shortcut = (init: KeyboardEventInit = {}) =>
     new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true, ...init });

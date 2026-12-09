@@ -481,6 +481,13 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             let out = tokio::task::spawn_blocking(move || crate::leash::rewound(&state, &body, Some(&app_id))).await.map_err(|e| MiniError::internal(e.to_string()))??;
             Ok(CapOutput::Json(serde_json::to_value(out).map_err(|e| MiniError::internal(e.to_string()))?))
         }
+        // Stain (TRUST-HOST.md Part 2): what the person vouched for on the app's own pending stained request, from its card.
+        "vouched" => {
+            let state = state.clone();
+            let (app_id, args) = (app.id.clone(), call.args.clone());
+            let out = tokio::task::spawn_blocking(move || crate::trust::vouch_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
         other => Err(MiniError::not_found(format!("actions.invoke has no operation {other}."))),
     }
 }
