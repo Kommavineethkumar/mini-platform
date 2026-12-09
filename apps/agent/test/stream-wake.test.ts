@@ -2,6 +2,7 @@
 // each (companion, note) fired once, a sweep under its lease, a targeted wake for one entry, and the sweep's host schedule.
 import { describe, expect, it } from "vitest";
 import { REPLIES_KEY, STREAM_SWEEP_EVENT, STREAM_SWEEP_SCHEDULE_ID, STREAM_TOPIC, SWEEP_KEY, SWEEP_LEASE_KEY, idempotencyKeyFor, type StreamReply } from "../src/core/stream/companions";
+import { parseWhen } from "../src/core/stream/later";
 import { sweepWanted, syncSweepSchedule, wakeCompanions, type FireResult } from "../src/core/stream/wake";
 import type { BotTriggerInput, Conversation, KvStore } from "../src/core/types";
 
@@ -66,6 +67,14 @@ describe("waking companions", () => {
     const { kv, deps } = setup({ answer: () => ({ fired: true, runId: "r", text: " pass " }) });
     expect(await wakeCompanions(deps)).toMatchObject({ fired: 1, replies: 0 });
     expect(kv.map.has(REPLIES_KEY)).toBe(false);
+  });
+
+  it("keeps a companion's suggested time with its reply, and its explaining after PASS as nothing", async () => {
+    const { kv, deps } = setup({ answer: () => ({ fired: true, runId: "r", text: "Worth another look\n\nPrices move.\n\nFollow up: tomorrow" }) });
+    expect(await wakeCompanions(deps)).toMatchObject({ fired: 1, replies: 1 });
+    expect((kv.map.get(REPLIES_KEY) as StreamReply[])[0]).toMatchObject({ summary: "Worth another look", text: "Prices move.", followUpAt: parseWhen("tomorrow", NOW) });
+    const quiet = setup({ answer: () => ({ fired: true, runId: "r", text: "PASS\n\nNothing to add." }) });
+    expect(await wakeCompanions(quiet.deps)).toMatchObject({ fired: 1, replies: 0 });
   });
 
   it("wakes every companion for one entry just posted, once however often it is asked", async () => {
