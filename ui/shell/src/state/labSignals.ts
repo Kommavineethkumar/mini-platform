@@ -130,3 +130,6 @@ export const labBaton = signal(false);
 
 /** Tab for the desk (labs.desktab): after the same move twice, the third shows as a ghost where it would land; Tab does it once. */
 export const labDeskTab = signal(false);
+
+/** Standing in the Commons, the flat fallback (labs.commons): the panes on screen stand around you as cards; the one you face is the focused pane (state/commonsStore.ts). */
+export const labCommons = signal(false);
