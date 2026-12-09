@@ -1,6 +1,6 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
-import { applyDownload, canOpenInReader, storable, type Download, type DownloadEvent } from "./core/downloads";
+import { applyDownload, canOpenInReader, downloadOpenData, storable, type Download, type DownloadEvent } from "./core/downloads";
 import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
 import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
 import { noteForAgent } from "./agentNotes";
@@ -56,11 +56,14 @@ export const removeDownload = (id: string) => {
   downloads.value = downloads.value.filter(d => d.id !== id);
   saveDismissedHistory();
 };
-/** Open a finished PDF in Reader through the `open.file` intent (the one open path the Browser has). Nothing else is ever opened or run. */
+/**
+ * Open a finished PDF in Reader through the `open.file` intent (the one open path the Browser has). Nothing else is ever
+ * opened or run. Kin: it names the tab the download came from (`kinFrom`, the tab's sidebar id), never a private tab's.
+ */
 export async function openDownloadInReader(d: Download): Promise<void> {
   if (!canOpenInReader(d)) return;
   try {
-    const result = await mini.intents.send({ intent: "open.file", data: { path: d.path!, mime: "application/pdf" } });
+    const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(d) });
     if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
   } catch (e) { quietToast((e as Error).message); }
 }

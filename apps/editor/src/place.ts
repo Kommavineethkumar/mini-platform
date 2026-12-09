@@ -196,7 +196,9 @@ export function placeActions(place: PlaceState): { id: string; label: string }[]
 }
 
 /** A pinned file as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). Structural type: no imports from the sdk. */
-export interface FileEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[] }
+export interface FileEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: FileKin[] }
+/** Kin (CONTRACT § 3.4 `from`): where a pinned file was opened from this session, another app's row. Ids only. */
+export interface FileKin { rel: "opened"; id: string; appId?: string }
 
 /** How a pinned file stands now: its place state, or `missing` when the file is no longer in the folder. */
 export type PinStatus = PlaceState | "missing";
@@ -204,8 +206,9 @@ export type PinStatus = PlaceState | "missing";
 /**
  * Pinned files, newest pin first, for the sidebar's "Editor" section. The title is the file's name (with its folder when two
  * pins share a name); the subtitle its folder, led by "Your spot here moved" when the file lost the kept spot. Never the spot.
+ * `kinOf` gives the rows another app opened the file from (Kin), carried as the row's `from`.
  */
-export function sidebarEntries(places: Places, statusOf: (p: PinnedFile) => PinStatus = () => null): FileEntry[] {
+export function sidebarEntries(places: Places, statusOf: (p: PinnedFile) => PinStatus = () => null, kinOf: (path: string) => readonly FileKin[] | undefined = () => undefined): FileEntry[] {
   const pins = [...places.pins].reverse();
   const names = new Map<string, number>();
   for (const p of pins) names.set(basename(p.path), (names.get(basename(p.path)) ?? 0) + 1);
@@ -214,11 +217,13 @@ export function sidebarEntries(places: Places, statusOf: (p: PinnedFile) => PinS
     const status = statusOf(p);
     const where = dir || "Workspace folder";
     const sub = status === "missing" ? `Not in the folder now · ${where}` : status === "moved" ? `Your spot here moved · ${where}` : where;
+    const from = kinOf(p.path);
     return {
       id: p.path, kind: "item" as const,
       title: (names.get(name) ?? 0) > 1 && dir ? `${name} · ${dir}` : name,
       subtitle: sub, lastActiveAt: p.at,
       actions: placeActions(status === "missing" ? null : status),
+      ...(from?.length ? { from: [...from] } : {}),
     };
   });
 }
@@ -236,3 +241,28 @@ export async function loadPlaces(kv: PlacesKv, workspace: string): Promise<{ pla
 }
 
 export const savePlaces = (kv: PlacesKv, workspace: string, places: Places): Promise<void> => kv.set(placesKey(workspace), places, workspace);
+
+/** Most files whose source is remembered this session (the oldest goes first). */
+const MAX_OPENED_FROM = 200;
+
+/**
+ * Kin: the rows other apps opened files from this session (an Agent chat), newest first, at most 3 per file. Kept in
+ * memory only, for this workspace; a file shows them only while it is pinned (only a pinned file is a sidebar row).
+ */
+export class OpenedFrom {
+  private by = new Map<string, FileKin[]>();
+  /** Remember that `path` was opened from `link`. True when that changed what the file's row would carry. */
+  note(path: string, link: { rel: string; id: string; appId?: string }): boolean {
+    if (link.rel !== "opened" || !pinnable(path)) return false;
+    const k: FileKin = { rel: "opened", id: link.id, ...(link.appId ? { appId: link.appId } : {}) };
+    const had = this.by.get(path) ?? [];
+    const next = [k, ...had.filter((x) => !(x.id === k.id && (x.appId ?? "") === (k.appId ?? "")))].slice(0, 3);
+    if (had.length === next.length && had.every((x, i) => x.id === next[i]?.id && x.appId === next[i]?.appId)) return false;
+    this.by.delete(path);
+    this.by.set(path, next);
+    while (this.by.size > MAX_OPENED_FROM) this.by.delete(this.by.keys().next().value as string);
+    return true;
+  }
+  of = (path: string): readonly FileKin[] | undefined => this.by.get(path);
+  clear(): void { this.by.clear(); }
+}
