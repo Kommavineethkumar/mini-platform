@@ -11,15 +11,15 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout | **On** |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
 | Change it by pointing, in place | Core setting `labs.pointlive` | The pointing panel on a part inside an app | Off: changes an app's settings from a new place; not yet seen in a running Mini |
-| Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed"; a lent pane's band | Off: passes to people are a preview; passes between rooms are real but not yet seen in a running Mini |
-| Customs | Core setting `labs.customs` | The Agent's memory, inside a room | Off: wall built; needs a check in a running Mini |
+| Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed"; a lent pane's band | Off: passes to people are a preview; a lend between two windows is seen in a running Mini, and with the lab off mid-lend the borrowed pane leaves and the record waits untouched |
+| Customs | Core setting `labs.customs` | The Agent's memory, inside a room | Off: the wall is seen holding in a running Mini with a stand-in model; not yet tried with a real one |
 | What it can touch | Core setting `labs.touch` | Installing or updating an app; an app's Library page | **On** |
 | The bar knows the pane | Core setting `labs.bar` | ⌘K inside the window | **On** |
 | Earned leash | Core setting `labs.leash` | Settings › Agent and access (the Trust ledger) and Requests: a "1 proposal" strip; the leash beads in a pane's header (TRUST-BUILT.md) | Off: it widens what agents may do once you accept, so it stays your choice |
 | Pre-mended | Core setting `labs.premended` | Error messages across Mini | **On** |
 | Look again | Browser app setting `labsLookAgain` | Browser: a chip by the address bar and the diff; History: "Forget what Mini saw" | Off: keeps page text on the device; sign-in detection is a guess |
 | Half-remembered | Core setting `labs.recall` | Palette: "Layouts I had"; Privacy: "Forget layout history" | Off: keeps a record of what you had open |
-| Living seams | Core setting `labs.seams` | The divider between two panes; Settings › Labs: "Seams this session" | Off: a copy and paste between two app panes is seen marked in a running Mini; drags are not yet |
+| Living seams | Core setting `labs.seams` | The divider between two panes; Settings › Labs: "Seams this session" | Off: a copy and paste between two app panes is seen marked in a running Mini, and so is a drag whose lift is a real mouse press and whose drop is a made event; a drag done wholly by hand is not yet |
 | Gravity | Core setting `labs.gravity` | Sidebar Tabs lens: "Sort tabs" | **On** |
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |

@@ -1967,7 +1967,10 @@ describe("Comments on frames", () => {
 
     await open("viewer");
     await click(button("Discard draft…"));
-    await click(button("Keep draft"));
+    const keep = must(button("Keep draft"), "Keep draft");
+    const staleDiscard = must(button("Discard local copy"), "Discard local copy");
+    await act(() => { keep.click(); staleDiscard.click(); });
+    await tick();
     expect(host.querySelector<HTMLTextAreaElement>(".feedback textarea[readonly]")?.value).toBe("Copy this unfinished review.");
     await click(button("Discard draft…"));
     const key = must([...local.store.keys()].find(key => key.startsWith("canvas-feedback-draft:")), "frame draft key");
