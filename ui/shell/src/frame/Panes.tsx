@@ -37,6 +37,8 @@ import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
 import { MiseCard } from "./MiseCard";
 import { SeasonCard } from "./SeasonCard";
+import { LentBand } from "./PassingPaper";
+import { lockedPanes } from "../state/paneLocks";
 import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
 import "./magnet.css";
@@ -261,7 +263,8 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && <PaneHeader item={item} onPointerDown={onDown} />}
-      <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body"><ViewBody item={item} /></div>
+      <LentBand item={item} />
+      <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body" inert={lockedPanes.value.has(item.id) || undefined}><ViewBody item={item} /></div>
     </section>
   );
 }
