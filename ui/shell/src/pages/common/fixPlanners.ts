@@ -36,11 +36,25 @@
 //    caches, but the shell cannot call it (only an app granted `manage` can, through the System Monitor app's destructive
 //    `sysmon.cache.clear.v1`), and a cleared cache cannot be put back, so there is no Undo: not staged.
 //  - A misconfigured proxy: Mini has no proxy setting and the host reports no proxy error, so there is nothing to flip back.
+//
+// Round thirteen:
+//  - models.connect (STA-16, model not connected): nothing lets the agent think (no provider, no detected agent that is ready,
+//    no usable key in the environment) while a local runtime on this computer (Ollama, LM Studio) answers with models. Fix:
+//    connect that runtime as a provider (the host's own 1-click connect, which registers only a reachable local runtime and
+//    never copies a key). Undo removes exactly the provider it added, and only while it is still that provider.
+//  - Undo kept past leaving the page: a fix whose change is saved gives `keep(picked)`, plain data from which `reviveUndo`
+//    rebuilds the same Undo later (fixKeep.ts keeps it on this device until the horizon). A form-only change (app.setting) has
+//    none: leaving the page drops the form, and the change with it.
+//  Offline, storage full and a proxy still get no plan: Mini has no setting for any of them, and nothing it could change is
+//  reversible (see above), so their cards keep only true words.
 // Pure: no preact, no api; the page passes what it sees and the calls a fix makes.
 import type { SettingDef } from "@mini/types";
 import { ROUTING_TASKS, kindLabel, type ProviderKind } from "../settings/modelsLogic";
 
-export type FixSource = "models.routing" | "mcp.server" | "app.setting" | "models.key";
+export type FixSource = "models.routing" | "mcp.server" | "app.setting" | "models.key" | "models.connect";
+/** The fixes whose change is saved, so their Undo can be kept past leaving the page (fixKeep.ts). */
+export type KeptSource = Exclude<FixSource, "app.setting">;
+export const KEPT_SOURCES: readonly KeptSource[] = ["models.routing", "mcp.server", "models.key", "models.connect"];
 
 /** The error a planner looks at: where it came from, the host's code when there is one, and the words. */
 export interface FixError {
@@ -91,6 +105,9 @@ export interface StagedFix {
   apply(picked?: readonly string[]): Promise<void>;
   /** Put back what apply changed; with `picked`, only those parts (the ones that ran). */
   undo(picked?: readonly string[]): Promise<void>;
+  /** After apply: plain, JSON-safe data from which `reviveUndo` rebuilds this Undo once the page was left (only for a change
+   *  that is saved; undefined when there is nothing to keep). */
+  keep?(picked?: readonly string[]): unknown;
 }
 
 /** "10 minutes", "30 seconds", "1 hour": a horizon in words. */
@@ -205,13 +222,17 @@ function planRouting(err: FixError, ctx: RoutingFixContext): StagedFix | undefin
     } : {}),
     undoFor: UNDO_HORIZON_MS,
     apply: (picked) => ctx.update((cur) => sendBack(cur, picked)),
-    undo: (picked) => ctx.update((cur) => {
-      const next = { ...cur };
-      for (const [k, v] of pick(picked)) if (next[k] === undefined) next[k] = v; // a route set since stays
-      return next;
-    }),
+    undo: (picked) => routesBack(Object.fromEntries(pick(picked)), ctx.update),
+    keep: (picked) => ({ before: Object.fromEntries(pick(picked)) }),
   };
 }
+
+/** Routing's Undo: put the routes back that were sent to the default, unless one was set since. */
+const routesBack = (before: Record<string, string>, update: RoutingFixContext["update"]) => update((cur) => {
+  const next = { ...cur };
+  for (const [k, v] of Object.entries(before)) if (next[k] === undefined) next[k] = v; // a route set since stays
+  return next;
+});
 
 // ---------------------------------------------------------------- mcp.server
 
@@ -242,6 +263,7 @@ function planMcpOff(err: FixError, ctx: McpFixContext): StagedFix | undefined {
     undoFor: UNDO_HORIZON_MS,
     apply: async () => { await ctx.setEnabled(s.name, false); },
     undo: async () => { await ctx.setEnabled(s.name, true); },
+    keep: () => ({ name: s.name }),
   };
 }
 
@@ -420,12 +442,140 @@ function planModelKey(err: FixError, ctx: ModelKeyFixContext): StagedFix | undef
     } : {}),
     undoFor: UNDO_HORIZON_MS,
     apply: (picked) => ctx.update((cur) => move(cur, picked)),
-    undo: (picked) => ctx.update((cur) => {
-      const next = { ...cur };
-      for (const [k, v] of pick(picked)) if (next[k] === to) next[k] = v;
-      return next;
-    }),
+    undo: (picked) => routesMovedBack(Object.fromEntries(pick(picked)), to, ctx.update),
+    keep: (picked) => ({ before: Object.fromEntries(pick(picked)), to }),
   };
+}
+
+/** The key fix's Undo: route the moved tasks back, unless one was changed since. */
+const routesMovedBack = (before: Record<string, string>, to: string, update: ModelKeyFixContext["update"]) => update((cur) => {
+  const next = { ...cur };
+  for (const [k, v] of Object.entries(before)) if (next[k] === to) next[k] = v;
+  return next;
+});
+
+// ---------------------------------------------------------------- models.connect (STA-16)
+
+/** A local runtime as the host's discovery reports it (`GET /models/providers/discover`). */
+export interface ConnectRuntime { kind: string; label: string; baseUrl: string; reachable: boolean; models: readonly string[] }
+/** A provider as the host lists it, as far as Undo needs to know it is still the one the fix added. */
+export interface ConnectedProvider { id: string; kind: string; baseUrl?: string }
+
+export interface ConnectFixContext {
+  /** Something already lets the agent think: a provider, a detected agent that is ready, a usable key in the environment. */
+  hasModel: boolean;
+  runtimes: readonly ConnectRuntime[];
+  /** Inside an organisation its gateway decides the models, so nothing is staged. */
+  inOrg: boolean;
+  /** The host's 1-click connect of a discovered local runtime; answers the provider it added. */
+  connect(kind: string): Promise<ConnectedProvider>;
+  /** The providers as the host has them now. */
+  list(): Promise<readonly ConnectedProvider[]>;
+  remove(id: string): Promise<unknown>;
+}
+
+/** An address on this computer: what lets the card say that nothing leaves it. */
+export function onThisComputer(url: string): boolean {
+  try {
+    const h = new URL(url).hostname.replace(/^\[|\]$/g, "");
+    return h === "localhost" || h === "::1" || /^127(?:\.\d{1,3}){3}$/.test(h);
+  } catch { return false; }
+}
+
+/** The runtime a connect fix would use: the first reachable one on this computer that has models. */
+const connectable = (runtimes: readonly ConnectRuntime[]) => runtimes.find((r) => r.reachable && r.models.length > 0 && onThisComputer(r.baseUrl));
+
+/** The error the Models page shows when nothing lets the agent think and a local runtime could, or undefined. */
+export function connectError(ctx: Pick<ConnectFixContext, "hasModel" | "runtimes">): FixError | undefined {
+  if (ctx.hasModel) return undefined;
+  const r = connectable(ctx.runtimes);
+  if (!r) return undefined;
+  return { source: "models.connect", code: "no_model", message: "No model is connected, so the agent has nothing to think with.", detail: { kind: r.kind } };
+}
+
+const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+
+/** Undo of a connect: remove the provider it added, only while it is still that one (same id, kind and address). */
+async function removeConnected(added: ConnectedProvider, ctx: Pick<ConnectFixContext, "list" | "remove">): Promise<void> {
+  const now = (await ctx.list()).find((p) => p.id === added.id);
+  if (!now) return; // removed already: nothing left to undo
+  if (now.kind !== added.kind || (now.baseUrl ?? "") !== (added.baseUrl ?? "")) throw new Error("That provider was changed since, so Mini left it as it is.");
+  await ctx.remove(added.id);
+}
+
+function planConnect(err: FixError, ctx: ConnectFixContext): StagedFix | undefined {
+  if (ctx.inOrg || ctx.hasModel) return undefined;
+  const kind = (err.detail as { kind?: unknown } | undefined)?.kind;
+  const r = connectable(ctx.runtimes.filter((x) => x.kind === kind));
+  if (!r) return undefined;
+  const n = r.models.length;
+  const shown = n <= 3 ? listWords(r.models) : `${r.models.slice(0, 3).join(", ")} and ${n - 3} more`;
+  let added: ConnectedProvider | undefined;
+  return {
+    id: `models.connect:${r.kind}@${r.baseUrl}`,
+    summary: `Connect ${r.label} on this computer, with its ${n === 1 ? "model" : `${n} models`}, so the agent can think. Nothing leaves this computer, and no key is stored.`,
+    diff: ["− Providers: none", `+ Providers: ${r.label} at ${hostOf(r.baseUrl)} (${shown})`],
+    done: `${r.label} is connected, so the agent can think. Its models stay on this computer.`,
+    undoFor: UNDO_HORIZON_MS,
+    apply: async () => { added = await ctx.connect(r.kind); },
+    undo: async () => {
+      if (!added) return;
+      await removeConnected(added, ctx);
+      added = undefined;
+    },
+    keep: () => (added ? { id: added.id, kind: added.kind, baseUrl: added.baseUrl ?? "" } : undefined),
+  };
+}
+
+// ---------------------------------------------------------------- Undo after leaving the page
+
+/** What each kept fix's Undo needs from the page when it is rebuilt. */
+export interface UndoContexts {
+  "models.routing": Pick<RoutingFixContext, "update">;
+  "models.key": Pick<ModelKeyFixContext, "update">;
+  "mcp.server": Pick<McpFixContext, "setEnabled">;
+  "models.connect": Pick<ConnectFixContext, "list" | "remove">;
+}
+
+const MAX_KEPT_ROUTES = 32;
+const okText = (v: unknown, max = 200): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+/** A plain map of task → route, as a routing fix keeps it, or undefined when it is anything else. */
+function routeMap(v: unknown): Record<string, string> | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v) || Object.getPrototypeOf(v) !== Object.prototype) return undefined;
+  const e = Object.entries(v as Record<string, unknown>);
+  if (!e.length || e.length > MAX_KEPT_ROUTES || !e.every(([k, x]) => okText(k, 100) && okText(x))) return undefined;
+  return Object.fromEntries(e) as Record<string, string>;
+}
+
+/** Rebuild a kept fix's Undo from the data its `keep` gave, after checking that data is exactly the shape that fix keeps.
+ *  Undefined when it is not (the kept fix is then dropped). Each Undo is the same one the fix had on its card. */
+export function reviveUndo<S extends KeptSource>(source: S, data: unknown, ctx: UndoContexts[S]): (() => Promise<void>) | undefined {
+  const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  switch (source) {
+    case "models.routing": {
+      const before = routeMap(d.before);
+      const c = ctx as UndoContexts["models.routing"];
+      return before && (() => routesBack(before, c.update));
+    }
+    case "models.key": {
+      const before = routeMap(d.before);
+      const to = d.to;
+      const c = ctx as UndoContexts["models.key"];
+      return before && okText(to) ? () => routesMovedBack(before, to, c.update) : undefined;
+    }
+    case "mcp.server": {
+      const name = d.name;
+      const c = ctx as UndoContexts["mcp.server"];
+      return okText(name) ? async () => { await c.setEnabled(name, true); } : undefined;
+    }
+    case "models.connect": {
+      const { id, kind, baseUrl } = d;
+      const c = ctx as UndoContexts["models.connect"];
+      if (!okText(id, 100) || !okText(kind, 40) || typeof baseUrl !== "string" || baseUrl.length > 500) return undefined;
+      return () => removeConnected({ id, kind, baseUrl }, c);
+    }
+    default: return undefined;
+  }
 }
 
 // ---------------------------------------------------------------- no fix, only true words: the host link, a full disk
@@ -509,6 +659,7 @@ export interface FixContexts {
   "mcp.server": McpFixContext;
   "app.setting": AppSettingFixContext;
   "models.key": ModelKeyFixContext;
+  "models.connect": ConnectFixContext;
 }
 
 type Planner<S extends FixSource> = (err: FixError, ctx: FixContexts[S]) => StagedFix | undefined;
@@ -518,6 +669,7 @@ const PLANNERS: { [S in FixSource]: Planner<S> } = {
   "mcp.server": planMcpOff,
   "app.setting": planAppSetting,
   "models.key": planModelKey,
+  "models.connect": planConnect,
 };
 
 /** The staged fix for `err`, or undefined when no planner can be sure of one (the card then shows the plain sentences). */

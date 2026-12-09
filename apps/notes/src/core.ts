@@ -295,16 +295,38 @@ export function citesOf(note: Pick<Note, "id" | "text">, among: Note[]): { rel: 
  * cites (`citesOf` among the published ones), so Rooms can show "cites it" and "cited by it". A link to a note that is
  * not published here is left out: the sidebar could never name it.
  */
-export function sidebarEntries(notes: Note[]): NoteEntry[] {
+export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState = () => null): NoteEntry[] {
   const shown = notes
     .filter((n) => n.pinned && !isTrashed(n))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 50);
   return shown.map((n) => {
-    const sub = previewOf(n.text, 80);
+    const place = placeOf(n);
+    const preview = previewOf(n.text, 80);
+    const sub = place === "moved" ? (preview ? `Your spot here moved · ${preview}` : "Your spot here moved") : preview;
     const from = citesOf(n, shown);
-    return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: [{ id: "unpin", label: "Unpin" }], ...(from.length ? { from } : {}) };
+    return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place), ...(from.length ? { from } : {}) };
   });
+}
+
+/**
+ * Pins as places (place.ts): whether a pinned note keeps a spot that is still in it (`kept`), keeps one the note lost
+ * (`moved`), or keeps none (null).
+ */
+export type PlaceState = "kept" | "moved" | null;
+
+/**
+ * A pinned note's menu, with the same action ids as a pinned Browser tab so Mini's Places section reads both alike:
+ * `place` goes back to the kept spot, `spot` keeps where the person is in the open note, `forgetSpot` drops a spot the note
+ * lost, `unpin` ends the place. Each acts only on the person's press.
+ */
+export function placeActions(place: PlaceState): { id: string; label: string }[] {
+  return [
+    ...(place === "kept" ? [{ id: "place", label: "Back to where you were" }] : []),
+    { id: "unpin", label: "Unpin" },
+    { id: "spot", label: "Remember this spot" },
+    ...(place === "moved" ? [{ id: "forgetSpot", label: "Forget the moved spot" }] : []),
+  ];
 }
 
 // ---------------------------------------------------------------- revision history (bounded, per note)

@@ -12,6 +12,7 @@ import { dropOnRow, endDrag, frontTab, keyMove, leave, overRow, pairTabs, pairTa
 import { labPair } from "../../state/labSignals";
 import { canPair, tapPairTab } from "../../state/pair";
 import { AGENT_APP, BROWSER_APP } from "../../state/labs";
+import { askingAway, askingOf } from "../../state/askPulse";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
 export function Moon({ size = 13 }: { size?: number }) {
@@ -54,15 +55,26 @@ export function EntryIcon({ e, size = 16 }: { e: SbEntry; size?: number }) {
   );
 }
 
+/**
+ * Labs, Ask from where it asked: the calm mark of a permission card waiting in a tab that is not in front (state/askPulse.ts). It
+ * pulses slowly, or stays still under reduced motion; its words name the site. A mark, not a button: the card answers.
+ */
+export function AskMark({ line, size = 11 }: { line: string; size?: number }) {
+  return <span class="sb-ask" role="img" aria-label={line} title={line}><Icon name="shield" size={size} /></span>;
+}
+
 /** Right-hand state of a row: spinner, audible, badge, unread dot. */
 function Meta({ e }: { e: SbEntry }) {
   const s = e.state ?? {};
+  const ask = askingAway(e);
+  const asking = askingOf(e) !== null;
   return (
     <>
       {e.spark && <Spark s={e.spark} />}
       {s.loading && <Spinner size={10} color={s.agent ? "var(--agent)" : "var(--sb-label2)"} />}
       {s.audible && <span class="sb-gly acc" title="Playing audio"><Icon name="speaker" size={13} /></span>}
-      {s.badge !== undefined && s.badge !== 0 && s.badge !== "" && <span class="sb-meta num">{s.badge}</span>}
+      {ask && <AskMark line={ask} />}
+      {!asking && s.badge !== undefined && s.badge !== 0 && s.badge !== "" && <span class="sb-meta num">{s.badge}</span>}
       {s.unread && !s.badge && <span class="sb-dot" role="img" aria-label="Unread" />}
     </>
   );
@@ -82,7 +94,8 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
   const kids = node.children;
   const closable = e.kind === "tab" || e.kind === "session";
   const sub = e.kind === "tab" ? domainOf(e.url) : e.subtitle;
-  const label = [e.title, sub, e.badge, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge ? `badge ${e.state.badge}` : "", pane ? PANE_LABEL[pane].toLowerCase() : "", metaLabel].filter(Boolean).join(", ");
+  const ask = askingOf(e);
+  const label = [e.title, sub, e.badge, ask && !e.selected ? ask : "", e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge && !ask ? `badge ${e.state.badge}` : "", pane ? PANE_LABEL[pane].toLowerCase() : "", metaLabel].filter(Boolean).join(", ");
   return (
     <>
       <div class={`sb-item${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}

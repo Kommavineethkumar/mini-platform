@@ -10,7 +10,7 @@ import { VOUCH_ARM_MS, WASH_KEEP_MS } from "../src/core/stain-wash";
 import type { Conversation, Run, Step } from "../src/core/types";
 import { RequestCard } from "../src/ui/AskCard";
 import { Controller } from "../src/ui/controller";
-import { StainKept } from "../src/ui/StainKept";
+import { StainKept } from "../src/ui/StainKeptList";
 import { StainSent } from "../src/ui/StainSent";
 import { STAIN_KEPT_KEY } from "../src/ui/stainKeptStore";
 

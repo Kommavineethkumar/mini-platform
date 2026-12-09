@@ -14,6 +14,7 @@ import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
+import { makePoint } from "./pointParts";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { Bounds, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
@@ -899,6 +900,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     ui: uiProxy,
     /** Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". */
     glass: makeGlass({ post: (panels) => bridge?.post("glass.panels", { panels }), getDocument: () => getEnv().document }),
+    /** Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". */
+    point: makePoint({
+      onBridge: (type, cb) => { bridgeSubs.push([type, cb]); if (state && bridge) bridge.on(type, cb); },
+      post: (type, payload) => bridge?.post(type, payload),
+      getDocument: () => getEnv().document,
+    }),
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
     island: makeIsland(),
     /** Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". */

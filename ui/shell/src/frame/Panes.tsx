@@ -46,6 +46,8 @@ import { LentBand } from "./PassingPaper";
 import { lockedPanes } from "../state/paneLocks";
 import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
+import { entries as sidebarRows } from "../state/sidebar";
+import { paneAsking } from "../state/askPulse";
 import "./magnet.css";
 import "./tabDrop.css";
 
@@ -149,6 +151,8 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
   const live = titles.value[item.id]?.subtitle;
   const sub = !compact && live && live !== t.app && live !== t.title ? live : "";
   const word = !band && !compact && state ? STATE_WORD[state.kind] : undefined;
+  // Labs, Ask from where it asked: this pane is not focused and the tab it shows has a permission card waiting (state/askPulse.ts).
+  const ask = band ? null : paneAsking(sidebarRows.value, item.id, focused.value?.id);
   return (
     // The band's breadcrumb is a move handle, not window chrome: `nodrag` keeps a press on it from dragging the window.
     <div class={band ? "phead tb-crumb nodrag" : "phead"} onPointerDown={onPointerDown as any} {...(band ? {} : { "data-mini-region": "shell.pane-header", "data-mini-region-label": "Pane header" })}
@@ -160,6 +164,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{t.title}</span></>}
       {sub && <span class="sub">{sub}</span>}
       {word && <span style={{ fontSize: textPx(11.5), color: state!.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
+      {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
       {!band && <><PaneLeash item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
     </div>
   );

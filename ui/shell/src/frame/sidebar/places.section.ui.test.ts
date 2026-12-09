@@ -52,6 +52,24 @@ describe("reading a place", () => {
   });
 });
 
+// Round thirteen: Notes publishes each pinned note as an `item` row with the same place action ids.
+const note = (id: string, ...acts: { id: string; label: string }[]): SbEntry =>
+  ({ appId: "dev.mini.notes", id, kind: "item", title: `Note ${id}`, actions: [...acts, { id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }] });
+const noteKept = (id: string) => note(id, { id: "place", label: "Back to where you were" });
+
+describe("a pinned note as a place (Notes)", () => {
+  it("reads the same actions on an app's item row, with no away", () => {
+    expect(placeOf(noteKept("n_1"))).toMatchObject({ name: "Note n_1", away: false, spot: true, moved: false, open: "place", removable: true });
+    expect(placeOf(note("n_2"))).toMatchObject({ spot: false, open: null });
+    expect(placeOf({ ...note("n_3"), actions: [{ id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }, { id: "forgetSpot", label: "Forget the moved spot" }] })).toMatchObject({ moved: true, open: null });
+    // An item with none of the place actions, or without a way to unpin, is no place; nor is a private or placeholder row.
+    expect(placeOf({ ...note("n_4"), actions: [{ id: "unpin", label: "Unpin" }] })).toBeNull();
+    expect(placeOf({ ...note("n_5"), actions: [{ id: "spot", label: "Remember this spot" }] })).toBeNull();
+    expect(placeOf({ ...noteKept("n_6"), private: true })).toBeNull();
+    expect(placeOf({ ...noteKept("n_7"), redacted: true })).toBeNull();
+  });
+});
+
 describe("the Places section", () => {
   let root: HTMLElement;
   const show = () => act(() => { render(h(PlacesSection, {}), root); });
@@ -97,6 +115,24 @@ describe("the Places section", () => {
     expect(x.getAttribute("aria-label")).toBe("Remove Bulk API from places");
     await act(async () => { x.click(); });
     expect(vi.mocked(sidebarCommand).mock.calls).toEqual([[expect.objectContaining({ id: "w" }), "action", { action: "unpin" }]]);
+  });
+
+  it("lists pinned notes after the pinned tabs, and opens one at its kept spot", async () => {
+    state.folded.value = new Set(["open:places"]);
+    state.entries.value = [kept("k"), noteKept("n_1"), note("n_2"), { ...note("n_3"), actions: [{ id: "open", label: "Open" }] }];
+    await show();
+    expect([...root.querySelectorAll(".sb-place .t")].map((n) => n.textContent)).toEqual(["Bulk API", "Note n_1", "Note n_2"]);
+    const rows = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-r");
+    await act(async () => { rows[1]!.click(); });
+    await act(async () => { rows[2]!.click(); });
+    expect(vi.mocked(sidebarCommand).mock.calls).toEqual([
+      [expect.objectContaining({ id: "n_1" }), "activate"], [expect.objectContaining({ id: "n_1" }), "action", { action: "place" }],
+      [expect.objectContaining({ id: "n_2" }), "activate"],
+    ]);
+    const x = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-x")[1]!;
+    expect(x.getAttribute("title")).toBe("Remove place (unpins it)");
+    await act(async () => { x.click(); });
+    expect(vi.mocked(sidebarCommand).mock.calls.at(-1)).toEqual([expect.objectContaining({ id: "n_1" }), "action", { action: "unpin" }]);
   });
 
   it("shows nothing with Gravity off, or with no places", async () => {

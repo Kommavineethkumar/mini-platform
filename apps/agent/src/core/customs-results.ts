@@ -5,11 +5,18 @@
 // chat in another Room does not see it: the model's copy of the history (`walledHistory`) holds a short customs note in its
 // place, naming the Room and never the content, and the call that asked for it (the `tool_use` input, which may name the
 // page or file) is emptied too. The run records one stop per Room ("Kept at the border"), and only the person's press on
-// that stop brings those results into the run's Room (`bringResultsAcross`, called from the controller only). No action,
+// that stop brings those results into the run's Room (`bringKeptAcross`, called from the controller only). No action,
 // tool or run reaches it.
 //
 // A summary written by compaction belongs to every Room, so it is written from a copy that hides every tagged result
 // (`hideAllTagged`): no Room's tool output ends up in a shared summary.
+//
+// Round thirteen: the assistant's own replies are walled the same way. The words and reasoning of an assistant turn made in
+// a Room (its `text`, `thinking` and `redacted_thinking` blocks) carry that Room (`tagReply`), and a run of the same chat
+// in another Room reads a short customs note in their place (reasoning is dropped). The stop for that Room counts them
+// (`replies`), and the same press brings them across. And the way back: a result or reply that was brought across can be
+// sent back (`sendBack`), which walls it here again; `undoSendBack` takes exactly that press back. Sending back only ever
+// narrows what a run reads; Undo is the person's press, like the bringing was.
 //
 // A Room reaches a run only while the shell's Customs lab is on, so with the lab off nothing is tagged and a run with no
 // Room sees the history exactly as before (the tags are only stripped). Pure; no I/O.
@@ -17,27 +24,61 @@ import type { ContentBlock, ModelMessage } from "./types";
 import type { CustomsStop } from "./memory/customs";
 import type { RoomTag } from "./memory/rooms";
 
-type ToolResult = Extract<ContentBlock, { type: "tool_result" }>;
+/** A block that can carry a Room: a tool result, or the words and reasoning of an assistant turn. */
+type Walled_ = Extract<ContentBlock, { type: "tool_result" | "text" | "thinking" | "redacted_thinking" }>;
 
-/** A tool result's Room tag, as kept on the block. */
+/** One Room a block was let into. `back`: when the person sent it back out (it is walled there again until let in anew). */
+export interface Admission {
+  room: string;
+  at: number;
+  back?: number;
+}
+
+/** A block's Room tag, as kept on the block (a tool result, or an assistant turn's words and reasoning). */
 export interface ResultRoom {
   room?: string;
   roomName?: string;
   /** Other Rooms the person let it into (their press on a stop). It stays in its own Room too, like a note brought across. */
-  admitted?: { room: string; at: number }[];
+  admitted?: Admission[];
 }
 
-const tagOf = (b: ToolResult): ResultRoom => b as ToolResult & ResultRoom;
+const tagOf = (b: ContentBlock): ResultRoom => b as ContentBlock & ResultRoom;
 
-/** May a run in `room` read this result? Its own Room, a Room the person let it into, or any untagged result. */
+/** The blocks of an assistant turn that are its own words or reasoning (tool calls are walled with their results). */
+const REPLY_TYPES = new Set<ContentBlock["type"]>(["text", "thinking", "redacted_thinking"]);
+
+/** Does this block carry a Room? A tool result anywhere, or an assistant turn's words and reasoning. */
+function carriesRoom(b: ContentBlock, role: ModelMessage["role"]): b is Walled_ {
+  return b.type === "tool_result" || (role === "assistant" && REPLY_TYPES.has(b.type));
+}
+
+/** Is `room` let in (and not sent back since)? */
+const admittedTo = (t: ResultRoom, room: string) => !!t.admitted?.some((a) => a.room === room && !a.back);
+
+/** May a run in `room` read this block? Its own Room, a Room the person let it into, or anything untagged. */
 function readableIn(t: ResultRoom, room: string): boolean {
-  return !t.room || t.room === room || !!t.admitted?.some((a) => a.room === room);
+  return !t.room || t.room === room || admittedTo(t, room);
 }
 
 /** Tag the tool results of one turn with the Room the run is in. No Room, no tag (and nothing changes). */
 export function tagResults<T extends ContentBlock>(blocks: readonly T[], room: RoomTag | undefined): T[] {
   if (!room) return [...blocks];
   return blocks.map((b) => (b.type === "tool_result" && !tagOf(b).room ? ({ ...b, room: room.id, ...(room.name ? { roomName: room.name } : {}) } as T) : b));
+}
+
+/**
+ * Tag the words and reasoning of one assistant turn with the Room the run is in (its tool calls are walled with their
+ * results). No Room, no tag.
+ */
+export function tagReply<T extends ContentBlock>(blocks: readonly T[], room: RoomTag | undefined): T[] {
+  if (!room) return [...blocks];
+  return blocks.map((b) => (REPLY_TYPES.has(b.type) && !tagOf(b).room ? ({ ...b, room: room.id, ...(room.name ? { roomName: room.name } : {}) } as T) : b));
+}
+
+/** What the model reads instead of its own reply made in another Room. Names the Room, never the words. */
+export function customsReplyNote(roomName: string | undefined): string {
+  const where = roomName ? `another room (${roomName})` : "another room";
+  return `Customs: your reply here was written in ${where} and stays there. Ask the person to bring it here if you need it.`;
 }
 
 /** What the model reads instead of a result kept in another Room. Names the Room (the person's own), never the content. */
@@ -50,7 +91,10 @@ export function customsResultNote(roomName: string | undefined): string {
 export interface WalledRoom {
   room: string;
   roomName?: string;
+  /** Tool results held back (may be 0 when only replies were). */
   count: number;
+  /** Assistant replies held back (turns whose words were made there); absent when none. */
+  replies?: number;
 }
 
 export interface Walled {
@@ -70,69 +114,154 @@ export interface Walled {
 export function walledHistory(history: readonly ModelMessage[], room: string | undefined, o: { hideAllTagged?: boolean } = {}): Walled {
   const held = new Set<string>();
   const rooms = new Map<string, WalledRoom>();
+  const hides = (t: ResultRoom) => !!t.room && (o.hideAllTagged || (!!room && !readableIn(t, room)));
+  const roomFor = (t: ResultRoom): WalledRoom => {
+    let r = rooms.get(t.room!);
+    if (!r) rooms.set(t.room!, (r = { room: t.room!, ...(t.roomName ? { roomName: t.roomName } : {}), count: 0 }));
+    return r;
+  };
   for (const m of history) {
     if (typeof m.content === "string") continue;
+    let replyRoom: WalledRoom | undefined;
     for (const b of m.content) {
-      if (b.type !== "tool_result") continue;
+      if (!carriesRoom(b, m.role)) continue;
       const t = tagOf(b);
-      if (!t.room || !(o.hideAllTagged || (room && !readableIn(t, room)))) continue;
-      held.add(b.toolUseId);
-      const r = rooms.get(t.room);
-      if (r) r.count++;
-      else rooms.set(t.room, { room: t.room, ...(t.roomName ? { roomName: t.roomName } : {}), count: 1 });
+      if (!hides(t)) continue;
+      if (b.type === "tool_result") {
+        held.add(b.toolUseId);
+        roomFor(t).count++;
+      } else if (b.type === "text" && !replyRoom) {
+        replyRoom = roomFor(t);
+        replyRoom.replies = (replyRoom.replies ?? 0) + 1;
+      } else roomFor(t);
     }
   }
   const messages = history.map((m): ModelMessage => {
     if (typeof m.content === "string") return m;
     let changed = false;
-    const content = m.content.map((b): ContentBlock => {
+    let noted = false;
+    const content: ContentBlock[] = [];
+    for (const b of m.content) {
       if (b.type === "tool_use" && held.has(b.id)) {
         changed = true;
-        return { ...b, input: {} };
+        content.push({ ...b, input: {} });
+        continue;
       }
-      if (b.type !== "tool_result") return b;
+      if (!carriesRoom(b, m.role)) {
+        content.push(b);
+        continue;
+      }
       const t = tagOf(b);
-      if (held.has(b.toolUseId)) {
+      if (b.type === "tool_result" ? held.has(b.toolUseId) : hides(t)) {
         changed = true;
-        return { type: "tool_result", toolUseId: b.toolUseId, content: customsResultNote(t.roomName) };
+        if (b.type === "tool_result") content.push({ type: "tool_result", toolUseId: b.toolUseId, content: customsResultNote(t.roomName) });
+        // A reply's words become one customs note; its reasoning is dropped (an earlier turn's reasoning may be left out).
+        else if (b.type === "text" && !noted) {
+          noted = true;
+          content.push({ type: "text", text: customsReplyNote(t.roomName) });
+        }
+        continue;
       }
-      if (t.room === undefined && t.roomName === undefined && t.admitted === undefined) return b;
+      if (t.room === undefined && t.roomName === undefined && t.admitted === undefined) {
+        content.push(b);
+        continue;
+      }
       changed = true;
-      const { room: _r, roomName: _n, admitted: _a, ...bare } = b as ToolResult & ResultRoom;
-      return bare;
-    });
-    return changed ? { ...m, content } : m;
+      const { room: _r, roomName: _n, admitted: _a, ...bare } = b as Walled_ & ResultRoom;
+      content.push(bare as ContentBlock);
+    }
+    if (!changed) return m;
+    // Never an empty turn: a turn that was only reasoning made in another Room reads as the note.
+    if (!content.length) content.push({ type: "text", text: customsReplyNote(undefined) });
+    return { ...m, content };
   });
-  return { messages, rooms: [...rooms.values()], held };
+  return { messages, rooms: [...rooms.values()].filter((r) => r.count > 0 || (r.replies ?? 0) > 0), held };
 }
 
 /** The stop a run records for one other Room's results in its chat: the stop names the chat, never a result. */
 export function resultsStop(conversationId: string, w: WalledRoom): CustomsStop {
-  return { kind: "results", room: w.room, ...(w.roomName ? { roomName: w.roomName } : {}), itemId: conversationId, count: w.count };
+  return { kind: "results", room: w.room, ...(w.roomName ? { roomName: w.roomName } : {}), itemId: conversationId, count: w.count, ...(w.replies ? { replies: w.replies } : {}) };
 }
 
 /** Most Rooms one result may be let into; more presses than this change nothing. */
 export const MAX_ADMITTED = 16;
 
+/** What one press moved: tool results, and assistant replies (turns). */
+export interface Moved {
+  results: number;
+  replies: number;
+}
+
 /**
- * The person's press: every result kept in `from` in these histories (the chat's own and its kept branches, which share
- * results) is let into `to` as well; it stays in `from`. Returns how many changed. Edits in place; the caller saves.
+ * Walk every block kept in `from` in these histories (the chat's own and its kept branches, which share results) and let
+ * `change` rewrite its admissions. Counts tool results and assistant turns whose words changed. Edits in place.
  */
-export function bringResultsAcross(histories: readonly ModelMessage[][], from: string, to: RoomTag, at: number): number {
-  if (!from || from === to.id) return 0;
-  let n = 0;
+function eachKept(histories: readonly ModelMessage[][], from: string, change: (t: ResultRoom) => Admission[] | undefined): Moved {
+  const moved: Moved = { results: 0, replies: 0 };
   for (const h of histories) {
     for (const m of h) {
       if (typeof m.content === "string") continue;
+      let reply = false;
       for (let i = 0; i < m.content.length; i++) {
         const b = m.content[i]!;
-        if (b.type !== "tool_result") continue;
+        if (!carriesRoom(b, m.role)) continue;
         const t = tagOf(b);
-        if (t.room !== from || readableIn(t, to.id) || (t.admitted?.length ?? 0) >= MAX_ADMITTED) continue;
-        m.content[i] = { ...b, admitted: [...(t.admitted ?? []), { room: to.id, at }] } as ContentBlock;
-        n++;
+        if (t.room !== from) continue;
+        const next = change(t);
+        if (!next) continue;
+        m.content[i] = { ...b, admitted: next } as unknown as ContentBlock;
+        if (b.type === "tool_result") moved.results++;
+        else if (b.type === "text") reply = true;
       }
+      if (reply) moved.replies++;
     }
   }
-  return n;
+  return moved;
+}
+
+/**
+ * The person's press: every result and reply kept in `from` in these histories is let into `to` as well; it stays in
+ * `from`. One sent back from `to` earlier is let in again. Returns what changed. Edits in place; the caller saves.
+ */
+export function bringKeptAcross(histories: readonly ModelMessage[][], from: string, to: RoomTag, at: number): Moved {
+  if (!from || from === to.id) return { results: 0, replies: 0 };
+  return eachKept(histories, from, (t) => {
+    if (readableIn(t, to.id)) return undefined;
+    const list = t.admitted ?? [];
+    if (list.some((a) => a.room === to.id)) return list.map((a) => (a.room === to.id ? { room: to.id, at } : a));
+    return list.length >= MAX_ADMITTED ? undefined : [...list, { room: to.id, at }];
+  });
+}
+
+/** `bringKeptAcross`, counted as one number (results and replies together). */
+export function bringResultsAcross(histories: readonly ModelMessage[][], from: string, to: RoomTag, at: number): number {
+  const m = bringKeptAcross(histories, from, to, at);
+  return m.results + m.replies;
+}
+
+/**
+ * The person's press on "Send it back": every result and reply kept in `from` that was let into `to` is walled there
+ * again (its admission marked `back: at`, so Undo can take exactly this press back). It only ever narrows what a run in
+ * `to` reads. Edits in place; the caller saves.
+ */
+export function sendBack(histories: readonly ModelMessage[][], from: string, to: string, at: number): Moved {
+  if (!from || from === to) return { results: 0, replies: 0 };
+  return eachKept(histories, from, (t) => (admittedTo(t, to) ? t.admitted!.map((a) => (a.room === to && !a.back ? { ...a, back: at } : a)) : undefined));
+}
+
+/** Undo of one send-back (the person's press): lets in again exactly what that press (`back`) walled. */
+export function undoSendBack(histories: readonly ModelMessage[][], from: string, to: string, back: number): Moved {
+  if (!from || from === to) return { results: 0, replies: 0 };
+  return eachKept(histories, from, (t) => (t.admitted?.some((a) => a.room === to && a.back === back) ? t.admitted.map((a) => (a.room === to && a.back === back ? { room: a.room, at: a.at } : a)) : undefined));
+}
+
+/** Is anything kept in `from` let into `to` in this history right now (so "Send it back" has something to do)? */
+export function admittedFrom(history: readonly ModelMessage[], from: string, to: string): boolean {
+  return history.some((m) => typeof m.content !== "string" && m.content.some((b) => carriesRoom(b, m.role) && tagOf(b).room === from && admittedTo(tagOf(b), to)));
+}
+
+/** "2 tool results and 1 reply": what a stop or a press counts, in words. */
+export function movedWords(m: Moved): string {
+  const parts = [m.results ? (m.results === 1 ? "1 tool result" : `${m.results} tool results`) : "", m.replies ? (m.replies === 1 ? "1 reply" : `${m.replies} replies`) : ""].filter(Boolean);
+  return parts.join(" and ") || "nothing";
 }

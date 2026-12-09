@@ -5,14 +5,16 @@
 // (the change applies at once, through the row's own setter, with Undo and ⌘Z), the others open Settings on their row. Esc closes the
 // panel, then leaves. Native pages draw above the shell's DOM, so the layer holds the occlusion like other overlays (pages become
 // pictures while it is up). Loaded on demand by LayoutEditHost.tsx; point.ts holds the state, partRegistry.ts the parts and
-// pointControls.ts the live controls.
+// pointControls.ts the live controls. Over an app that names its parts, the part is the app's own (pointFrame.ts), and its panel
+// opens that app's settings at the part's section.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Portal, Segmented, Select, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { announce } from "../../state/announce";
 import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
-import { changePartSetting, closePart, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stepTarget, stopPointing, targetAt, undoPointChange } from "./point";
+import { changePartSetting, closePart, openAppSettings, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stepTarget, stopPointing, targetAt, undoPointChange } from "./point";
+import { APP_SECTION_LABELS, appNameOf, appSettingsOf, clearFramePart, settingOfPart, type AppSettingInfo, framePart, framePartFor, heldFramePart, probeFrame, type FramePart } from "./pointFrame";
 import "./point.css";
 
 export const POINT_START = "Change it by pointing. Point at a part of Mini, or use Tab and the arrow keys to move between parts. Enter shows its settings. Escape leaves.";
@@ -72,6 +74,7 @@ function PointLayer() {
       if (dir) {
         e.preventDefault(); e.stopPropagation();
         const next = stepTarget(pointTargets(), cur?.isConnected ? cur : null, dir);
+        clearFramePart();
         if (next) { pointTarget.value = next; say(next); }
         return;
       }
@@ -97,6 +100,8 @@ function PointLayer() {
     const t = targetAt(e.clientX, e.clientY, targets);
     if (t && t !== pointTarget.peek()) { pointTarget.value = t; say(t); }
     else if (!t && pointTarget.peek()) pointTarget.value = null;
+    // Over an app's frame: ask the app what is there (an app that names its parts answers; pointFrame.ts).
+    probeFrame(t, e.clientX, e.clientY);
   };
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -107,9 +112,15 @@ function PointLayer() {
     if (t) openPart(t);
   };
 
-  const r = live ? boxOf(live) : null;
+  // A part inside an app frame, when the app named one there: outlined and named instead of the pane.
+  const fp = live ? framePartFor(live, ph === "open" ? heldFramePart.value : framePart.value) : null;
+  const fpKey = fp ? `${fp.itemId}/${fp.part.id}` : "";
+  useEffect(() => {
+    if (fp && pointPhase.peek() === "pointing") announce(`${fp.part.label} in ${appNameOf(fp.appId)}. Its settings are in ${appNameOf(fp.appId)} settings.`, { key: "point" });
+  }, [fpKey]);
+  const r = fp ? fp.box : live ? boxOf(live) : null;
   const part = live ? partOf(live) : undefined;
-  const name = live ? partName(live) : "";
+  const name = fp ? `${fp.part.label} · ${appNameOf(fp.appId)}` : live ? partName(live) : "";
   // A change from the panel can move or remove the part (collapsing the sidebar): the panel stays where it was.
   const lastOpen = useRef<{ el: HTMLElement; name: string; part: Part; box: { x: number; y: number; w: number; h: number } } | null>(null);
   if (ph !== "open") lastOpen.current = null;
@@ -122,10 +133,11 @@ function PointLayer() {
       <div ref={root} class="pt" data-mle-ui="" data-ready={ready ? "1" : "0"} role="application" aria-label="Change it by pointing: pick a part of Mini" tabIndex={-1}
         onPointerMove={move} onPointerDown={down} onContextMenu={(e) => { e.preventDefault(); stopPointing(); }}>
         {r && <div class={`pt-box${ph === "open" ? " sel" : ""}`} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />}
-        {r && <div class="pt-tag" style={{ left: Math.max(4, r.x), top: tagTop }}>{name}{part && <span class="pt-n">{count(part.settings.length)}</span>}</div>}
+        {r && <div class="pt-tag" style={{ left: Math.max(4, r.x), top: tagTop }}>{name}{fp ? <span class="pt-n">{appNameOf(fp.appId)} settings</span> : part && <span class="pt-n">{count(part.settings.length)}</span>}</div>}
         {ph === "pointing" && <div class="pt-hint" aria-hidden="true">{HINT}</div>}
       </div>
-      {shown && <PartPanel key={keyOf(shown.el)} name={shown.name} part={shown.part} anchor={shown.box} ready={ready} />}
+      {ph === "open" && fp ? <AppPartPanel key={fpKey} fp={fp} ready={ready} />
+        : shown && <PartPanel key={keyOf(shown.el)} name={shown.name} part={shown.part} anchor={shown.box} ready={ready} />}
     </>
   );
 }
@@ -226,5 +238,56 @@ function LinkRow({ s }: { s: PartSetting }) {
       <span class="sr-only">. Opens in {SECTION_LABELS[s.section] ?? "Settings"} settings</span>
       <span class="pt-go" aria-hidden="true"><Icon name="right" size={13} /></span>
     </button>
+  );
+}
+
+/**
+ * A part inside an app frame: what it is and where its settings live. The app's settings are its own page (Library › the app), so
+ * the panel only opens it, at the part's section and on its row when the app names one. Nothing here changes a setting.
+ */
+function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const ids = useFieldId("pt");
+  const app = appNameOf(fp.appId);
+  const [defs, setDefs] = useState<AppSettingInfo[] | null>(null);
+  useEffect(() => { let on = true; void appSettingsOf(fp.appId).then((d) => { if (on) setDefs(d); }); return () => { on = false; }; }, [fp.appId]);
+  const setting = defs ? settingOfPart(defs, fp.part) : undefined;
+  const where = APP_SECTION_LABELS[fp.part.section];
+  const at = anchorOf(fp.box);
+  const [pos, setPos] = useState(at);
+  // The page lights the row if the app has it, else the section.
+  const open = () => openAppSettings(fp.appId, fp.part.section, fp.part.row);
+  useFocusScope(ref, { trap: true, restore: false, first: ".pt-link, button" });
+  useEffect(() => {
+    if (defs) announce(`${fp.part.label} settings. In ${app} settings${setting ? `, ${setting.title}` : `, under ${where}`}.`, { key: "point" });
+  }, [fp.part.id, !!defs]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const w = el.offsetWidth || PANEL_W, h = el.offsetHeight || 0;
+    const left = Math.max(8, Math.min(at.x, window.innerWidth - w - 8));
+    const top = Math.max(8, Math.min(at.y, window.innerHeight - h - 8));
+    setPos((p) => (p.x === left && p.y === top ? p : { x: left, y: top }));
+  }, [at.x, at.y, !!setting]);
+  return (
+    <div ref={ref} class="pt-panel" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={`${ids}-d`} data-mle-ui="" data-ready={ready ? "1" : "0"}
+      data-point-app={fp.appId} style={{ left: pos.x, top: pos.y, width: PANEL_W }}>
+      <div class="pt-head"><b id={`${ids}-t`}>{fp.part.label} settings</b><span id={`${ids}-d`}>{app} keeps them in its own settings</span></div>
+      <div class="pt-rows">
+        {setting
+          ? (
+            <button type="button" class="pt-link" data-point-setting={setting.key} onClick={open}>
+              <span class="pt-row-t"><span class="pt-title">{setting.title}</span><span class="pt-sub">{setting.description ?? `Opens on its row in ${app} settings.`}</span></span>
+              <span class="sr-only">. Opens in {app} settings</span>
+              <span class="pt-go" aria-hidden="true"><Icon name="right" size={13} /></span>
+            </button>
+          )
+          : <div class="pt-row"><span class="pt-row-t"><span class="pt-sub">{`Under ${where} in ${app} settings.`}</span></span></div>}
+      </div>
+      <div class="pt-foot">
+        <span class="pt-grow" />
+        <Button size="sm" title={`Open in ${app} settings (${formatShortcut("Mod+,")})`} onClick={open}>{`Open in ${app} settings`}</Button>
+      </div>
+    </div>
   );
 }

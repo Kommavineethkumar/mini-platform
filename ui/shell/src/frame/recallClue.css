@@ -50,3 +50,6 @@
 .rcl-level { font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-medium); }
 .rcl-chip[data-level="sure"] .rcl-level { color: var(--ink); }
 .rcl-sure-note { font-size: var(--fs-meta); }
+/* Round thirteen: "Nothing left. Loosen …?" and, after the press, "Put it back". */
+.rcl-loosen { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+.rcl-loosened { padding: 0 var(--sp-4) var(--sp-1); }

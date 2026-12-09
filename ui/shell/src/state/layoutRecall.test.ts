@@ -6,7 +6,7 @@ import type { ShellLayout, ViewItem } from "./layout";
 import {
   NOT_IT_MAX, RECALL_DAYS, RECALL_MAX, RECALL_MERGE_GAP_MS, captureRecall, cluesFromQuery, emptyRecall, entryInTime, isPrivateView, markNotIt, noteRecall,
   parseNotIt, parseRecall, parseTimeWords, pruneRecall, rankRecall, recallChoices, recallParams, recallToSaved, recallWhen, searchRecall, touchRecall, whenFit,
-  clueKey, clueLevel, clueLine, pruneClueLevels, setClueLevel,
+  clueKey, clueLevel, clueLine, pruneClueLevels, setClueLevel, clueName, loosenClue, loosenOffer, loosenedLine, pickedClueKeys, weakestClue,
   type RecallEntry, type RecallRecord,
 } from "./layoutRecall";
 
@@ -295,5 +295,66 @@ describe("the clue form: chips and fuzzy ranking", () => {
     expect(parseNotIt({ [sig]: { n: 2, at: 5 }, gone: { n: 1, at: 1 }, bad: { n: "x" } }, r)).toEqual({ [sig]: { n: 2, at: 5 } });
     expect(parseNotIt([1, 2])).toEqual({});
     expect(parseNotIt(null)).toEqual({});
+  });
+});
+
+describe("round thirteen: loosening the weakest clue when nothing is left", () => {
+  const rec = () => {
+    let r: RecallRecord = emptyRecall;
+    const add = (l: ShellLayout, t: number, where = {}) => { r = noteRecall(r, cap(l, t, where), t); };
+    add(split("browser", "atlas"), at(1, 10)); // earlier
+    add(split("term", "notes"), at(8, 9), { room: "Write" }); // yesterday morning
+    add(split("browser", "notes"), at(8, 16)); // yesterday afternoon
+    add({ mode: 1, items: [v("x", "browser")] }, at(9, 11)); // today, the Browser alone
+    return r;
+  };
+  const apps = (h: { entry: RecallEntry }) => h.entry.panes.map((p) => p.appId).join("+");
+  const sigOf = (r: RecallRecord, a: string) => r.entries.find((e) => e.panes.map((p) => p.appId).join("+") === a)!.sig;
+
+  it("turns a sure clue into a maybe and drops a maybe clue", () => {
+    const c = { apps: ["browser", "notes"], when: "yesterday" as const, sure: [clueKey.app("browser"), clueKey.when] };
+    expect(loosenClue(c, clueKey.when)).toEqual({ apps: ["browser", "notes"], when: "yesterday", sure: [clueKey.app("browser")] });
+    expect(loosenClue(c, clueKey.app("notes"))).toEqual({ apps: ["browser"], when: "yesterday", sure: [clueKey.app("browser"), clueKey.when] });
+    expect(loosenClue({ apps: [], room: "Write" }, clueKey.room)).toEqual({ apps: [] });
+    expect(pickedClueKeys({ ...c, room: "Write" })).toEqual(["app:browser", "app:notes", "when", "room"]);
+    expect(clueName(c, clueKey.when)).toBe("yesterday");
+    expect(clueName({ apps: [], room: "Write" }, clueKey.room)).toBe("room Write");
+    expect(clueName(c, clueKey.app("browser"), (id) => NAMES[id] ?? id)).toBe("Browser");
+  });
+
+  it("after Not it on every result, offers the sure clue that ruled out the most layouts", () => {
+    const r = rec();
+    const clues = { apps: ["browser"], when: "yesterday" as const, sure: [clueKey.app("browser"), clueKey.when] };
+    expect(rankRecall(r, clues, NOW).map(apps)).toEqual(["browser+notes"]);
+    const hidden = new Set([sigOf(r, "browser+notes")]);
+    expect(rankRecall(r, clues, NOW, { hidden })).toEqual([]);
+    // "yesterday" alone left out two of the three layouts still shown; Browser only one.
+    const l = weakestClue(r, clues, NOW, { hidden })!;
+    expect(l).toMatchObject({ key: clueKey.when, to: "maybe", ruledOut: 2, back: 2 });
+    expect(rankRecall(r, l.clues, NOW, { hidden }).map(apps)).toEqual(["browser", "browser+atlas"]);
+    expect(loosenOffer(clueName(clues, l.key))).toBe("Nothing left. Loosen “yesterday”?");
+    expect(loosenedLine("yesterday", l.to)).toBe("Made “yesterday” a maybe.");
+    expect(loosenedLine("Notes", "drop")).toBe("Dropped “Notes”.");
+  });
+
+  it("offers a maybe first only when dropping it brings something back, then a sure clue", () => {
+    const r = rec();
+    // Sure of the Browser, maybe yesterday; every Browser layout said Not it. Dropping "yesterday" brings nothing back.
+    const clues = { apps: ["browser"], when: "yesterday" as const, sure: [clueKey.app("browser")] };
+    const hidden = new Set(["browser+notes", "browser", "browser+atlas"].map((a) => sigOf(r, a)));
+    const l = weakestClue(r, clues, NOW, { hidden })!;
+    expect(l).toMatchObject({ key: clueKey.app("browser"), to: "maybe", back: 1 });
+    expect(rankRecall(r, l.clues, NOW, { hidden }).map(apps)).toEqual(["term+notes"]);
+  });
+
+  it("offers nothing when no loosening brings a layout back, or there is no clue", () => {
+    const r = rec();
+    const all = new Set(r.entries.map((e) => e.sig));
+    expect(weakestClue(r, { apps: ["browser"], sure: [clueKey.app("browser")] }, NOW, { hidden: all })).toBeNull();
+    expect(weakestClue(r, { apps: [] }, NOW, { hidden: all })).toBeNull();
+    // Sure of today and room Write: nothing fits either; loosening "today" brings back the Write layout from yesterday.
+    const l = weakestClue(r, { apps: [], when: "today", room: "Write", sure: ["when", "room"] }, NOW)!;
+    expect(l.key).toBe("when");
+    expect(rankRecall(r, l.clues, NOW).map(apps)).toEqual(["term+notes"]);
   });
 });

@@ -16,7 +16,7 @@ import { copyText, replyText } from "./copy";
 import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
-import { bringLabel, crossingLabel, customsChipText } from "../core/memory/customs";
+import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { CustomsNote } from "./CustomsNote";
 import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStepEntry";
 import { imageFromOutput } from "./images";
@@ -380,21 +380,34 @@ function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
  * Customs (labs): a step the run was stopped on at the border. Says which Room keeps the note (the person's own Room;
  * never the note itself) and offers two ways, both the person's press alone: copy that note into the run's Room, or ask
  * in the other Room instead, through a customs note holding only their own question (CustomsNote). A stop for tool results
- * (a page or file this chat read in another Room) says how many, and its press lets those results into the run's Room.
+ * (a page or file this chat read in another Room) and replies made there says how many, and its press lets them into the
+ * run's Room; once they are in, "Send it back to <Room>" walls them here again, with Undo (round thirteen).
  */
 function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const stop = step.customs!;
   const st = c?.state.customs?.[step.id];
   const runId = c ? Object.values(c.state.runs).find((r) => r?.steps?.some((x) => x.id === step.id))?.id : undefined;
   const crossing = c?.state.customsCrossing?.stepId === step.id;
+  // Round thirteen: what was brought across can be sent back; after a reload the chat on screen says whether it was.
+  const results = stop.kind === "results";
+  const admitted = !st && !!c && !!runId && results && !!c.customsAdmitted?.(runId, step.id);
   return (
     <div class="step-customs" role="group" aria-label={stop.kind === "results" ? "Customs: tool results kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
-      {st?.state === "brought"
-        ? <span role="status">{st.text ?? "Copied into this room."}</span>
-        : c && runId && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
+      {st?.state === "brought" || (results && admitted)
+        ? <>
+            <span role="status">{st?.text ?? "Already in this room."}</span>
+            {results && c && runId && <Button size="sm" kind="ghost" onClick={() => void c.sendBack(runId, step.id)}>{sendBackLabel(stop)}</Button>}
+          </>
+        : st?.state === "sent"
+          ? <>
+              <span role="status">{st.text}</span>
+              {c && runId && st.back && <Button size="sm" kind="ghost" onClick={() => void c.undoSendBack(runId, step.id)}>Undo</Button>}
+              {c && runId && !st.back && <Button size="sm" kind="ghost" onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
+            </>
+          : c && runId && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
       {c && runId && !crossing && <Button size="sm" kind="ghost" onClick={() => void c.openCrossing(runId, step.id)}>{crossingLabel(stop)}</Button>}
       {st?.state === "failed" && <span role="status" style={{ color: "var(--danger-ink)" }}>{st.text}</span>}
       {c && crossing && <CustomsNote c={c} />}
