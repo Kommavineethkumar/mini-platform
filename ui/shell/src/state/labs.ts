@@ -6,7 +6,7 @@ import { signal } from "@preact/signals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -84,6 +84,48 @@ export const LABS: readonly Lab[] = [
     where: "Command bar (⌘K)",
     switch: { kind: "core", key: "labs.bar" },
   },
+  {
+    id: "premended",
+    name: "Pre-mended",
+    sentence: "When something goes wrong, Mini says what happened, what is still safe, and the one thing to do next.",
+    where: "Error messages across Mini",
+    switch: { kind: "core", key: "labs.premended" },
+  },
+  {
+    id: "lookagain",
+    name: "Look again",
+    sentence: "The Browser keeps the text of pages you visit on this device for 30 days, so it can show what changed since you last looked.",
+    where: "Browser, on a page you have seen before",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsLookAgain" },
+  },
+  {
+    id: "recall",
+    name: "Half-remembered",
+    sentence: "Mini keeps a dated record of your pane layouts on this device, so you can find a setup you half remember.",
+    where: "Search: \"Layouts I had\"",
+    switch: { kind: "core", key: "labs.recall" },
+  },
+  {
+    id: "seams",
+    name: "Living seams",
+    sentence: "When you move something from one pane to another, Mini remembers the seam between them for the session.",
+    where: "Between panes",
+    switch: { kind: "core", key: "labs.seams" },
+  },
+  {
+    id: "gravity",
+    name: "Gravity",
+    sentence: "Tabs you visit and stay on gain weight, and the Tabs list can sort by it.",
+    where: "Sidebar, Tabs list",
+    switch: { kind: "core", key: "labs.gravity" },
+  },
+  {
+    id: "askwhere",
+    name: "Ask from where it asked",
+    sentence: "When a site asks for a permission, answer under its address: allow once, allow for this task, or don't allow.",
+    where: "Browser permission prompts",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsAskWhere" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -98,8 +140,12 @@ export const labPaper = signal(false);
 export const labCustoms = signal(false);
 export const labTouch = signal(false);
 export const labBar = signal(false);
+export const labPremended = signal(false);
+export const labRecall = signal(false);
+export const labSeams = signal(false);
+export const labGravity = signal(false);
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
