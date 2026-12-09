@@ -69,3 +69,6 @@ export const labNextThing = signal(false);
 
 /** The door (labs.door): see an organisation's door, and what it can manage, see and never see, before joining. */
 export const labDoor = signal(false);
+
+/** Materials, not themes (labs.materials): Quick Style's material swatches and Theme from a photo for the shell's chrome. */
+export const labMaterials = signal(false);

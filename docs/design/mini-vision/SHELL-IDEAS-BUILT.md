@@ -705,3 +705,46 @@ ui/shell/src/state/labs.ts. Off by default.
   `ConnectFields` takes `onSubmit`) and pages/onboarding/index.tsx (`Account`); `api.policyIn` in api/client.ts; Labs entry,
   signal and search words. Tests: state/door.test.ts, pages/settings/door.ui.test.ts, pages/tests/onboarding.door.ui.test.ts,
   state/labs.ui.test.ts.
+
+## Materials, not themes, with Theme from a photo (`settings.html#materials`; CRITIQUE row 2/2/3: Android Material You, Arc themes, Chrome theme from photo)
+- Switch: Settings › Labs › Materials, not themes (`labs.materials`), off by default. With it off the root carries no material
+  and Quick Style is exactly as before, whatever was chosen earlier.
+- Quick Style (⌘⇧L, Ctrl+Shift+L elsewhere) gets a Material tray right under Looks: Plain, Paper, Slate, Linen (and Your
+  photo once one is applied), one radio group with one tab stop. Each swatch is a slab of its material (plane, texture, "Aa"
+  in its ink). Press one, or use the arrow keys, and the whole chrome takes it at once; drag one onto the window and it
+  previews while it is over the window (the window gets a focus-ring outline), a drop keeps it, letting go over the panel or
+  pressing Escape keeps nothing. Every change has Undo for ten seconds, in the tray (a status line) and on the toast.
+- A material colours the chrome only: the continuous plane (sidebar, top band, the gutter round the panes, the floating
+  sidebar sheet) and the pane heads. App content keeps the kit's tokens and the accent. Materials are a second axis beside
+  Light and Dark: each has a light and a dark face and the theme picks which. The person's sidebar tint still washes over it.
+- Glass stays a look, not a material: while Liquid Glass draws the window the material rules step aside and the tray says so,
+  pointing at Settings › Appearance › Look.
+- Tokens: `--material-<paper|slate|linen>-<plane|head|ink|ink2|muted|faint|hair|sel|grain>` in ui/kit/src/tokens.css (light in
+  `:root`, dark in `.dark`), mapped onto `--chrome-*` by `:root[data-chrome-material="…"]`; the chrome reads only `--chrome-*`
+  (frame/materials.css). Textures are CSS gradients drawn in `--chrome-grain` (paper grain, slate streak, linen weave), no image
+  assets. Every built-in pair is tested at 4.5:1 (text) in both modes, including the faintest text over the texture and text on
+  the selected row (state/materials.test.ts parses tokens.css).
+- Theme from a photo (a panel under the tray): drop a photo or choose one. It is drawn into a 64 px canvas on this device (a blob
+  URL revoked at once, never uploaded), its main colour and its most colourful well-covered colour are taken, and a light and a
+  dark chrome palette are derived in OKLCH (the photo's hue, calm chroma). Twelve pairs are checked per mode (text, labels,
+  secondary and faintest text on the sidebar, over the texture, on the selected row and on a pane head at 4.5:1; the selection
+  mark on the sidebar and the selected row at 3:1). A failing pair is nudged (lightness away from the ground, losing a little
+  colour); the table shows Pair, Ratio, Needs and Result ("Passes", "Nudged from 3.2:1", "Fails") for Light or Dark, and says how
+  many pairs were nudged. Apply theme stays off and says why: "Pick a photo.", a file that is not a picture, a photo too large
+  (40 MB) or with too little opaque area, or a pair that would need more than the nudge allows ("… would lose the photo's
+  colour, so this photo cannot apply"). Only the derived colours are kept (`localStorage["mini.material.v1"]`), re-checked when
+  read back (anything that is not a plain colour, or any failing pair, is refused) and written as `--chrome-*` custom properties
+  in one stylesheet (`#mini-material-photo`).
+- Reduced motion: the plane changes at once (no transition). Increase contrast (Mini's or the system's): no texture, and the
+  quiet inks become the label ink. Forced colours: system colours, no texture. Materials are opaque, so Reduce transparency
+  changes nothing.
+- Not built: the material in pop-out runtime windows' bar and in Settings › Appearance (only Quick Style has the tray); a
+  material per Look or per Auto rule; before-first-paint apply (the lab switch is read from core settings, so a kept material
+  appears a moment after start); a drag over an app's frame or a native page does not preview (those surfaces do not pass drag
+  events to the shell), the drop must land on shell chrome; dropping a photo file depends on the desktop letting file drops reach
+  the webview (Choose a photo… always works). Not yet looked at in a running Mini, so the textures' paint cost is unmeasured.
+- Code: ui/shell/src/state/materials.ts (pure: pairs, checks, OKLCH, photo reading, derivation and nudging, storage, apply),
+  state/materialsStore.ts (choice, preview, Undo, wire), frame/MaterialTray.tsx + materialTray.css (tray and photo panel),
+  frame/readPhoto.ts (canvas read), frame/materials.css (the chrome rules); tokens in ui/kit/src/tokens.css; wired in
+  frame/QuickStyle.tsx, frame/Frame.tsx (`wireMaterials`) and main.tsx (CSS). Tests: state/materials.test.ts,
+  state/materialsStore.ui.test.ts, frame/materialTray.ui.test.ts, frame/quickStyle.ui.test.ts, state/labs.ui.test.ts.
