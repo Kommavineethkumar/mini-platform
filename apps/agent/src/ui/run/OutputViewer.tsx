@@ -55,6 +55,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   const [pageReadFailed, setPageReadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
+  const queryRevision = useRef(0);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const searchInput = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<{ query: string; matches: Match[]; total: number } | undefined>();
@@ -138,14 +139,16 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
 
   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
   const jump = async (line: number) => {
+    const revision = queryRevision.current;
     setBusy(true);
     try {
-      while (loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
+      while (queryRevision.current === revision && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
     } catch {
       // what is loaded so far is shown
     }
     if (!alive.current) return;
     setBusy(false);
+    if (queryRevision.current !== revision) return;
     setQuery("");
     setFocusLine(line);
   };
@@ -170,7 +173,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
           <Icon name="search" size={13} color="var(--muted)" />
           <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
-            onInput={(e) => setQuery(e.currentTarget.value)}
+            onInput={(e) => { queryRevision.current++; setQuery(e.currentTarget.value); }}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.isComposing) return;
               e.preventDefault();
