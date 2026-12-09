@@ -184,7 +184,7 @@
 :root[data-frame="poster"] .panes > .slot-empty { position: relative; box-sizing: border-box; padding-top: var(--po-band); }
 :root[data-frame="poster"] .panes > .slot-empty::before {
   content: "Empty" / ""; position: absolute; inset: 0 0 auto 0; box-sizing: border-box; display: flex; align-items: center; height: var(--po-band); padding: 0 var(--sp-3) var(--sp-2) var(--sp-4);
-  background: var(--ink); color: var(--raised); font-family: var(--po-font); font-size: calc(13px * var(--text-scale, 1)); font-weight: 800; letter-spacing: -.01em; text-transform: uppercase;
+  background: var(--ink); color: var(--raised); font-family: var(--po-font); font-size: var(--fs-body); font-weight: 800; letter-spacing: -.01em; text-transform: uppercase;
 }
 :root[data-frame="poster"] .po-tag {
   align-self: center; min-width: 5.2em; margin: 0 var(--sp-2) 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
