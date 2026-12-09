@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -681,6 +681,16 @@ export const LABS: readonly Lab[] = [
     sentence: "Library › Installed shows your apps as tiles that grow with how often you open them and how long you use them, and fade, then wilt, when you stop: each tile says in one sentence why it is the size it is. An app you haven't opened in six weeks may ask \"Remove it?\", and only your press opens its Uninstall and the usual confirmation; nothing is removed, turned off or hidden on its own. The sidebar's app buttons carry a tiny size mark. What Mini notes (opens and minutes per app) stays on this device and is never sent, not even to your organisation.",
     where: "Library › Installed (Garden), and the sidebar's app buttons",
     switch: { kind: "core", key: "labs.grow" },
+  },
+  // Portal hub: The org at a glance (portal.html#floor; CRITIQUE row 3/2/2). Lives in the Portal app (apps/portal/src/floor.ts,
+  // sections/Floor.tsx), so the switch is the Portal's own setting. A read-only view over data Portal already loads, each part
+  // only where the viewer's role may already see it; pressing anything opens its existing Portal section.
+  {
+    id: "floor",
+    name: "The org at a glance",
+    sentence: "Portal shows your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall. Who has a request waiting, which agent run is going and which team is over its AI budget are drawn on it, and pressing anything opens it in Portal. It only shows what your role already sees there, with a list that says the same in words; nothing is changed or sent.",
+    where: "Portal › Overview for admins and approvers; Portal › Home for everyone else",
+    switch: { kind: "app", app: PORTAL_APP, key: "labsFloor" },
   },
 ];
 

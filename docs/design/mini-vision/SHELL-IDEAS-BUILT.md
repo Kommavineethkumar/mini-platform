@@ -1021,3 +1021,41 @@ sentence and keeps every number one press away.
   pages/library/index.tsx (Garden | List), pages/library/AppSettings.tsx (`askUninstall`), library.css, frame/Sidebar.tsx +
   sidebar.css (size mark). Tests: state/grow.test.ts, state/growStore.test.ts, pages/tests/library.grow.ui.test.ts,
   frame/sidebarGrow.ui.test.ts, state/labs.ui.test.ts.
+
+## The org at a glance (`portal.html#floor`; CRITIQUE row 3/2/2: Gather.town, Teams Org Insights, Datadog service map)
+
+Labs id `floor`, the Portal app's own setting `labsFloor`, off by default (it reads only existing Portal routes, but has not been
+looked at against a real portal with a few hundred people yet).
+
+- Where: for admins and approvers, Portal › Overview opens on the plan, with Floor plan / List / Numbers in the header; Numbers is
+  the Overview as it was. Everyone else (members, developers, guests), who cannot open Overview, gets "<Org> at a glance" on
+  Home with Floor plan / List. The chosen view is kept while the app is open. Off, nothing changes and none of its calls are made.
+- The plan (apps/portal/src/floor.ts, pure): teams (workspaces) are rooms; people stand in the rooms of the teams they are in
+  (a lead has a ring, you have a dashed outline; someone in two teams stands in both); team bots are small figures drawn with
+  their own BotAvatar face, and the Run desk's shared runs that are in flight or waiting are figures in the working or
+  needs-you state; shared compute pools and the AI Gateway are fixtures along the wall. Live state: a square count on a person
+  with agent requests waiting, a room's "N waiting" / "N running" pills and border, a room over (or near) its AI Gateway budget
+  with a bar and an "Over budget" pill, compute jobs per team, a fixture that needs a look (no runner online, draining, month
+  over budget). Rooms that need a look come first; what belongs to no team stands in a "Not in a team" lobby, last.
+- A sentence leads ("3 teams, 14 people, 4 agents. Design is over budget; 2 requests waiting in Design and Platform; 1 agent
+  run going."), announced politely when it changes. List says every room, person, agent and fixture in words, each opening
+  where the plan does. Every figure is a button whose label is its sentence plus where it opens.
+- Pressing: a room opens Workspaces on that team; a person opens People, or Approvals on their request (approvers), or My
+  requests (your own); a bot opens Team bots; a run the Run desk; a pool Shared compute; the gateway AI Gateway. No new action:
+  nothing here allows, denies, pauses, invites or edits.
+- Data and roles: only the calls the Portal's own sections already make, each only where the role may make it, and the model
+  filters again: every workspace for those who may open Workspaces & projects, otherwise the viewer's own; the people directory
+  except for guests (as People); pending agent requests, everyone's for those who may open Approvals and otherwise only the
+  viewer's own; team bots; the Run desk's list (already scoped by the server); compute pools except for guests; the AI Gateway
+  (and so budgets) only for those who may open it. Anything in a team the viewer cannot see is left off, not put in the lobby.
+  A part that fails to load is left off; only the teams are required. Nothing new is collected or sent.
+- Motion: running agents use BotAvatar's own ring, which stops under reduced motion; a waiting count pops once, only when
+  motion is welcome, and not under Mini's reduced motion setting. Forced colours draw rooms and fixtures with system borders.
+- Not built: the hub's draft-rule tray and dropping a rule on a team to dry-run it against the past (that needs Dry-run the past's
+  team-scoped evaluator and is an action, so it stays out of this read-only build); keeping the same selection across the plan and
+  a table (Overview has no table of teams to share a selection with); counts-only dots for dry-run results. Not yet looked at in
+  a running Mini (happy-dom tests only), so a very large org (many rooms, 24+ people per room, "+N more, in the list") needs a look.
+- Code: apps/portal/src/floor.ts (model), sections/Floor.tsx (data hook, plan, list, Home section), sections/floor.css,
+  sections/Overview.tsx and sections/Home.tsx; manifest setting in apps/portal/manifest.json; Labs entry in
+  ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in pages/settings/search.ts. Tests: apps/portal/src/floor.test.ts,
+  floor-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
