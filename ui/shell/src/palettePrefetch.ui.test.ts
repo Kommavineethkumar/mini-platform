@@ -52,5 +52,5 @@ describe("Palette prefetch", () => {
     await vi.waitFor(() => { expect(loads.asked).toBe(1); });
     await import("./frame/Palette");
     expect(loads.asked).toBe(1);
-  });
+  }, 60_000); // Boots the shell entry from a cold module graph, like importOrder.ui.test.ts: several seconds on a slow machine.
 });

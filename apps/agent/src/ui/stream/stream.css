@@ -47,6 +47,33 @@
 .st-card-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-card-host { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* A note of highlights from the Browser: the page on top (a link that opens only when pressed), each passage in its colour,
+   the colour also said in words for a screen reader, and the thought under it. The colours are the kit's own tones. */
+.st-hl-note { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); color: var(--ink); }
+.st-hl-heading { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh); }
+.st-hl-page { display: flex; flex-direction: column; gap: var(--sp-15); }
+.st-hl-source { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.st-hl-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--ink); text-decoration: none; font-weight: var(--fw-semibold); }
+.st-hl-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-hl-link:hover .st-hl-title { text-decoration: underline; }
+.st-hl-link > svg { flex: none; color: var(--muted); }
+.st-hl-host { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+.st-hl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.st-hl { margin: 0; padding: var(--sp-1) var(--sp-25); border-left: 3px solid var(--hair3); border-radius: var(--r-sm); background: var(--hover); line-height: var(--lh); overflow-wrap: anywhere; }
+.st-hl p { margin: 0; }
+.st-hl p + p { margin-top: var(--sp-15); }
+.st-hl[data-color="yellow"] { border-left-color: var(--warn); background: var(--warn-wash); }
+.st-hl[data-color="blue"] { border-left-color: var(--progress); background: var(--progress-wash); }
+.st-hl[data-color="pink"] { border-left-color: var(--mark); background: var(--mark-wash); }
+.st-hl[data-color="green"] { border-left-color: var(--ok); background: var(--ok-wash); }
+.st-hl-thought { margin: var(--sp-1) 0 0 var(--sp-3); color: var(--ink2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-hl-more { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* In a Room: This room or All rooms, above the lists. */
+.st-rooms { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0 var(--sp-2) var(--sp-25); padding: 0; border: 0; }
+.st-room-chip { border: 0; font: inherit; font-size: var(--fs-sm); color: var(--ink2); cursor: default; }
+.st-room-chip[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
+
 /* The box at the bottom. */
 .st-composer { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; max-width: 720px; margin: 0 auto; padding: var(--sp-25) var(--sp-6) var(--sp-35); box-sizing: border-box; }
 .st-input { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: var(--lh); }

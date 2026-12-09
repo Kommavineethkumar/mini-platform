@@ -805,7 +805,7 @@ it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE && !process.env.MINI_P428_
   await draw();
   await waitText(title);
   const open = () => [...root.querySelectorAll<HTMLButtonElement>("button")]
-    .filter(b => b.getAttribute("aria-label")?.startsWith(title + ", Agent run"));
+    .filter(b => b.getAttribute("aria-label")?.startsWith(`${title}, Agent run`));
   expect(open()).toHaveLength(1);
   await act(() => open()[0].click());
   await waitText(selectedAnswer);
@@ -881,7 +881,7 @@ it.skipIf(!boardReaderFixture)("opens the saved Team Board snapshot as the inten
   });
   const draw = () => act(async () => { render(h(Shared, {}), root); });
   await draw();
-  const open = () => [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label")?.startsWith(title + ", Report"));
+  const open = () => [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label")?.startsWith(`${title}, Report`));
   await vi.waitFor(() => expect(open()).toBeTruthy());
   await act(async () => { need(open(), "exact report row").click(); });
   await waitText(taskTitle);

@@ -12,7 +12,7 @@ import { isHyperCode, isShellKey, type ShellKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia } from "@mini/types/seam";
-import { parsePointPartMessage, type PointPartMessage } from "@mini/types/pointParts";
+import { parsePointPartMessage, parsePointPartsMessage, type PointPartMessage, type PointPartsMessage } from "@mini/types/pointParts";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -49,6 +49,8 @@ export type AppMessage =
   | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean }
   /** Change it by pointing: the app's named part under the point the shell asked about (`@mini/types/pointParts`, CONTRACT § 5). */
   | PointPartMessage
+  /** Change it by pointing, keyboard reach: every named part on screen, answering the shell's `point.list` (CONTRACT § 5). */
+  | PointPartsMessage
   | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
   | { type: "glass.panels"; panels: GlassPanelReport[] }
@@ -243,6 +245,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "point.part": // the named part under a `point.at` (CONTRACT § 5, "Pointing at an app's parts"); only read while pointing
       return parsePointPartMessage(d);
+    case "point.parts": // every named part on screen, answering `point.list`, for Tab and the arrows while pointing
+      return parsePointPartsMessage(d);
     case "selection": { // what the person has selected in the app (CONTRACT § 5, "Selection report")
       if (typeof d.text !== "string") return null;
       const isPrivate = d.private === true;

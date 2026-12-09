@@ -11,7 +11,7 @@ import { browserSelf } from "./runtimeBus";
 import { placeInRoom } from "./paperRooms";
 import {
   LIVE_KEY, PRESENCE_KEY, TAB_KEY, __resetPaperRoomsForTests, askBackHere, askedHere, borrowed, callOffHere, dropPresence, giveBackHere, keepHere, lendToWindow, lentOut, looseWindows,
-  passToRoom, passToWindow, reconcilePaper, sayPresence, selfTab, windowName,
+  passProblem, passToRoom, passToWindow, reconcilePaper, sayPresence, selfTab, windowName,
 } from "./paperRoomsStore";
 import { lockedPanes } from "./paneLocks";
 
@@ -433,7 +433,7 @@ describe("giving and copying to a window in no room", () => {
     const g = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "give" });
     const c = passToWindow({ itemId: must(layout.value.items.find((i) => i.appId === "agent")).id, title: "Agent", windowId: "win_2", mode: "copy" });
     if (!g.ok || !c.ok) throw new Error("refused");
-    expect(must(toasts.value.at(-1)).text).toBe("Copied Agent to Notes window.");
+    expect(must(toasts.value.at(-1)).text).toBe("Copied Agent to Notes window. It opens the same item, not a duplicate.");
     beTheOther();
     expect(onScreen()).toEqual(["term", "notes", "agent"]);
     expect(notesItem().params).toEqual({ note: "venues" });
@@ -556,5 +556,80 @@ describe("a lend to a browser tab across its reload", () => {
     // A desktop window's id already lasts: no tab name.
     beWindow("win_9");
     expect(selfTab()).toBeNull();
+  });
+});
+
+describe("a real Copy (round fourteen): the duplicate the app made", () => {
+  const micro = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const COPY = { params: { note: "copy-of-venues" }, title: "Copy of Venues" };
+
+  it("a copy the app made opens the duplicate in the room, with Undo; deleting it is a second press", async () => {
+    const discard = vi.fn(async () => ({ deleted: true }));
+    const r = passToRoom({ itemId: notesItem().id, title: "Notes: Venues", mode: "copy", roomId: birch, copy: { ...COPY, discard } });
+    if (!r.ok) throw new Error(r.message);
+    expect(must(room(birch).layout.panes?.find((p) => p.appId === "notes")).params).toEqual(COPY.params);
+    expect(r.pass.snapshot?.params).toEqual(COPY.params);
+    // yours is untouched
+    expect(notesItem().params).toEqual({ note: "venues" });
+    const t = must(toasts.value.at(-1));
+    expect(t.text).toBe("Copied Notes: Venues into Client Birch as “Copy of Venues”.");
+    expect(t.action).toBe("Undo");
+    // Undo takes the pane out of the room; nothing is deleted yet.
+    must(t.onAction)();
+    expect(savedApps(birch)).toEqual(["term"]);
+    expect(paper.value.log[0]).toMatchObject({ ended: "undone" });
+    expect(discard).not.toHaveBeenCalled();
+    const offer = must(toasts.value.at(-1));
+    expect(offer.text).toBe("Took the copy back from Client Birch. “Copy of Venues” is still in Notes.");
+    expect(offer.action).toBe("Delete the copy");
+    // Only the second press asks the app to delete it.
+    must(offer.onAction)();
+    expect(discard).toHaveBeenCalledTimes(1);
+    await micro();
+    expect(must(toasts.value.at(-1)).text).toBe("Deleted “Copy of Venues” in Notes.");
+    // a second Undo changes nothing
+    must(t.onAction)();
+    expect(discard).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why the app kept the copy", async () => {
+    const r = passToRoom({ itemId: notesItem().id, title: "Notes", mode: "copy", roomId: birch, copy: { ...COPY, discard: async () => ({ deleted: false, reason: "It was changed after it was made, so it stays." }) } });
+    if (!r.ok) throw new Error(r.message);
+    must(must(toasts.value.at(-1)).onAction)();
+    must(must(toasts.value.at(-1)).onAction)();
+    await micro();
+    expect(must(toasts.value.at(-1)).text).toBe("“Copy of Venues” stays in Notes. It was changed after it was made, so it stays.");
+  });
+
+  it("without a duplicate, the copy opens the same item and the notice says so", () => {
+    const r = passToRoom({ itemId: notesItem().id, title: "Notes: Venues", mode: "copy", roomId: birch });
+    if (!r.ok) throw new Error(r.message);
+    expect(must(room(birch).layout.panes?.find((p) => p.appId === "notes")).params).toEqual({ note: "venues" });
+    const t = must(toasts.value.at(-1));
+    expect(t.text).toBe("Copied Notes: Venues into Client Birch. It opens the same item, not a duplicate.");
+    expect(t.action).toBe("Go there");
+  });
+
+  it("a copy to a window carries the duplicate's params, and its Undo takes it out of that window", () => {
+    peerWindows.value = [{ windowId: "win_2", title: "Notes", views: [], focusedAt: 0 }];
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room: null, at: Date.now() } }));
+    const r = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "copy", copy: COPY });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.pass.window?.params).toEqual(COPY.params);
+    const t = must(toasts.value.at(-1));
+    expect(t.text).toBe("Copied Notes to Notes window as “Copy of Venues”.");
+    must(t.onAction)();
+    expect(must(paper.value.passes[0]).undoneAt).toBeTypeOf("number");
+    // no discard was handed over: the second notice only says where the copy is
+    expect(must(toasts.value.at(-1))).toMatchObject({ text: "Took the copy back from Notes window. “Copy of Venues” is still in Notes.", action: undefined });
+  });
+
+  it("passProblem says whether a pass would go through, and changes nothing", () => {
+    expect(passProblem({ itemId: notesItem().id, title: "Notes", mode: "copy", roomId: birch })).toBeNull();
+    expect(passProblem({ itemId: notesItem().id, title: "Notes", mode: "copy", roomId: research })).toBe("The pane is already in Research.");
+    expect(passProblem({ itemId: "nope", title: "Notes", mode: "copy", roomId: birch })).toBe("That pane is no longer open.");
+    expect(passProblem({ itemId: notesItem().id, title: "Notes", mode: "copy", windowId: "win_9" })).toBe("That window is closed.");
+    expect(paper.value.passes).toHaveLength(0);
+    expect(savedApps(birch)).toEqual(["term"]);
   });
 });

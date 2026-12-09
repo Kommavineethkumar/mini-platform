@@ -10,6 +10,9 @@ import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 import { Composer, LiveRunBody } from "../src/ui/parts";
 
+/** The element the test expects, or a clear failure. */
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected element is missing"); return x; };
+
 const browserFixture = vi.hoisted(() => ({
   send: vi.fn(),
   evaluate: vi.fn(),
@@ -91,7 +94,7 @@ describe("a hand-off draft in a new chat and a starter", () => {
     await act(async () => { render(<View c={c} />, root); });
     await act(async () => { c.applyLaunch(parseLaunch({ prefill: "Why did this fail?", attachments: [{ kind: "terminal", label: "zsh", text: "$ make\nerror: missing x" }], source: "terminal" })); });
     await settle(c);
-    const box = () => root.querySelector("textarea")!;
+    const box = () => must(root.querySelector("textarea"));
     expect(box().value).toBe("Why did this fail?");
     expect(c.state.attachments).toHaveLength(1);
 
@@ -130,7 +133,7 @@ describe("a hand-off draft in a new chat and a starter", () => {
     const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
     await c.load({ openLast: false });
     await act(async () => { render(<View c={c} />, root); });
-    const box = () => root.querySelector("textarea")!;
+    const box = () => must(root.querySelector("textarea"));
     await act(() => { box().value = "hello there"; box().dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await settle(c);
@@ -270,7 +273,7 @@ it.skipIf(!process.env.MINI_P427_FIXTURE)("joins Browser selection, scripted Age
   const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
     .find(b => b.getAttribute("aria-label") === name || b.textContent?.trim() === name);
   const click = (name: string) => act(async () => button(name)?.click());
-  const shown = (name: string) => vi.waitFor(() => expect(button(name), name + " / " + root.textContent).toBeTruthy(), { timeout: 3500 });
+  const shown = (name: string) => vi.waitFor(() => expect(button(name), `${name} / ${root.textContent}`).toBeTruthy(), { timeout: 3500 });
   const list = async (token: string) => (await raw(token, "GET", `/orgs/${f.org}/snapshots`)).snapshots;
   try {
     Object.assign(browserFixture.scope, ctx);
@@ -387,7 +390,7 @@ it.each(["typing", "account switch", "Portal identity replacement"])("does not t
     view: { id: "main", instance: "i", slot: "pane" }, context: scope, theme: "light",
   } as never);
   const put = (text: string) => act(async () => {
-    const input = root.querySelector("textarea")!;
+    const input = must(root.querySelector("textarea"));
     input.value = text; input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   try {

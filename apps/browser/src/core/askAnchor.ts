@@ -20,8 +20,15 @@
 
 /** How old a request may be for a control to be named as the asker; older ones only anchor at an embedded frame. */
 export const ASK_ANCHOR_FRESH_MS = 1500;
-/** The outline removes itself after this long even if nobody clears it (the engine's own backstop is 60 s). */
+/**
+ * The outline removes itself after this long unless renewed: a backstop for a Browser that went away without clearing it. While the
+ * request still waits, the Browser renews it every ASK_RENEW_MS (askPageMarks.ts), so a request held past 65 s keeps its outline.
+ */
 export const ASK_RING_TTL_MS = 65_000;
+/** How often a waiting request's outline is renewed (well inside ASK_RING_TTL_MS, so a late timer never lets it lapse). */
+export const ASK_RENEW_MS = 20_000;
+/** The attribute on the host of the mark a yes leaves on the button (round fourteen). */
+export const ASK_MARK_ATTR = "data-mini-ask-mark";
 export const ASK_ATTR = "data-mini-ask";
 /** The longest control name shown on the card, in characters. */
 export const ASK_NAME_MAX = 60;
@@ -86,7 +93,12 @@ if(DRAW){
   document.documentElement.appendChild(host);
   var end=Date.now()+TTL,href=location.href;
   var gone=function(){host.remove();};
-  try{Object.defineProperty(host,'__miniAsk',{value:function(){return host.isConnected&&el.isConnected&&location.href===href?box(el):null;}});}catch(e){}
+  var alive=function(){return host.isConnected&&el.isConnected&&location.href===href&&Date.now()<=end;};
+  try{
+    Object.defineProperty(host,'__miniAsk',{value:function(){return alive()?box(el):null;}});
+    Object.defineProperty(host,'__miniAskRenew',{value:function(){if(!alive())return false;end=Date.now()+TTL;return true;}});
+    Object.defineProperty(host,'__miniAskEl',{value:function(){return alive()?el:null;}});
+  }catch(e){}
   window.addEventListener('pagehide',gone,{once:true});window.addEventListener('popstate',gone,{once:true});window.addEventListener('hashchange',gone,{once:true});
   var place=function(){
     if(!host.isConnected)return;
@@ -119,6 +131,106 @@ export function readMeasured(raw: unknown, found: AskAnchor): AskAnchor | null {
 /** The script that removes the outline of one request (or every outline, with no id). Safe to run when there is none. */
 export function clearScript(requestId?: string): string {
   return `(function(){var ID=${lit(requestId ?? null)},o=document.querySelectorAll('[${ASK_ATTR}]'),n=0;for(var i=0;i<o.length;i++){if(ID===null||o[i].getAttribute('${ASK_ATTR}')===ID){o[i].remove();n++;}}return n;})()`;
+}
+
+/**
+ * The script that renews the outline of `requestId` while its request still waits, so it outlives ASK_RING_TTL_MS. Answers true
+ * when it was renewed, false when it is gone (answered, timed out, the element left, or the page moved).
+ */
+export function renewScript(requestId: string): string {
+  return `(function(){var ID=${lit(requestId)},o=document.querySelectorAll('[${ASK_ATTR}]');for(var i=0;i<o.length;i++){if(o[i].getAttribute('${ASK_ATTR}')===ID&&typeof o[i].__miniAskRenew==='function')return o[i].__miniAskRenew();}return false;})()`;
+}
+
+// ---------------------------------------------------------------- the mark a yes leaves on the button (round fourteen)
+
+// The glyphs the mark draws, one per permission (at most three), in a 16 px box with round strokes like Mini's own icons. The
+// engine's page layer (assets/automation/page-agent.js) carries the same set, so both paths draw the same mark.
+const ALLOWED_GLYPH = "M3.4 8.4l3 3 6.2-6.8";
+const GLYPHS: Record<string, string> = {
+  camera: "M2 5.2h7.6v5.6H2zM9.6 7.2l4-2.2v6l-4-2.2",
+  microphone: "M6 3.8a2 2 0 0 1 4 0v3.6a2 2 0 0 1-4 0zM3.6 7.6a4.4 4.4 0 0 0 8.8 0M8 12v2",
+  geolocation: "M8 14s4.4-4 4.4-7.4a4.4 4.4 0 0 0-8.8 0C3.6 10 8 14 8 14zM6.6 6.6a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0",
+  notifications: "M4 11V7.4a4 4 0 0 1 8 0V11l1.2 1.4H2.8zM6.6 13.6a1.5 1.5 0 0 0 2.8 0",
+  "display-capture": "M2 3h12v8H2zM6 14h4M8 11v3",
+  allowed: ALLOWED_GLYPH,
+};
+const GLYPH_ALIAS: Record<string, string> = { location: "geolocation", "audio-capture": "microphone", "video-capture": "camera", screen: "display-capture" };
+
+/** The permissions a mark shows, cleaned for the engine's key: lower case, letters and hyphens, each once, at most three. */
+export function markPerms(key: string): string[] {
+  const out: string[] = [];
+  for (const p of permissionsOfKey(key)) {
+    const c = p.toLowerCase().replace(/[^a-z-]/g, "");
+    if (c && !out.includes(c)) out.push(c);
+  }
+  return out.slice(0, 3);
+}
+
+/** The glyph path for one permission; a plain tick for one with no glyph of its own. */
+export const markGlyph = (p: string): string => GLYPHS[GLYPH_ALIAS[p] ?? p] ?? ALLOWED_GLYPH;
+
+/**
+ * The engine's anchor key that turns the outline drawn under `ringKey` into the mark (CONTRACT § 3.1.1 `anchor`): `mark:` the
+ * permissions joined with `+`, `:` the outline's key. Null when it would not fit the engine's 80 characters.
+ */
+export function markKey(ringKey: string, perms: readonly string[]): string | null {
+  const k = `mark:${perms.join("+") || "allowed"}:${ringKey}`;
+  return k.length <= 80 ? k : null;
+}
+/** The engine's key that clears the mark left from the outline `ringKey`. */
+export const markClearKey = (ringKey: string): string => `mark:${ringKey}`;
+
+// Drawn inside web pages, so no Mini token exists there: a small quiet chip in the focus blue, on the button's top right corner.
+// style-ok: colours and sizes drawn inside third-party pages, where Mini's tokens do not exist
+const MARK_CSS = "position:absolute;left:0;top:0;display:flex;gap:1px;align-items:center;padding:2px 3px;border-radius:999px;background:rgba(255,255,255,.94);color:rgba(10,132,255,.95);box-shadow:0 0 0 1px rgba(10,132,255,.45),0 1px 3px rgba(0,0,0,.18);pointer-events:none;line-height:0";
+
+/**
+ * The script that leaves the mark on the button the outline of `requestId` is on, after a yes: a small chip with one glyph per
+ * permission (`perms`), in a closed shadow root that ignores the pointer and follows the button. It takes the outline down. With
+ * `once` (Allow once) it goes when the page navigates, same-document moves included; for a task's yes it stays until the Browser
+ * clears it (clearMarkScript) when the task ends, or the page goes. Either way it goes when the button leaves the page. Draws
+ * nothing for a frame or when the outline is gone. Answers true when it drew. It answers nothing on the page's behalf.
+ */
+export function markScript(requestId: string, perms: readonly string[], opts: { once: boolean }): string {
+  const paths = (perms.length ? perms : ["allowed"]).slice(0, 3).map(markGlyph);
+  return `(function(){
+var ID=${lit(requestId)},ATTR=${lit(ASK_ATTR)},MARK=${lit(ASK_MARK_ATTR)},ONCE=${opts.once ? "true" : "false"},PATHS=${lit(paths)};
+var o=document.querySelectorAll('['+ATTR+']'),el=null;
+for(var i=0;i<o.length;i++){if(o[i].getAttribute(ATTR)===ID){if(typeof o[i].__miniAskEl==='function')el=o[i].__miniAskEl();o[i].remove();}}
+var prev=document.querySelectorAll('['+MARK+']');for(var j=0;j<prev.length;j++)if(prev[j].getAttribute(MARK)===ID)prev[j].remove();
+if(!el||el.tagName==='IFRAME'||el.tagName==='FRAME')return false;
+var NS='http://www.w3.org/2000/svg';
+var host=document.createElement('div');host.setAttribute(MARK,ID);host.setAttribute('aria-hidden','true');host.style.cssText=${lit(HOST_CSS)};
+var root=host.attachShadow?host.attachShadow({mode:'closed'}):host;
+var chip=document.createElement('div');chip.style.cssText=${lit(MARK_CSS)};
+for(var k=0;k<PATHS.length;k++){var s=document.createElementNS(NS,'svg');s.setAttribute('width','11');s.setAttribute('height','11');s.setAttribute('viewBox','0 0 16 16');s.setAttribute('fill','none');s.setAttribute('stroke','currentColor');s.setAttribute('stroke-width','1.7');s.setAttribute('stroke-linecap','round');s.setAttribute('stroke-linejoin','round');var p=document.createElementNS(NS,'path');p.setAttribute('d',PATHS[k]);s.appendChild(p);chip.appendChild(s);}
+root.appendChild(chip);document.documentElement.appendChild(host);
+var href=location.href,gone=function(){host.remove();};
+window.addEventListener('pagehide',gone,{once:true});
+if(ONCE){window.addEventListener('popstate',gone,{once:true});window.addEventListener('hashchange',gone,{once:true});}
+var place=function(){
+  if(!host.isConnected)return;
+  if(!el.isConnected||(ONCE&&location.href!==href)){host.remove();return;}
+  var r=el.getBoundingClientRect(),w=chip.offsetWidth||16,h=chip.offsetHeight||15;
+  chip.style.transform='translate('+(r.left+r.width-w+4)+'px,'+(r.top-h+5)+'px)';
+  if(window.requestAnimationFrame)window.requestAnimationFrame(place);else setTimeout(place,100);
+};
+place();
+return true;
+})()`;
+}
+
+/** The script that removes the mark one yes left (or every mark, with no id). Safe to run when there is none. */
+export function clearMarkScript(requestId?: string): string {
+  return `(function(){var ID=${lit(requestId ?? null)},o=document.querySelectorAll('[${ASK_MARK_ATTR}]'),n=0;for(var i=0;i<o.length;i++){if(ID===null||o[i].getAttribute('${ASK_MARK_ATTR}')===ID){o[i].remove();n++;}}return n;})()`;
+}
+
+/** What the engine answered to a renewal (`anchor` with the outline's own key), as the anchor found earlier at its box now. */
+export function readRenewed(raw: unknown, found: AskAnchor): AskAnchor | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (r.kind !== "element" && r.kind !== "frame") return null;
+  return readAnchor({ ...r, kind: found.kind, name: found.name });
 }
 
 export interface AskAnchor { kind: "element" | "frame"; box: { x: number; y: number; w: number; h: number }; name: string; vw: number; vh: number }

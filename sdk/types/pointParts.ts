@@ -85,3 +85,39 @@ export function parsePointAt(d: unknown): { x: number; y: number; seq: number } 
   if (!fin(d.x, -c, c) || !fin(d.y, -c, c) || !(Number.isInteger(d.seq) && fin(d.seq, 0, Number.MAX_SAFE_INTEGER))) return null;
   return { x: d.x, y: d.y, seq: d.seq as number };
 }
+
+// Keyboard reach (round fourteen): Tab and the arrow keys step into an app's named parts, so the shell needs them all at once,
+// not only the one under a point. Shell → app `point.list {seq}`; app → shell `point.parts {seq, parts}`: every named part on
+// screen now, with its rect in the frame's viewport. Optional both ways, like `point.at`: an app that answers nothing is stepped
+// over as one part, the pane.
+
+/** The most parts one `point.parts` may list. A longer list is dropped whole. */
+export const POINT_PARTS_MAX = 32;
+
+/** App → shell `point.parts`: `seq` echoes the `point.list` it answers; `parts` are the app's named parts on screen. */
+export interface PointPartsMessage { type: "point.parts"; seq: number; parts: PointPart[] }
+
+/**
+ * Check a `point.parts` message. Null (the message is dropped) when `seq` is malformed, `parts` is not an array, it holds more than
+ * `POINT_PARTS_MAX` entries or any entry is malformed. A repeated id keeps its first entry.
+ */
+export function parsePointPartsMessage(d: unknown): PointPartsMessage | null {
+  if (!isObj(d) || !(Number.isInteger(d.seq) && fin(d.seq, 0, Number.MAX_SAFE_INTEGER))) return null;
+  if (!Array.isArray(d.parts) || d.parts.length > POINT_PARTS_MAX) return null;
+  const parts: PointPart[] = [];
+  const seen = new Set<string>();
+  for (const raw of d.parts) {
+    const p = parsePointPart(raw);
+    if (!p) return null;
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    parts.push(p);
+  }
+  return { type: "point.parts", seq: d.seq as number, parts };
+}
+
+/** Shell → app `point.list`: list every named part on screen. Null when malformed. */
+export function parsePointList(d: unknown): { seq: number } | null {
+  if (!isObj(d) || !(Number.isInteger(d.seq) && fin(d.seq, 0, Number.MAX_SAFE_INTEGER))) return null;
+  return { seq: d.seq as number };
+}

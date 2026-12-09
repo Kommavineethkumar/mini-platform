@@ -8,6 +8,9 @@ import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActive
 import { tags as t } from "@lezer/highlight";
 
 export const langCompartment = new Compartment();
+/** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
+export const wrapCompartment = new Compartment();
+export const wrapExtension = (on: boolean): Extension => (on ? EditorView.lineWrapping : []);
 
 /** Google Sans Code from @mini/kit's tokens, so the editor matches every other monospaced surface. */
 const mono = "var(--mono)";
@@ -68,8 +71,8 @@ export interface EditorCallbacks {
   onQuickOpen(): void;
 }
 
-/** Everything except the language (a Compartment filled in once the language pack has loaded). */
-export function baseExtensions(cb: EditorCallbacks): Extension[] {
+/** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. */
+export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {}): Extension[] {
   return [
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ openText: "▾", closedText: "▸" }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
@@ -77,6 +80,7 @@ export function baseExtensions(cb: EditorCallbacks): Extension[] {
     EditorState.tabSize.of(2),
     theme,
     langCompartment.of([]),
+    wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
       { key: "Mod-s", run: () => { cb.onSave(); return true; }, preventDefault: true },
       { key: "Mod-p", run: () => { cb.onQuickOpen(); return true; }, preventDefault: true },
