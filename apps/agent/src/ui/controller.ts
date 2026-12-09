@@ -35,6 +35,7 @@ import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Q
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { CABLE_SOURCE, cableText } from "../core/cable";
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
@@ -946,6 +947,38 @@ export class Controller {
   /** The composer calls this once it has put the prefill in the textarea. */
   consumePrefill(n: number) {
     if (this.state.prefill?.n === n) this.set({ prefill: undefined });
+  }
+
+  // ---- Patch cables (labs; core/cable.ts): the shell's `cable.in` / `cable.undo`, only ever a draft in the message box
+
+  private takeBackWaits = new Map<number, (ok: boolean) => void>();
+
+  /** A cable the person plugged in carried `input.text`: it waits in the message box after what is there. Never sent. */
+  cableIn(input: unknown): { ok: boolean; reason?: string } {
+    const text = cableText(input);
+    if (!text) return { ok: false, reason: "Nothing to put in the message box." };
+    this.applyLaunch(parseLaunch({ prefill: text, source: CABLE_SOURCE }));
+    return { ok: true };
+  }
+
+  /** Take what a cable carried back out of the message box. Resolves once the composer on screen has looked (2 s at most). */
+  cableUndo(input: unknown): Promise<{ ok: boolean; reason?: string }> {
+    const text = cableText(input);
+    if (!text) return Promise.resolve({ ok: false, reason: "Nothing to take back." });
+    const n = (this.state.takeBack?.n ?? 0) + 1;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this.takeBackWaits.delete(n); resolve({ ok: false, reason: "The Agent's message box is not on screen." }); }, 2000);
+      this.takeBackWaits.set(n, (ok) => { clearTimeout(timer); resolve(ok ? { ok: true } : { ok: false, reason: "That text is no longer in the Agent's message box." }); });
+      this.set({ takeBack: { text, n } });
+    });
+  }
+
+  /** The composer calls this once it has looked for the text to take back. */
+  tookBack(n: number, ok: boolean) {
+    if (this.state.takeBack?.n === n) this.set({ takeBack: undefined });
+    const done = this.takeBackWaits.get(n);
+    this.takeBackWaits.delete(n);
+    done?.(ok);
   }
 
   /**

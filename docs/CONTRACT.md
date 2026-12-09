@@ -1101,6 +1101,15 @@ Pastes and drops inside an app frame never reach the shell (the engine handles t
 * Why not a marker on the clipboard or the drag data: app frames have opaque origins, and WebKit (macOS, Linux) shows a custom clipboard or drag type only to the origin that wrote it, so another frame would never see it.
 * Not seen, so not recorded: pastes, copies and drags inside native pages (the Browser's websites), and a drag out of the shell's own sidebar into an app frame. Known gap: a clipboard write by a frame without the SDK is not seen, so a paste of it may be credited to the last pane that copied.
 
+### Patch cables (labs)
+
+With the lab on (core setting `labs.cables`, off by default) the person may plug a cable from one pane's output into another pane's input, from the ports the shell draws in the pane headers (ui/shell/src/state/cables.ts, cablesStore.ts). Only that press or drag plugs a cable; no message from an app or the Agent can. While it stays plugged in and both panes are on screen, the shell carries what crossed with two shell → app `command`s, which only the shell sends (no manifest declares them, so the host never routes them):
+
+* `cable.in {text, from, port}`: `text` (at most 2000 characters, hidden and direction characters dropped) is what crossed, `from` the output pane's app name, `port` the input (`"note-line"` or `"agent-draft"`). The app answers `commandResult {output: {ok: true}}` once it took it, or `{ok: false, reason}` in words the shell lists beside the crossing. An app with no handler answers `not_found` (the SDK does this by itself).
+* `cable.undo {text, port}`: take that text back out if it is still where it went; the same answer.
+
+Today's outputs are the selection a pane reports (`selection` above; a private one is never reported, so it never crosses), settled for 0.9 s, and Schedule's next event (its read-only `schedule.widget.next.v1`, asked at plugging and every minute). Today's inputs: **Notes** adds the text as one new line at the end of the note open in the pane, through the same path as typing (so it saves like any edit), and refuses in a team workspace (its notes leave the device), on a view-only note, in Trash and during a conflict; **the Agent** puts it in its message box as a draft after what is there, with `source: "cable"`, which `parseLaunch` never sends whatever the hand-off says. A cable never sends anything off the device, never runs or approves anything in the Agent, and never writes into a web page. At least 1.5 s between two crossings of one cable and at most 20 in five minutes, or the cable is held until the person lets it go on. With Living seams on, each crossing that lands is recorded on the seam as kind `"cable"` (never the words).
+
 ### Pop-ups over native pages (desktop)
 
 Pages shown with `host.webview` are native views drawn **above** the shell's own HTML, so anything the shell pops up (menus, the palette, dialogs, sheets, the island card, the voice stage) would be hidden behind them. While any such overlay is open the shell *occludes* native pages: the desktop swaps each visible page for a picture of it, and swaps back when the last overlay closes.
