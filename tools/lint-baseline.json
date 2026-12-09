@@ -85,7 +85,6 @@
   },
   "clippy": {
     "clippy::await_holding_lock": 2,
-    "clippy::bool_assert_comparison": 4,
     "clippy::chunks_exact_to_as_chunks": 3,
     "clippy::cloned_ref_to_slice_refs": 2,
     "clippy::collapsible_if": 2,

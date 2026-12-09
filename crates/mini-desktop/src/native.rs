@@ -338,7 +338,7 @@ type ActiveMap = Arc<Mutex<HashMap<Store, String>>>;
 /// What kind of window a [`WinCtx`] is.
 enum WinKind {
     Main,
-    Pop(Pop),
+    Pop(Box<Pop>),
 }
 
 /// A pop-out (runtime) window: it opens with one app view and may come to hold several.
@@ -1667,7 +1667,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(Box::new(pop)), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -3292,7 +3292,7 @@ impl Native {
             return;
         }
         let mut open: Vec<(&String, &Pop, Option<EnvironmentId>)> =
-            self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, p, w.remembered.saved())) } else { None }).collect();
+            self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, &**p, w.remembered.saved())) } else { None }).collect();
         open.sort_by(|a, b| (a.0.len(), a.0).cmp(&(b.0.len(), b.0)));
         let set: Vec<OpenPop> = open
             .into_iter()
