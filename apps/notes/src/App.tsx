@@ -97,7 +97,10 @@ export function App() {
   const [searchAttempt, setSearchAttempt] = useState(0);
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  type DeleteReview = { id: string; workspace: string | undefined; room: NotesRoom | null; navigation: number };
+  const [confirmDelete, paintDeleteReview] = useState<DeleteReview | null>(null);
+  const deleteReview = useRef<DeleteReview | null>(null);
+  const setConfirmDelete = (next: DeleteReview | null) => { deleteReview.current = next; paintDeleteReview(next); };
   const [deleting, setDeleting] = useState<string | null>(null);
   const [width, setWidth] = useState(9999);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -235,7 +238,7 @@ export function App() {
     window.clearTimeout(timer.current); pending.current = null;
     setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
     setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
-    selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false);
+    selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null);
   };
 
   const upsert = useCallback((n: NoteView) => { listVersion.current++; setNotes((cur) => order([...(cur ?? []).filter((x) => x.id !== n.id), n])); }, []);
@@ -404,7 +407,7 @@ export function App() {
       if (pending.current !== null || saving.current) { setSave("error"); setSaveErr(WS_CHANGED); return; }
       workspace.current = mini.context?.workspace;
       setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
-      selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false); void load(); void loadTrash();
+      selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null); void load(); void loadTrash();
     });
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
     const onFocus = refreshOnReturn;
@@ -600,16 +603,20 @@ export function App() {
     void republishPlace(id, null);
     return { done: true };
   };
+  const isDeleteReviewCurrent = (review: DeleteReview) =>
+    deleteReview.current === review && selRef.current.kind === "note" && selRef.current.id === review.id &&
+    workspace.current === review.workspace && mini.context?.workspace === review.workspace &&
+    roomRef.current === review.room && navigation.current === review.navigation;
   const remove = async () => {
-    if (sel.kind !== "note" || deletingRef.current) return;
-    if (readOnlyRef.current) { setConfirmDelete(false); denied(); return; }
+    if (sel.kind !== "note" || deletingRef.current || !confirmDelete || !isDeleteReviewCurrent(confirmDelete)) return;
+    if (readOnlyRef.current) { setConfirmDelete(null); denied(); return; }
     if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return; }
     const ws = workspace.current;
     const id = sel.id;
     const inRoom = !!roomRef.current;
     deletingRef.current = { id, ws }; setDeleting(id);
     navigation.current++;
-    setConfirmDelete(false);
+    setConfirmDelete(null);
     try {
       if (!await flush()) return;
       const gone = !inRoom ? notesRef.current?.find((n) => n.id === id) : undefined;
@@ -1282,7 +1289,7 @@ export function App() {
                   {team && personalCopy && current && (
                     <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}>Share as project brief…</Button>
                   )}
-                  {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
+                  {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }} disabled={!current || deleting !== null} />}
                 </div>
               </div>
               {(actionItems.length > 0 || ctx?.account) && (
@@ -1335,9 +1342,9 @@ export function App() {
 
       </div>
 
-      {confirmDelete && current && !readOnly && (
-        <Dialog title="Delete this note?" sub={current.title} width={380} onClose={() => setConfirmDelete(false)}
-          footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove}>Delete</Button></>}>
+      {confirmDelete && isDeleteReviewCurrent(confirmDelete) && current && !readOnly && (
+        <Dialog title="Delete this note?" sub={current.title} width={380} onClose={() => setConfirmDelete(null)}
+          footer={<><Button onClick={() => setConfirmDelete(null)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove}>Delete</Button></>}>
           <span class="muted">{room ? (team && !personalCopy ? `It will be removed for everyone in ${scopeName(scope!)} and cannot be recovered.` : "It will be removed from this device and cannot be recovered.") : "It moves to Trash, where you can restore it or delete it for good."}</span>
         </Dialog>
       )}
