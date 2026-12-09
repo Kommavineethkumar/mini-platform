@@ -113,7 +113,12 @@ export function App() {
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
   const [diffText, setDiffText] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
-  const [restoreTarget, setRestoreTarget] = useState<RestoreChoice | null>(null);
+  const [restoreTarget, paintRestoreTarget] = useState<RestoreChoice | null>(null);
+  const activeRestoreTarget = useRef<RestoreChoice | null>(null);
+  const setRestoreTarget = (choice: RestoreChoice | null) => {
+    activeRestoreTarget.current = choice ? { ...choice } : null;
+    paintRestoreTarget(activeRestoreTarget.current);
+  };
   const restoreComparison = useRef<RestoreChoice | null>(null);
   const [restoring, setRestoring] = useState(false);
   const restoreFlight = useRef(false);
@@ -302,6 +307,14 @@ export function App() {
     try { await api.restore(target.id, review); setRestoreTarget(null); await openFile(target.path, true); await loadCheckpointList(target.path); mini.ui.toast("Checkpoint restored"); }
     catch (e) { restoreComparison.current = null; setRestoreTarget(null); setDiffText(""); setError(explain(e)); }
     finally { restoreFlight.current = false; setRestoring(false); }
+  };
+  const confirmRestore = (target: RestoreChoice) => {
+    if (activeRestoreTarget.current !== target || restoreFlight.current) return;
+    activeRestoreTarget.current = null;
+    if (dirtyRef.current) {
+      setRestoreTarget(null);
+      guard(() => void restoreNow(target));
+    } else void restoreNow(target);
   };
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
   const submitName = async () => {
@@ -553,6 +566,6 @@ export function App() {
       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
-    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => { const target = restoreTarget; if (dirtyRef.current) { setRestoreTarget(null); guard(() => void restoreNow(target)); } else void restoreNow(target); }}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreTarget.diff}</pre></Dialog>}
+    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => confirmRestore(restoreTarget)}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreTarget.diff}</pre></Dialog>}
   </main>;
 }
