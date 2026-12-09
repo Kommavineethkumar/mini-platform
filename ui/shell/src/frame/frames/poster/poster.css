@@ -194,8 +194,9 @@
 /* The lock chip is square like everything else in the band. */
 :root[data-frame="poster"] .po-line .bb-lock { border-radius: 0; }
 :root[data-frame="poster"] .po-line .bb-pill .bb-t.ph { opacity: .78; }
-:root[data-frame="poster"] .po-line .bb-left button { color: inherit; }
-:root[data-frame="poster"] .po-line .bb-left button:hover { background: var(--k); color: var(--c); }
+/* Every button on the line, the page items on its right included, is drawn in the band's ink and swaps the pair under the pointer. */
+:root[data-frame="poster"] .po-line :is(.bb-left, .bb-right) button { color: inherit; }
+:root[data-frame="poster"] .po-line :is(.bb-left, .bb-right) button:hover:not(:disabled) { background: var(--k); color: var(--c); }
 /* A busy pane (its app working): a block of ink slides along the band's bottom. */
 :root[data-frame="poster"] .po-band[data-working]::after {
   content: ""; position: absolute; left: 0; bottom: 0; width: 24%; height: 8px; background: var(--k); animation: po-slide 1s steps(16) infinite;
