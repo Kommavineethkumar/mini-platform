@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -326,6 +326,13 @@ export const LABS: readonly Lab[] = [
     where: "Settings › Appearance › Accessibility",
     switch: { kind: "core", key: "labs.a11ypreview" },
     defaultOn: true,
+  },
+  {
+    id: "downloads",
+    name: "Downloads land",
+    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: drag it into another pane or app, open a PDF in Reader, or copy its location. A shelf keeps recent ones.",
+    where: "Browser, under the page when a download finishes",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsDownloads" },
   },
 ];
 

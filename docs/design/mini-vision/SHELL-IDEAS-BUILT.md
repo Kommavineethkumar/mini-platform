@@ -126,3 +126,25 @@ shell test suite.
   cost of a root filter over app frames in WebKit is unmeasured.
 - Code: ui/shell/src/state/a11yPreview.ts (pure), a11yPreviewStore.ts, appearance.ts (targets, colour filter),
   pages/settings/AccessibilityPreview.tsx, a11yPreview.css, styles.css (data-targets, data-filter, data-vision).
+
+## Downloads land (`browse.html#downloads-land`)
+- Switch: Settings › Labs › Downloads land (the Browser app's own setting `labsDownloads`, like Look again and Ask from
+  where it asked, because it lives inside the Browser), off by default.
+- When a download this Browser pane started finishes, a card lands in a strip under the page of that pane (in the pane's
+  flow, so it never covers a native page): the file's kind, name, size and site. Up to three cards sit side by side; the
+  oldest settles onto the shelf after 20 s, never while the pointer or focus is on the strip. Failed, cancelled, blocked
+  and reloaded downloads never land.
+- A card can be dragged into another pane or app: it carries the file's location (`text/uri-list` as a file:// URL,
+  `text/plain`, and `application/x-mini-download` with name and location), never the address it came from. Every drag has
+  buttons: Open (PDFs only, through the existing `open.file` intent to Reader, only on a press), Copy location, Put on the
+  shelf. Nothing is ever opened or run on its own.
+- The shelf: recent finished downloads (7 days, at most 8), opened from the strip or from Shelf in the Downloads list.
+  Taking one off the shelf keeps it in the Downloads list and the file where it was saved; only its id is stored
+  (`browser.downloadShelf`, never for private downloads).
+- Missing: filing into a folder (the Browser has no file-system access and Files takes no drops yet, so "file it" is
+  Copy location or a drag into an app that accepts a path), dragging to Finder or the system file manager as a real file
+  (needs an OS drag from the host), pinning a card "beside its link" in the page, and handing a file to the Agent inbox.
+  Not yet tried in a running Mini, where a drop onto another app's pane depends on the engine passing HTML drags between
+  frames.
+- Code: apps/browser/src/core/landing.ts (rules), landing.ts (live state), ui/Landing.tsx (strip and cards), the Shelf
+  button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; Labs entry in ui/shell/src/state/labs.ts.
