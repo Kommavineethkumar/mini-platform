@@ -951,3 +951,36 @@ async fn a_reviewed_removal_will_not_touch_an_identical_reinstall() {
     assert!(!running_ids(&base, &shell).await.contains(&pty));
     host.stop().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires offline Shell UI dependencies and Corepack"]
+async fn rendered_library_removal_preserves_a_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let id = mini_contract::new_id("dev.test.shell-removal").replace('_', "-");
+    let pkg = app_pkg(dir.path(), &id);
+    let (status, first) = call("POST", format!("{base}/api/v1/apps/install"), shell.clone(), json!({
+        "source": {"kind": "file", "path": pkg}, "scope": {"kind": "user"},
+    })).await;
+    assert_eq!(status, 200);
+    if first["status"] == "review" {
+        let (status, _) = call("POST", format!("{base}/api/v1/apps/install/confirm"), shell.clone(), json!({
+            "reviewId": first["review"]["id"], "grants": [],
+        })).await;
+        assert_eq!(status, 200);
+    }
+    let passed = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("corepack")
+            .args(["pnpm", "--filter", "@mini/shell", "exec", "vitest", "run",
+                "src/pages/tests/library.uninstall.ui.test.ts", "-t", "real Host"])
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("MINI_P380_BASE", base)
+            .env("MINI_P380_TOKEN", shell)
+            .env("MINI_P380_APP", id)
+            .env("MINI_P380_PACKAGE", pkg)
+            .status()
+            .map(|status| status.success())
+    }).await.unwrap().unwrap();
+    host.stop().await.unwrap();
+    assert!(passed);
+}

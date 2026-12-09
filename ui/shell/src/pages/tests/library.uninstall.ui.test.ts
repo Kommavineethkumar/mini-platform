@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { AppSettings } from "../library/AppSettings";
-import { api, HostError } from "../../api/client";
+import { api, bootstrap, HostError } from "../../api/client";
+import { request as httpRequest } from "node:http";
 
 const fixture = (id: string, name: string, version = "1.0.0", workspace = "test-a", reviewed = true) => ({
   id, version, scope: { kind: "workspace", id: workspace }, source: "local", sha256: version,
@@ -116,3 +117,86 @@ it.each([409, 404])("uses the exact Delete data proof and requires a read after 
   expect(read).toHaveBeenCalledTimes(2);
   expect(guarded).toHaveBeenCalledTimes(1);
 });
+
+it.skipIf(!process.env.MINI_P380_BASE)("keeps replacement data when the real Host refuses an old Library review", async () => {
+  const base = new URL(process.env.MINI_P380_BASE!);
+  expect(base.protocol).toBe("http:");
+  expect(base.hostname).toBe("127.0.0.1");
+  expect(base.port).not.toBe("");
+  const auth = process.env.MINI_P380_TOKEN!, id = process.env.MINI_P380_APP!, pkg = process.env.MINI_P380_PACKAGE!;
+  expect(id).toMatch(/^dev\.test\.shell-removal-[a-z0-9]+$/);
+  const appPath = "/api/v1/apps/" + id;
+  const guardedPath = appPath + "/uninstall-reviewed";
+  const call = (method: string, path: string, body?: string, token = auth): Promise<Response> =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest(new URL(path, base), {
+        method, headers: { Authorization: "Bearer " + token,
+          ...(body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }) },
+      }, res => {
+        let raw = "";
+        res.setEncoding("utf8");
+        res.on("data", piece => { raw += piece; });
+        res.on("end", () => resolve(new Response(raw, { status: res.statusCode })));
+      });
+      req.setTimeout(3000, () => req.destroy(new Error("Disposable Host did not reply.")));
+      req.on("error", reject);
+      req.end(body);
+    });
+  const writes: { path: string; purge: boolean; status: number }[] = [];
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    expect(url.origin).toBe(base.origin);
+    const method = init?.method ?? "GET";
+    if (method === "GET" && (url.pathname === appPath || url.pathname === "/api/v1/surfaces")) return call(method, url.pathname);
+    if (method !== "POST" || url.pathname !== guardedPath) throw new Error("Unexpected request in reviewed removal fixture.");
+    const body = String(init?.body);
+    const response = await call(method, url.pathname, body);
+    writes.push({ path: url.pathname, purge: JSON.parse(body).purge, status: response.status });
+    return response;
+  });
+  const install = async () => {
+    const r = await call("POST", "/api/v1/apps/install", JSON.stringify({ source: { kind: "file", path: pkg }, scope: { kind: "user" } }));
+    expect(r.status).toBe(200);
+    const state = await r.json();
+    if (state.status !== "review") return;
+    expect((await call("POST", "/api/v1/apps/install/confirm", JSON.stringify({ reviewId: state.review.id, grants: [] }))).status).toBe(200);
+  };
+  const storage = async (op: "set" | "get", value?: string) => {
+    const token = await call("POST", appPath + "/token", JSON.stringify({ instance: "fixture" })).then(r => r.json());
+    const result = await call("POST", "/api/v1/cap/storage.kv/" + op, JSON.stringify({ key: "fixture-copy", value }), token.token);
+    expect(result.status).toBe(200);
+    return result.json();
+  };
+  const initial = await call("GET", appPath).then(r => r.json());
+  expect(initial.id).toBe(id);
+  expect(initial.source).toBe("file");
+  vi.stubGlobal("__MINI__", { hostUrl: base.origin, token: auth });
+  await bootstrap();
+  const gone = vi.fn();
+  await mount(id, gone);
+  await openReview();
+  await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+
+  // The fixture owner replaces the reviewed package with its identical archive while the dialog stays open.
+  expect((await call("DELETE", appPath + "?scope=user")).status).toBe(200);
+  await install();
+  const replacement = await call("GET", appPath).then(r => r.json());
+  expect(replacement.sha256).toBe(initial.sha256);
+  await storage("set", "a replacement fixture note");
+
+  await act(() => button("Uninstall", dialog()!)!.click());
+  await vi.waitFor(() => expect(button("Check installation", dialog()!)).toBeDefined());
+  expect(writes).toEqual([{ path: guardedPath, purge: true, status: 409 }]);
+  expect((await storage("get")).value).toBe("a replacement fixture note");
+  expect(gone).not.toHaveBeenCalled();
+  await act(() => button("Check installation", dialog()!)!.click());
+  await vi.waitFor(() => expect(button("Uninstall")?.disabled).toBe(false));
+  expect(writes).toHaveLength(1);
+  await openReview();
+  await act(() => button("Uninstall", dialog()!)!.click());
+  await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
+  expect(writes).toEqual([{ path: guardedPath, purge: true, status: 409 }, { path: guardedPath, purge: false, status: 200 }]);
+  expect((await call("GET", appPath)).status).toBe(404);
+  await install();
+  expect((await storage("get")).value).toBe("a replacement fixture note");
+}, 12000);
