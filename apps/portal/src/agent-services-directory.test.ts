@@ -63,6 +63,43 @@ async function draft() {
   await fill("Acceptance criteria", "Return the checklist");
 }
 
+it.each(["latest", "blank", "close"] as const)("handles a %s service request before the form repaints", async action => {
+  setup(() => ({ order, duplicate: false }));
+  await show();
+  await draft();
+  const get = (label: string) => {
+    const l = [...root.querySelectorAll("label")].find(n => n.textContent?.trim() === label);
+    const el = l && document.getElementById(l.htmlFor);
+    if (!(el instanceof HTMLTextAreaElement)) throw new Error(`Missing ${label}`);
+    return el;
+  };
+  const change = (field: HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const objective = get("Objective and required inputs");
+  const acceptance = get("Acceptance criteria");
+  const send = button("Send work order");
+  expect(send?.disabled).toBe(false);
+  await act(async () => {
+    change(objective, action === "blank" ? " " : "Review the final release brief");
+    change(acceptance, "Return the verified checklist");
+    if (action === "close") button("Close")?.click();
+    send?.click();
+    send?.click();
+  });
+  if (action === "latest") {
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.[3]).toMatchObject({
+      objective: "Review the final release brief", acceptance: "Return the verified checklist",
+    });
+  } else {
+    await vi.waitFor(() => expect(button("Close")?.disabled).toBe(false));
+    expect(sent()).toHaveLength(0);
+    expect(fx.kv.compareExchange).not.toHaveBeenCalled();
+  }
+});
+
 it("compares descriptions without writing and checks an uncertain request with its original key", async () => {
   let tries = 0;
   setup(() => { if (tries++ === 0) throw { message: "Connection reset", code: "network_error" }; return { order, duplicate: true }; });
