@@ -151,6 +151,9 @@ async function noteRecent(ctx: WorkerCtx, path: string, size: number, mtime = Da
   await kv.set(ctx, RECENT_KEY, next);
 }
 
+// A missing path is the caller's mistake, not a worker fault: give it a code so the host answers 404/400, not 500.
+const coded = (code: "not_found" | "invalid_input", message: string) => Object.assign(new Error(message), { code });
+
 function limitNumber(value: unknown, fallback: number, max: number) {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(1, Math.floor(value))) : fallback;
 }
@@ -158,7 +161,7 @@ function limitNumber(value: unknown, fallback: number, max: number) {
 export default defineWorker<FilesActions>({
   async "files.list.v1"(input, ctx) {
     const path = requireSafePath(input?.path ?? "");
-    if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw new Error(`${path} is not an accessible folder.`); }
+    if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw coded(folder.exists ? "invalid_input" : "not_found", `${path} is not an accessible folder.`); }
     const wire = await listWire(ctx, path);
     const entries = wire.filter((entry) => input?.includeHidden || !entry.name.startsWith("."))
       .filter((entry) => input?.includeGit || entry.name !== ".git")
@@ -240,7 +243,7 @@ export default defineWorker<FilesActions>({
     const path = requireSafePath(input?.path);
     const maxBytes = limitNumber(input.maxBytes, MAX_PREVIEW_BYTES, MAX_FILE_BYTES);
     const meta = await stat(ctx, path);
-    if (!meta.exists) throw new Error(`${path} no longer exists.`);
+    if (!meta.exists) throw coded("not_found", `${path} no longer exists.`);
     if (meta.kind !== "file") throw new Error(`${path} is not a regular file.`);
     const size = meta.size ?? 0;
     if (isPdf(path) || isImage(path)) { await noteRecent(ctx, path, size, meta.mtime ?? Date.now()); return { path, size, preview: previewOf(path, "", size) }; }
@@ -288,7 +291,7 @@ export default defineWorker<FilesActions>({
     const folder = parentPath(path);
     if (folder) {
       const parent = await stat(ctx, folder);
-      if (!parent.exists || parent.kind !== "dir") throw new Error(`The folder ${folder} does not exist.`);
+      if (!parent.exists || parent.kind !== "dir") throw coded("not_found", `The folder ${folder} does not exist.`);
     }
     if ((await stat(ctx, path)).exists) throw new Error(`"${name}" already exists in this folder.`);
     await ctx.cap("host.fs", "create", { path: hostPath(path), content });
@@ -302,7 +305,7 @@ export default defineWorker<FilesActions>({
     const to = requireSafePath(joinPath(parentPath(from), name));
     if (to === from) return { path: to, from };
     const source = await stat(ctx, from);
-    if (!source.exists) throw new Error(`${from} no longer exists.`);
+    if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
     // A case-only rename ("a.txt" -> "A.txt") stats as "existing" on a case-insensitive disk, so ask the folder listing for the exact name.
     const caseOnly = to.toLowerCase() === from.toLowerCase();
     const taken = caseOnly ? (await listWire(ctx, parentPath(from))).some((e) => e.name === name) : (await stat(ctx, to)).exists;
