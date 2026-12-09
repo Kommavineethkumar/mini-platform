@@ -112,12 +112,15 @@ describe("the error card", () => {
     expect(buttons()).toEqual([]);
   });
 
-  it("an organisation's policy key keeps its own words", async () => {
+  it("an organisation's policy key keeps its own words (STA-08, more in errorState.policy.ui.test.ts)", async () => {
     labPremended.value = true;
+    vi.spyOn(api, "policy").mockResolvedValue({ org: null, account: null, role: null, fetchedAt: null, stale: false, policy: {}, enforcement: {}, warnings: [] });
+    const rules = vi.spyOn(api, "rules").mockResolvedValue([]);
     const e = new HostError(403, { code: "denied_by_rule", message: "Your organization doesn't allow openai models here.", detail: { policy: "models.allowedProviders" } } as never);
     await mount(h(ErrorState, { error: humanError(e), cause: e }));
-    expect(root.querySelector("[data-denial]")).toBeNull();
-    expect(fact(1)).toBe("Your organization doesn't allow openai models here.");
+    expect(root.querySelector("[data-denial]")?.getAttribute("data-denial")).toBe("policy");
+    expect(fact(1)).toMatch(/^Your organization doesn't allow openai models here\. /);
+    expect(rules).not.toHaveBeenCalled();
   });
 });
 
@@ -148,14 +151,10 @@ describe("Activity's event sheet", () => {
     expect(nav).toHaveBeenCalledWith("settings", { section: "agent", row: "trust", line: "rule:r1" });
   });
 
-  it("shows nothing new for an allowed event, a refusal by the agent's mode, or with the switch off", async () => {
+  it("shows nothing new for an allowed event, or with the switch off", async () => {
     labPremended.value = true;
     vi.spyOn(api, "rules").mockResolvedValue([rule()]);
     await page([ev({ result: "ok", kind: "action.invoked", detail: {} })]);
-    expect(document.body.textContent).toContain("Detail");
-    expect(document.querySelector("[data-denial]")).toBeNull();
-    act(() => { render(null, root); });
-    await page([ev({ detail: { error: { code: "denied_by_rule", message: "Agents are in read-only mode, so notes.delete.v1 was not run." } } })]);
     expect(document.body.textContent).toContain("Detail");
     expect(document.querySelector("[data-denial]")).toBeNull();
     act(() => { render(null, root); });

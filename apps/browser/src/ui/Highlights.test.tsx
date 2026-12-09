@@ -218,7 +218,7 @@ describe("a thought beside a highlight", () => {
     await show({ url: article.url, title: article.title });
     select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
     await press("Add a thought");
-    const box = root.querySelector('textarea[aria-label="Your thought on this passage"]') as HTMLTextAreaElement;
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your thought on this passage"]') as HTMLTextAreaElement;
     const pressKey = (name: string, init: KeyboardEventInit = {}) => {
       const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init });
       box.dispatchEvent(e);

@@ -97,20 +97,20 @@ describe("the decision record on a decision task", () => {
     const suggest = vi.fn().mockReturnValueOnce(held).mockResolvedValue({});
     await showRecord(api({ suggestDecision: suggest }));
     await click(btn("Suggest a change"));
-    const form = host.querySelector(".dr-form") as HTMLFormElement;
-    const outcome = form.querySelector("#dr-outcome") as HTMLInputElement;
-    const rationale = form.querySelector("#dr-rationale") as HTMLTextAreaElement;
+    const form = host.querySelector<HTMLFormElement>(".dr-form") as HTMLFormElement;
+    const outcome = form.querySelector<HTMLInputElement>("#dr-outcome") as HTMLInputElement;
+    const rationale = form.querySelector<HTMLTextAreaElement>("#dr-rationale") as HTMLTextAreaElement;
     const post = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await act(() => {
       outcome.value = "Use Postgres";
       outcome.dispatchEvent(new Event("input", { bubbles: true }));
       rationale.value = "The team reviewed the scale tests.";
       rationale.dispatchEvent(new Event("input", { bubbles: true }));
-      post(); (btn("Cancel") as HTMLButtonElement).click(); post();
+      post(); btn("Cancel")?.click(); post();
     });
     const reviewed = expect.objectContaining({ outcome: "Use Postgres", rationale: "The team reviewed the scale tests.", baseVersion: 2 });
     expect(suggest).toHaveBeenCalledExactlyOnceWith("dec", reviewed);
-    expect((btn("Cancel") as HTMLButtonElement).disabled).toBe(true);
+    expect(btn("Cancel")?.disabled).toBe(true);
     await act(async () => { refuse(new Error("Suggested decision not recorded")); await held.catch(() => {}); });
     await flush();
     expect(text()).toContain("Suggested decision not recorded");

@@ -44,7 +44,7 @@ export type AppMessage =
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
-  | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia }
+  | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia; landing?: string }
   /** Living seams: this frame copied something or started (or ended) a drag; nothing about what (`@mini/types/seam`, CONTRACT § 5). */
   | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean; place?: SeamPlace }
   /** Change it by pointing: the app's named part under the point the shell asked about (`@mini/types/pointParts`, CONTRACT § 5). */

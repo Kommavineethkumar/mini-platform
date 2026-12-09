@@ -451,11 +451,11 @@ describe("reconnect", () => {
     const at = nextWindow(fx.check.schedule, now.t);
     now.t = at + 1000;
     const prepared = await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: at });
-    const originalReview = { checkId: fx.check.id, period: "2026-W48", reviewedScopeHash: prepared.run!.scopeHash! };
+    const originalReview = { checkId: fx.check.id, period: "2026-W48", reviewedScopeHash: prepared.run?.scopeHash as string };
     fx.f.members.push({ userId: "usr_new", name: "Newcomer" });
     await expect(approveRun(fx.env, originalReview, { kind: "user" })).rejects.toMatchObject({ code: "scope_changed" });
     expect(fx.f.posts).toBe(0);
-    const latest = (await loadRuns(fx.env, fx.check.id)).find(r => r.period === originalReview.period)!;
+    const latest = (await loadRuns(fx.env, fx.check.id)).find(r => r.period === originalReview.period) as Awaited<ReturnType<typeof loadRuns>>[number];
     expect(latest.scopeHash).not.toBe(originalReview.reviewedScopeHash);
     expect(latest.audience?.some(member => member.userId === "usr_new")).toBe(true);
 
