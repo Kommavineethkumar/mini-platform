@@ -15,13 +15,16 @@ it.each(["latest", "invalid", "cancel"] as const)("keeps the %s worktree choice 
   };
   try {
     await act(() => render(<WorktreeDialog c={c} onClose={close} />, root));
-    const form = root.querySelector("form")!;
-    const fields = form.querySelectorAll("input");
-    const title = fields[0]!;
-    const branch = fields[1]!;
-    const base = fields[2]!;
+    const form = root.querySelector("form");
+    if (!form) throw new Error("the worktree dialog rendered no form");
+    const [title, branch, base] = form.querySelectorAll("input");
+    if (!title || !branch || !base) throw new Error("the worktree dialog needs title, branch and base fields");
     const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label)!;
+    const button = (label: string) => {
+      const found = [...root.querySelectorAll("button")].find(b => b.textContent === label);
+      if (!found) throw new Error(`no "${label}" button in the worktree dialog`);
+      return found;
+    };
     const type = (field: HTMLInputElement, value: string) => {
       field.value = value;
       field.dispatchEvent(new Event("input", { bubbles: true }));
