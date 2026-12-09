@@ -1,6 +1,7 @@
 // The page a gallery iframe loads (`?preview=<id>`): the pack's own chrome and pane head over fixture data, nothing else. The
 // whole tree is inert, boots no network and no persistence, and takes the colour mode from the URL and then from its parent.
 import { render } from "preact";
+import "./preview.css";
 import { PREVIEW_PANE_APP, seedPreviewStore } from "./fixtures";
 import { frameDef } from "../frame/frames/registry";
 import { Sidebar } from "../frame/Sidebar";
@@ -12,6 +13,18 @@ import type { ViewItem } from "../state/layout";
 const ITEM: ViewItem = { id: "v_prev", appId: PREVIEW_PANE_APP, viewId: "main", slot: "pane" };
 const noop = () => {};
 
+/** A sketch of a web page in the previewed pane, so the pack's chrome is seen around content as it is in use, not a blank. */
+function PageSketch() {
+  return (
+    <div class="pv-page" aria-hidden="true">
+      <div class="pv-hero" />
+      <div class="pv-line pv-h" /><div class="pv-line" /><div class="pv-line pv-short" />
+      <div class="pv-cards"><div /><div /><div /></div>
+      <div class="pv-line" /><div class="pv-line pv-short" />
+    </div>
+  );
+}
+
 /** The pack's chrome (classic: the sidebar and top band) around one pane, its head from the frame when it has one. */
 export function PackPreview({ frame }: { frame: string }) {
   const def = frameDef(frame as never);
@@ -22,7 +35,7 @@ export function PackPreview({ frame }: { frame: string }) {
         <div class="panes">
           <section class="pane" data-pane={ITEM.id} data-pos="first" data-focus="">
             {def?.PaneHead && <def.PaneHead item={ITEM} focusedPane multi={false} pos="first" onPointerDown={noop} />}
-            <div class="pbody" />
+            <div class="pbody"><PageSketch /></div>
           </section>
         </div>
       </main>

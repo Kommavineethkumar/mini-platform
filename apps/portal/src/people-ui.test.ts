@@ -79,7 +79,7 @@ describe("person sheet", () => {
     act(() => render(h(SessionProvider, { session: s }, h(PersonSheet, { person, people, onOpen: vi.fn(), onClose: vi.fn(), onSaved })), root));
     return onSaved;
   };
-  const select = (label: string) => [...root.querySelectorAll("label")].find((l) => l.textContent === label)!.nextElementSibling!.querySelector("select") as HTMLSelectElement;
+  const select = (label: string) => [...root.querySelectorAll("label")].find((l) => l.textContent === label)!.parentElement!.querySelector("select") as HTMLSelectElement;
   const input = (label: string) => root.querySelector(`#${[...root.querySelectorAll("label")].find((l) => l.textContent === label)!.getAttribute("for")}`) as HTMLInputElement;
 
   it("lets an admin pick a manager from everyone not below the person, and shows a loop the portal refuses", async () => {

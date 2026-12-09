@@ -16,7 +16,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closeTab, copyText, duplicateTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
+import { closeTab, copyAndToast, duplicateTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
 import { placeSpots } from "./placeSpot";
@@ -173,11 +173,11 @@ async function perform(e: Effect): Promise<void> {
     case "duplicate": await duplicateTab(e.id); break;
     case "splitTab": await splitTab(e.id); break;
     case "windowTab": windowTab(e.id); break;
-    case "copyLink": if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); break;
+    case "copyLink": if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break;
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "pause": await pauseAgent(e.id); break;
-    case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toast((err as Error).message)); break;
+    case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toastError((err as Error).message)); break;
     case "resume": await resume(e.id); break;
     case "home": {
       // Pins as places: once the place's page has loaded, bring it back to where the person was (placeSpot.ts).

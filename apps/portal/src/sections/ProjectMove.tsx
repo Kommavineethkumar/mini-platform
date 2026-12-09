@@ -4,7 +4,7 @@
 // the receipt: what moved, what stayed, and who has access now. All rules live
 // in the server; ../projectmove holds the pure helpers and the wire types.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, Pill, Section, Select } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, FilePicker, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
 import {
@@ -148,12 +148,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
     <Dialog title="Import project" sub="Nothing is shared until you say who each person becomes here." width={600} onClose={busy ? undefined : close}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || reading || !bundle || !map || !workspaceId} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
-        <label class="lbl" for="pm-bundle">Project file (.miniproject.json)</label>
-        <input id="pm-bundle" class="inp" type="file" accept=".json,application/json" disabled={busy} onChange={(e) => {
-          const file = e.currentTarget.files?.[0];
-          e.currentTarget.value = "";
-          void pick(file);
-        }} />
+        <FilePicker label="Project file (.miniproject.json)" accept=".json,application/json" disabled={busy} onFiles={(fs) => void pick(fs[0])} />
         {reading && <p role="status">Reading the selected project file…</p>}
         {bundle && <span class="muted">Selected file: {fileName}</span>}
         {fileErr && <div role="alert" style={{ color: "var(--danger-ink)" }}>{fileErr}</div>}

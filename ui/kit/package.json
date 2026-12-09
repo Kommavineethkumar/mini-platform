@@ -6,6 +6,7 @@
   "type": "module",
   "sideEffects": [
     "src/index.ts",
+    "src/cutTip.ts",
     "**/*.css"
   ],
   "main": "src/index.ts",

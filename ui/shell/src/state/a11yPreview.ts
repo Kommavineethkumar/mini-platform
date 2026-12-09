@@ -56,13 +56,13 @@ export function feMatrix(m: readonly number[]): string {
 const TEXT_LABEL: Record<TextSize, string> = { small: "Small", default: "Default", large: "Large", larger: "Larger" };
 
 /** What the motion setting does now: "system" follows the OS. */
-export const effectiveMotion = (m: MotionPref, osReduced: boolean): "full" | "reduced" => (m === "system" ? (osReduced ? "reduced" : "full") : m);
+export const effectiveMotion = (m: MotionPref, osReduced: boolean): "full" | "reduced" | "off" => (m === "system" ? (osReduced ? "reduced" : "full") : m);
 
 /**
- * The motion to preview when the person picks Full or Reduced: picking what "system" already gives keeps "system", so a
+ * The motion to preview when the person picks Full, Reduced or Off: picking what "system" already gives keeps "system", so a
  * choice that changes nothing on screen is not a change to keep.
  */
-export function motionDraft(committed: MotionPref, picked: "full" | "reduced", osReduced: boolean): MotionPref {
+export function motionDraft(committed: MotionPref, picked: "full" | "reduced" | "off", osReduced: boolean): MotionPref {
   return committed === "system" && effectiveMotion("system", osReduced) === picked ? "system" : picked;
 }
 
@@ -83,7 +83,7 @@ export function keepable(from: A11ySettings, to: A11ySettings): A11ySettings {
 export function changeLabel(field: A11yField, s: A11ySettings, osReduced = false): string {
   switch (field) {
     case "textSize": return s.textSize === "default" ? "Default text size" : `${TEXT_LABEL[s.textSize]} text`;
-    case "motion": return s.motion === "system" ? `Motion as your system (${effectiveMotion("system", osReduced)})` : s.motion === "reduced" ? "Reduce motion" : "Full motion";
+    case "motion": return s.motion === "system" ? `Motion as your system (${effectiveMotion("system", osReduced)})` : s.motion === "reduced" ? "Reduce motion" : s.motion === "off" ? "Motion off" : "Full motion";
     case "transparency": return s.transparency === "reduced" ? "Reduce transparency" : "Transparency as your system";
     case "contrast": return s.contrast === "more" ? "Increase contrast" : "Contrast as your system";
     case "targets": return s.targets === "large" ? "Bigger targets" : "Standard targets";

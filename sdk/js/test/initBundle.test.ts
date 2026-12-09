@@ -54,10 +54,10 @@ describe("a 1-shot init", () => {
     await mini.ready();
     // No tick: this is the state the first frame is drawn with.
     expect(Object.fromEntries(root.props)).toEqual({
-      "--sys-accent": "#0a63d6", "--accent": "#0a63d6", "--focus-ring": "#0a63d6", "--on-accent": "#ffffff",
+      "--sys-accent": "#0a63d6", "--accent": "#0a63d6", "--focus-ring": "#0a63d6", "--on-accent": "#ffffff", "--accent-fill": "#0a63d6",
       "--ground": "#07080c", "--r-md": "8px",
     });
-    expect(Object.fromEntries(root.attrs)).toEqual({ "data-contrast": "more", "data-motion": "reduced", "data-frame": "hidden" });
+    expect(Object.fromEntries(root.attrs)).toEqual({ "data-contrast": "more", "data-motion": "reduced", "data-frame-hidden": "" });
     expect(root.dataset.packField).toBe("bottom");
     expect(mini.sidebarVisible).toBe(false);
     expect(mini.audience).toMatchObject({ locked: true, presenting: false, widgetsWhenLocked: "hide" });

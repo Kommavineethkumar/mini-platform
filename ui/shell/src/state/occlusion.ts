@@ -181,7 +181,7 @@ export const lifted = signal<number | null>(null);
 // ---------------------------------------------------------------- overlay boxes (while lifted)
 
 /** The surfaces a lifted shell shows over live pages, one box each. */
-export const OVERLAY_BOX_SELECTOR = ".mini-menu, .mini-dialog, .mini-sheet, .palette:not(.standalone), .mini-toast, .collab-pop, .seam-badge, .seam-ledger, .tide-count, .tide-tray";
+export const OVERLAY_BOX_SELECTOR = ".mini-menu, .mini-dialog, .mini-sheet, .palette:not(.standalone), .mini-toast, .collab-pop, .sidebar.sheet, .seam-badge, .seam-ledger, .tide-count, .tide-tray";
 /** Backdrops that catch every click while their overlay is open (outside clicks close it rather than reach a page). */
 export const OVERLAY_MODAL_SELECTOR = ".mini-menu-backdrop, .mini-scrim, .mini-sheet-scrim, .pal-scrim";
 const MAX_BOXES = 64;

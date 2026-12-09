@@ -41,7 +41,7 @@ it.each(["removed", "renamed", "unchanged"] as const)("checks a %s request after
   const neighbour = { ...row, id: "other" };
   const refreshed = change === "removed" ? [neighbour] : [{ ...row, projectName: change === "renamed" ? "Renamed fixture" : row.projectName }, neighbour];
   const show = (list: typeof row[]) => render(<ProjectAccessRows list={list} onDecided={() => {}} />, root);
-  const approve = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Approve")?.click();
+  const approve = () => ([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Approve") as HTMLButtonElement).click();
   try {
     await act(() => show([row, neighbour]));
     await act(approve);
@@ -55,7 +55,7 @@ it.each(["removed", "renamed", "unchanged"] as const)("checks a %s request after
       expect(signal.aborted).toBe(true);
       expect(fx.decide).not.toHaveBeenCalled();
       await act(approve);
-      expect(fx.decide).toHaveBeenCalledExactlyOnceWith("project", refreshed[0]?.id, "approve");
+      expect(fx.decide).toHaveBeenCalledExactlyOnceWith("project", (refreshed[0] as (typeof refreshed)[number]).id, "approve");
     }
   } finally {
     resolve(false);

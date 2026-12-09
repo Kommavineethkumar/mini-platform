@@ -9,7 +9,7 @@
    Each frame gives the note its own voice below (:root[data-frame=…]), reusing the frame's own tokens where it has them. Those rules
    name the card as :where(.flk) and the badge and button with one class, so a pack's rules (one class more) always win over them. */
 .flk { position: fixed; z-index: 30; /* style-ok: over pane frames (1) and the occlusion pictures (20), under menus (35) and dialogs */
-  box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--accent); color: var(--on-accent);
+  box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--accent-fill); color: var(--on-accent);
   box-shadow: var(--pop-shadow); font-size: var(--fs-body); line-height: 1.4; -webkit-app-region: no-drag; animation: flk-in var(--dur-fast) var(--ease); }
 .flk[hidden] { display: none; }
 .flk[data-ready="0"] { opacity: 0; pointer-events: none; animation: none; }
@@ -41,7 +41,7 @@
   background: var(--raised); color: var(--ink); }
 :root:is([data-frame="leaf"], [data-frame="lamp"], [data-frame="dial"], [data-frame="tint"], [data-frame="sheet"]) .flk-arrow { box-shadow: 0 0 0 1px var(--hair); }
 :root:is([data-frame="lamp"], [data-frame="wall"], [data-frame="dial"], [data-frame="tint"], [data-frame="sheet"], [data-frame="island"]) .flk-btn {
-  background: var(--accent); color: var(--on-accent); }
+  background: var(--accent-fill); color: var(--on-accent); }
 :root:is([data-frame="leaf"], [data-frame="lamp"], [data-frame="wall"], [data-frame="dial"], [data-frame="tint"], [data-frame="sheet"], [data-frame="island"], [data-frame="ruler"]) .flk-app {
   color: var(--muted); opacity: 1; }
 
@@ -100,11 +100,11 @@
   box-shadow: var(--is-edge, var(--pop-shadow)); }
 :root[data-frame="island"][data-fo-glass="false"] :where(.flk) { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair), var(--pop-shadow); }
 :root[data-frame="island"] .flk-arrow { display: none; }
-:root[data-frame="island"] .flk-badge { background: var(--accent); color: var(--on-accent); }
+:root[data-frame="island"] .flk-badge { background: var(--accent-fill); color: var(--on-accent); }
 
 /* Dial: a neutral grey card under the dial's own pop shadow; accent only on the badge and the button, both round like the dial. */
 :root[data-frame="dial"] :where(.flk) { background: color-mix(in srgb, var(--ink) 5%, var(--raised)); border-radius: var(--r-2xl); box-shadow: var(--dl-pop, var(--pop-shadow)); }
-:root[data-frame="dial"] .flk-badge { background: var(--accent); color: var(--on-accent); }
+:root[data-frame="dial"] .flk-badge { background: var(--accent-fill); color: var(--on-accent); }
 
 /* Tint: one of the white cards that sit on the tint, the badge in the tint's selection wash, the button glowing softly as the
    frame's lead button does. */

@@ -77,9 +77,13 @@ it("names the focused app with up to three of its quick actions", () => {
   act(() => render(h(Both, {}), root));
   expect(root.querySelector(".th-app .nm")?.textContent).toBe("Browser");
   expect([...root.querySelectorAll(".th-app .sb-ib")].map((b) => b.getAttribute("aria-label"))).toEqual(["New tab", "New window", "Reopen tab"]);
-  // A core page has no app header; the lens control stays.
+  // A core page names itself in the same row, with no app actions, so the list below does not jump; the lens control stays.
   act(() => { layout.value = { mode: 1, items: [{ id: "settings", appId: "core", viewId: "settings", slot: "pane" }] }; focusedId.value = "settings"; });
-  expect(root.querySelector(".th-app")).toBeNull();
+  expect(root.querySelector(".th-app .nm")?.textContent).toBe("Settings");
+  expect(root.querySelectorAll(".th-app .sb-ib")).toHaveLength(0);
+  // Nothing focused yet: an empty row of the same height, hidden from assistive tech.
+  act(() => { layout.value = { mode: 1, items: [] }; });
+  expect(root.querySelector(".th-app")?.getAttribute("aria-hidden")).toBe("true");
   expect(radios()).toHaveLength(3);
 });
 

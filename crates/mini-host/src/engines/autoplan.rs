@@ -749,7 +749,7 @@ mod tests {
         assert!(parse_overlay(&json!({})).is_err());
         assert_eq!(parse_overlay(&json!({ "frame": "agent", "cursor": { "x": 1, "y": 2 } })).unwrap()["cursor"]["y"], 2.0);
         assert!(parse_overlay(&json!({ "frame": "red" })).is_err());
-        assert_eq!(parse_policy("block").unwrap(), true);
+        assert!(parse_policy("block").unwrap());
         assert!(parse_policy("maybe").is_err());
     }
 

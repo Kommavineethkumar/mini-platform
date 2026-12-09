@@ -33,7 +33,7 @@ export function Workspaces(props: PageProps) {
           control={<Button icon="plus" onClick={() => setEdit({})}>New workspace</Button>} />
         {t.local.length === 0 ? <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="layers" title="No local workspaces" sub="Create one to keep a set of apps and layout together." action={<Button kind="primary" onClick={() => setEdit({})}>New workspace</Button>} /></div> : (
           t.local.map((w) => (
-            <div class="set-row" data-setting={`workspace-${w.id}`}>
+            <div class="set-row set-row-inline" data-setting={`workspace-${w.id}`}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
               <div class="tx">
                 <div class="ti">{w.name}</div>

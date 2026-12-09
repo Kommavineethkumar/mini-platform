@@ -12,7 +12,8 @@ if (!process.env.CHROME_PATH) {
   if (!process.env.CHROME_PATH) throw new Error('Set CHROME_PATH to a Chromium executable');
 }
 /** Each test file is killed after this long. */
-const LIMIT_MS = 90000;
+/** A shard may be given longer on a loaded machine: BROWSER_TEST_LIMIT_MS. */
+const LIMIT_MS = Number(process.env.BROWSER_TEST_LIMIT_MS) || 90000;
 const tests = process.argv.slice(2);
 if (!tests.length) throw new Error('Pass browser test paths');
 const server = await createServer({ root: process.cwd(), server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });

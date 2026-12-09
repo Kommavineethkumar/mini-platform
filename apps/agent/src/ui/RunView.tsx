@@ -284,11 +284,11 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   const reply = live ? "" : replyText(run);
 
   return (
-    <div class="run">
+    <div class="run"><div class="run-body">
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
-        <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
+        <div class="run-head">
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div class="run-head-text">
             <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
             <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
@@ -404,6 +404,6 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         <SaveRecipe key={run.id} c={c} run={run} live={live} />
         <PlaybookRunPanel key={`pb-${run.id}`} c={c} run={run} />
       </aside>
-    </div>
+    </div></div>
   );
 }

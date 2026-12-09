@@ -430,7 +430,7 @@ it.each(["Pause", "Finish early"] as const)("sends only the first Focus timer ac
   const held = new Promise((_resolve, reject) => { refuse = reject; });
   mocks.controlling.set(method, held);
   await mount();
-  const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
   const actions = () => mocks.inputs.filter(x => /^focus\.session\.(pause|complete|cancel)\.v1$/.test(x.name));
   try {
     await act(() => { button(first).click(); button(first).click(); button("Cancel").click(); });

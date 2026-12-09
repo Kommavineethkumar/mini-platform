@@ -2,7 +2,7 @@
 // The engine pauses the page until each is answered (core/prompts.ts has the deadlines); every answer goes back through an op of
 // CONTRACT § 3.1.1. Nothing typed here is kept: the sign-in password lives in this component until it is sent.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { askWhereOn, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
 import { ASK_ANCHOR_FRESH_MS, anchorLine, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
@@ -16,7 +16,7 @@ import { useOcclusion } from "../tabActions";
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
 
-const failed = (what: string) => (e: unknown) => mini.ui.toast(`${what} ${(e as Error).message ? `(${(e as Error).message})` : ""}`.trim());
+const failed = (what: string) => (e: unknown) => mini.ui.toastError(`${what} ${(e as Error).message ? `(${(e as Error).message})` : ""}`.trim());
 
 /**
  * A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. With the
@@ -44,7 +44,7 @@ function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember 
     <div class="prompt-bar" role="alertdialog" aria-label="Permission request">
       <span class="prompt-ic"><Icon name="shield" size={15} /></span>
       <span class="prompt-t"><b>{originLabel(prompt.origin)}</b> wants to {permissionPhrase(prompt.permission)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
-      {canRemember && <label class="prompt-rem"><input type="checkbox" checked={remember} onChange={(e) => setRemember((e.target as HTMLInputElement).checked)} />Remember for this site</label>}
+      {canRemember && <div class="prompt-rem"><Checkbox checked={remember} onChange={setRemember} label="Remember for this site" /></div>}
       <Button size="sm" onClick={() => void answer(false)}>Block</Button>
       <Button size="sm" kind="primary" onClick={() => void answer(true)}>Allow</Button>
     </div>

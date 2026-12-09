@@ -61,6 +61,9 @@ pub enum NativeNote {
     Shot { win: String, gen: u64, id: String, data: Result<String, String> },
     /// The shell page of window `win` started loading (a reload): whatever it held is gone.
     ShellLoading { win: String },
+    /// The web content process behind window `win`'s shell page ended (macOS took its memory back, or it crashed): the
+    /// web view is an empty pane until its page is loaded again.
+    ShellGone { win: String },
     /// The person pressed a pointer in a native page. Its owning shell receives no DOM event.
     PagePress { page: String, owner_gen: u64 },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
@@ -80,6 +83,30 @@ pub enum NativeNote {
 
 /// Posts a [`NativeNote`] to the event loop.
 pub type Notify = Arc<dyn Fn(NativeNote) + Send + Sync>;
+
+/// How often a shell whose web content process ended is loaded again: [`ShellRevivals::LIMIT`] times within
+/// [`ShellRevivals::WINDOW`], per window. A page that ends its process every time it loads is then left alone rather
+/// than reloaded for ever.
+#[derive(Default)]
+struct ShellRevivals(HashMap<String, VecDeque<Instant>>);
+
+impl ShellRevivals {
+    const LIMIT: usize = 3;
+    const WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+    /// Whether window `win`'s shell may be loaded again at `now`; a yes is counted.
+    fn allow(&mut self, win: &str, now: Instant) -> bool {
+        let seen = self.0.entry(win.to_string()).or_default();
+        while seen.front().is_some_and(|t| now.duration_since(*t) > Self::WINDOW) {
+            seen.pop_front();
+        }
+        if seen.len() >= Self::LIMIT {
+            return false;
+        }
+        seen.push_back(now);
+        true
+    }
+}
 
 /// Done callback of a snapshot: base64 PNG or an error message.
 type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
@@ -316,7 +343,7 @@ type ActiveMap = Arc<Mutex<HashMap<Store, String>>>;
 /// What kind of window a [`WinCtx`] is.
 enum WinKind {
     Main,
-    Pop(Pop),
+    Pop(Box<Pop>),
 }
 
 /// A pop-out (runtime) window: it opens with one app view and may come to hold several.
@@ -788,6 +815,8 @@ pub struct Native {
     notify: Notify,
     /// Limits `nativeClick` / `windowBlur` calls into the shells (see [`crate::edge`]).
     edge: Debounce,
+    /// Shells loaded again after their web content process ended ([`NativeNote::ShellGone`]).
+    shell_revivals: ShellRevivals,
     profile: PathBuf,
     pop_states: PopStates,
     pop_states_dirty: bool,
@@ -830,6 +859,8 @@ pub struct MainView<'a> {
     pub notify: Notify,
     /// The window is glass: the shell keeps its chrome transparent (macOS vibrancy, Windows Mica or Acrylic).
     pub vibrant: bool,
+    /// What the shell painted behind everything at the last start (window_state::Ground), for the first frame.
+    pub ground: Option<crate::window_state::Ground>,
     /// The running host's shell and the remote environments.
     pub environments: Environments,
     /// The environment the main window was on at the last quit (`None`: local).
@@ -840,6 +871,8 @@ pub struct MainView<'a> {
 
 /// What building one shell webview needs besides the window.
 struct ShellSpec {
+    /// The shell's ground at the last start: the web view and the window's appearance start from it (main window only).
+    ground: Option<crate::window_state::Ground>,
     window_id: String,
     /// The environment the shell shows: `None` for the running host. A remote one gets its own data store.
     env: Option<EnvironmentId>,
@@ -932,7 +965,7 @@ pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, vibrant, environments, environment, #[cfg(windows)] backdrop } = view;
+        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, vibrant, ground, environments, environment, #[cfg(windows)] backdrop } = view;
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
 
@@ -946,6 +979,7 @@ impl Native {
         let mut bridges = crate::ipc::Bridges::default();
         let main_sender = bridges.issue(MAIN_WINDOW, binding.env);
         let spec = ShellSpec {
+            ground,
             window_id: MAIN_WINDOW.to_string(),
             env: binding.env,
             url: binding.url.clone(),
@@ -1026,6 +1060,7 @@ impl Native {
             downloads: downloads_dir(),
             notify,
             edge: Debounce::default(),
+            shell_revivals: ShellRevivals::default(),
             profile: profile.to_path_buf(),
             pop_states: PopStates::load(profile),
             pop_states_dirty: false,
@@ -1590,6 +1625,7 @@ impl Native {
         let runtime_id = crate::ipc::new_runtime_id();
         let sender = self.bridges.issue(&id, binding.env);
         let spec = ShellSpec {
+            ground: None,
             window_id: id.clone(),
             env: binding.env,
             url: crate::ipc::pop_url(&binding.url, req),
@@ -1636,7 +1672,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(Box::new(pop)), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1862,7 +1898,13 @@ impl Native {
         }
         let Some(w) = self.win(id) else { return };
         #[cfg(target_os = "macos")]
-        crate::macos::set_appearance(&w.window, appearance);
+        {
+            crate::macos::set_appearance(&w.window, appearance);
+            // AppKit lays the title bar out again inside `setAppearance:`: its container returns to its own height while
+            // the window buttons keep the origin computed for ours, which left them flush with the window's top edge (18 pt
+            // above their row) from a light/dark change until the next resize. Put them back on their row now.
+            crate::macos::place_traffic_lights(&w.window, matches!(w.kind, WinKind::Pop(_)));
+        }
         #[cfg(windows)]
         crate::win::set_appearance(&w.window, appearance, self.backdrop);
         #[cfg(target_os = "linux")]
@@ -2141,6 +2183,19 @@ impl Native {
                 self.url_poll.activity(Instant::now());
                 let dismiss = self.edge.allow(&owner.window, Edge::PagePress, Instant::now());
                 self.run_in_shell_of(&owner.window, &crate::scripts::native_page_press_script(&owner.view_instance, dismiss));
+            }
+            NativeNote::ShellGone { win } => {
+                // Nothing in the window can ask for this: the page went with its process. The shell restores its panes
+                // from what it saved, as after any reload.
+                if !self.shell_revivals.allow(&win, Instant::now()) {
+                    tracing::warn!(window = %win, "the shell's web content process keeps ending; not loading it again");
+                    return;
+                }
+                let Some(w) = self.win(&win) else { return };
+                tracing::warn!(window = %win, "the shell's web content process ended; loading the shell again");
+                if let Err(error) = w.main.reload() {
+                    tracing::warn!(window = %win, "could not load the shell again: {error}");
+                }
             }
             NativeNote::ShellLoading { win } => {
                 // A reloaded shell holds nothing: never leave pages hidden behind it.
@@ -2490,6 +2545,7 @@ impl Native {
         // The new page speaks for the window only once installed: until then the old one keeps its own bridge.
         let sender = self.bridges.issue(win, binding.env);
         let spec = ShellSpec {
+            ground: None,
             window_id: win.to_owned(),
             env: binding.env,
             url,
@@ -2656,6 +2712,7 @@ impl Native {
         // This computer's own palette, menu bar or island: known by id, with the full bridge.
         let sender = self.bridges.issue(id, None);
         let spec = ShellSpec {
+            ground: None,
             window_id: id.to_string(),
             // Auxiliary windows always show the running host.
             env: None,
@@ -3275,7 +3332,7 @@ impl Native {
             return;
         }
         let mut open: Vec<(&String, &Pop, Option<EnvironmentId>)> =
-            self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, p, w.remembered.saved())) } else { None }).collect();
+            self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, &**p, w.remembered.saved())) } else { None }).collect();
         open.sort_by(|a, b| (a.0.len(), a.0).cmp(&(b.0.len(), b.0)));
         let set: Vec<OpenPop> = open
             .into_iter()
@@ -4101,7 +4158,7 @@ fn clipboard_history_windows<'a>(windows: impl IntoIterator<Item = (&'a str, Opt
 /// The shell webview of a window (the main one, or a pop-out's): token injection, the IPC nonce, navigation
 /// limited to the host's origin, links out to the system browser. Linux also gets the overlay for pages.
 fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> anyhow::Result<(WebView, Layer)> {
-    let ShellSpec { window_id, env, url, mut setup, host_url, dev_tools, desktop_services, vibrant, ipc, ipc_nonce, notify } = spec;
+    let ShellSpec { ground, window_id, env, url, mut setup, host_url, dev_tools, desktop_services, vibrant, ipc, ipc_nonce, notify } = spec;
     // Another computer's shell: no programmatic clipboard, and only plain web links leave for the system browser.
     let remote = env.is_some();
     setup.engine_clipboard_off |= !desktop_services;
@@ -4114,6 +4171,8 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
     let nav_host = host_url.clone();
     let ext_host = host_url.clone();
     let ipc_check = ipc_nonce;
+    #[cfg(target_os = "macos")]
+    let (gone_note, gone_win) = (notify.clone(), window_id.clone());
     let reload_note = notify;
     let builder = {
         #[cfg(target_os = "linux")]
@@ -4202,6 +4261,20 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         NewWindowResponse::Deny
     });
     // The steps run back to back, before the run loop turns: an unloaded webview is never shown.
+    // Until the page paints, the web view shows the ground the shell last painted (its theme pack's colour, in its
+    // scheme), not the engine's white. A glass window is transparent: its first frame is the window's appearance, set here.
+    let builder = match ground {
+        Some(g) => {
+            #[cfg(target_os = "macos")]
+            crate::macos::set_appearance(window, if g.dark { crate::ipc::Appearance::Dark } else { crate::ipc::Appearance::Light });
+            if vibrant { builder } else { builder.with_background_color((g.rgb[0], g.rgb[1], g.rgb[2], 255)) }
+        }
+        None => builder,
+    };
+    // macOS ends a web content process to take its memory back (and one can crash). The web view is then an empty pane
+    // with no page left to ask for anything, so native is told and loads the shell again ([`NativeNote::ShellGone`]).
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone { win: gone_win.clone() }));
     let mut builder = Some(builder);
     let mut built: Option<(WebView, Layer)> = None;
     for step in steps {
@@ -4859,6 +4932,31 @@ mod tests {
             idle.shown();
         }
         assert_eq!(releases, 0);
+    }
+
+    #[test]
+    fn a_shell_whose_process_ended_is_loaded_again_but_not_for_ever() {
+        let mut revivals = ShellRevivals::default();
+        let t0 = Instant::now();
+        let at = |secs: u64| t0 + std::time::Duration::from_secs(secs);
+        // Three in a minute, then no more: a page that ends its process on every load is left alone.
+        assert!(revivals.allow("main", at(0)));
+        assert!(revivals.allow("main", at(5)));
+        assert!(revivals.allow("main", at(10)));
+        assert!(!revivals.allow("main", at(15)));
+        // Each window is counted on its own.
+        assert!(revivals.allow("pop_1", at(15)));
+        // An hour of ordinary use later the window is helped again.
+        assert!(revivals.allow("main", at(3600)));
+    }
+
+    #[test]
+    fn every_shell_web_view_reports_its_process_ending() {
+        // One place builds a shell web view (main window and pop-outs); it must hand the ending to native, which reloads.
+        let src = include_str!("native.rs");
+        let builds = src.matches(".with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone").count();
+        assert_eq!(builds, 2, "the builder and this test");
+        assert!(src.contains("if let Err(error) = w.main.reload() {"), "ShellGone must load the shell again");
     }
 
     #[test]

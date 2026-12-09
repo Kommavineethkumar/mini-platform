@@ -10,7 +10,7 @@ import { lazyModule } from "../lazy";
 
 const LazyBotStudioModal = lazyModule(() => import("../BotStudio").then((m) => m.BotStudioModal));
 import { botStanding, botStateLine } from "../bot";
-import { toast } from "../common";
+import { toast, toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { Confirm } from "./Confirm";
 import { PackExport } from "./Fleet";
@@ -37,7 +37,7 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
     try {
       await c.open(await duplicateBot(c, conv.id));
     } catch (e) {
-      toast(c, `Could not duplicate ${name}: ${errText(e)}`);
+      toastError(c, `Could not duplicate ${name}: ${errText(e)}`);
     } finally {
       setCopying(false);
     }

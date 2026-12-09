@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
-import { EmptyState, Note, toast, useBusy } from "../kitx";
+import { EmptyState, Note, toast } from "../kitx";
 import { AGENT_APP } from "../bots";
 import { viewOfSnapshot } from "../collab";
 import {
@@ -29,7 +29,23 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const [picked, setPicked] = useState<string[]>([]);
   const [dropped, setDropped] = useState<Dropped[]>([]);
   const [open, setOpen] = useState<Checked | null>(null);
-  const [busy, wrap] = useBusy();
+  const [busy, setBusy] = useState(false);
+  const resultRevision = useRef<number>();
+  const pending = useRef(false);
+  const query = useRef({ text: "", revision: 0 });
+  const setQuery = (text: string) => {
+    const previous = query.current;
+    const changed = cleanQuery(text) !== cleanQuery(previous.text);
+    query.current = { text, revision: previous.revision + Number(changed) };
+    setQ(text);
+    if (changed) { setData(null); setPicked([]); setDropped([]); setError(null); setOpen(null); }
+  };
+  const once = async (fn: () => Promise<void>) => {
+    if (!active.current || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try { await fn(); } finally { pending.current = false; if (active.current) setBusy(false); }
+  };
 
   const active = useRef(false);
   useLayoutEffect(() => {
@@ -39,15 +55,19 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
 
   const deps = (query: string) => ({ search: () => api.projectSearch(projectId, query), snapshot: api.snapshot, task: api.task });
 
-  const search = () => wrap(async () => {
+  const current = (revision: number) => active.current && query.current.revision === revision;
+
+  const search = () => once(async () => {
+    const { text, revision } = query.current;
     setError(null); setDropped([]);
     try {
-      const r = await api.projectSearch(projectId, q);
-      if (!active.current) return;
+      const r = await api.projectSearch(projectId, cleanQuery(text));
+      if (!current(revision)) return;
+      resultRevision.current = revision;
       setData(r);
       setPicked((p) => prunePicks(p, r.results));
     } catch (e: any) {
-      if (!active.current) return;
+      if (!current(revision)) return;
       setData(null); setPicked([]);
       setError(e?.code === "not_found" ? "You no longer have access to this project." : e?.message ?? String(e));
     }
@@ -55,25 +75,27 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
 
   /** Recheck the given results; show anything dropped and refresh the list from the fresh search. */
   const checked = async (rs: SearchResult[]): Promise<Checked[] | null> => {
+    const { text, revision } = query.current;
     try {
-      const r = await recheck(rs, projectId, deps(data?.query ?? cleanQuery(q)));
-      if (!active.current) return null;
+      const r = await recheck(rs, projectId, deps(cleanQuery(text)));
+      if (!current(revision)) return null;
       setDropped(r.dropped);
       if (r.fresh) { setData(r.fresh); setPicked((p) => prunePicks(p, r.fresh!.results)); } else { setData(null); setPicked([]); }
       return r.ok;
     } catch (e: any) {
-      if (active.current) toast(e?.message ?? String(e), "error");
+      if (current(revision)) toast(e?.message ?? String(e), "error");
       return null;
     }
   };
 
-  const openOne = (r: SearchResult) => wrap(async () => {
+  const openOne = (r: SearchResult) => once(async () => {
+    if (!data?.results.includes(r) || query.current.revision !== resultRevision.current) return;
     const ok = await checked([r]);
     if (active.current && ok?.length) setOpen(ok[0]);
   });
 
-  const toAgent = () => wrap(async () => {
-    if (!data) return;
+  const toAgent = () => once(async () => {
+    if (!data || query.current.revision !== resultRevision.current) return;
     const rs = data.results.filter((r) => picked.includes(r.id));
     const ok = await checked(rs);
     if (!active.current || !ok) return;
@@ -92,7 +114,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
         <div style={{ flex: 1 }}>
-          <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQ} onEnter={() => void search()} autoFocus />
+          <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQuery} onEnter={() => void search()} autoFocus />
         </div>
         <Button kind="primary" disabled={busy} onClick={() => void search()}>Search</Button>
       </div>

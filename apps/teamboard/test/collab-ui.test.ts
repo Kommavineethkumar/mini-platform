@@ -34,7 +34,7 @@ const sdk = vi.hoisted(() => {
           return true;
         }),
       },
-      ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+      ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
       on: (type: string, cb: (e: any) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
         must(handlers.get(type), "handlers.get(type)").add(cb);
@@ -300,7 +300,7 @@ describe("organisation board", () => {
     expect(attempts).toEqual(["task-1"]);
     expect(task.column).toBe("review");
     expect(column()).toMatch(/^Review,/);
-    expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("The task changed after review."));
+    expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("The task changed after review."));
     expect(sdk.mini.portal.request.mock.calls.some(([, , path]) => path.includes("/completion-receipt"))).toBe(false);
     await move();
     expect(document.body.textContent).toContain("New release checklist");
@@ -400,7 +400,7 @@ describe("organisation board", () => {
     await flush();
     await act(async () => { must(button("Mark as done"), "finish").click(); });
     await flush();
-    expect(sdk.mini.ui.toast).toHaveBeenCalledWith(message);
+    expect([...sdk.mini.ui.toast.mock.calls, ...sdk.mini.ui.toastError.mock.calls].flat()).toContain(message);
     expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "PATCH" && path === "tasks/t5")).toHaveLength(1);
     expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && path === `tasks/t5${attempt}`)).toHaveLength(1);
     expect(host.querySelector(".tb-undo")).toBeNull();
@@ -466,7 +466,7 @@ describe("organisation board", () => {
     await act(async () => { must(button("Mark as done"), "finish").click(); });
     await flush();
     expect(sdk.mini.portal.request.mock.calls.some(([,method,route]) => method === "PATCH" && route === "tasks/t5")).toBe(false);
-    expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("Mini did not send the move."));
+    expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("Mini did not send the move."));
   });
 
   it("does not close reviewed work through an older Portal that cannot supply a task revision", async () => {

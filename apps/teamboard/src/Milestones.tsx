@@ -1,5 +1,5 @@
 import { useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
+import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
 import { explain } from "./core";
 import type { Milestone, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -64,7 +64,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<symbol>();
   const operation = useRef<symbol | "write">();
-  const openDelete = () => { if (!operation.current) setConfirmDelete(operation.current = Symbol()); };
+  const openDelete = () => { if (!operation.current) { operation.current = Symbol(); setConfirmDelete(operation.current); } };
   const cancelDelete = () => {
     if (!confirmDelete || operation.current !== confirmDelete) return;
     operation.current = undefined;
@@ -114,9 +114,9 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={!canWrite} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
               onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />
-            <label for="ms-due">Target date</label>
+            <span class="k">Target date</span>
             <div class="due-row">
-              <input id="ms-due" class="inp" type="date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={(e) => setDue((e.target as HTMLInputElement).value)} />
+              <DateField ariaLabel="Target date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={setDue} />
               {due && canWrite && <button type="button" class="btn ghost sm" onClick={() => setDue("")}>Clear</button>}
             </div>
             {milestone && (

@@ -3,7 +3,7 @@
 // "Glass on this machine" says what this machine really draws (glassCapability.ts); Fog and its meter keep chrome text readable over
 // the wallpaper (glassFog.ts), from docs/design/mini-vision/settings.html#looks.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Field, Segmented, Select, Toggle } from "@mini/kit";
+import { Button, Field, Segmented, Select, Toggle, Range } from "@mini/kit";
 import {
   batterySaver, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassSupported, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, REFLECTION_MAX,
   REFLECTION_PRESETS, reflectionPreset, setGlassClarity, setGlassFog, setGlassMotion, setGlassReflection, setGlassStyle, setGlassTint, setGlassTintStrength, setGlassWallpaper, setLook,
@@ -107,7 +107,7 @@ function WallpaperControl() {
 function Slider({ label, value, max, unit, onInput }: { label: string; value: number; max: number; unit: string; onInput: (v: number) => void }) {
   return (
     <div style={ROW}>
-      <input type="range" min="0" max={String(max)} step="1" aria-label={label} value={value} onInput={(e) => onInput(Number(e.currentTarget.value))} />
+      <Range ariaLabel={label} min={0} max={max} step={1} value={value} onInput={onInput} showValue={false} />
       <span>{value}{unit}</span>
     </div>
   );
@@ -137,7 +137,7 @@ export function LiquidGlassGroup() {
         <Setting id="glass-contrast" title="Text contrast" sub={contrastSub()}
           control={<ContrastMeter ratio={glassContrast.value} />} />
         <Setting id="glass-tint" title="Tint" sub="Color the glass."
-          control={<Select<GlassTint> label="Tint" width={180} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
+          control={<Select<GlassTint> ariaLabel="Tint" width={180} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
         {tint !== "none" && <Setting id="glass-tint-strength" title="Tint strength" sub="How much color the glass takes."
           control={<Slider label="Tint strength" value={glassTintStrength.value} max={100} unit="%" onInput={setGlassTintStrength} />} />}
         <Setting id="glass-motion" title="Glass motion" sub="Reduced stops springs and pulses on glass." help="Mini also stops them whenever your Motion setting or macOS asks for reduced motion."

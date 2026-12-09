@@ -1,7 +1,7 @@
 // The action input sheet: a form generated from an action's JSON schema, and the confirmation for destructive or
 // external actions. In the strip it is one horizontal row; elsewhere a small card.
 import { useMemo, useState } from "preact/hooks";
-import { Button, Icon, Toggle } from "@mini/kit";
+import { Button, Icon, NumberField, Toggle } from "@mini/kit";
 import { coerceForm, initialValues, needsConfirm, schemaFields, type FormField, type FormValues } from "../model";
 import type { RemoteCtl, SheetRequest } from "./state";
 
@@ -62,9 +62,12 @@ function FieldInput({ f, value, error, onChange, compact }: { f: FormField; valu
     control = <textarea id={id} rows={3} value={String(value ?? "")} onInput={(e) => onChange(e.currentTarget.value)} aria-invalid={!!error} placeholder={f.type==="list"?"One item per line":f.description ?? ""} />;
   } else {
     const numeric = f.type === "number" || f.type === "integer";
-    control = (
-      <input id={id} type={numeric ? "number" : "text"} inputMode={numeric ? (f.type === "integer" ? "numeric" : "decimal") : undefined}
-        min={f.min} max={f.max} step={f.type === "integer" ? 1 : undefined} value={String(value ?? "")} aria-invalid={!!error}
+    const n = value === undefined || value === "" ? null : Number(value);
+    control = numeric ? (
+      <NumberField ariaLabel={f.title} value={n === null || Number.isNaN(n) ? null : n} min={f.min} max={f.max} step={f.type === "integer" ? 1 : undefined}
+        invalid={!!error} placeholder={compact ? f.title : f.description ?? ""} onInput={(v) => onChange(v === null ? "" : String(v))} />
+    ) : (
+      <input id={id} type="text" value={String(value ?? "")} aria-invalid={!!error}
         placeholder={f.type === "json" ? "{ }" : compact ? f.title : f.description ?? ""} onInput={(e) => onChange(e.currentTarget.value)} />
     );
   }

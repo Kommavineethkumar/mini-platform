@@ -147,6 +147,7 @@ export function SettingsPage(props: PageProps) {
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).
   const [jump, setJump] = useState<{ section: string; row: string; n: number } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
   const body = useRef<HTMLDivElement>(null);
+  useNavScrollCue(body);
   const go = (s: string, row?: string) => {
     setSection(s);
     setJump(row ? { section: s, row, n: Date.now() } : null);
@@ -182,7 +183,7 @@ export function SettingsPage(props: PageProps) {
   return (
     <Page>
       <div class="set-responsive">
-        <div class="set-layout" style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={section} onChange={go}
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} /></>} />
           <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
@@ -198,3 +199,28 @@ export function SettingsPage(props: PageProps) {
     </Page>
   );
 }
+
+/**
+ * The section list scrolls when it is taller than its pane (a frame with a dock or a tall top bar, a short window). An
+ * overlay scrollbar shows only while scrolling, so the list says it has more itself: `data-more` on the nav is `below`,
+ * `above` or `both`, and settingsUi.css fades that edge.
+ */
+function useNavScrollCue(body: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const nav = body.current?.parentElement?.querySelector<HTMLElement>(":scope > nav");
+    if (!nav) return;
+    const update = () => {
+      const above = nav.scrollTop > 2;
+      const below = nav.scrollTop + nav.clientHeight < nav.scrollHeight - 2;
+      const v = above && below ? "both" : above ? "above" : below ? "below" : "";
+      if ((nav.dataset.more ?? "") !== v) { if (v) nav.dataset.more = v; else delete nav.dataset.more; }
+    };
+    update();
+    nav.addEventListener("scroll", update, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(update) : undefined;
+    ro?.observe(nav);
+    for (const c of Array.from(nav.children)) ro?.observe(c);
+    return () => { nav.removeEventListener("scroll", update); ro?.disconnect(); };
+  }, []);
+}
+

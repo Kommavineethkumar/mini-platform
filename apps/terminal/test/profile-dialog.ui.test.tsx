@@ -46,7 +46,7 @@ it.each(["cancel", "keep removal"] as const)("does not save a stale Terminal pro
   const profile = { id: "fixture", name: "Fixture profile", shell: "", args: [], cwd: "", env: {}, scheme: "" as const };
   const button = (label: string) => {
     const el = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-    if (!el) throw new Error("Missing profile control: " + label);
+    if (!el) throw new Error(`Missing profile control: ${label}`);
     return el;
   };
   try {

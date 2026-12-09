@@ -983,7 +983,7 @@ export function App() {
         {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
         {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
         {team && !doorwayOn && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
-        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} />}
+        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
       </header>
       <ErrorNote error={error} />
       {cap.state !== "ok" && (

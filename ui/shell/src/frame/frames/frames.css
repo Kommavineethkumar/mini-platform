@@ -51,6 +51,12 @@
     var(--frame-traffic-left, 0px) - var(--frame-left, 0px) - var(--safe-left, 0px));
   padding-left: max(var(--sp-35), var(--frame-resume-clear));
 }
+/* A stage that clips (Shapes and Matte, --frame-clip) would cut off a strip hung above it and leave its two buttons in the Tab
+   order with nothing drawn. There the strip is the stage's own first row (--stage-strip): the stage stays where it is, and the
+   panes, or at the narrow width the pane switcher and then the panes (styles.css), start under the strip. */
+:root[data-frame]:is([data-frame="wall"], [data-frame="sheet"]) .shell .main.has-resume { --frame-resume: 0px; --stage-strip: var(--resume-h, 36px); }
+:root[data-frame]:is([data-frame="wall"], [data-frame="sheet"]) .shell .main.has-resume .resume-strip { top: 0; }
+:root[data-frame]:is([data-frame="wall"], [data-frame="sheet"]) .shell .main.has-resume > .panes:not([data-switch]) { top: var(--stage-strip); }
 /* Liquid Glass keeps its look under Classic only. Under a frame its stage rule (liquid.css, `:root[data-material="liquid"]
    .shell:not([data-stage="full-skin"]) .main`, 0,5,0) would offset the stage by the sidebar's width plus a gap and round it, and
    its pane rules (up to `… .panes[data-cols="1"] > .pane:not([data-dock])`, 0,7,0) would round and clear the panes; so would
@@ -67,12 +73,16 @@
 }
 :root[data-frame]:not([data-frame="classic"]) .shell .panes > .pane,
 :root[data-frame]:not([data-frame="classic"])[data-material] .shell .panes[data-cols] > .pane,
-:root[data-frame]:not([data-frame="classic"]).mini-vibrant .shell .panes[data-cols] > .pane { background: var(--frame-ground, var(--ground)); border-radius: 0; box-shadow: none; }
+:root[data-frame]:not([data-frame="classic"]).mini-vibrant .shell .panes[data-cols] > .pane,
+/* liquid.css rounds a lone pane (data-cols="1", which a narrow stage now uses for two panes too); frames keep it square. */
+:root[data-frame]:not([data-frame="classic"])[data-material="liquid"] .shell:not([data-stage="full-skin"]) .panes[data-cols="1"] > .pane:not([data-dock]) { background: var(--frame-ground, var(--ground)); border-radius: 0; box-shadow: none; }
 /* The panes' group: the same selectors as styles.css's own rounding (.panes:not([data-cols="1"]), .panes[data-dock]; a
    full-skin stage stays square), with the shell's --pane-r as the fallback, so a frame that leaves --frame-pane-radius unset
    renders exactly as before. */
 :root[data-frame]:not([data-frame="classic"]) .shell:not([data-stage="full-skin"]) :is(.panes:not([data-cols="1"]), .panes[data-dock]) {
   border-radius: var(--frame-pane-radius, var(--pane-r));
+  /* The panes themselves are square under a frame (above): without a clip their corners poke past the group's rounding (Night). */
+  overflow: clip;
 }
 
 /* ───────────── the seam between two panes ───────────── */
@@ -101,5 +111,7 @@
    the same, like every other rule here. */
 :root[data-frame]:not([data-frame="classic"]) :is(.frame-field, .frame-items) button { min-width: 24px; min-height: 24px; }
 :root[data-frame]:not([data-frame="classic"])[data-pointer="coarse"] :is(.frame-field, .frame-items) button { min-width: 44px; min-height: 44px; }
+/* The narrow-stage pane switcher (styles.css .pane-switch): with a finger its tabs are 44px tall (the strip less its 2px padding each side). */
+:root[data-frame]:not([data-frame="classic"])[data-pointer="coarse"] { --pane-switch-h: 48px; }
 /* --frame-field-grow: the address (the band's left cluster, and the pill inside it) takes the free width. */
 :root[data-frame]:not([data-frame="classic"]) .frame-field :is(.bb-left, .bb-pill) { flex-grow: var(--frame-field-grow, 0); }

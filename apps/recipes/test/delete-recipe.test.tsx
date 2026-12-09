@@ -63,7 +63,7 @@ it.each(["cancel", "delete"] as const)("does not repeat recipe deletion after %s
   try {
     await act(() => render(<Editor recipe={fixture} actions={[]} onClose={() => {}} onSaved={() => {}} onDeleted={done} />, root));
     await act(() => button(root, "Delete recipe").click());
-    const dialog = root.querySelector('[role="dialog"][aria-label="Delete this recipe?"]') as HTMLElement;
+    const dialog = root.querySelector('[role="dialog"][aria-label="Delete this recipe?"]') as Element;
     expect(dialog).toBeTruthy();
     const dialogButton = button(dialog, "Delete recipe");
     const cancel = button(dialog, "Cancel");

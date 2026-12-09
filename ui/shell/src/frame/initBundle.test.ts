@@ -36,4 +36,12 @@ describe("initBundle", () => {
     expect(initBundle({ ...base, motion: "reduced", layoutOverrides: { density: "compact" } }))
       .toMatchObject({ motion: "reduced", layoutOverrides: { density: "compact" } });
   });
+
+  it("carries Text size, density and Reduce transparency when given, nulls included", () => {
+    expect(initBundle({ ...base, appearance: { textScale: 1.3, density: "compact", transparency: "reduced" } }))
+      .toMatchObject({ textScale: 1.3, density: "compact", transparency: "reduced" });
+    expect(initBundle({ ...base, appearance: { textScale: null, density: null, transparency: null } }))
+      .toMatchObject({ textScale: null, density: null, transparency: null });
+    expect("textScale" in initBundle(base)).toBe(false);
+  });
 });

@@ -166,6 +166,8 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wv-meta { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wg-ink-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wv-meta b { font-weight: var(--fw-bold); color: var(--wg-ink); }
 .wv-meta b.wv-accent { color: var(--wg-accent); }
+/* The date number sits on the glass pane at 11.5px: the bare accent is 3.5:1 there, so it is deepened toward the ink to read at 4.5:1. */
+.wv-date b.wv-accent { color: color-mix(in srgb, var(--wg-accent) 60%, var(--wg-ink)); }
 .wg[data-wsize="m"] .wv-sum-meta .wv-meta:nth-child(n+2) { display: none; }
 
 /* privacy and states */

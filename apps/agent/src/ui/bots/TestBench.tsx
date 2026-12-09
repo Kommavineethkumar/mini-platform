@@ -1,7 +1,7 @@
 // The sandbox Test Bench: fire a bot once against a copy of its world and read what it would do. Which trigger took
 // the event (or why none did), the prompt it was given, the writes it would make, how its working memory would change,
 // the handoffs that would follow, and whether a saved test case's expectations held. Nothing real changes.
-import { Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, Select, Spinner } from "@mini/kit";
+import { Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, NumberField, Select, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_LIMITS } from "../../core/bot-limits";
 import { MAX_BOT_TEST_CASES } from "../../core/bot-pack";
@@ -268,7 +268,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
             <div><label class="lbl">Name<input class="inp" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setName(e.currentTarget.value)} /></label></div>
             <div><label class="lbl">Answer must contain<input class="inp" value={contains} placeholder="rollback, main" onInput={(e) => setContains(e.currentTarget.value)} /></label></div>
             <div><label class="lbl">Answer must not contain<input class="inp" value={lacks} placeholder="all clear" onInput={(e) => setLacks(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">At most this many steps<input class="inp" type="number" min={1} step={1} value={maxSteps} placeholder="No limit" onInput={(e) => setMaxSteps(e.currentTarget.value)} /></label></div>
+            <div><NumberField label="At most this many steps" min={1} step={1} steppers={false} placeholder="No limit" value={maxSteps.trim() === "" || !Number.isFinite(Number(maxSteps)) ? null : Number(maxSteps)} onInput={(v) => setMaxSteps(v === null ? "" : String(v))} /></div>
           </div>
           <Checkbox checked={noWrites} onChange={setNoWrites} label="Must not write or send anything" />
           <div class="bs-row"><Button size="sm" icon="bookmark" disabled={busy} onClick={saveCase}>Save test case</Button><span class="muted">{cases.length} of {MAX_BOT_TEST_CASES} saved</span></div>

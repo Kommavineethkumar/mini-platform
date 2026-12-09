@@ -27,7 +27,7 @@
 .mini-tb-btn.ib[data-size="sm"] { width: var(--hit-sm); height: var(--hit-sm); }
 .mini-tb-btn.ib[data-kind="danger"], .mini-tb-btn.ib[data-kind="danger"]:hover { color: var(--danger-ink); }
 .mini-tb-btn.ib[data-kind="plain"] { background: var(--pill); box-shadow: var(--pill-shadow); }
-.mini-tb-btn.ib[data-kind="primary"], .mini-tb-btn.ib[data-kind="primary"]:hover { background: var(--accent); color: var(--on-accent); }
+.mini-tb-btn.ib[data-kind="primary"], .mini-tb-btn.ib[data-kind="primary"]:hover { background: var(--accent-fill); color: var(--on-accent); }
 
 /* aria-disabled stays focusable (the toolbar pattern) but looks and acts disabled: no hover fill, no press. */
 .mini-tb-btn[aria-disabled="true"] { opacity: var(--op-disabled); }
@@ -44,7 +44,7 @@
 .mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]),
 .mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]):hover:not(:disabled) { background: var(--sel); color: var(--ink); box-shadow: none; }
 .mini-tb-btn:is(.ib, .btn)[data-kind="primary"]:is([aria-pressed="true"], [aria-checked="true"], [data-selected]),
-.mini-tb-btn:is(.ib, .btn)[data-kind="primary"]:is([aria-pressed="true"], [aria-checked="true"], [data-selected]):hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+.mini-tb-btn:is(.ib, .btn)[data-kind="primary"]:is([aria-pressed="true"], [aria-checked="true"], [data-selected]):hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); }
 [data-material="liquid"] .mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]):not([data-kind="primary"]) { background: var(--sel-strong); }
 
 /* Badge: a count pill in the icon's top corner, or inline after a text button's label; `data-dot` is a bare dot. The count
