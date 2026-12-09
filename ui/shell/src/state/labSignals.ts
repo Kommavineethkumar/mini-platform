@@ -116,3 +116,9 @@ export const labSayLand = signal(false);
 export const labBarAnswers = signal(false);
 /** Requests wait for an answer (labs.tidesnooze): under Tide, a request's toast can only be answered or snoozed, and says how long it has waited. */
 export const labTideSnooze = signal(false);
+
+/** Chrome on demand (labs.chromeond): after sustained typing or reading in a pane, at that pane's pace, the top band settles into a seam; the window's buttons stay in a corner tab. */
+export const labChromeOnDemand = signal(false);
+
+/** Phone as a remote hand (mobile.html#remote-hand): the paired phone's pad drives the person's own second cursor inside Mini (state/remoteHandStore.ts). */
+export const labRemoteHand = signal(false);

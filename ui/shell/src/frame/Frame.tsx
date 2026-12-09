@@ -20,6 +20,8 @@ import { wireMaterials } from "../state/materialsStore";
 import { followGlanceLab, glanceAudience } from "../state/glanceSafeStore";
 import { glanceWindowTitle } from "../state/glanceSafe";
 import { wireDeskTape } from "../state/deskTapeStore";
+import { bandSettled, wireChromeOnDemand } from "../state/chromeOnDemand";
+import { ChromeSeam } from "./ChromeSeam";
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
@@ -87,6 +89,7 @@ import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } fro
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
 import { Glide } from "./Glide";
+import { RemoteHandMount } from "./RemoteHand";
 import { windowBarKey } from "./palette/barPanes";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -287,7 +290,7 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wireChromeOnDemand(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -390,6 +393,7 @@ export function Frame() {
 
   return (
     <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
+      data-chrome={!def && bandSettled.value ? "seam" : undefined}
       style={def ? undefined : { "--sbw": mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
       {def ? <><def.Chrome /><FrameInbox /></> : (
@@ -399,6 +403,8 @@ export function Frame() {
           <TopBand />
         </>
       )}
+      {/* Chrome on demand (labs.chromeond): the seam the band settles into, and its ways back. */}
+      <ChromeSeam band={!def} traffic={trafficRoom()} />
       <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
@@ -415,6 +421,8 @@ export function Frame() {
       <LayoutEditHost />
       <HyperMap />
       <Glide />
+      {/* Phone as a remote hand (labs): the person's own second cursor from their paired phone, above everything here. */}
+      <RemoteHandMount />
       <Overlays />
     </div>
   );

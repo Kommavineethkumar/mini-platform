@@ -18,7 +18,7 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
   };
   document.body.append(root);
   await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
-  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
+  const input = root.querySelector('[aria-label="Message"]') as HTMLTextAreaElement;
   const type = (value: string) => {
     input.value = value;
     input.setSelectionRange(value.length, value.length);
@@ -34,4 +34,46 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
   });
   const expected = edit === "typing" ? "Revised wording" : encodeMentions("Ready for @Reviewer ", [{ address: "user:usr_reviewer", name: "Reviewer" }]).trim();
   expect(send).toHaveBeenCalledExactlyOnceWith(expected, undefined);
+});
+
+it("does not restore a saved Canvas chat draft over text entered before repaint", async () => {
+  const saved = { v: 1 as const, id: "saved-fixture", text: "Earlier private wording", picked: [] };
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const save = vi.fn(async () => {});
+  const remove = vi.fn(async () => {});
+  const kv: import("@mini/sdk").Kv = {
+    async get<T>(key: string) { return key === "draft" ? saved as T : undefined; },
+    set: save, delete: remove, list: async () => [],
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}}
+    draftStorage={{ kv, key: "draft", workspace: "fixture-workspace" }} />, root));
+  const input = root.querySelector('[aria-label="Message"]') as HTMLTextAreaElement;
+  const restore = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Use saved draft") as HTMLButtonElement;
+  const type = (value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await vi.waitFor(() => expect(input.value).toBe(saved.text));
+  await act(() => type(""));
+  const oldRestore = restore();
+  expect(oldRestore.disabled).toBe(false);
+  await act(() => {
+    type("New private wording");
+    oldRestore.click();
+  });
+  expect(input.value).toBe("New private wording");
+  expect(restore().disabled).toBe(true);
+  await act(() => type(""));
+  await act(() => restore().click());
+  expect(input.value).toBe(saved.text);
+  expect(send).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
 });
