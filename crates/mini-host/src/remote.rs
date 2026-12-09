@@ -2415,6 +2415,9 @@ pub fn spawn(state: S, mut stop_rx: watch::Receiver<bool>) {
                         | "apps.changed"
                         | "context.changed"
                         | "settings.changed"
+                        // An app's own settings ride in the snapshot (the phone reads Remote's Labs switches from
+                        // there), so a change reaches a paired phone now, not at its next resync.
+                        | "app.settings"
                         | "running.changed"
                         | "schedule.fired"
                         | "schedule.paused"
