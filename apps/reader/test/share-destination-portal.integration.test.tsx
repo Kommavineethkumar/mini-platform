@@ -17,7 +17,7 @@ const binarySha = "1011be63f6f5fbe2a0b604ce05b14a6b41749751f9ae9c16d614525a6dad3
 
 it.skipIf(!binary).each(["switch to Beta", "switch back to Alpha"] as const)("shares the rendered Reader draft only to the last project: %s", async scenario => {
   const returning = scenario === "switch back to Alpha";
-  const bin = resolve(binary!);
+  const bin = resolve(binary ?? "");
   expect(createHash("sha256").update(await readFile(bin)).digest("hex")).toBe(binarySha);
   const lease = createServer().listen(0, "127.0.0.1");
   await once(lease, "listening");
@@ -50,7 +50,7 @@ it.skipIf(!binary).each(["switch to Beta", "switch back to Alpha"] as const)("sh
       return !!setup;
     });
     async function request<T>(method: string, path: string, token?: string, body?: unknown): Promise<T> {
-      const response = await fetch(origin + "/portal/v1" + path, {
+      const response = await fetch(`${origin}/portal/v1${path}`, {
         method, redirect: "error", signal: AbortSignal.timeout(5000),
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -117,7 +117,7 @@ it.skipIf(!binary).each(["switch to Beta", "switch back to Alpha"] as const)("sh
     const betaList = await request<{ reviews: { id: string }[] }>("GET", betaPath, operator.token);
     expect(betaList.reviews.map(row => row.id)).toEqual(returning ? [] : [confirmed?.review.id]);
     const alphaList = await request<{ reviews: { id: string }[] }>("GET", alphaPath, operator.token);
-    expect(alphaList.reviews.map(row => row.id).sort()).toEqual((returning ? [old.review.id, confirmed!.review.id] : [old.review.id]).sort());
+    expect(alphaList.reviews.map(row => row.id).sort()).toEqual((returning ? [old.review.id, confirmed?.review.id] : [old.review.id]).sort());
     expect(await request("GET", `/document-reviews/${old.review.id}`, operator.token)).toMatchObject({ review: { latestRevision: 1 } });
   } finally {
     allowBeta();

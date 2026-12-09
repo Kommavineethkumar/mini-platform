@@ -13,7 +13,7 @@ vi.mock("./host", async original => ({
 
 const raw = process.env.MINI_PROJECT_MOVE_UI_FIXTURE;
 it.skipIf(!raw)("imports one source Portal bundle into the workspace selected in the real dialog", async () => {
-  const f = JSON.parse(raw!) as {
+  const f = JSON.parse(raw ?? "{}") as {
     base: string; token: string; org: string; first: string; target: string; bundle: MoveBundle;
     mapping: Record<string, string | null>;
   };
@@ -26,12 +26,12 @@ it.skipIf(!raw)("imports one source Portal bundle into the workspace selected in
       !((method === "GET" && path === `/orgs/${encodeURIComponent(f.org)}/members`) || (method === "POST" && path === endpoint))) {
       throw new Error("Unexpected request from the import rehearsal.");
     }
-    const r = await fetch(base.origin + "/portal/v1" + path, {
+    const r = await fetch(`${base.origin}/portal/v1${path}`, {
       method, headers: { Authorization: `Bearer ${f.token}`, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: "error", signal: AbortSignal.timeout(5000),
     });
-    if (!r.ok) throw new Error("Fixture Portal refused " + method + ": " + r.status);
+    if (!r.ok) throw new Error(`Fixture Portal refused ${method}: ${r.status}`);
     return r.json();
   });
   const root = document.body.appendChild(document.createElement("div"));
@@ -45,7 +45,7 @@ it.skipIf(!raw)("imports one source Portal bundle into the workspace selected in
     select.dispatchEvent(new Event("change", { bubbles: true }));
   };
   const choose = async () => {
-    const input = document.querySelector<HTMLInputElement>("#pm-bundle")!;
+    const input = document.querySelector("#pm-bundle") as HTMLInputElement;
     const file = new File([""], "source.miniproject.json");
     Object.defineProperty(file, "text", { value: async () => JSON.stringify(f.bundle) });
     Object.defineProperty(input, "files", { value: [file] });
@@ -75,7 +75,7 @@ it.skipIf(!raw)("imports one source Portal bundle into the workspace selected in
     const submit = button("Import");
     await act(() => {
       change(selects()[0], f.target);
-      const name = document.querySelector<HTMLInputElement>('[role="dialog"] input:not([type="file"])')!;
+      const name = document.querySelector('[role="dialog"] input:not([type="file"])') as HTMLInputElement;
       name.value = "Reviewed UI import";
       name.dispatchEvent(new Event("input", { bubbles: true }));
       submit?.click(); submit?.click();
