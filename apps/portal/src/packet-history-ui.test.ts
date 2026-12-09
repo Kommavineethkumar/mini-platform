@@ -881,7 +881,7 @@ it.skipIf(!boardReaderFixture)("opens the saved Team Board snapshot as the inten
   });
   const draw = () => act(async () => { render(h(Shared, {}), root); });
   await draw();
-  const open = () => [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label")?.startsWith(title + ", Report"));
+  const open = () => [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label")?.startsWith(`${title}, Report`));
   await vi.waitFor(() => expect(open()).toBeTruthy());
   await act(async () => { need(open(), "exact report row").click(); });
   await waitText(taskTitle);
