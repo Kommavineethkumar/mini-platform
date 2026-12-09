@@ -184,6 +184,8 @@ pub(crate) async fn call_in(
         }
     }
 
+    // Labs "Stain": a page an agent run fetches is indexed by its addresses (stain_origins.rs); keep what was asked for.
+    let fetch_args = (cap == "net.fetch" && matches!(actor, Actor::Agent { .. })).then(|| args.clone());
     let mut call = CapCall {
         actor: actor.clone(),
         app_id: Some(app.id.clone()),
@@ -227,6 +229,9 @@ pub(crate) async fn call_in(
             )),
         },
     };
+    if let (Some(fetch_args), Ok(CapOutput::Json(out))) = (&fetch_args, &result) {
+        crate::stain_origins::note_fetch(state, &actor, fetch_args, out);
+    }
     if cap == "host.pty" && op == "spawn" && result.is_ok() {
         state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
     }
