@@ -107,7 +107,7 @@ interface TrustLine {
 ## Stain (Labs, from the design-hub thread)
 
 - `actions.invoke` accepts an optional `stain: { from: string[], to?: string, washed?: { count, of } }`: `from` is the sites the stained text came from (1 to 8 lower-case hosts), `to` the site it would reach. Optional `washed {count, of}` (1 <= count <= of <= 64; taken only from an agent running a task, dropped from any other caller): how many of its marked values the person washed earlier in the run, which the card's note adds in words ("(you washed 2 of its 3 marked values earlier in this run)") and which never changes the offers. Anything else is refused with `invalid_input`.
-- A stained call is never covered by a rule or a task yes, so it asks. Its request carries `detail.stain`, and its card has the flag `stained` with the note "Has text from {from} that would be sent to {to}".
+- A stained call is never covered by a rule or a task yes, so it asks. Its request carries `detail.stain`, and its card has the flag `stained` with the note "Has text from {from} that would be sent to {to}". In brackets the note adds, as words only, that a send goes only to the person's own address (every recipient is the address of a signed-in account; the organization's domain does not count) and what the person washed earlier in the run (`washed`).
 - `stained` acts like `injection`: only Allow once and Don't allow. The host refuses task yeses and Always on a stained request (`reason: "stained"`).
 
 ## Kin (Labs, from the design-hub thread)
