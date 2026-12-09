@@ -742,7 +742,9 @@ impl RunningHost {
         let ns = "core:app-settings";
         let mut stored = self.state.store.kv_get(ns, stain_origins::AGENT_APP)?.unwrap_or_else(|| serde_json::json!({}));
         stored[stain_origins::LAB_KEY] = serde_json::json!(on);
-        self.state.store.kv_set(ns, stain_origins::AGENT_APP, &stored)
+        self.state.store.kv_set(ns, stain_origins::AGENT_APP, &stored)?;
+        stain_origins::settings_changed(&self.state, stain_origins::AGENT_APP);
+        Ok(())
     }
     /// For tests: everything Labs Stain's origin index keeps, as `(run key, token, site)` (stain_origins.rs).
     #[doc(hidden)]

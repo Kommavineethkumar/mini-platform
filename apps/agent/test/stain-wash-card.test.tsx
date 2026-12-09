@@ -319,6 +319,21 @@ describe("what feeds the wash (Labs: Stain)", () => {
     };
     const ownCalls = (calls: unknown[][]) => calls.filter((a) => a[0] === "actions.invoke" && a[1] === "own");
 
+    it("a step whose marked text came from no site is never asked about: the host holds no stain for its request", async () => {
+      const stain = toMe().stain;
+      if (!stain) throw new Error("missing stain");
+      // The text came from a tool, not a web page: no origin is a host, so the call went to the host without a stain.
+      const step = toMe({ stain: { ...stain, from: ["Harbour desk"], items: stain.items?.map((i) => ({ ...i, origin: "Harbour desk" })) } });
+      const c = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
+      const calls: unknown[][] = [];
+      host(c, calls);
+      await show(c, step);
+      await settle();
+      await show(c, step);
+      expect(root.querySelectorAll(".stain-item").length).toBeGreaterThan(0);
+      expect(calls.filter((a) => a[0] === "actions.invoke" && (a[1] === "own" || a[1] === "vouched"))).toEqual([]);
+    });
+
     it("a marked address the host says is the person's own can be washed as their own address; another stays marked", async () => {
       const step = toMe();
       const c = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
