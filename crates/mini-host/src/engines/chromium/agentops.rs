@@ -362,15 +362,26 @@ impl Chromium {
         self.agent_call(&t, &b, &session, &frame, "anchor", &[o]).await
     }
 
-    /// `marks` (Gathered highlights on the live page): find and draw the person's marks, focus one, or clear them; run by
-    /// the page agent in the top document's isolated world, which also looks in same-origin frames.
+    /// `marks` (Gathered highlights on the live page): find and draw the person's marks, focus one, take the pressed one,
+    /// or clear them; run by the page agent in the top document's isolated world, which also looks in same-origin frames.
     pub async fn marks_op(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
-        let o = autoplan::parse_marks(args)?;
+        let mut o = autoplan::parse_marks(args)?;
         let (t, b) = self.owned(id, app)?;
         let frames = self.collect_frames(&t, &b).await?;
         let m = self.main_of(&t, &frames)?;
         let (session, frame) = (m.session.clone(), m.id.clone());
-        self.agent_call(&t, &b, &session, &frame, "marks", &[o]).await
+        // A press on a mark comes back over the page agent's own binding, as a fixed notice; the key stays in the page
+        // agent's world until `take`.
+        let setting = o.get("set").is_some() || o.get("clear").is_some();
+        let presses = o.as_object_mut().and_then(|m| m.remove("presses")).is_some();
+        if presses {
+            o["pressEvent"] = json!(autoplan::mark_event(&t.auto.watch_event));
+        }
+        let r = self.agent_call(&t, &b, &session, &frame, "marks", &[o]).await;
+        if setting {
+            t.auto.set_mark_press((presses && r.is_ok()).then_some((session.as_str(), frame.as_str())));
+        }
+        r
     }
 
     pub async fn overlay(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {

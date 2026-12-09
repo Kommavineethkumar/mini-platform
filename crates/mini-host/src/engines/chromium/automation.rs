@@ -369,6 +369,10 @@ impl Chromium {
             Some(crate::engines::autoplan::GRAB_NOTICE) if t.auto.grab_notice(s, ctx, Instant::now()) => {
                 self.page_event(&t.app_id, &id, "overlayGrab", json!({}));
             }
+            // Gathered highlights: the person pressed one of their marks; the Browser asks which (`marks {take}`).
+            Some(crate::engines::autoplan::MARK_NOTICE) if t.auto.mark_notice(s, ctx, Instant::now()) => {
+                self.page_event(&t.app_id, &id, "marksPressed", json!({}));
+            }
             _ => {}
         }
         true
