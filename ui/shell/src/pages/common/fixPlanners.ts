@@ -7,7 +7,7 @@
 // anything that sends, deletes something of the person's, signs in, spends, or changes the Agent's permissions or Trust.
 // An organisation's rule or a missing sign-in wins over any fix: errors with those codes get no plan (`planFix`).
 //
-// The three planners, each for a failure the shell really meets:
+// The planners, each for a failure the shell really meets:
 //  - models.routing: a route names a model no connected provider offers, or a provider that is gone (the host keeps routes
 //    when a provider is removed, and a call routed there then fails with "no model provider named …"). Fix: send those
 //    tasks back to "Provider default". Undo puts the routes back if nobody has set them since.
@@ -15,11 +15,25 @@
 //    gone. Fix: turn that one server off (the host keeps its settings and the person's OK; turning it on needs no new OK).
 //  - app.setting: an app's saved choice that is no longer one of its options (an update changed them), which blocks Save
 //    for every setting. Fix: put that one choice back to the app's default in the form; nothing is saved until Save.
+//  - models.key: a task routed to a provider with no API key (the host answers "provider `x` has no API key"), or whose key
+//    the provider refused (the host's `upstream_error` with `detail.status` 401 or 403 and `detail.provider`). Fix: route
+//    those tasks to another provider that is set up, when there is one. Undo routes them back. No key is asked for or shown.
+//
+// Three of the design's states get no staged fix, only truthful words (`failureNote`, drawn by ErrorState):
+//  - Host unreachable or offline: nothing to change. ErrorState itself tries again (`reconnectDelay`, and at once when the
+//    browser comes back online), so "Mini will try again when it reconnects" is true wherever it is said; a failed page load
+//    on its own is not retried by the shell otherwise (only pages that follow the live ticks reload after a reconnect).
+//  - Storage full: the host has no code for it; its disk errors arrive as `internal` with the system's words ("No space left
+//    on device (os error 28)", "not enough space on the disk (os error 112)", SQLite's "database or disk is full"). Mini's
+//    one cache-clearing call (`host.metrics` clearCache, crates/mini-host/src/metrics.rs) deletes only rebuildable engine
+//    caches, but the shell cannot call it (only an app granted `manage` can, through the System Monitor app's destructive
+//    `sysmon.cache.clear.v1`), and a cleared cache cannot be put back, so there is no Undo: not staged.
+//  - A misconfigured proxy: Mini has no proxy setting and the host reports no proxy error, so there is nothing to flip back.
 // Pure: no preact, no api; the page passes what it sees and the calls a fix makes.
 import type { SettingDef } from "@mini/types";
-import { ROUTING_TASKS } from "../settings/modelsLogic";
+import { ROUTING_TASKS, kindLabel, type ProviderKind } from "../settings/modelsLogic";
 
-export type FixSource = "models.routing" | "mcp.server" | "app.setting";
+export type FixSource = "models.routing" | "mcp.server" | "app.setting" | "models.key";
 
 /** The error a planner looks at: where it came from, the host's code when there is one, and the words. */
 export interface FixError {
@@ -199,12 +213,161 @@ function planAppSetting(err: FixError, ctx: AppSettingFixContext): StagedFix | u
   };
 }
 
+// ---------------------------------------------------------------- models.key
+
+/** A provider as the Models page lists it. `apiKeyEnv`: the host reads the key from that environment variable. */
+export interface KeyFixProvider { id: string; kind: string; models: readonly string[]; default?: string; apiKeyItem?: string; apiKeyEnv?: string }
+
+export interface ModelKeyFixContext {
+  routing: Record<string, string>;
+  providers: readonly KeyFixProvider[];
+  /** Inside an organisation its gateway may stand in for a provider of the same id, so nothing is staged. */
+  inOrg: boolean;
+  /** Read the routing as it is now, change it, save it. */
+  update(change: (current: Record<string, string>) => Record<string, string>): Promise<void>;
+}
+
+/** A provider the host refuses to call for want of a key: Anthropic or OpenAI with no vault item and no environment key. */
+export const keyless = (p: KeyFixProvider) => (p.kind === "anthropic" || p.kind === "openai") && !p.apiKeyItem && !p.apiKeyEnv;
+
+/** A provider a task can be sent to instead: it has models and a key, or needs none (a local or compatible server). */
+const canServe = (p: KeyFixProvider) => p.models.length > 0 && (p.kind === "ollama" || p.kind === "openai_compatible" || !!p.apiKeyItem || !!p.apiKeyEnv);
+
+/** The provider the host calls for a route, as `select` does: "<id>/<model>" names it, a bare model goes to the first that offers it. */
+export function routeProvider<P extends KeyFixProvider>(value: string, providers: readonly P[]): P | undefined {
+  const slash = value.indexOf("/");
+  if (slash > 0) {
+    const named = providers.find((p) => p.id === value.slice(0, slash));
+    if (named) return named;
+  }
+  return providers.find((p) => p.models.includes(value));
+}
+
+/** Tasks routed to the provider `id`. */
+function routesTo(ctx: Pick<ModelKeyFixContext, "routing" | "providers">, id: string): { key: string; value: string }[] {
+  return Object.entries(ctx.routing)
+    .filter(([, v]) => typeof v === "string" && !!v && routeProvider(v, ctx.providers)?.id === id)
+    .map(([key, value]) => ({ key, value }));
+}
+
+const providerLabel = (p: KeyFixProvider, all: readonly KeyFixProvider[]) => {
+  const name = kindLabel(p.kind as ProviderKind);
+  return all.filter((q) => q.kind === p.kind).length > 1 ? `${name} (${p.id})` : name;
+};
+
+const taskList = (keys: string[]) => {
+  const t = keys.map(routeTitle);
+  return t.length === 1 ? t[0] : `${t.slice(0, -1).join(", ")} and ${t[t.length - 1]}`;
+};
+
+/** The error the Models page shows when a routed task goes to a provider with no key, or undefined. */
+export function modelKeyError(ctx: Pick<ModelKeyFixContext, "routing" | "providers">): FixError | undefined {
+  for (const p of ctx.providers) {
+    if (!keyless(p)) continue;
+    const routes = routesTo(ctx, p.id);
+    if (!routes.length) continue;
+    return {
+      source: "models.key", code: "missing_key",
+      message: `Routing sends ${taskList(routes.map((r) => r.key))} to ${providerLabel(p, ctx.providers)}, which has no API key, so they fail when they run.`,
+      detail: { provider: p.id, keys: routes.map((r) => r.key) },
+    };
+  }
+  return undefined;
+}
+
+/** The provider an error is about: the page's own error, the host's "has no API key", or a key the provider refused. */
+function keyErrorProvider(err: FixError): string | undefined {
+  const d = (err.detail && typeof err.detail === "object" ? err.detail : {}) as { provider?: unknown; status?: unknown };
+  const provider = typeof d.provider === "string" && d.provider ? d.provider : undefined;
+  if (err.code === "upstream_error") return d.status === 401 || d.status === 403 ? provider : undefined;
+  return provider ?? /provider `([^`]+)` has no API key/.exec(err.message)?.[1];
+}
+
+function planModelKey(err: FixError, ctx: ModelKeyFixContext): StagedFix | undefined {
+  if (ctx.inOrg) return undefined;
+  const id = keyErrorProvider(err);
+  const broken = id ? ctx.providers.find((p) => p.id === id) : undefined;
+  if (!broken) return undefined;
+  // A missing key must still be missing; a refused key is the provider's word, and the shell cannot see it.
+  if (err.code !== "upstream_error" && !keyless(broken)) return undefined;
+  const routes = routesTo(ctx, broken.id);
+  const other = ctx.providers.find((p) => p.id !== broken.id && !keyless(p) && canServe(p));
+  if (!routes.length || !other) return undefined;
+  const model = other.default && other.models.includes(other.default) ? other.default : other.models[0];
+  // A bare model is what the routing list offers; name the provider only when another one would answer to that name first.
+  const to = routeProvider(model, ctx.providers)?.id === other.id ? model : `${other.id}/${model}`;
+  const before = Object.fromEntries(routes.map((r) => [r.key, r.value]));
+  const from = providerLabel(broken, ctx.providers), via = providerLabel(other, ctx.providers);
+  const one = routes.length === 1;
+  return {
+    id: `models.key:${broken.id}:${routes.map((r) => `${r.key}=${r.value}`).join(",")}>${to}`,
+    summary: `Use ${via} for ${one ? routeTitle(routes[0].key) : `these ${routes.length} tasks`} until ${from} has a working key. Your keys are not touched.`,
+    diff: routes.flatMap((r) => [`− ${routeTitle(r.key)}: ${r.value} (${from})`, `+ ${routeTitle(r.key)}: ${model} (${via})`]),
+    done: one ? `${routeTitle(routes[0].key)} now uses ${model} on ${via}.` : `These tasks now use ${model} on ${via}.`,
+    apply: () => ctx.update((cur) => {
+      const next = { ...cur };
+      for (const [k, v] of Object.entries(before)) if (next[k] === v) next[k] = to; // a route changed since stays
+      return next;
+    }),
+    undo: () => ctx.update((cur) => {
+      const next = { ...cur };
+      for (const [k, v] of Object.entries(before)) if (next[k] === to) next[k] = v;
+      return next;
+    }),
+  };
+}
+
+// ---------------------------------------------------------------- no fix, only true words: the host link, a full disk
+
+/** What a card can truthfully add when no fix can be staged. */
+export interface FailureNote {
+  kind: "link" | "storage";
+  /** ② What is safe, when the caller said nothing there. */
+  safe?: string;
+  /** Added after the caller's own ② when it gave one. */
+  also?: string;
+  /** ③ The one thing to do. */
+  todo: string;
+  /** ErrorState tries again by itself (and so may say so). */
+  retries: boolean;
+}
+
+/** The shell's own words for a host it cannot reach (errors.ts `humanError`, client.ts `explain`) and the host's for a portal it cannot reach. */
+const HOST_DOWN = /\b(?:cannot|can't|could not) reach (?:its host|Mini\b)/i;
+const NET_DOWN = /\b(?:cannot|can't|could not) reach the portal\b|\bfailed to fetch\b|\bnetwork ?error\b|\bnetwork connection was lost\b/i;
+/** The system's words for a full disk, as the host passes them on (Linux and macOS, Windows, SQLite). */
+const DISK_FULL = /no space left on device|os error 28\b|not enough space on the disk|os error 112\b|database or disk is full/i;
+
+const RETRY_LINE = "Mini will try again when it reconnects.";
+
+/**
+ * Words for a failure no planner can fix, from the error's own words. `canRetry`: the card has a retry, which reloads what
+ * failed to load (every ErrorState retry is a reload), so a failed read lost nothing and ErrorState will run it again.
+ */
+export function failureNote(message: string, o: { canRetry: boolean }): FailureNote | undefined {
+  if (DISK_FULL.test(message)) {
+    // A full disk can fail a write anywhere, so nothing is promised about what was kept.
+    return { kind: "storage", todo: o.canRetry ? "Free some space on this computer, then try again." : "Free some space on this computer.", retries: false };
+  }
+  const host = HOST_DOWN.test(message);
+  if (!host && !NET_DOWN.test(message)) return undefined;
+  const check = host ? "Check that Mini is still running." : "Check your internet connection.";
+  if (!o.canRetry) return { kind: "link", todo: check, retries: false };
+  return { kind: "link", safe: `Nothing was lost. ${RETRY_LINE}`, also: RETRY_LINE, todo: `${check} This tries again by itself, or press Try again.`, retries: true };
+}
+
+/** How long ErrorState waits before trying again: 2 s, 4 s, 8 s, 16 s, then every 30 s. */
+export function reconnectDelay(attempt: number): number {
+  return Math.min(30_000, 2000 * 2 ** Math.max(0, Math.floor(attempt)));
+}
+
 // ---------------------------------------------------------------- registry
 
 export interface FixContexts {
   "models.routing": RoutingFixContext;
   "mcp.server": McpFixContext;
   "app.setting": AppSettingFixContext;
+  "models.key": ModelKeyFixContext;
 }
 
 type Planner<S extends FixSource> = (err: FixError, ctx: FixContexts[S]) => StagedFix | undefined;
@@ -213,6 +376,7 @@ const PLANNERS: { [S in FixSource]: Planner<S> } = {
   "models.routing": planRouting,
   "mcp.server": planMcpOff,
   "app.setting": planAppSetting,
+  "models.key": planModelKey,
 };
 
 /** The staged fix for `err`, or undefined when no planner can be sure of one (the card then shows the plain sentences). */
