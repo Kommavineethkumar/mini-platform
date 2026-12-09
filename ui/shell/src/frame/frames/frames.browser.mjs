@@ -1385,6 +1385,17 @@ CASES.poster = async (page, width) => {
     return out;
   });
   if (emptyBand && (emptyBand.content === 'none' || Math.abs(emptyBand.height - emptyBand.band) > 1)) problems.push(`Poster empty pane slot has no band (::before ${emptyBand.height}px, content ${emptyBand.content}, band is ${emptyBand.band}px)`);
+  // ── Poster: hover is a mark of its own on a tile (a 6px rule of ink), not only the mock's underline, which is faint on a colour field.
+  if (!narrow && !coarse) {
+    const tile = page.locator('.po-field .po-blk:not([aria-current="true"])').first();
+    if (await tile.count()) {
+      await tile.hover();
+      await twoFrames(page);
+      const rule = await tile.evaluate((el) => parseFloat(getComputedStyle(el, '::before').height) || 0);
+      await page.mouse.move(1, 1);
+      if (rule < 4) problems.push(`Poster tile hover shows no rule (${rule}px) at ${width}px`);
+    }
+  }
   // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
   if (width >= 900) {
     const vp = page.viewportSize();
