@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { Banner, Button, Chip, ChipGroup, EmptyPanel, Icon, IconSwapButton, ProgressRing, inShell } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, EmptyPanel, Icon, IconSwapButton, ProgressRing, Range, inShell } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -191,11 +191,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
 
     <div class="studio-controls">
       <div class="control">
-        <div class="control-head">
-          <label for="length">{mode === "password" ? "Password length" : "Words"}</label>
-          <output for="length">{mode === "password" ? length : count}</output>
-        </div>
-        <input id="length" type="range" min={mode === "password" ? 8 : 3} max={mode === "password" ? 64 : 10} value={mode === "password" ? length : count} onInput={e => mode === "password" ? setLength(Number(e.currentTarget.value)) : setCount(Number(e.currentTarget.value))} />
+        <Range label={mode === "password" ? "Password length" : "Words"} min={mode === "password" ? 8 : 3} max={mode === "password" ? 64 : 10} value={mode === "password" ? length : count} onInput={v => mode === "password" ? setLength(v) : setCount(v)} />
       </div>
 
       {mode === "password" && <fieldset class="char-sets">
