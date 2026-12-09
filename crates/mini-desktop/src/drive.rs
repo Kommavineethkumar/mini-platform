@@ -42,6 +42,7 @@ impl Core {
                 .ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Network(a) => self.registry.with_logs(&a.id, |l| l.network_result(a.since, a.limit)).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Anchor { id, args } => self.agent(&id, "anchor", vec![args]).await,
+            AutoOp::Marks { id, args } => self.agent(&id, "marks", vec![args]).await,
             AutoOp::Origins { id } => self.registry.with_logs(&id, |l| l.sites_result()).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Answer(a) => self.send(NativeCmd::Answer(a), native).await,
             AutoOp::Hold { id, request_id } => self.send(NativeCmd::Hold { id, request_id }, native).await,

@@ -488,7 +488,8 @@ it("keeps Reader Find open and on the same match for composition or held Enter",
     await act(() => { expect(typeKey("Escape", {}, true).defaultPrevented).toBe(false); });
     expect(host.contains(input)).toBe(true);
     await act(() => { expect(typeKey("Enter").defaultPrevented).toBe(true); });
-    expect(count()).toBe("2 of 2");
+    // Stepping to the next match settles after the keydown returns; a loaded machine can take longer than act's flush.
+    await vi.waitFor(() => expect(count()).toBe("2 of 2"));
     await act(() => { typeKey("Escape"); });
     expect(host.contains(input)).toBe(false);
   } finally { search.mockRestore(); }

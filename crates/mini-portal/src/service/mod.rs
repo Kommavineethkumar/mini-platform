@@ -657,7 +657,7 @@ pub fn me(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
             "role": m.role, "status": m.status, "workspaces": wss,
         }));
     }
-    Ok(json!({"user": user, "orgs": orgs, "researchPacketRevisions": true, "researchPacketClosure": 1, "researchPacketPrepareReceipt": 1, "workshopPublication": 1, "workshopPublicationReceipt": 1, "rolloutPortalChecks": 2}))
+    Ok(json!({"user": user, "orgs": orgs, "researchPacketRevisions": true, "researchPacketClosure": 1, "researchPacketPrepareReceipt": 1, "projectAnswerSharing": 1, "workshopPublication": 1, "workshopPublicationReceipt": 1, "rolloutPortalChecks": 2}))
 }
 
 pub fn my_devices(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {

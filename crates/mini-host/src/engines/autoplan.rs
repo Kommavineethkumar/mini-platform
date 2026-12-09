@@ -555,12 +555,86 @@ pub fn parse_anchor(a: &Value) -> MiniResult<Value> {
     }
 }
 
+/// Most marks `marks` takes in one set.
+pub const MARKS_MAX: usize = 60;
+/// Longest passage of one mark, in characters (a longer one is cut).
+pub const MARK_TEXT_MAX: usize = 4000;
+/// The colours a mark can have.
+pub const MARK_COLORS: &[&str] = &["yellow", "blue", "pink", "green"];
+
+/// `marks` (CONTRACT § 3.1.1, Gathered highlights on the live page): exactly one of `set: [{key?, text, color?}]`,
+/// `focus: key` or `clear: true`, normalised to what `__miniAutomation.marks` takes. Keys lose control characters and are
+/// cut to 80 characters, passages to 4000; an unknown colour is refused. Shared by the Chromium packs and the built-in
+/// engines (crates/mini-desktop).
+pub fn parse_marks(a: &Value) -> MiniResult<Value> {
+    let clean = |k: &str| k.chars().filter(|c| !c.is_control()).take(ANCHOR_KEY_MAX).collect::<String>();
+    let clear = opt_bool(a, "clear")?;
+    let focus = opt_str(a, "focus")?;
+    let set = a.get("set");
+    match (set, focus, clear) {
+        (None, None, Some(true)) => Ok(json!({ "clear": true })),
+        (None, Some(k), None) => Ok(json!({ "focus": clean(k) })),
+        (Some(list), None, None) => {
+            let list = list.as_array().ok_or_else(|| bad("set is a list of marks."))?;
+            if list.len() > MARKS_MAX {
+                return Err(bad("At most 60 marks at once."));
+            }
+            let mut out = Vec::with_capacity(list.len());
+            for m in list {
+                let text = m.get("text").and_then(Value::as_str).ok_or_else(|| bad("Each mark needs text."))?;
+                let key = match m.get("key") {
+                    None | Some(Value::Null) => String::new(),
+                    Some(Value::String(k)) => clean(k),
+                    Some(_) => return Err(bad("A mark's key is a string.")),
+                };
+                let color = match m.get("color") {
+                    None | Some(Value::Null) => "yellow",
+                    Some(Value::String(c)) if MARK_COLORS.contains(&c.as_str()) => c.as_str(),
+                    Some(_) => return Err(bad("A mark's color is yellow, blue, pink or green.")),
+                };
+                out.push(json!({ "key": key, "text": text.chars().take(MARK_TEXT_MAX).collect::<String>(), "color": color }));
+            }
+            Ok(json!({ "set": out }))
+        }
+        _ => Err(bad("marks needs exactly one of set, focus or clear: true.")),
+    }
+}
+
 /// `thirdPartyCookies`: true = block.
 pub fn parse_policy(s: &str) -> MiniResult<bool> {
     match s {
         "block" => Ok(true),
         "allow" => Ok(false),
         _ => Err(bad("thirdPartyCookies is \"allow\" or \"block\".")),
+    }
+}
+
+#[cfg(test)]
+mod marks_tests {
+    use super::*;
+
+    #[test]
+    fn marks_args_are_one_of_set_focus_or_clear() {
+        assert_eq!(parse_marks(&json!({"id": "w", "clear": true})).unwrap(), json!({"clear": true}));
+        assert_eq!(parse_marks(&json!({"focus": "h\u{7}1"})).unwrap(), json!({"focus": "h1"}));
+        assert_eq!(
+            parse_marks(&json!({"set": [{"key": "a", "text": "Ring buffers", "color": "pink"}, {"text": "x".repeat(MARK_TEXT_MAX + 9)}]})).unwrap(),
+            json!({"set": [{"key": "a", "text": "Ring buffers", "color": "pink"}, {"key": "", "text": "x".repeat(MARK_TEXT_MAX), "color": "yellow"}]})
+        );
+        assert_eq!(parse_marks(&json!({"set": []})).unwrap(), json!({"set": []}));
+        let many: Vec<Value> = (0..=MARKS_MAX).map(|_| json!({"text": "t"})).collect();
+        for bad in [
+            json!({}),
+            json!({"clear": false}),
+            json!({"clear": true, "focus": "a"}),
+            json!({"set": "a"}),
+            json!({"set": [{"key": "a"}]}),
+            json!({"set": [{"text": "a", "color": "red"}]}),
+            json!({"set": [{"text": "a", "key": 3}]}),
+            json!({"set": many}),
+        ] {
+            assert!(parse_marks(&bad).is_err(), "{bad}");
+        }
     }
 }
 

@@ -1,0 +1,50 @@
+// Labs: Gathered highlights on the live page. While the switch is on, each web page whose address has highlights shows them in
+// place, drawn by the engine's page layer (`marks`, CONTRACT § 3.1.1) for pages the engine draws in place: never in a private
+// or Agent tab, and nothing is sent to a page with no highlights. A new document is marked again once it has loaded, and a
+// change in Reader (or in another view, through the store) redraws them. Off, every page's marks are cleared.
+import { effect } from "@preact/signals";
+import { liveMarks, type LiveMark } from "./core/highlightsLive";
+import { pageKey } from "./core/highlights";
+import { gatheredOn, highlightStore, loadHighlights } from "./highlights";
+import { pages } from "./pages";
+import { tabs } from "./state";
+import { wv } from "./webview";
+
+let started = false;
+/** What each view was last sent, with the document it was sent to: an unchanged page is not sent again. */
+const sent = new Map<string, string>();
+
+function send(wvId: string, marks: LiveMark[]): void {
+  void wv.marks(wvId, marks.length ? { set: marks } : { clear: true }).catch(() => {});
+}
+
+/** Start drawing highlights on live pages as the switch, the store, the tabs and their loads change. */
+export function startHighlightsLive(): void {
+  if (started) return;
+  started = true;
+  effect(() => {
+    const on = gatheredOn.value;
+    if (on) void loadHighlights();
+    const store = highlightStore.value;
+    const ps = pages.value;
+    const seen = new Set<string>();
+    for (const tab of tabs.value.tabs) {
+      const p = ps[tab.id];
+      if (!p?.wvId || p.loading) continue;
+      seen.add(p.wvId);
+      const key = on && !tab.private && !tab.agent ? pageKey(tab.url) : null;
+      const marks = key ? liveMarks(store[key]) : [];
+      const sig = `${p.loadCompletion ?? 0}|${JSON.stringify(marks)}`;
+      const last = sent.get(p.wvId);
+      if (last === sig) continue;
+      // A fresh document with nothing to mark needs nothing: only clear what this document was sent.
+      const sameDoc = last?.split("|")[0] === String(p.loadCompletion ?? 0);
+      if (marks.length || (sameDoc && last && !last.endsWith("|[]"))) send(p.wvId, marks);
+      sent.set(p.wvId, sig);
+    }
+    for (const id of [...sent.keys()]) if (!seen.has(id)) sent.delete(id);
+  });
+}
+
+/** Tests: start over. */
+export function resetHighlightsLiveForTests(): void { started = false; sent.clear(); }

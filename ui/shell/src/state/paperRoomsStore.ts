@@ -37,6 +37,7 @@ import {
 import type { DiscardAnswer } from "@mini/types/viewDuplicate";
 import { browserSelf, selfWindowId, type RuntimePeer } from "./runtimeBus";
 import { setLockedPanes } from "./paneLocks";
+import { PREVIEW } from "./packPreview";
 
 /** How a pane's source is named when it was in no room. */
 export const LOOSE_NAME = "your Loose panes";
@@ -394,7 +395,7 @@ export function selfTab(): string | null {
   const prev = typeof saved.self === "string" ? saved.self : null;
   const copied = prev !== null && prev !== browserSelf && prev in readMap(PRESENCE_KEY);
   tabName = typeof saved.key === "string" && saved.key && !copied ? saved.key.slice(0, 80) : `tab_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
-  try { sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: tabName, self: browserSelf })); } catch { /* private mode */ }
+  if (!PREVIEW) try { sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: tabName, self: browserSelf })); } catch { /* private mode */ }
   return tabName;
 }
 
@@ -402,6 +403,7 @@ function readSession<T>(key: string, empty: T): T {
   try { const v = JSON.parse(sessionStorage.getItem(key) ?? "null") as unknown; return v && typeof v === "object" ? (v as T) : empty; } catch { return empty; }
 }
 function writeSession(key: string, v: unknown): void {
+  if (PREVIEW) return; // a pack preview writes none of the person's storage
   try { sessionStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ }
 }
 
@@ -433,6 +435,7 @@ function readMap(key: string): Record<string, unknown> {
   } catch { return {}; }
 }
 function writeMap(key: string, map: Record<string, unknown>): void {
+  if (PREVIEW) return; // a pack preview shares the person's storage and is no window to lend to
   try { localStorage.setItem(key, JSON.stringify(map)); } catch { /* storage full or blocked */ }
 }
 

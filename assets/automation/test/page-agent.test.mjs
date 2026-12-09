@@ -318,7 +318,7 @@ test('frames lists iframes; unreachable ones are cross-origin', () => {
 
 test('the agent installs once and exposes only the documented API', () => {
   const p0 = page('<p>x</p>'); const { w, api } = p0;
-  assert.deepEqual(Object.keys(p0.raw).sort(), ['anchor', 'focus', 'fill', 'frames', 'metrics', 'overlay', 'resolve', 'rect', 'scriptInput', 'scrollIntoView', 'select', 'setChecked', 'snapshot', 'version', 'watch'].sort());
+  assert.deepEqual(Object.keys(p0.raw).sort(), ['anchor', 'focus', 'marks', 'fill', 'frames', 'metrics', 'overlay', 'resolve', 'rect', 'scriptInput', 'scrollIntoView', 'select', 'setChecked', 'snapshot', 'version', 'watch'].sort());
   const before = api.snapshot({}).documentId;
   w.eval(SRC); // prefixing it to every call must be harmless
   assert.equal(w.__miniAutomation.snapshot({}).documentId, before);
@@ -482,6 +482,50 @@ test('xray reaches into open shadow roots, in document order', () => {
   api.overlay({ xray: true });
   assert.deepEqual([...shadow().querySelectorAll('.xr')].map((b) => b.textContent), ['one.example', 'two.example', 'three.example']);
   assert.equal(shadow().querySelectorAll('.xr')[1].style.top, '200px');
+  w.happyDOM.abort();
+});
+
+// Gathered highlights on the live page (CONTRACT § 3.1.1 `marks`): found as text, drawn in a closed layer of their own.
+test('marks finds passages with whitespace and case set aside, in shadow roots too, and draws only in its own layer', () => {
+  const html = `<!doctype html><body><h1>Queues</h1><p id="p">A ring  buffer keeps the <em>newest</em> items
+    and drops the oldest.</p><div id="host"></div></body>`;
+  const { api, doc, w } = handsPage(html);
+  const sr = doc.getElementById('host').attachShadow({ mode: 'open' });
+  sr.innerHTML = '<p>Back pressure slows the writer.</p>';
+  const before = doc.body.innerHTML;
+  const long = `${'x'.repeat(10)} `;
+  const r = api.marks({ set: [
+    { key: 'a', text: 'a RING buffer keeps the newest items and drops', color: 'blue' },
+    { key: 'b', text: 'back pressure slows', color: 'pink' },
+    { key: 'c', text: 'not on this page at all', color: 'green' },
+    { key: 'd', text: long, color: 'nope' },
+  ] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.found, [true, true, false, false]);
+  assert.equal(doc.body.innerHTML, before, 'the page body is not touched');
+  const hosts = [...doc.documentElement.children].filter((e) => e.getAttribute('aria-hidden') === 'true' && /2147483646/.test(e.getAttribute('style') || ''));
+  assert.equal(hosts.length, 1, 'one host of its own');
+  assert.equal(hosts[0].shadowRoot, null, 'its shadow root is closed');
+  assert.deepEqual(api.marks({ focus: 'a' }), { ok: true, found: true });
+  assert.deepEqual(api.marks({ focus: 'c' }), { ok: true, found: false });
+  // A new set replaces the old one; clear takes the layer away.
+  api.marks({ set: [{ key: 'z', text: 'Queues' }] });
+  assert.equal([...doc.documentElement.children].filter((e) => /2147483646/.test(e.getAttribute('style') || '')).length, 1);
+  assert.deepEqual(api.marks({ clear: true }), { ok: true });
+  assert.equal([...doc.documentElement.children].filter((e) => /2147483646/.test(e.getAttribute('style') || '')).length, 0);
+  assert.equal(api.marks({ set: 'x' }).ok, false);
+  assert.equal(api.marks({ set: [{ key: 'q' }] }).ok, false);
+  assert.deepEqual(api.marks({ set: [] }), { ok: true, found: [] });
+  w.happyDOM.abort();
+});
+
+test('marks finds a long passage by its first and last words when the middle changed', () => {
+  const mid = 'word '.repeat(30);
+  const html = `<!doctype html><body><p>The opening words of this long passage go here ${mid} and then the closing words are these ones.</p></body>`;
+  const { api, w } = handsPage(html);
+  const sent = `The opening words of this long passage go here ${"other ".repeat(30)} and then the closing words are these ones.`;
+  assert.deepEqual(api.marks({ set: [{ key: 'l', text: sent }] }).found, [true]);
+  api.marks({ clear: true });
   w.happyDOM.abort();
 });
 

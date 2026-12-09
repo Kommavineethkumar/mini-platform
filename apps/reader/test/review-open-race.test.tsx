@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { PdfDocument } from "../src/pdf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import type { RevisionPages, ReviewView } from "../src/review";
 import { synthPdf } from "./synth-pdf";
@@ -53,6 +53,13 @@ const view: ReviewView = {
   revisions: [first.revision, second.revision], comments: [],
 };
 
+// The first review link cold-loads the lazily imported review panel and pdf.js's 1.3 MB worker module (~0.7s alone, several
+// times that on a loaded machine), which would otherwise land inside the first test's 1s vi.waitFor: load both once here.
+beforeAll(async () => {
+  await import("../src/ReviewPanel");
+  const { openPdf } = await import("../src/pdf");
+  await (await openPdf(synthPdf([{ lines: ["Warm-up."] }]))).destroy();
+}, 30_000);
 beforeEach(() => { document.body.append(host); fx.request.mockReset(); });
 afterEach(async () => { await act(async () => { render(null, host); }); host.remove(); fx.commands.clear(); });
 
