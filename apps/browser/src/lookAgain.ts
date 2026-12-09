@@ -356,12 +356,14 @@ export const READ_DELAY_MS = 2500;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 type Evaluate = (script: string) => Promise<{ url?: string; html?: string; shadow?: boolean } | null | undefined>;
+/** What the engine heard from the page's own response about keeping it (`docCache`); null where it cannot say. */
+export type CacheRules = () => Promise<{ noStore: boolean | null; private: boolean | null } | null>;
 
 /**
  * A page finished loading in a tab (pages.ts afterLoad): read its text a moment later, if the switch is on, the tab is not private
  * or the agent's, and it still shows the same address then. Errors are dropped: a page that will not give up its text is not kept.
  */
-export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY_MS): void {
+export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY_MS, cacheRules?: CacheRules): void {
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
   dropNote(tabId);
@@ -386,7 +388,7 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   }).catch(() => {});
   timers.set(tabId, setTimeout(() => {
     timers.delete(tabId);
-    void readAndKeep(tabId, url, evaluate).catch(() => false).then((k) => settleRead(tabId, { url, kept: k }, load));
+    void readAndKeep(tabId, url, evaluate, cacheRules).catch(() => false).then((k) => settleRead(tabId, { url, kept: k }, load));
   }, delay));
 }
 
@@ -404,9 +406,13 @@ export function forgetTabRead(tabId: string): void {
 
 const current = (tabId: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === tabId);
 
-export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate): Promise<boolean> {
+export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate, cacheRules?: CacheRules): Promise<boolean> {
   const before = current(tabId);
   if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return false;
+  // The site's own word on its response: no-store asks that no copy be kept, private says it was made for one person (signed
+  // in). Engines that cannot say answer null, and the address and page guesses below still apply.
+  const rules = cacheRules ? await cacheRules().catch(() => null) : null;
+  if (rules?.noStore === true || rules?.private === true) return false;
   const r = await evaluate(LOOK_FETCH_SCRIPT);
   const tab = current(tabId);
   // The page moved on, the tab went, the switch went off or the site went on the never-store list while the page was read: keep nothing.

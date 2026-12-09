@@ -36,6 +36,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   const sharing = useRef(false);
   const adding = useRef(false);
   const savingEdit = useRef(false);
+  const recovering = useRef(false);
   const [sharePending, setSharePending] = useState(false);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
@@ -161,13 +162,14 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
-    if (!session) return;
+    if (!session || busy || recovering.current || comparing !== draft.sectionId) return;
+    recovering.current = true;
     setBusy(true);
     try {
       const r = await session.recover(draft.sectionId, choice, draft);
       if (r.ok) { setComparing(null); announce(choice === "theirs" ? "Draft discarded; the shared text is kept." : "Draft recovered into the brief."); }
       else announce("The brief or your draft changed. Your draft is still kept; compare again.");
-    } catch (e) { setError(msg(e)); } finally { setBusy(false); }
+    } catch (e) { setError(msg(e)); } finally { recovering.current = false; setBusy(false); }
   }
 
   const keepPersonal = () => { if (!sharing.current) onShareDone?.("cancelled"); };
@@ -245,7 +247,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
             {drafts.map((d) => (
               <li key={d.sectionId}>
                 <span>{d.heading || "Untitled section"}: {d.reason === "denied" ? "not saved because your edit access ended" : d.theirs ? `${d.theirs.by === room?.scope.self?.id ? "you" : "someone"} changed the same lines` : "the section was deleted"}</span>
-                <Button size="sm" onClick={() => setComparing(d.sectionId)}>Compare…</Button>
+                <Button size="sm" disabled={busy} onClick={() => { if (!recovering.current) setComparing(d.sectionId); }}>Compare…</Button>
               </li>
             ))}
           </ul>
@@ -308,7 +310,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
       ) : null}
 
       {draft ? (
-        <Dialog title={`Compare: ${draft.heading || "Untitled section"}`} label="Compare draft" onClose={() => setComparing(null)} width={640}
+        <Dialog title={`Compare: ${draft.heading || "Untitled section"}`} label="Compare draft" onClose={() => { if (!recovering.current) setComparing(null); }} width={640}
           sub={draft.theirs ? "Lines marked “Yours” are only in your draft; lines marked “Shared” are only in the brief." : "This section was deleted from the brief after you started editing."}
           footer={<>
             <Button onClick={() => void recover(draft, "theirs")} disabled={busy}>{draft.theirs ? "Keep theirs" : "Discard my draft"}</Button>

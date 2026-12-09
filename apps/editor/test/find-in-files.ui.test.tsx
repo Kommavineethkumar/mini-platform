@@ -123,3 +123,29 @@ it("keeps the focused result in its own Find list and only accepts one action be
   expect(rightPick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/right.txt", line: 1, column: 1 });
   expect(leftPick).not.toHaveBeenCalled();
 });
+
+it("opens the matching line selected by rapid arrow keys before repaint", async () => {
+  document.body.append(root);
+  const pick = vi.fn();
+  const run = vi.fn().mockResolvedValue({
+    groups: [{ path: "/fixture/notes.txt", hits: [2, 6, 9].map(line => ({
+      line, col: 1, text: "needle found here", ranges: [[0, 6]],
+    })), nameOnly: false, more: false }],
+    total: 3, truncated: false, source: "scan",
+  } satisfies SearchResult);
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={() => {}} />, root); });
+  const box = must(root.querySelector<HTMLInputElement>("input"));
+  await vi.waitFor(() => expect(root.querySelectorAll('[role="option"]')).toHaveLength(3));
+  const key = (name: string, repeat = false) => box.dispatchEvent(new KeyboardEvent("keydown",
+    { key: name, bubbles: true, cancelable: true, repeat }));
+  await act(() => {
+    key("ArrowDown");
+    key("ArrowDown", true);
+    key("ArrowDown", true);
+    key("ArrowUp");
+    key("Enter");
+  });
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/notes.txt", line: 6, column: 1 });
+  const selected = document.getElementById(box.getAttribute("aria-activedescendant") ?? "");
+  expect(selected).toBe(root.querySelectorAll('[role="option"]')[1]);
+});
