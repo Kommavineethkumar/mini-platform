@@ -21,7 +21,7 @@ if (CHROME.startsWith("/Applications/Google Chrome.app")) throw new Error("refus
 /** Boots a host and a page past onboarding. `errors` collects console errors and uncaught page errors. */
 export async function boot({ viewport = { width: 1440, height: 900 }, permissions = [] } = {}) {
   if (!process.env.MINI_DEV_UI) throw new Error("set MINI_DEV_UI=$PWD/ui/shell/dist so the host serves this worktree's shell");
-  const host = await startRealHost(BINARY);
+  const host = await startRealHost(BINARY, process.env.PKGDIR || undefined);
   const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--no-proxy-server"] });
   const started = Date.now();
   browser.on("disconnected", () => { if (!closing) console.log(`FAIL  the browser went away by itself ${Math.round((Date.now() - started) / 1000)}s after launch; nothing after this line was checked`); });
