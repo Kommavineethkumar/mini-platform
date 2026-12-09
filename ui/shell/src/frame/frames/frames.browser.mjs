@@ -1586,7 +1586,8 @@ CASES['island shelf keyboard reach'] = async (page, width) => {
       const a = document.activeElement;
       if (!a || !a.closest('.is-shelf')) return null;
       const b = a.getBoundingClientRect(), box = (a.closest('ul') || document.querySelector('.is-rows')).getBoundingClientRect(), rows = document.querySelector('.is-rows').getBoundingClientRect();
-      return { ok: b.left >= box.left - 1 && b.right <= box.right + 1 && b.top >= rows.top - 1 && b.bottom <= rows.bottom + 1, name: a.getAttribute('aria-label') || a.textContent.trim() };
+      const cs = getComputedStyle(a), ring = cs.outlineStyle === 'none' ? 0 : Math.max(0, parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset));
+      return { ok: b.left >= box.left - 1 && b.right <= box.right + 1 && b.top - ring >= box.top - 1 && b.bottom + ring <= box.bottom + 1 && b.top >= rows.top - 1 && b.bottom <= rows.bottom + 1, name: a.getAttribute('aria-label') || a.textContent.trim() };
     });
     if (!f) { problems.push(`focus left the shelf after ${i} of ${total} buttons`); break; }
     if (!f.ok) hidden.push(f.name);
@@ -1596,6 +1597,35 @@ CASES['island shelf keyboard reach'] = async (page, width) => {
   await page.keyboard.press('Escape');
   await shelfClosed(page);
   await resize(page, width);
+  return problems;
+};
+
+// Pearl: pressing the selected pill keeps its ink readable (4.5:1 on its own fill).
+CASES['island selected pill pressed'] = async (page, width) => {
+  const problems = [];
+  await twoFrames(page);
+  await page.locator('.is-orb').click();
+  if (!(await shelfOpened(page))) return ['the pearl did not open the shelf'];
+  await page.waitForTimeout(500);
+  const pill = page.locator('.is-pl[data-on] .is-hit').first();
+  if (!(await pill.count())) return [];
+  const box = await pill.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(300);
+  const ratio = await pill.evaluate((hit) => {
+    const pl = hit.closest('.is-pl'), cv = document.createElement('canvas').getContext('2d');
+    const rgb = (c) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = '#000'; cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data]; };
+    const lum = ([r, g, b]) => [r, g, b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const s = getComputedStyle(pl), bg = rgb(s.backgroundColor), fg = rgb(s.color);
+    if (bg[3] < 250) return 0;
+    const a = lum(bg), b = lum(fg);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  await page.mouse.up();
+  if (ratio < 4.5) problems.push(`the pressed selected pill's ink is ${ratio.toFixed(2)}:1 on its fill at ${width}px (needs 4.5)`);
+  await page.keyboard.press('Escape');
+  await shelfClosed(page);
   return problems;
 };
 

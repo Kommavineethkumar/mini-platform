@@ -331,10 +331,14 @@
 /* Pressed reads one step past hover: the round fill doubles. */
 :root[data-frame="island"] { --is-press: color-mix(in srgb, var(--ink) 14%, transparent); }
 :root[data-frame="island"] :is(.is-ib:not(:disabled), .is-add, .is-x):active::after { background: var(--is-press); }
-:root[data-frame="island"] :is(.is-pl, .is-me, .is-key):active { background: var(--is-press); }
+:root[data-frame="island"] :is(.is-pl:not([data-on]), .is-me, .is-key):active { background: var(--is-press); }
+/* The selected pill is a solid accent fill with its own ink: pressed it stays solid (a step toward the ink) rather than taking the clear press wash, which left its light ink on a pale fill. */
+:root[data-frame="island"] .is-pl[data-on]:active { background: color-mix(in srgb, var(--accent-fill) 82%, var(--on-accent)); }
 
 /* A hit box is square; the drawn shape (::after) is round, so the focus ring follows the shape, not the box. */
 :root[data-frame="island"] :is(.is-ib, .is-add, .is-x, .is-orb):focus-visible { border-radius: var(--r-round); outline-offset: -2px; }
+/* A pill's hit box fills its row's height, so the default outside ring would be cut at the row's top and bottom edges: draw it inside. */
+:root[data-frame="island"] .is-hit:focus-visible { outline-offset: -2px; }
 
 /* The shelf grows with what is open, and sits over the page: bound it so a long list scrolls inside the island and never reaches the top
    of the window, where it would cover the pane's tag and the page's own header. In a window too short for that, the shelf keeps a floor
