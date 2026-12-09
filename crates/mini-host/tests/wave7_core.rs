@@ -760,8 +760,9 @@ async fn mcp_tools_round_trip_with_consent_wrapping_secrets_rules_and_cleanup() 
     let launcher_env = ["CPATH", "LIBRARY_PATH", "MANPATH", "SDKROOT", "__CF_USER_TEXT_ENCODING"];
     #[cfg(windows)]
     let launcher_env = ["SYSTEMROOT", "SystemRoot", "APPDATA", "USERPROFILE", "COMSPEC", "PATHEXT", "TEMP", "TMP", "SystemDrive", "ALLUSERSPROFILE", "ProgramData", "PUBLIC", "LOCALAPPDATA"];
+    // The host passes the Windows temp-folder names on every platform (`PASS_ENV`), so a Linux shell that sets them sends them on.
     #[cfg(not(any(target_os = "macos", windows)))]
-    let launcher_env: [&str; 0] = [];
+    let launcher_env = ["TEMP", "TMP"];
     let extra: Vec<_> = names.iter().filter(|n| !allowed.contains(&n.as_str()) && !launcher_env.contains(&n.as_str()) && !n.starts_with("PYTHON") && !n.starts_with("LC_")).collect();
     assert!(extra.is_empty(), "host environment leaked into the server: {extra:?}");
     let (_, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "mcp.fake.env", "input": {"name": "FAKE_TOKEN"}}))).await;
