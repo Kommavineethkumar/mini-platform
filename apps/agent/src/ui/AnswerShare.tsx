@@ -6,7 +6,7 @@ import type { KvStore } from "../core/types";
 
 export interface ReviewedAnswer { runId: string; title: string; content: string }
 type Journal = ReturnType<typeof answerShareJournal>;
-type Review = { answer: ReviewedAnswer; project: string; journal: Journal; pending: boolean; result?: AnswerShareOutcome };
+type Review = { answer: ReviewedAnswer; project: string; organisation: string; account: string; journal: Journal; pending: boolean; result?: AnswerShareOutcome };
 
 const messages = {
   unsupported: "This Portal does not support sharing Agent answers yet.",
@@ -46,7 +46,8 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify }: {
     const journal = answerShareJournal(portal, kv, support.target, currentReview);
     try {
       const pending = await journal.hasAttempt(exactAnswer.runId);
-      if (currentReview()) setReview({ answer: exactAnswer, project: support.target.projectName, journal, pending });
+      if (currentReview()) setReview({ answer: exactAnswer, project: support.target.projectName, organisation: support.target.orgName ?? support.target.org,
+        account: support.target.authorName ?? support.target.account, journal, pending });
     } catch {
       if (currentReview()) setError("Could not check saved share state. Nothing was sent.");
     }
@@ -81,7 +82,8 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify }: {
       </>}>
       {!review && !error && <p role="status">Checking the project…</p>}
       {review && <>
-        <p>Project: <strong>{review.project}</strong></p>
+        <p>Project: <strong>{review.organisation} / {review.project}</strong></p>
+        <p>Portal account: <strong>{review.account}</strong></p>
         <p>Only the answer below is shared. The chat, sources and tool activity are not attached.</p>
         <pre aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
       </>}

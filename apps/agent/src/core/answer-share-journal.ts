@@ -25,7 +25,8 @@ export function answerShareJournal(portal: AnswerSharePortal, kv: KvStore, revie
     if (!current()) return false;
     const support = await answerShareSupport(portal, target);
     return current() && support.state === "supported" &&
-      support.target.author === target.author && support.target.projectName === target.projectName;
+      support.target.author === target.author && support.target.projectName === target.projectName &&
+      support.target.orgName === target.orgName && support.target.authorName === target.authorName;
   }
   async function settle(key: string, entry: Entry, receipt: AnswerShareReceipt | undefined): Promise<AnswerShareOutcome> {
     if (!current()) return stale();
