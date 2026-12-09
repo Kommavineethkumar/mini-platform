@@ -26,6 +26,7 @@ import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewIns
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { refreshFrame } from "./overlay";
 import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
+import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
@@ -2005,6 +2006,8 @@ function afterLoad(tabId: string) {
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
   noteLoaded(tabId, (s) => evalIn(tabId, s));
+  // Pins as places: "Back to …" waits for the place's page to bring it back to the kept spot.
+  notePlaceLoaded(tabId, (s) => evalIn(tabId, s));
 }
 
 // ---------------------------------------------------------------- events

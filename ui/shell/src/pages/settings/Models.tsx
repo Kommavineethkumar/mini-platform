@@ -38,10 +38,11 @@ export function Models(props: PageProps) {
     const next = change(await api.routing()); await api.saveRouting(next); routing.set(next);
   };
   const routeErr = seen && routingError(seen);
-  const routeFix = useStagedFix(seen && routeErr ? planFix(routeErr, { ...seen, inOrg, update: updateRouting }) : undefined, routeErr?.message);
+  // A fix with several routes is tried on a copy of the routing as the host has it now (`read`) before Fix it turns on.
+  const routeFix = useStagedFix(seen && routeErr ? planFix(routeErr, { ...seen, inOrg, update: updateRouting, read: () => api.routing() }) : undefined, routeErr?.message);
   // A task routed to a provider with no API key (the host refuses to call it) is staged onto another provider that is set up.
   const keyErr = seen && modelKeyError(seen);
-  const keyFix = useStagedFix(seen && keyErr ? planFix(keyErr, { ...seen, inOrg, update: updateRouting }) : undefined, keyErr?.message);
+  const keyFix = useStagedFix(seen && keyErr ? planFix(keyErr, { ...seen, inOrg, update: updateRouting, read: () => api.routing() }) : undefined, keyErr?.message);
 
   const setRoute = async (key: string, model: string) => {
     const next = { ...(routing.data ?? {}) };

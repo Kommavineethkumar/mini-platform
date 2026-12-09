@@ -54,6 +54,11 @@ export interface Snapshot {
   pending?: true;
   /** Visits in a row whose text changed beyond noise; at CHURN_VISITS or more the page gets no chip. Absent = 0. */
   streak?: number;
+  /**
+   * 2: read with the composed reading (open shadow roots and same-origin frames in place, core/lookAgainCompose.ts). Absent: an
+   * older reading of the light DOM only, which says the same for a page without web components or frames.
+   */
+  format?: 2;
 }
 export interface IndexRow { k: string; seen: number; size: number }
 export interface Index { v: 1; rows: IndexRow[] }
@@ -199,10 +204,13 @@ export function expire(s: Snapshot | undefined, now: number, keepMs = KEEP_MS): 
  * the text the person saw, or a page that churns (CHURN_VISITS changed visits in a row) leaves nothing pending.
  * A snapshot for another address (a key collision) is replaced.
  */
-export function applyCapture(existing: Snapshot | undefined, cap: { url: string; profile?: string; text: string }, now: number, limits: Limits = DEFAULT_LIMITS): Snapshot {
+export function applyCapture(existing: Snapshot | undefined, cap: { url: string; profile?: string; text: string; format?: 2; shadow?: boolean }, now: number, limits: Limits = DEFAULT_LIMITS): Snapshot {
   const text = cap.text.length > limits.maxTextChars ? cap.text.slice(0, limits.maxTextChars) : cap.text;
-  const base = existing && existing.url === cap.url && (existing.profile ?? "") === (cap.profile ?? "") ? expire(existing, now, limits.keepMs) : undefined;
-  const who = cap.profile ? { url: cap.url, profile: cap.profile } : { url: cap.url };
+  const same = existing && existing.url === cap.url && (existing.profile ?? "") === (cap.profile ?? "") ? expire(existing, now, limits.keepMs) : undefined;
+  // The first composed reading of a page whose web components or frames hold text: the older light-DOM reading did not say the
+  // same thing, so it starts again from this one rather than showing text that was always there as added.
+  const base = same && !same.format && cap.format === 2 && cap.shadow ? undefined : same;
+  const who = { ...(cap.profile ? { url: cap.url, profile: cap.profile } : { url: cap.url }), ...(cap.format === 2 || base?.format === 2 ? { format: 2 as const } : {}) };
   if (!base) return { ...who, latest: { text, at: now, seen: now } };
   if (base.latest.text === text) {
     return { ...who, latest: { ...base.latest, seen: now }, ...(base.prev ? { prev: base.prev } : {}), ...(base.pending && base.prev ? { pending: true as const } : {}) };
@@ -255,6 +263,7 @@ function readSnapshot(raw: unknown): Snapshot | undefined {
   return {
     url: s.url, ...(typeof s.profile === "string" ? { profile: s.profile } : {}), latest: s.latest, ...(prev ? { prev: s.prev } : {}),
     ...(prev && s.pending === true ? { pending: true as const } : {}), ...(typeof s.streak === "number" && s.streak > 0 ? { streak: s.streak } : {}),
+    ...(s.format === 2 ? { format: 2 as const } : {}),
   };
 }
 
@@ -575,7 +584,15 @@ export interface SnapshotKv {
   compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean | undefined>;
 }
 
-export interface Capture { url: string; profile?: string; text: string }
+export interface Capture {
+  url: string;
+  profile?: string;
+  text: string;
+  /** 2: a composed reading (see Snapshot.format). */
+  format?: 2;
+  /** The composed reading took text from inside a shadow root or a same-origin frame. */
+  shadow?: boolean;
+}
 
 export interface SnapshotStore {
   /** Keep a reading of a page. Does nothing (and answers false) while `enabled()` is false or the address may not be kept. */
@@ -633,7 +650,7 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const k = snapshotKey(url, cap.profile);
       const t = now();
       const existing = readSnapshot(await kv.get<unknown>(LOOK_KV.page(k)));
-      const snap = applyCapture(existing, { url, profile: cap.profile, text: cap.text }, t, limits);
+      const snap = applyCapture(existing, { url, profile: cap.profile, text: cap.text, ...(cap.format ? { format: cap.format } : {}), ...(cap.shadow ? { shadow: true } : {}) }, t, limits);
       if (!enabled()) return false;
       await kv.set(LOOK_KV.page(k), snap);
       let drop: string[] = [];

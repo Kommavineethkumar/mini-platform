@@ -8,6 +8,7 @@ import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
+import { PlacesSection } from "./Places";
 import "./places.css";
 
 const TAG: Record<string, string> = { grey: "#8e8e93", gray: "#8e8e93", red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#34c759", teal: "#30b0c7", blue: "#0a84ff", indigo: "#5856d6", purple: "#af52de", pink: "#ff2d55", brown: "#a2845e" };
@@ -62,6 +63,7 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const hasTabs = m.tabs.length > 0 || m.earlier.length > 0;
   return (
     <>
+      <PlacesSection />
       {hasTabs && (
         <>
           <SectionHead id="tabs" title="Tabs" />
