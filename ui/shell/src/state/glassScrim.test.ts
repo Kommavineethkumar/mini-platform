@@ -118,3 +118,82 @@ describe("Liquid Glass settings at their extremes", () => {
         for (const name of ["--ink", "--ink2", "--muted", "--faint"]) expect(contrastRatio(ink(name, dark), bg), name).toBeGreaterThanOrEqual(4.5);
       });
 });
+
+// ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Every frame's chrome under Liquid Glass. A pack draws its own frame, and a frame's rail, strip or island sat on the bare
+// window with no glass or scrim under it, so its text read 1.0 to 1.4:1 over a bright or dark desktop (real window, Night,
+// Shapes and Pearl). Each chrome region either is a [data-glass] panel (native glass while the window is key, the scrim
+// above while it is not) or paints its own solid pack surface; none may be neither. Read from the frames' markup and CSS.
+import { frameDirs } from "./glassScrim.frames";
+
+const frameFile = (dir: string, file: string) => readFileSync(resolve(process.cwd(), "src/frame/frames", dir, file), "utf8");
+/** The opening tag of the element carrying `class="cls"`, as far as its first attributes. */
+function openingTag(src: string, cls: string): string {
+  const at = src.indexOf(`class="${cls}"`);
+  if (at < 0) throw new Error(`no element with class "${cls}"`);
+  return src.slice(src.lastIndexOf("<", at), at + 420);
+}
+/** The frames' chrome regions that are glass panels: [frame dir, source, class of the region's root element]. */
+const GLASS_REGIONS: [string, string, string][] = [
+  ["lamp", "LampFrame.tsx", "lamp-rail"], ["lamp", "LampFrame.tsx", "lamp-strip"],
+  ["wall", "WallFrame.tsx", "wall"],
+  ["island", "IslandFrame.tsx", "is-isle"],
+  ["dial", "DialFrame.tsx", "dl-glass"],
+];
+/** The frames' chrome regions that paint their own solid pack surface: [frame dir, stylesheet, selector]. */
+const SOLID_REGIONS: [string, string, string][] = [
+  ["ruler", "ruler.css", ".ruler"], ["leaf", "leaf.css", ".leaf"], ["poster", "poster.css", ".po-field"], ["sheet", "sheet.css", ".mt-under"],
+];
+
+describe("every frame's chrome region has a floor under Liquid Glass", () => {
+  for (const [dir, file, cls] of GLASS_REGIONS) {
+    it(`${dir}: .${cls} is a glass panel`, () => {
+      expect(openingTag(frameFile(dir, file), cls)).toContain('data-glass=""');
+    });
+  }
+  for (const [dir, file, sel] of SOLID_REGIONS) {
+    it(`${dir}: ${sel} paints a solid surface of its own`, () => {
+      const src = frameFile(dir, file);
+      const head = `:root[data-frame="${dir}"] ${sel} {`;
+      const i = src.indexOf(head);
+      expect(i, head).toBeGreaterThanOrEqual(0);
+      const block = src.slice(i, src.indexOf("}", i));
+      expect(block).toMatch(/(?:^|[\s;])background:\s*var\(--(?:ground|desk|c)\)/);
+    });
+  }
+  it("Tint's own sidebar carries the scrim (its rule is checked above)", () => {
+    expect(frameFile("tint", "tint.css")).toContain(".tint-side {");
+  });
+  it("every frame is covered: glass, solid, or Tint's sidebar", () => {
+    const covered = new Set([...GLASS_REGIONS, ...SOLID_REGIONS].map((r) => r[0]).concat("tint"));
+    expect([...frameDirs()].filter((d) => !covered.has(d))).toEqual([]);
+  });
+  it("a frame with a transparent stage ground keeps the stage scrim while the window is not key", () => {
+    const transparent = frameDirs().filter((d) => {
+      const css = readFileSync(resolve(process.cwd(), "src/frame/frames", d, `${d}.css`), "utf8");
+      return /--frame-ground:\s*transparent/.test(css);
+    }).sort();
+    expect(transparent.length).toBeGreaterThan(0);
+    const m = /\[data-glass-key="off"\]:is\(([^)]*)\) body \.shell \.main\[data-glass\]\[data-glass-tint="content"\] \{ background-color: var\(--lg-scrim-content\); \}/.exec(css);
+    expect(m, "the stage scrim rule for transparent-ground frames").not.toBeNull();
+    const listed = [...m![1].matchAll(/data-frame="([a-z]+)"/g)].map((x) => x[1]).sort();
+    expect(listed).toEqual(transparent);
+  });
+  // Pack by pack, in both schemes: every ink the frame draws on its chrome holds 4.5:1 over the scrim's worst backdrop
+  // (ink, ink2, muted, faint above) and a control's boundary or icon holds 3:1 (the kit's muted and faint are icon inks too).
+  for (const id of readdirSync(resolve(process.cwd(), "src/themes")).filter((d) => !d.startsWith("."))) {
+    let raw: unknown;
+    try { raw = JSON.parse(readFileSync(resolve(process.cwd(), "src/themes", id, "theme.json"), "utf8")); } catch { continue; }
+    const res = parseThemePack(raw);
+    if (!res.ok) continue;
+    for (const mode of ["light", "dark"] as const) {
+      it(`${id} (${res.pack.frame}) ${mode}: chrome icons keep 3:1 and labels 4.5:1 over the not-key scrim`, () => {
+        const t = packTokens(res.pack, mode, { liquid: true, contrastMore: false });
+        const dark = mode === "dark";
+        const s = scrim("--lg-scrim", dark);
+        const bg = blendOver(s.rgb, s.alpha, dark ? [255, 255, 255] : [0, 0, 0]);
+        for (const name of ["ink", "ink2", "muted", "faint"]) expect(contrastRatio(t[name] ?? ink(`--${name}`, dark), bg), name).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  }
+});
