@@ -126,6 +126,18 @@ describe("the address bar's change counts", () => {
     expect(onGo).toHaveBeenCalledWith(STORY, true);
   });
 
+  it("words the top row does not start with search on Enter, so the footer does not promise the change until the row is picked", async () => {
+    await unseenChanges();
+    await visit("t1", OTHER, P("Somewhere"), P("Else"));
+    await show();
+    await type("story");
+    expect(chips().map((c) => c.textContent)).toEqual([expect.stringMatching(/^2 changes since /)]);
+    expect(foot()).not.toContain("open at the change");
+    await key("Enter");
+    expect(onGo).not.toHaveBeenCalledWith(STORY, true);
+    expect(onGo).toHaveBeenCalledTimes(1);
+  });
+
   it("⌥↵ opens the page beside, plain", async () => {
     await unseenChanges();
     await visit("t1", OTHER, P("Somewhere"), P("Else"));
@@ -180,6 +192,53 @@ describe("the address bar's change counts", () => {
     expect(B.showTabChanges("t2")).toBe(true);
     expect(L.changePanel.value).toBe("t2");
     expect(B.showTabChanges("t2")).toBe(false);
+  });
+});
+
+describe("the same counts for the shell's top band", () => {
+  const ROWS = [
+    { kind: "history", url: STORY },
+    { kind: "search", url: `${STORY}?q=harbour` },
+    { kind: "history", url: OTHER },
+  ];
+
+  it("gives the rows whose page holds unseen changes their count, by index", async () => {
+    await unseenChanges();
+    const out = await B.bandRowChanges(ROWS, tabOf("t1"));
+    expect([...out.keys()]).toEqual([0]);
+    expect(out.get(0)).toEqual({ since: expect.any(Number), added: 1, removed: 1, changed: 0 });
+  });
+
+  it("gives nothing with the switch off, and reads nothing", async () => {
+    await unseenChanges();
+    settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: false };
+    const read = vi.spyOn(L.snapshots(), "read");
+    expect((await B.bandRowChanges(ROWS, tabOf("t1"))).size).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("gives nothing from a private tab or the Agent's, and reads nothing", async () => {
+    await unseenChanges();
+    const read = vi.spyOn(L.snapshots(), "read");
+    setTab("p1", { url: OTHER, private: true });
+    setTab("a1", { url: OTHER, agent: true });
+    expect((await B.bandRowChanges(ROWS, tabOf("p1"))).size).toBe(0);
+    expect((await B.bandRowChanges(ROWS, tabOf("a1"))).size).toBe(0);
+    expect((await B.bandRowChanges(ROWS, null)).size).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("an open tab's row wears that tab's own unseen note", async () => {
+    await unseenChanges("t2");
+    setTab("t1", { url: OTHER });
+    const out = await B.bandRowChanges([{ kind: "tab", url: STORY, tabId: "t2" }], tabOf("t1"));
+    expect(out.get(0)).toEqual({ since: expect.any(Number), added: 1, removed: 1, changed: 0 });
+  });
+
+  it("a read that fails leaves the row plain instead of failing the rows", async () => {
+    await unseenChanges();
+    vi.spyOn(L.snapshots(), "read").mockRejectedValue(new Error("storage is gone"));
+    expect((await B.bandRowChanges(ROWS, tabOf("t1"))).size).toBe(0);
   });
 });
 

@@ -1881,8 +1881,11 @@ impl WebviewRouter {
                     "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
                     "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
                     "navigate" => {
-                        cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await?;
-                        json!({})
+                        if cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await? {
+                            json!({})
+                        } else {
+                            json!({ "navigated": false, "loading": false })
+                        }
                     }
                     "setBounds" => {
                         let size = chromium::size_of(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?;

@@ -100,11 +100,28 @@ describe("related sunk tabs (lab on, By weight)", () => {
     expect(JSON.parse(localStorage.getItem(STORE) ?? "{}").w[key]).toEqual([5, at(15, 1)]);
   });
 
-  it("Not now hides this offer for the session and leaves the tab in Later", () => {
+  it("Undo after the lab was switched off writes nothing", () => {
     setTabsSort("weight");
     act(() => render(h(Both, {}), root));
-    act(() => button("Not now")?.click());
+    act(() => button("Bring back")?.click());
+    const t = toasts.value.at(-1);
+    const before = localStorage.getItem(STORE);
+    expect(before).not.toBeNull();
+    act(() => { labGravity.value = false; });
+    act(() => t?.onAction?.());
+    expect(localStorage.getItem(STORE)).toBe(before);
+  });
+
+  it("Not now hides this offer for the session and leaves the tab in Later", async () => {
+    setTabsSort("weight");
+    act(() => render(h(Both, {}), root));
+    const notNow = button("Not now");
+    notNow?.focus();
+    act(() => notNow?.click());
     expect(offer()).toBeNull();
+    // The pressed button is gone: the keyboard is on a row of the list, not lost on the page.
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(document.activeElement?.classList.contains("sb-r")).toBe(true);
     expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
     expect(localStorage.getItem(STORE)).toBeNull();
     // A different relation is a new offer.
