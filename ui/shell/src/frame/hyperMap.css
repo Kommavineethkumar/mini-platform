@@ -1,0 +1,20 @@
+/* The Hyper map (frame/HyperMap.tsx): a label for each Hyper chord over the part of the window it acts on. Above the app
+   frames, below dialogs' own popups; it never takes the pointer. */
+.hyper-map { position: fixed; inset: 0; z-index: 85; pointer-events: none; } /* style-ok: above panes, below dialogs (overlay stack) */
+.hyper-map .hm-region {
+  position: fixed; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: var(--sp-2);
+  border-radius: var(--r-xl); box-shadow: inset 0 0 0 2px var(--sys-accent); /* style-ok: focus ring outline drawn inside the region */ background: color-mix(in srgb, var(--sys-accent) 7%, transparent);
+  animation: mini-fade var(--dur-base) var(--ease);
+}
+.hyper-map .hm-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); justify-content: center; max-width: 100%; }
+.hyper-map .hm-chip {
+  display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-1); border-radius: var(--r-pill);
+  background: var(--raised); box-shadow: var(--win-shadow); font-size: var(--fs-sm); color: var(--ink, inherit); white-space: nowrap;
+}
+.hyper-map .hm-chip .kbd { font-weight: var(--fw-semibold); }
+.hyper-map .hm-empty {
+  position: fixed; left: 50%; top: 40%; translate: -50% -50%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg);
+  background: var(--raised); box-shadow: var(--win-shadow); font-size: var(--fs-body);
+}
+:root[data-motion="reduced"] .hyper-map .hm-region { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .hyper-map .hm-region { animation: none; } }

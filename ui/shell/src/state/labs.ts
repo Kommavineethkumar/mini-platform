@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -135,6 +135,27 @@ export const LABS: readonly Lab[] = [
     where: "Browser permission prompts",
     switch: { kind: "app", app: BROWSER_APP, key: "labsAskWhere" },
   },
+  {
+    id: "hyper",
+    name: "Hyper key",
+    sentence: "A layer of Hyper chords (⌃⌥⇧⌘ held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.",
+    where: "Settings › Shortcuts",
+    switch: { kind: "core", key: "labs.hyper" },
+  },
+  {
+    id: "cairn",
+    name: "Cairn",
+    sentence: "When you leave a pane, Mini drafts a two line stone of where you were and what you were about to do. It stays on this Mac, and reopening it puts you back.",
+    where: "Palette: \"Stones\", and Settings › Hand-off",
+    switch: { kind: "core", key: "labs.cairn" },
+  },
+  {
+    id: "journal",
+    name: "Journal",
+    sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts dissolve at midnight unless you keep them.",
+    where: "Sidebar menu: Journal layout",
+    switch: { kind: "core", key: "labs.journal" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -143,9 +164,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, hyper: labHyper, cairn: labCairn, journal: labJournal };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

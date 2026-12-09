@@ -1,6 +1,6 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
 import { api, explain } from "../api/client";
@@ -16,6 +16,8 @@ import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
 import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, placeIsSite, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
+import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
+import { DEFAULT_KEYS, formatChord } from "../state/shortcutsModel";
 import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard } from "./ApprovalCard";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
@@ -142,14 +144,23 @@ export function findShortcuts(query: string): [string, [string, Keys][]][] {
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
   const groups = findShortcuts(query);
+  void activeBindings.value; // keys the person moved show where they are now (Settings › Shortcuts)
+  /** A default key as it is now: moved, removed, or still the default. */
+  const keyNow = (k: string): ComponentChildren => {
+    const cmd = Object.keys(DEFAULT_KEYS).find((c) => DEFAULT_KEYS[c] === k);
+    if (!cmd) return <Kbd>{formatShortcut(k)}</Kbd>;
+    const cur = keyFor(cmd);
+    return cur ? <Kbd>{formatChord(cur, shortcutOs)}</Kbd> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
+  };
   return (
-    <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}>
+    <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
+      footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>
       <Field ariaLabel="Find a binding" placeholder="Find a binding" icon="search" value={query} onInput={setQuery} autoFocus />
       {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? <Kbd>{formatShortcut(k.sc)}</Kbd> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
+          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? keyNow(k.sc) : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
         ])}
       </div>
     </Dialog>
