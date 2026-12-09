@@ -37,11 +37,11 @@ it("does not show a late access preview after the operator changes the selected 
   try {
     await act(() => render(<ProjectAccess projectId="fixture-project" />, root));
     await vi.waitFor(() => expect(button("Preview a change…")).toBeDefined());
-    await act(() => button("Preview a change…")!.click());
-    await act(() => button("Preview change")!.click());
+    await act(() => (button("Preview a change…") as HTMLButtonElement).click());
+    await act(() => (button("Preview change") as HTMLButtonElement).click());
     expect(fx.preview).toHaveBeenCalledExactlyOnceWith("fixture-project", { kind: "removeProjectMember", userId: person.id });
     await act(() => {
-      const select = document.querySelector<HTMLSelectElement>('[role="dialog"] select')!;
+      const select = document.querySelector('[role="dialog"] select') as HTMLSelectElement;
       select.value = "setProjectRole";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
@@ -53,7 +53,7 @@ it("does not show a late access preview after the operator changes the selected 
     expect(button("Apply change…")?.disabled).toBe(true);
     await vi.waitFor(() => expect(button("Preview change")?.disabled).toBe(false));
 
-    await act(() => button("Preview change")!.click());
+    await act(() => (button("Preview change") as HTMLButtonElement).click());
     await vi.waitFor(() => expect(document.body.textContent).toContain("Fresh role preview"));
     expect(button("Apply change…")?.disabled).toBe(false);
     expect(fx.preview.mock.calls[1]?.[1]).toMatchObject({ kind: "setProjectRole", userId: person.id });
