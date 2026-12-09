@@ -145,7 +145,7 @@ export function renderHostSection(meta: { host: string; commit: string; budgetTo
     `Backend: host (${cell(meta.host)})`, `Commit: ${cell(meta.commit)}`,
     `Token budget: ${n(meta.budgetTokens)} for the whole run (spent ${n(meta.spentTokens)}; tokens as counted by the harness, see the usage label)`, "",
     "| Model | Kind | Result | Detail |", "|---|---|---|---|",
-    ...targets.map(t => { const [r, d] = result(t); return `| ${cell(t.key)} | ${cell(t.kind)} | ${r} | ${cell(d!)} |`; }), "",
+    ...targets.map(t => { const [r, d] = result(t); return `| ${cell(t.key)} | ${cell(t.kind)} | ${r} | ${cell(d ?? "")} |`; }), "",
     ...targets.filter(t => !t.skip).map(t => renderLiveSection({
       backend: "host", model: `${t.key} (${t.kind})`, effort: "not set by the harness (provider default)", commit: meta.commit,
       budgetTokens: meta.budgetTokens, spentTokens: t.spentTokens, skipped: t.skipped,

@@ -23,7 +23,7 @@ try {
     await page.getByRole('button', { name: 'Appearance', exact: true }).click();
     await page.getByRole('heading', { name: 'Appearance', exact: true }).waitFor();
   };
-  const fontSize = () => page.evaluate(() => getComputedStyle(document.documentElement).fontSize + '|' + (document.documentElement.getAttribute('data-density') ?? ''));
+  const fontSize = () => page.evaluate(() => `${getComputedStyle(document.documentElement).fontSize}|${document.documentElement.getAttribute('data-density') ?? ''}`);
   await open();
   const before = await fontSize();
   const group = page.locator('[aria-label="Text size"]');

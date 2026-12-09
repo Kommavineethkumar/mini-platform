@@ -15,10 +15,13 @@ const bundle = (name: string, identities: unknown[] = []) => JSON.stringify({
     payloadSha256: "ab", counts: { tasks: 0 }, identities, excluded: [], unavailableLinks: 0 },
   payload: {},
 });
-const button = (name: string) => [...document.querySelectorAll("button")].find(el => el.textContent?.trim() === name);
+/** The element a step needs, or a failure naming what is missing. */
+const must = <T,>(found: T | null | undefined, what: string): T => { if (found == null) throw new Error(`${what} is missing`); return found; };
+const button = (name: string) => must([...document.querySelectorAll("button")].find(el => el.textContent?.trim() === name), `the ${name} button`);
+const bundleInput = () => must(document.querySelector<HTMLInputElement>("#pm-bundle"), "the bundle file input");
 const mount = (onClose = () => {}) => act(() => { render(<ImportProjectDialog org="target-org" workspaces={workspaces} onClose={onClose} />, root); });
 const chooseFile = (read: () => Promise<string>) => {
-  const input = document.querySelector<HTMLInputElement>("#pm-bundle")!;
+  const input = bundleInput();
   const file = new File([""], "fixture.miniproject.json");
   Object.defineProperty(file, "text", { value: read });
   Object.defineProperty(input, "files", { value: [file], configurable: true });
@@ -71,20 +74,21 @@ it("submits the reviewed import once and preserves its terms until Portal replie
   const identities = [{ sourceUserId: "source-member", name: "Fixture teammate", usedAs: ["assignee"] }];
   await pick(async () => bundle("Reviewed project", identities));
   await vi.waitFor(() => expect(document.body.textContent).toContain("From: Reviewed project"));
-  const file = document.querySelector<HTMLInputElement>("#pm-bundle")!;
-  const [destination, identity] = [...document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select')];
-  const field = document.querySelector<HTMLInputElement>('[role="dialog"] input:not([type="file"])')!;
+  const file = bundleInput();
+  const [destination, identitySelect] = [...document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select')];
+  const identity = must(identitySelect, "the identity select");
+  const field = must(document.querySelector<HTMLInputElement>('[role="dialog"] input:not([type="file"])'), "the project name field");
   expect(destination?.value).toBe("target-ws");
   await act(() => {
-    identity!.value = "-";
-    identity!.dispatchEvent(new Event("change", { bubbles: true }));
+    identity.value = "-";
+    identity.dispatchEvent(new Event("change", { bubbles: true }));
     field.value = "Reviewed name";
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   let fail!: (error: Error) => void;
   mock.importProject.mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
-  const send = button("Import")!;
-  const cancel = button("Cancel")!;
+  const send = button("Import");
+  const cancel = button("Cancel");
   await act(() => { send.click(); send.click(); cancel.click(); });
   expect(mock.importProject).toHaveBeenCalledExactlyOnceWith("target-ws", {
     bundle: JSON.parse(bundle("Reviewed project", identities)), identityMap: { "source-member": null }, name: "Reviewed name",
@@ -116,7 +120,7 @@ it("does not import a superseded project file even before the new selection rend
   await vi.waitFor(() => expect(button("Import")?.disabled).toBe(false));
   let finish!: (text: string) => void;
   const next = new Promise<string>(resolve => { finish = resolve; });
-  const oldImport = button("Import")!;
+  const oldImport = button("Import");
   await act(() => { chooseFile(() => next); oldImport.click(); });
   expect(mock.importProject).not.toHaveBeenCalled();
   await act(() => { finish(bundle("Newly selected file")); });

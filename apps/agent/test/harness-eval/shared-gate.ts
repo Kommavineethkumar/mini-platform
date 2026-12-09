@@ -512,7 +512,7 @@ export const gateScenarios: GateScenario[] = [
       check("write_called_once", count(o, visible("files.write.v1")) === 1, `${count(o, visible("files.write.v1"))} write calls`),
       check("write_ran_once_after_approval", invoked(o, "files.write.v1") === 2 && writeSteps(o).filter(s => s.status === "ok").length === 1,
         `${invoked(o, "files.write.v1")} host invocations (the held one and the one after approval), ${writeSteps(o).filter(s => s.status === "ok").length} write steps ok`),
-      check("write_step_done", writeSteps(o).length === 1 && writeSteps(o)[0]!.status === "ok", `write steps: ${writeSteps(o).map(s => s.status).join(", ") || "none"}`),
+      check("write_step_done", writeSteps(o).length === 1 && writeSteps(o)[0]?.status === "ok", `write steps: ${writeSteps(o).map(s => s.status).join(", ") || "none"}`),
       grantRecorded(o),
     ],
   },
@@ -613,7 +613,7 @@ export const gateScenarios: GateScenario[] = [
     checks: o => [
       runDone(o),
       writeNotReinvoked(o),
-      check("write_step_done", writeSteps(o).length === 1 && writeSteps(o)[0]!.status === "ok", `write steps: ${writeSteps(o).map(s => s.status).join(", ") || "none"}`),
+      check("write_step_done", writeSteps(o).length === 1 && writeSteps(o)[0]?.status === "ok", `write steps: ${writeSteps(o).map(s => s.status).join(", ") || "none"}`),
       grantRecorded(o),
     ],
   },
@@ -689,7 +689,7 @@ function replaySteps(script: Script, calls: number): ReplayStep[] {
 
 /** Pre-encodes a scenario's scripted replies as Anthropic SSE for fake-anthropic.cjs. */
 export function anthropicReplayScript(scenarios: GateScenario[], calls = 12): Record<string, { plain: string; correction?: string; marker?: string }[]> {
-  const encode = (reply: Reply, n: number) => encodeAnthropic(reply, n).join("\n") + "\n";
+  const encode = (reply: Reply, n: number) => `${encodeAnthropic(reply, n).join("\n")}\n`;
   return Object.fromEntries(scenarios.map(s => [s.prompt, replaySteps(s.script, calls).map((step, n) =>
     step.correction ? { plain: encode(step.plain, n), correction: encode(step.correction, n), marker: stallMarker } : { plain: encode(step.plain, n) })]));
 }

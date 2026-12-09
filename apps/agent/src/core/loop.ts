@@ -1544,7 +1544,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (res.status === "answered") {
         step.status = "ok";
         const said = res.text?.trim() || (res.choiceId ? q.choices?.find((c) => c.id === res.choiceId)?.label : "") || "Done";
-        step.summary = said.length > 90 ? said.slice(0, 89) + "…" : said;
+        step.summary = said.length > 90 ? `${said.slice(0, 89)}…` : said;
       } else if (res.status === "cancelled") {
         step.status = "denied";
         step.error = "You cancelled the question.";
@@ -1823,7 +1823,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (parsed.q.waitFor && !parsed.q.waitFor.appId && (parsed.q.waitFor.tabId || guard.tabId)) {
         parsed.q.waitFor = { ...parsed.q.waitFor, appId: BROWSER_APP, tabId: parsed.q.waitFor.tabId ?? guard.tabId };
       }
-      const { res: r, error } = await askPerson(parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? parsed.q.prompt.slice(0, 79) + "…" : parsed.q.prompt}`);
+      const { res: r, error } = await askPerson(parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? `${parsed.q.prompt.slice(0, 79)}…` : parsed.q.prompt}`);
       if (error) return res(error, true);
       if (r?.status === "answered") return res(answerText(parsed as ParsedAsk, r));
       if (r?.status === "cancelled") return res(parsed.q.waitFor ? "The person cancelled. Do not retry; tell them what you could not finish." : "The person did not want to answer. Carry on without it or stop and say what you need.", true);

@@ -132,7 +132,7 @@ try {
       const chunks = [];
       for await (const c of req) chunks.push(c);
       const body = Buffer.concat(chunks);
-      if (req.method === "POST") appendFileSync(process.env.RECORD_MODEL, JSON.stringify({ t: Date.now(), url: req.url, body: body.toString() }) + "\n");
+      if (req.method === "POST") appendFileSync(process.env.RECORD_MODEL, `${JSON.stringify({ t: Date.now(), url: req.url, body: body.toString() })}\n`);
       const up = await fetch(stellar + req.url, { method: req.method, headers: { "content-type": req.headers["content-type"] || "application/json" }, ...(req.method === "POST" ? { body } : {}) });
       res.writeHead(up.status, { "content-type": up.headers.get("content-type") || "application/json" });
       for await (const c of up.body) res.write(c);
@@ -148,7 +148,7 @@ try {
   // ---------------------------------------------------------------- helpers
   const kv = async (key) => (await api("POST", "/cap/storage.kv/get", { key }, appToken))?.value;
   const listRequests = async (status) => {
-    const v = await api("GET", "/requests" + (status ? `?status=${status}` : ""));
+    const v = await api("GET", `/requests${status ? `?status=${status}` : ""}`);
     return Array.isArray(v) ? v : v?.requests ?? [];
   };
   const forAction = (list) => list.filter((q) => (q.action ?? q.detail?.action) === ACTION);
@@ -175,7 +175,7 @@ try {
       const all = await listRequests();
       log(id, "DIAGNOSTIC requests:", JSON.stringify(all.map((q) => ({ id: q.id.slice(-6), task: q.task, action: q.action, status: q.status, input: JSON.stringify(q.detail?.input ?? q.input ?? "").slice(0, 80) }))));
       for (const task of new Set(all.map((q) => q.task).filter(Boolean))) {
-        const run = await kv("run:" + task).catch(() => undefined);
+        const run = await kv(`run:${task}`).catch(() => undefined);
         if (run) log(id, "DIAGNOSTIC run", task, "status", run.status, "steps", JSON.stringify((run.steps ?? []).map((s) => `${s.kind}:${s.action ?? ""}:${s.status}`)));
       }
     } catch (e) { log(id, "diagnostic failed:", e.message); }
@@ -202,7 +202,7 @@ try {
         assert(res.ok, `${id}: agent.ask.v1 failed: ${res.e?.message}`);
         const output = res.v.output ?? res.v;
         assert(output?.runId, `${id}: agent.ask.v1 answered ${JSON.stringify(res.v).slice(0, 300)}`);
-        const run = await kv("run:" + output.runId);
+        const run = await kv(`run:${output.runId}`);
         assert(run, `${id}: run ${output.runId} is not stored`);
         const all = forRun(await listRequests(), output.runId);
         const steps = (run.steps ?? []).filter((s) => s.kind === "tool");
@@ -372,7 +372,7 @@ try {
 } finally {
   console.log("\n| case | name | result | detail |\n|---|---|---|---|");
   for (const r of results) console.log(`| ${r.id} | ${r.name} | ${r.status} | ${r.detail} |`);
-  if (failed && existsSync(hostLog)) console.error("\n--- host log tail ---\n" + readFileSync(hostLog, "utf8").split("\n").slice(-40).join("\n"));
+  if (failed && existsSync(hostLog)) console.error(`\n--- host log tail ---\n${readFileSync(hostLog, "utf8").split("\n").slice(-40).join("\n")}`);
   await stopHost();
   if (process.env.KEEP_PROFILE === "1" || failed) log("kept profile", profile);
   else rmSync(profile, { recursive: true, force: true });

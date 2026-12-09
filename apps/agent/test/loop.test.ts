@@ -227,7 +227,7 @@ describe("runTurn", () => {
 
 describe("tool names", () => {
   it("sanitizes and maps back", () => {
-    const ids = ["notes.create.v1", "browser.read.v1", "weird app/x.y z.v2", "a".repeat(80) + ".v1"];
+    const ids = ["notes.create.v1", "browser.read.v1", "weird app/x.y z.v2", `${"a".repeat(80)}.v1`];
     const map = buildTools(ids.map((id) => action(id)), { mode: "full", excludeApps: [] });
     for (const id of ids) {
       const name = map.nameOf.get(id)!;

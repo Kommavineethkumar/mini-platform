@@ -20,8 +20,15 @@ function fake() {
       throw new Error("unexpected");
     },
   } as unknown as WorkerCtx;
+  // biome-ignore lint/suspicious/noExplicitAny: results are read loosely here; each test asserts the shape it expects
   const w = worker as unknown as Record<string, (i: Record<string, unknown>, c: WorkerCtx) => Promise<any>>;
-  return { call: (n: string, i: Record<string, unknown> = {}) => w[n]!(i, ctx) };
+  return {
+    call: (n: string, i: Record<string, unknown> = {}) => {
+      const handler = w[n];
+      if (!handler) throw new Error(`the worker has no ${n} handler`);
+      return handler(i, ctx);
+    },
+  };
 }
 
 async function withTime<T>(fn: () => Promise<T>) {
@@ -98,7 +105,7 @@ describe("presets", () => {
     const f = fake();
     await f.call("focus.presets.save.v1", { presets: [{ title: "a", minutes: 15 }, { title: "b", minutes: 180 }] });
     await expect(f.call("focus.presets.save.v1", { presets: [{ title: "z", minutes: 3 }] })).rejects.toThrow();
-    expect((await f.call("focus.presets.list.v1")).presets.map((p: any) => p.minutes)).toEqual([15, 180]);
+    expect((await f.call("focus.presets.list.v1")).presets.map((p: { minutes: number }) => p.minutes)).toEqual([15, 180]);
     await f.call("focus.presets.save.v1", { presets: [] });
     expect((await f.call("focus.presets.list.v1")).presets).toEqual([]);
   });
@@ -127,7 +134,7 @@ describe("aggregate digest", () => {
     expect(r.totals.completed).toBe(3);
     expect(r.totals.focusedMinutes).toBe(105);
     expect(r.totals.averageMinutes).toBe(35);
-    expect(r.categories.map((c: any) => [c.category, c.minutes, c.count])).toEqual([
+    expect(r.categories.map((c: { category: string; minutes: number; count: number }) => [c.category, c.minutes, c.count])).toEqual([
       ["Coding", 60, 1], ["Writing", 30, 1], ["Uncategorised", 15, 1],
     ]);
     expect(r.days.at(-1).completed).toBe(3);
