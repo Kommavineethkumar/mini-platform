@@ -98,8 +98,13 @@ export const setHighlightColor = (page: HighlightPage, id: string, color: Highli
 export const forgetHighlight = (page: HighlightPage, id: string): Promise<boolean> =>
   allowed(page) ? change((s) => removeHighlight(s, page.url, id)) : Promise.resolve(false);
 
-export const forgetPageHighlights = (page: HighlightPage): Promise<boolean> =>
-  allowed(page) ? change((s) => clearPage(s, page.url)) : Promise.resolve(false);
+export const forgetPageHighlights = (page: HighlightPage, reviewedIds: readonly string[]): Promise<boolean> =>
+  allowed(page) ? change((s) => {
+    const key = pageKey(page.url);
+    const items = key ? s[key]?.items : undefined;
+    if (!items || items.length !== reviewedIds.length || items.some((item, i) => item.id !== reviewedIds[i])) return null;
+    return clearPage(s, page.url);
+  }) : Promise.resolve(false);
 
 /** Write, change or clear the thought beside a highlight. */
 export const setHighlightNote = (page: HighlightPage, id: string, note: string): Promise<boolean> =>

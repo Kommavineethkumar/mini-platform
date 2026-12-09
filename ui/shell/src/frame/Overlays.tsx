@@ -18,6 +18,7 @@ import { labCopyCall, labTide, labTideLine, labTideSnooze } from "../state/labSi
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { TideLine } from "./TideLine";
 import { clearSnoozes, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
+import { TideCells, clearShown, guardArmed, noteShown, toastLine } from "./tideCells";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
@@ -72,8 +73,10 @@ const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
 
 /** `tide`: the Tide lab is on (command.html#tide). A request's toast then can't be put away (no close button, swipe or
  *  Esc): it is answered, or snoozed (Snooze, state/requestSnooze.ts), and its line says how long it has waited. A snoozed
- *  request is raised again when its snooze ends, and no request's toast lapses with age. */
-export function requestToasts(tide = false, now = Date.now()): StackToast[] {
+ *  request is raised again when its snooze ends, and no request's toast lapses with age.
+ *  `cells`: Tide itself is on. A request's toast then shows its card's four cells in the Line form (frame/tideCells.tsx),
+ *  and allows once in place only when it shows them, with the card's click-through guard on Approve. */
+export function requestToasts(tide = false, now = Date.now(), cells = false): StackToast[] {
   const open = reviewRequestId.value;
   const gone = dismissedRequests.value;
   // Quiet hour (labs.quiet) holds requests that can wait: still pending and unanswered, raised again when the hour ends.
@@ -83,7 +86,7 @@ export function requestToasts(tide = false, now = Date.now()): StackToast[] {
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
   const snoozes = tide ? snoozedRequests.value : null;
   const pending = pendingRequests.value;
-  return pending
+  const shown = pending
     .filter((r) => {
       if (r.id === open || held.has(r.id) || (!snoozes && gone.has(r.id))) return false;
       // Requests wait for an answer: age never takes the toast away, only an answer or a snooze does (so a request
@@ -91,24 +94,31 @@ export function requestToasts(tide = false, now = Date.now()): StackToast[] {
       if (snoozes) return snoozeState(r.id, now, snoozes) !== "snoozed";
       return now - asMs(r.createdAt) < FRESH_MS;
     })
-    .slice(-3)
-    .map((r) => {
+    .slice(-3);
+  // Under Tide each toast's Approve is guarded from the moment it shows, and again when another request takes its place.
+  const cardOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : cardFor(r));
+  const rows = shown.map((r) => [r, cardOf(r)] as const);
+  if (cells) noteShown(rows.map(([r, card], i) => [r.id, card, rows.length - 1 - i] as const), now);
+  return rows
+    .map(([r, card]) => {
       const decide = async (d: Decision) => {
         try { await decideShown(r, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
         catch (e) { const no = decideRefusal(e); if (no) toast(no.text, { icon: "warn" }); else failToast(e); }
       };
       const review = () => { reviewRequestId.value = r.id; };
       // High-risk requests and installs are only answered from the full review; a question is answered, never approved.
-      // A toast cannot show the four cells, so it allows in place only when every cell is known and the risk is below high
-      // (TRUST-SPEC.md 5.11, "Line" form).
+      // A toast allows in place only when every cell is known and the risk is below high (TRUST-SPEC.md 5.11, "Line" form);
+      // under Tide, only when it also shows those cells.
       const question = r.kind === "question";
-      const card = question ? undefined : cardFor(r);
       // Glance-safe (Labs): while anyone else may be looking the notice says only who asks and what kind, and is never answered in place.
       const seen = glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, glanceAudience.value);
-      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update";
+      // Tide: the four cells in the toast (never while someone else may be looking); a yes in place only beside them.
+      const line = cells && !seen.reduced ? toastLine(card) : undefined;
+      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line);
+      const approve = () => (cells && !guardArmed(r.id) ? undefined : decide("allow_once"));
       const sub = seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
       const answer: StackToast["actions"] = quick
-        ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: () => decide("allow_once") }]
+        ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve }]
         : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }];
       // Snooze only takes the toast away for a while: the request stays pending, in the island and on the Requests page.
       const snooze = { label: "Snooze", kind: "ghost" as const, run: () => snoozeRequest(r.id, pendingRequests.peek().map((x) => x.id)) };
@@ -116,6 +126,7 @@ export function requestToasts(tide = false, now = Date.now()): StackToast[] {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: seen.text, sub: tide ? `${sub} · ${waitText(now - asMs(r.createdAt))}` : sub,
         actions: tide ? [snooze, ...answer] : answer,
+        ...(line ? { detail: <TideCells line={line} /> } : {}),
         ...(tide ? { dismissible: false } : {}),
       } satisfies StackToast;
     });
@@ -148,9 +159,10 @@ export function Toasts() {
   }, [waiting]);
   // Lab off: no snooze is kept and no wake timer is left running (turning it back on raises the requests again).
   useEffect(() => { if (!asks) clearSnoozes(); }, [asks]);
+  useEffect(() => { if (!tide) clearShown(); }, [tide]);
   void now; void snoozedRequests.value; // the clock moving, or a snooze ending, draws the requests again
   // Requests stay in front of plain notices (the last item is the front of the stack).
-  const items = [...plain, ...requestToasts(asks)];
+  const items = [...plain, ...requestToasts(asks, Date.now(), tide)];
   const n = items.length;
   // Toasts occlude native pages only when they actually overlap one (pages sit over `iframe[data-native]`).
   useLayoutEffect(() => {

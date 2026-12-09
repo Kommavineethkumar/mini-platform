@@ -21,11 +21,13 @@ export const SKETCH_DOCK: SketchCell = 3;
 export const SKETCH_CELLS: readonly SketchCell[] = [0, 1, 2, 3];
 
 /** What the thing was. Each is read against a view's app, its kind and its kept site or file (`viewFacets`). */
-export type SketchKind = "page" | "pdf" | "doc" | "note" | "file" | "code" | "terminal";
+export type SketchKind = "page" | "pdf" | "doc" | "table" | "image" | "note" | "file" | "code" | "terminal";
 export const SKETCH_KINDS: readonly { id: SketchKind; label: string; words: readonly string[] }[] = [
   { id: "page", label: "A web page", words: ["page", "pages", "web", "website", "site", "webpage", "tab"] },
   { id: "pdf", label: "A PDF", words: ["pdf", "pdfs"] },
   { id: "doc", label: "A document", words: ["document", "documents", "doc", "docs", "article", "paper"] },
+  { id: "table", label: "A table", words: ["table", "tables", "spreadsheet", "sheet"] },
+  { id: "image", label: "A picture", words: ["picture", "image", "photo", "screenshot"] },
   { id: "note", label: "A note", words: ["note", "notes", "notebook"] },
   { id: "file", label: "A file", words: ["file", "files", "folder"] },
   { id: "code", label: "Code", words: ["code", "source"] },

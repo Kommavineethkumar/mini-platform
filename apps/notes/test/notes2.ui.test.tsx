@@ -127,7 +127,7 @@ describe("tags and backlinks", () => {
     const missingLink = () => host.querySelector(".md-wiki.missing") as HTMLElement;
     await click(missingLink());
     const confirm = buttons(/^Create note$/)[0] as HTMLButtonElement;
-    await act(() => { (buttons(/^Cancel$/)[0] as HTMLButtonElement).click(); confirm.click(); });
+    await act(() => { buttons(/^Cancel$/)[0]?.click(); confirm.click(); });
     await tick();
     expect(apiMocks.create).not.toHaveBeenCalled();
     expect(host.querySelector(".bar .grow")?.textContent).toBe("Plan");

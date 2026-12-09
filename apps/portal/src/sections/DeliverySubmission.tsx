@@ -241,20 +241,20 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
         {draft.sections.map((s,i)=><div key={i}>
           <label>Section {i+1} heading <input value={s.heading} maxLength={120} onInput={e=>change(d=>({...d,sections:d.sections.map((row,n)=>n===i?{...row,heading:e.currentTarget.value}:row)}))}/></label>
           <label>Section {i+1} text <textarea value={s.body} maxLength={20000} onInput={e=>change(d=>({...d,sections:d.sections.map((row,n)=>n===i?{...row,body:e.currentTarget.value}:row)}))}/></label>
-          {i>0 && <Button size="sm" onClick={()=>change(d=>({...d,sections:d.sections.filter((_,n)=>n!==i)}))}>Remove section {i+1}</Button>}
+          {i>0 && <Button size="sm" onClick={()=>change(d=>({...d,sections:d.sections.filter(row=>row!==s)}))}>Remove section {i+1}</Button>}
         </div>)}
         <Button size="sm" disabled={draft.sections.length>=20} onClick={()=>change(d=>({...d,sections:[...d.sections,{heading:"",body:""}]}))}>Add section</Button>
         {draft.evidence.map((e,i)=><div key={i}>
           <label>Citation {i+1} source <input value={e.source} maxLength={120} onInput={ev=>change(d=>({...d,evidence:d.evidence.map((row,n)=>n===i?{...row,source:ev.currentTarget.value}:row)}))}/></label>
           <label>Citation {i+1} URL <input value={e.url ?? ""} maxLength={2000} onInput={ev=>change(d=>({...d,evidence:d.evidence.map((row,n)=>n===i?{...row,url:ev.currentTarget.value}:row)}))}/></label>
           <label>Citation {i+1} quote <textarea value={e.quote ?? ""} maxLength={2000} onInput={ev=>change(d=>({...d,evidence:d.evidence.map((row,n)=>n===i?{...row,quote:ev.currentTarget.value}:row)}))}/></label>
-          <Button size="sm" onClick={()=>change(d=>({...d,evidence:d.evidence.filter((_,n)=>n!==i)}))}>Remove citation {i+1}</Button>
+          <Button size="sm" onClick={()=>change(d=>({...d,evidence:d.evidence.filter(row=>row!==e)}))}>Remove citation {i+1}</Button>
         </div>)}
         <Button size="sm" disabled={draft.evidence.length>=50} onClick={()=>change(d=>({...d,evidence:[...d.evidence,{source:""}]}))}>Add citation</Button>
         {draft.checklist.map((item,i)=><div key={i}>
           <label>Checklist item {i+1} <input value={item.item} maxLength={200} onInput={e=>change(d=>({...d,checklist:d.checklist.map((row,n)=>n===i?{...row,item:e.currentTarget.value}:row)}))}/></label>
           <label><input type="checkbox" checked={item.done} onChange={e=>change(d=>({...d,checklist:d.checklist.map((row,n)=>n===i?{...row,done:e.currentTarget.checked}:row)}))}/>Item {i+1} checked</label>
-          <Button size="sm" onClick={()=>change(d=>({...d,checklist:d.checklist.filter((_,n)=>n!==i)}))}>Remove checklist item {i+1}</Button>
+          <Button size="sm" onClick={()=>change(d=>({...d,checklist:d.checklist.filter(row=>row!==item)}))}>Remove checklist item {i+1}</Button>
         </div>)}
         <Button size="sm" disabled={draft.checklist.length>=30} onClick={()=>change(d=>({...d,checklist:[...d.checklist,{item:"",done:false}]}))}>Add checklist item</Button>
         <label>Reported Agent run (optional) <input maxLength={120} value={draft.run?.id ?? ""} onInput={e=>changeRun(e.currentTarget.value)}/></label>

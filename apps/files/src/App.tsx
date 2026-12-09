@@ -283,7 +283,16 @@ export function App() {
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
     if (filterRef.current && filterRef.current.value !== query) return;
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
-    if (entry.kind === "dir") { previewRequest.current++; closeDiskReview(); setQuery(""); setSearchResult(undefined); setFilter("all"); void loadFolder(entry.path); setSelection(null); setPreview(null); return; }
+    if (entry.kind === "dir") {
+      guard(() => {
+        previewRequest.current++;
+        closeDiskReview();
+        setQuery(""); setSearchResult(undefined); setFilter("all");
+        void loadFolder(entry.path, true);
+        setSelection(null); setPreview(null);
+      });
+      return;
+    }
     void openFile(entry.path);
   };
   const goBack = () => { const next = parent(path); setQuery(""); setSearchResult(undefined); void loadFolder(next); };
