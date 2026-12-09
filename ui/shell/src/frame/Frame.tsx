@@ -6,6 +6,7 @@ import { wireCairn } from "../state/cairnStore";
 import { wireReceiptNote } from "../state/receiptNote";
 import { wireMise } from "../state/miseStore";
 import { wireSayItRun } from "./sayItRun";
+import { wireRecdo } from "../state/recdoStore";
 import { wireNextThing } from "../state/nextThingStore";
 import { wireDashWrite } from "../state/dashWriteStore";
 import { wireQuiet } from "../state/quietHour";
@@ -264,7 +265,7 @@ function useGlobalKeys() {
 export { Overlays };
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireMaterials(); wireFocusDim(); wireSayItRun(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

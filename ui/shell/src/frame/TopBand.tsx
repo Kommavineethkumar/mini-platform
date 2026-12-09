@@ -21,6 +21,7 @@ import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
 import { strip as topbarStrip } from "../state/topbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
+import { RecdoPill } from "./Recdo";
 import { lockedNow, presenting, setPresenting } from "../state/audience";
 import { labGlance } from "../state/labSignals";
 import { GlanceChip } from "./GlanceSafe";
@@ -272,6 +273,8 @@ export function TopBand() {
       {!focusMode && <TopbarWidgets visible={windowVisible && !covered && !voiceUp} />}
       <TopbarInbox />
       {!relayIdle && <RelayIndicator load={relay} />}
+      {/* Recipes by doing (labs.recdo): the recording pill, here because no page ever covers the top bar. */}
+      <RecdoPill />
       {collab && (
         <span class="tb-collab nodrag">
           <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} compact={winW.value < 1100} personalCopy={collab.personalCopy}

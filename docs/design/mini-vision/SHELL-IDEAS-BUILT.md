@@ -988,3 +988,38 @@ sentence and keeps every number one press away.
   (pure model), state/sayItStore.ts (runtime, followed through state/islandWire.ts), frame/SayItBar.tsx + sayIt.css,
   frame/sayItRun.ts (real catalog and steps, wired in Frame.tsx), frame/sayItCommands.ts, the microphone in frame/Palette.tsx.
   Tests: apps/voice/test/sayit.test.ts, state/sayIt.test.ts, frame/sayIt.ui.test.ts, state/labs.ui.test.ts.
+
+## Recipes by doing (`agent.html#recipes-by-doing`; CRITIQUE row 2/4/2)
+- Switch: Settings › Labs › Recipes by doing (`labs.recdo`), off by default. Core, not the Recipes app's own Labs setting, because
+  the recording happens in the shell (the command bar, the desk, the top bar); it needs the Recipes app, which it saves to.
+- "Record a recipe" in the command bar starts a recording. It is offered only in the main window, with Recipes installed and the
+  classic top bar on screen, because the recording pill lives in the top bar, which no page ever covers: "Recording a recipe · N so
+  far", a red pill with a dot and the word Recording (not colour or motion alone), Stop, and a cross that throws it away. A frame
+  style, full skin or the launcher strip hides that bar, so Record is not offered there, and a recording on when the bar goes is
+  stopped (as is one on when Mini locks; turning the lab off throws it away).
+- What is recorded, only between Record and Stop and only in memory: app actions the person runs from the command bar (the window's
+  bar and the standalone bar), with what they typed, and only if the host ran them or queued them for approval; pages opened in
+  Browser (address bar, link, sidebar), one step per pane with redirects merged; panes and apps opened. That is the honest subset:
+  the host's activity rows carry no inputs, so actions done inside an app's own screen are not seen, and shell commands are not
+  recorded. Never recorded: a private tab or view, Mini's own pages, Recipes' own actions, any field that is or looks like a
+  password, card number (by name, schema hints or a Luhn check), security code or one-time code (the whole step is left out and the
+  draft says so), an address's sign-in part or token-like query values. Nothing is sent and nothing runs during or after recording.
+- Stop shows "Here is what Mini understood": one card per thing done, in order. Highlighted values are chips; pressed it is an input
+  (`{name}`, asked at each run with the recorded value as default), not pressed it is fixed. A card can be taken out. Opening a pane
+  shows as a dashed "not a step" card, because a recipe cannot open panes yet. External or deleting steps say they need Full mode.
+- Generalising is local rules in state/recdo.ts, no model: a value used in more than one place, or one that looks like an address,
+  date, amount or email, or that was typed into a title, query, name or similar field, starts as an input; a choice from a fixed
+  list and everything else starts fixed. A value found inside a longer one (a vendor in a note's title) is linked so one input fills
+  both; a capitalised word or number repeated across steps becomes a "Repeated value". Recipes' own limits apply (10 steps, 8
+  inputs), and the draft says what it left out.
+- Save sends the ordinary recipe to Recipes' own `recipes.save.v1` through the host's action path (rules and approvals apply): a new
+  id each time, Ask mode, recorded on that date. Nothing runs; it runs later from Recipes through `recipes.run.v1`, unchanged, where
+  Ask mode skips steps that send out or delete unless the person sets the recipe to Full.
+- Missing: actions done inside an app's own screen (needs the activity stream to carry inputs, or apps to publish such events);
+  shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
+  in full skin (needs a pill those surfaces carry); a model pass for naming and generalising; a ring on the pane being recorded.
+  Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/recdo.ts (pure model), state/recdoStore.ts (recording, desk watching, save, wiring in Frame.tsx),
+  frame/Recdo.tsx + recdo.css (pill in TopBand.tsx, review mounted in FrameOverlays.tsx), frame/recdoCommands.ts, the hooks in
+  frame/Palette.tsx and frame/commands.ts. Tests: state/recdo.test.ts, frame/recdo.ui.test.ts, state/labs.ui.test.ts,
+  apps/recipes/test/recorded-by-doing.test.ts (a recorded recipe saved and run through the real worker).
