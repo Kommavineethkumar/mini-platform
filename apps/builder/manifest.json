@@ -54,6 +54,15 @@
       }
     }
   ],
+  "settings": [
+    {
+      "key": "labsSetupTalk",
+      "type": "boolean",
+      "title": "Labs: Set up by talking",
+      "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"
 }
