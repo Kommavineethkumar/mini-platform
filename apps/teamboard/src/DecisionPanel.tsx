@@ -108,12 +108,12 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
           <label class="lbl" for="dr-outcome">Outcome</label>
           <input id="dr-outcome" class="inp" required maxLength={2000} value={draft.outcome} onInput={(e) => setDraft({ ...draft, outcome: (e.target as HTMLInputElement).value })} />
           <label class="lbl" for="dr-rationale">Rationale</label>
-          <textarea id="dr-rationale" class="inp" rows={3} maxLength={10000} value={draft.rationale} onInput={(e) => setDraft({ ...draft, rationale: (e.target as HTMLTextAreaElement).value })} />
+          <textarea id="dr-rationale" class="inp notes" rows={3} maxLength={10000} value={draft.rationale} onInput={(e) => setDraft({ ...draft, rationale: (e.target as HTMLTextAreaElement).value })} />
           <label class="lbl" for="dr-owner">Owner</label>
           <select id="dr-owner" class="inp" value={draft.ownerId} onChange={(e) => setDraft({ ...draft, ownerId: (e.target as HTMLSelectElement).value })}>
             {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
           </select>
-          <DateField label="Review by (optional)" value={draft.reviewDate ?? ""} onInput={(v) => setDraft({ ...draft, reviewDate: v || null })} />
+          <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} onInput={(v) => setDraft({ ...draft, reviewDate: v || null })} />
           {evidenceChoices.length > 0 && (
             <fieldset class="dr-pick">
               <legend class="lbl">Evidence from this board</legend>
