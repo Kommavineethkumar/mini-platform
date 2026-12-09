@@ -14,6 +14,7 @@ import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";
 import { WidgetsSection } from "./PrivacyWidgets";
 import { RecallSection } from "./PrivacyRecall";
+import { TapeSection } from "./PrivacyTape";
 import { JournalSection } from "./PrivacyJournal";
 import { CLEAR_RANGES, type ClearRange, clearSince, clearTitle, levelNote, unlockText } from "./privacyModel";
 
@@ -56,6 +57,7 @@ function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
       <ReleaseSection />
       <RetentionSection />
       <RecallSection />
+      <TapeSection />
       <JournalSection />
       <SealedSection />
       <BackupSection />
