@@ -104,4 +104,47 @@ describe("ToastStack layout reads", () => {
     show([a]);
     expect(reads).toBeGreaterThan(settled);
   });
+  describe("stepping aside for an open menu or popover", () => {
+    const rects = (m: Record<string, [number, number, number, number]>) => vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const key = Object.keys(m).find((k) => this.matches(k));
+      const [l, t, r, b] = key ? m[key]! : [0, 0, 0, 0];
+      return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t, toJSON() {} } as DOMRect;
+    });
+    const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r(undefined))); await new Promise((r) => setTimeout(r, 0)); });
+    const menu = (cls = "mini-menu") => { const m = document.createElement("div"); m.className = cls; document.body.appendChild(m); return m; };
+
+    it("sets data-yield while a menu reaches over the stack, and clears it when the menu closes", async () => {
+      rects({ ".mini-toast": [16, 600, 374, 700], ".mini-menu": [8, 48, 382, 650] });
+      show([{ id: 1, text: "Quarterly planning wants to connect" }]);
+      await frame();
+      expect(section().hasAttribute("data-yield")).toBe(false);
+      const m = menu();
+      await frame();
+      expect(section().hasAttribute("data-yield")).toBe(true);
+      m.remove();
+      await frame();
+      expect(section().hasAttribute("data-yield")).toBe(false);
+    });
+
+    it("leaves the stack alone when the menu is clear of it, and for a popover that overlaps it", async () => {
+      rects({ ".mini-toast": [16, 600, 374, 700], ".mini-menu": [8, 48, 382, 560], ".collab-pop": [100, 650, 300, 760] });
+      show([{ id: 1, text: "Synced" }]);
+      const m = menu();
+      await frame();
+      expect(section().hasAttribute("data-yield")).toBe(false);
+      const p = menu("collab-pop");
+      await frame();
+      expect(section().hasAttribute("data-yield")).toBe(true);
+      m.remove(); p.remove();
+    });
+
+    it("steps aside for a menu that was already open when the toast arrived", async () => {
+      rects({ ".mini-toast": [16, 600, 374, 700], ".mini-menu": [8, 48, 382, 650] });
+      const m = menu();
+      show([{ id: 1, text: "Synced" }]);
+      await frame();
+      expect(section().hasAttribute("data-yield")).toBe(true);
+      m.remove();
+    });
+  });
 });

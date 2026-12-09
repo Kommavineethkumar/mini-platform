@@ -2,7 +2,7 @@
 // focusing the stack fans it out. Each toast can carry inline actions (Approve / Deny …), is dismissed with its
 // close button, a sideways swipe or Esc while it has focus. Timers belong to the owner (it removes items).
 import type { ComponentChildren, JSX } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "./components";
 
 export interface ToastAction { label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown> }
@@ -18,6 +18,21 @@ export interface StackToast {
 }
 
 const GAP = 8;
+
+/** Menus and popovers (`.mini-menu`, `.collab-pop`) are what a person is using right now; a toast stack that has grown up over
+ * one of them, as it does on a narrow window over the last rows of a tall panel, steps aside until they close. */
+const OPEN_SURFACES = ".mini-menu, .collab-pop";
+function yieldsToOpenSurface(stack: HTMLElement): boolean {
+  const cards = [...stack.querySelectorAll<HTMLElement>(".mini-toast:not(.hidden)")].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+  if (!cards.length) return false;
+  const left = Math.min(...cards.map((r) => r.left)), right = Math.max(...cards.map((r) => r.right));
+  const top = Math.min(...cards.map((r) => r.top)), bottom = Math.max(...cards.map((r) => r.bottom));
+  for (const m of document.querySelectorAll<HTMLElement>(OPEN_SURFACES)) {
+    const r = m.getBoundingClientRect();
+    if (Math.min(right, r.right) - Math.max(left, r.left) > 2 && Math.min(bottom, r.bottom) - Math.max(top, r.top) > 2) return true;
+  }
+  return false;
+}
 
 /** The whole message as a tooltip: a toast shows two or three lines, and a long one is otherwise unreadable past the ellipsis. */
 export function clampedTitle(t: Pick<StackToast, "text" | "sub">): string | undefined {
@@ -72,6 +87,21 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   }, [ids]);
   // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
   // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
+  useEffect(() => {
+    const el = stack.current;
+    if (!el || !ids) return;
+    let frame = 0;
+    const check = () => { frame = 0; el.toggleAttribute("data-yield", yieldsToOpenSurface(el)); };
+    const soon = () => { if (!frame) frame = requestAnimationFrame(check); };
+    soon();
+    // Menus come and go as children of the page: look again when the set of them changes or the window is resized.
+    const mo = new MutationObserver((records) => {
+      for (const r of records) for (const n of [...r.addedNodes, ...r.removedNodes]) if (n instanceof Element && (n.matches(OPEN_SURFACES) || n.querySelector(OPEN_SURFACES))) return soon();
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    addEventListener("resize", soon);
+    return () => { cancelAnimationFrame(frame); mo.disconnect(); removeEventListener("resize", soon); el.removeAttribute("data-yield"); };
+  }, [ids, open]);
   if (!order.length) { if (open) setOpen(false); return <section class="mini-toasts" aria-live="polite" style={{ height: 0, pointerEvents: "none" }} />; }
   let y = 0;
   const ys = order.map((t) => { const v = y; y += (heights[String(t.id)] ?? 44) + GAP; return v; });

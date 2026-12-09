@@ -607,6 +607,10 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
    (its safe area, default Classic's 16px from the corner and edges) and may narrow them with --toast-width. */
 .mini-toasts { position: fixed; right: var(--toast-right, 16px); bottom: var(--toast-bottom, 16px); z-index: 80; width: min(var(--toast-width, 420px), calc(100vw - var(--toast-right, 16px) - var(--toast-left, 16px))); pointer-events: none; }
 .mini-toasts.center { right: auto; left: 50%; transform: translateX(-50%); }
+/* A stack over an open menu or popover steps aside (toasts.tsx sets data-yield) and is back when it closes; visibility
+   goes last so the fade is seen, and a hidden stack takes no focus. */
+.mini-toasts { transition: opacity var(--dur-fast) var(--ease), visibility 0s linear 0s; }
+.mini-toasts[data-yield] { opacity: 0; visibility: hidden; transition: opacity var(--dur-fast) var(--ease), visibility 0s linear var(--dur-fast); }
 /* A modal dialog is the frontmost thing: toasts go behind it (and behind the palette) instead of lying on its buttons.
    On a narrow or short window a toast and a dialog's footer share the same corner; the toast is back in front as soon
    as the dialog closes. 40 and 60 are the scrims' own layers (.mini-scrim, the shell's .pal-scrim). */
