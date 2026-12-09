@@ -3,7 +3,7 @@
 // offline, mentions, the portal's own "not delivered" lines), with a composer that suggests people after @, a members
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
@@ -674,42 +674,53 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const submitting = useRef(false), live = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const close = () => { if (!submitting.current) onClose(); };
   const outsideHint = outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${s.org.name} does not exchange mail with other organisations, so only people here can be reached.`;
 
   const submit = async () => {
+    if (submitting.current || !live.current) return;
+    submitting.current = true;
+    setBusy(true);
     setError("");
     try {
       if (kind === "dm") {
         const to = dmTo.commit();
         if (!to) return;
         if (!to.length) { setError("Pick the person to message."); return; }
-        setBusy(true);
-        onOpened(await msgs.create({ kind: "dm", members: [to[0]!.address] }));
+        const conversation = await msgs.create({ kind: "dm", members: [to[0]!.address] });
+        if (live.current) onOpened(conversation);
       } else if (kind === "channel") {
         const members = channelMembers.commit();
         if (!members) return;
         if (!title.trim()) { setError("Give the channel a title."); return; }
         const [k, id] = scope.split(":");
         if (!id) { setError("Pick the workspace or project the channel belongs to."); return; }
-        setBusy(true);
-        onOpened(await msgs.create({ kind: "channel", title: title.trim(), scope: k === "project" ? { kind: "project", id } : { kind: "workspace", id }, members: members.map((c) => c.address) }));
+        const conversation = await msgs.create({ kind: "channel", title: title.trim(), scope: k === "project" ? { kind: "project", id } : { kind: "workspace", id }, members: members.map((c) => c.address) });
+        if (live.current) onOpened(conversation);
       } else {
         const to = mailTo.commit();
         if (!to) return;
         if (!to.length) { setError("Add at least one person to mail."); return; }
         if (!subject.trim()) { setError("Give the mail a subject."); return; }
         if (!body.trim()) { setError("Write the mail."); return; }
-        setBusy(true);
         const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
+        if (!live.current) return;
         if (m.pending || !m.conversation) { onQueued(); return; }
-        onOpened(await msgs.get(m.conversation));
+        const conversation = await msgs.get(m.conversation);
+        if (live.current) onOpened(conversation);
       }
-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    } catch (e) { if (live.current) setError(explain(e)); } finally { submitting.current = false; if (live.current) setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
-    <Dialog title="New conversation" width={520} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+    <Dialog title="New conversation" width={520} onClose={close}
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+      <fieldset disabled={busy} style={{ display: "contents" }}>
       <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
       {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" label="To" hint={outsideHint} />}
       {kind === "channel" && (
@@ -728,6 +739,7 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
           <TextArea label="Message" rows={5} value={body} onInput={setBody} />
         </>
       )}
+      </fieldset>
       <ErrorNote error={error || null} />
     </Dialog>
   );
