@@ -13,6 +13,7 @@ fn reviewed_answer_recovers_the_exact_saved_snapshot_without_writing_again() {
     let c = crew(&p);
     let org = &c.w.org;
     let project = &c.w.project;
+    assert_eq!(p.ok(p.get("/me", &c.rahul))["projectAnswerSharing"], 1);
     let op = attempt(mini_contract::now_ms());
     let path = format!("/projects/{project}/answer-shares/{op}");
     let body = json!({"title":"Reviewed Agent answer", "content":"Exact synthetic answer."});
