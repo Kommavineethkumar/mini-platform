@@ -988,3 +988,36 @@ sentence and keeps every number one press away.
   (pure model), state/sayItStore.ts (runtime, followed through state/islandWire.ts), frame/SayItBar.tsx + sayIt.css,
   frame/sayItRun.ts (real catalog and steps, wired in Frame.tsx), frame/sayItCommands.ts, the microphone in frame/Palette.tsx.
   Tests: apps/voice/test/sayit.test.ts, state/sayIt.test.ts, frame/sayIt.ui.test.ts, state/labs.ui.test.ts.
+
+## Apps that grow (`portal.html`, "Apps that grow"; CRITIQUE row 2/2/4)
+- Switch: Settings › Labs › Apps that grow (`labs.grow`), off by default. Core, because it lives in the shell's Library and sidebar.
+  With it off nothing is noted and Library › Installed is the usual table.
+- What Mini notes, on this device only (localStorage `mini.grow`): per app id, day buckets of opens and focused seconds for the
+  last 30 days, when it was last used, when Mini first saw it installed, and a "Not now" until. No titles, pages or content. Opens
+  come from the same `recordOpen` the host already counts (AK10), through `openTaps`; focus time is credited every 15 s to the app
+  whose view has focus while Mini's window is in front (at most 60 s a tick, so sleep never counts). Nothing is noted while Mini is
+  locked or when Settings › Privacy › "Suggest widgets from how I use Mini" (the host's own usage counting) is off. Nothing is sent anywhere: not to the host beyond what it already counted, and not to the
+  Portal (the hub's admin org-wide view is out of scope and not built).
+- Library › Installed gets Garden | List (Garden first, the choice remembered). Each app is a tile whose size (Small, Medium,
+  Large, Very large) follows opens plus focused minutes (5 minutes count as an open) over 30 days; the host's own 7-day counters
+  are used when they say more. Unused for 2 weeks a tile fades (icon half grey); for 6 weeks it wilts (grey, dashed, the icon
+  droops). Every tile carries one sentence saying why, which is also the tile button's description ("Medium because you opened it
+  5 times and used it for about 20 minutes in the last 30 days.", "Small and wilted because you haven't opened it in 7 weeks.").
+  Apps with no window to open neither grow nor wilt, and say so. Updates never reset growth; a fresh install (or a return after a
+  removal) keeps its size but starts its idle clock; turning the lab off and on later never counts the gap as unused. Start over
+  deletes the record.
+- A wilted app (not required by the organisation, not a developer copy) shows "You haven't opened this in N weeks. Remove it?" with
+  Remove… and Not now (quiet for six weeks, or until the app is used). Remove… opens the app's settings and its usual Uninstall
+  confirmation (`askUninstall` in AppSettings.tsx); only the person's confirm there uninstalls, with Keep my data / Delete my data
+  as always. Nothing is removed, turned off or hidden on its own.
+- Sidebar: each app button carries a tiny mark under it, one to four steps wide, greyed when wilted, and its tooltip says the tile's
+  sentence; the accessible name stays the app's name.
+- Reduced motion (system or `data-motion="reduced"`): no transitions on size or wilting. Forced colours: no grey filter, the nudge
+  gets a border.
+- Missing: the hub's org-wide admin view (needs an aggregate endpoint and is deliberately not built); the hub's "weeks from now"
+  demo slider; growth from widget use (an app used only through widgets stays the size its opens give it). Not yet looked at in a
+  running Mini (only in happy-dom).
+- Code: ui/shell/src/state/grow.ts (model), state/growStore.ts (recorder, wired in frame/Frame.tsx), pages/library/Garden.tsx,
+  pages/library/index.tsx (Garden | List), pages/library/AppSettings.tsx (`askUninstall`), library.css, frame/Sidebar.tsx +
+  sidebar.css (size mark). Tests: state/grow.test.ts, state/growStore.test.ts, pages/tests/library.grow.ui.test.ts,
+  frame/sidebarGrow.ui.test.ts, state/labs.ui.test.ts.
