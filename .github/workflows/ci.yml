@@ -58,6 +58,10 @@ jobs:
         id: deps
         run: pnpm install --frozen-lockfile
 
+      # Portal's policy test runs `cargo test --offline` on two crates, so the crate sources must be here first.
+      - name: Crate sources
+        run: cargo fetch --locked
+
       - name: File names are case-safe
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: node tools/check-case.mjs

@@ -29,6 +29,7 @@ const modules = walk(SRC).map((p) => relative(SRC, p)).filter((f) => f !== "main
 afterEach(() => { vi.resetModules(); vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
 describe("module import order", () => {
+  // Cold-imports the whole shell module graph (main.tsx, then the window module): ~4s alone, over 13s on a loaded machine.
   it("the shell entry loads and renders", async () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
     (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "t", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
@@ -40,7 +41,7 @@ describe("module import order", () => {
     await expect(loadWindowModule()).resolves.toBeDefined();
     await expect(import("./frame/commands")).resolves.toBeDefined();
     expect(windowModule.value).not.toBeNull();
-  });
+  }, 60_000);
 
   it("finds the modules", () => { expect(modules.length).toBeGreaterThan(100); });
 
