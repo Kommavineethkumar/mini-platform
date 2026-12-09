@@ -679,6 +679,19 @@ CASES.leaf = async (page, width) => {
   } else {
     const leaf = await boxOf(page, '.leaf');
     if (!leaf || !near(leaf.width, LEAF.width)) problems.push(`the leaf is ${leaf?.width}px wide, not ${LEAF.width}`);
+    // ── Pencil ── At the largest text size the leaf grows (12px for each tenth past 1) so the search key's words are not cut.
+    {
+      const big = await page.evaluate(async () => {
+        const root = document.documentElement; root.style.setProperty('--text-scale', '1.3');
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const key = document.querySelector('.leaf-key > span');
+        const out = { width: document.querySelector('.leaf').getBoundingClientRect().width, cut: key ? key.scrollWidth - key.clientWidth : null };
+        root.style.removeProperty('--text-scale'); return out;
+      });
+      if (big.cut === null) problems.push('no search key label');
+      else if (big.cut > 0) problems.push(`at text size 1.3 the search key's label is cut by ${big.cut}px (the leaf is ${big.width}px wide)`);
+      if (!near(big.width, LEAF.width + 36, 1)) problems.push(`at text size 1.3 the leaf is ${big.width}px wide, not ${LEAF.width + 36}`);
+    }
     { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
     for (const e of await leafFocusRingsFit(page)) problems.push(e);
     if (cover && cover.width > 0) problems.push('the strip button shows at a wide width');

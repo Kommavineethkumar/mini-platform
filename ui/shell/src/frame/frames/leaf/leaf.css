@@ -6,8 +6,9 @@
    drawn shape (frames.css .frame-hit). */
 
 :root[data-frame="leaf"] {
-  /* The frame option (state/frameOptions.ts) arrives as --fo-width. */
-  --leaf-w: var(--fo-width, 236px); --leaf-row: 32px; --leaf-strip: 44px; --leaf-blob: 54% 46% 52% 48% / 48% 54% 46% 52%; --leaf-drawer: min(300px, calc(100vw - 44px));
+  /* The frame option (state/frameOptions.ts) arrives as --fo-width. The leaf is wider by 12px for each tenth the text is
+     scaled up past 1 (as the wall's is), so the search key's words keep their room at the largest text size. */
+  --leaf-w: round(up, calc(var(--fo-width, 236px) + 120px * max(var(--text-scale, 1) - 1, 0)), 1px); --leaf-row: 32px; --leaf-strip: 44px; --leaf-blob: 54% 46% 52% 48% / 48% 54% 46% 52%; --leaf-drawer: min(300px, calc(100vw - 44px));
   --leaf-rule: var(--x-rule, var(--faint)); --leaf-ease: var(--ease);
   /* The mock's body line height (1.55; the kit's steps are 1.45 and 1.65): sets how tall a label is, so where the wave under it sits. */
   --leaf-lh: 1.55;
@@ -220,7 +221,7 @@
 :root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x, .leaf-key, .leaf-status):active:not(:disabled),
 :root[data-frame="leaf"] .leaf-me:active svg { color: var(--leaf-mark); }
 /* The mock's account hover: the name underlined in the accent. */
-:root[data-frame="leaf"] .leaf-me:focus-visible { outline-offset: calc(var(--sp-05) * -1); } /* the person's button is the window's bottom edge: its ring stays inside */
+:root[data-frame="leaf"] .leaf-me:focus-visible { outline-offset: calc(var(--sp-05) * -1); border-radius: var(--r-xs); } /* the person's button is the window's bottom edge: its ring stays inside */
 :root[data-frame="leaf"] .leaf-me:is(:hover, :focus-visible) .leaf-lb { text-decoration: underline; text-decoration-color: var(--leaf-mark); text-underline-offset: 4px; }
 :root[data-frame="leaf"] .leaf-scrawl {
   display: inline-block; width: 36px; height: 8px; background: var(--leaf-mark);
