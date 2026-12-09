@@ -1054,6 +1054,33 @@ CASES['wall motion'] = async (page) => {
   return problems;
 };
 
+// ── Shapes ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The restored-session strip is drawn above the stage by the shared styles, and the paper clips what overflows it: on the wall it
+// was clipped away (bare wall above the paper, an invisible "Don't show this" button). It must be what is on top at its own
+// centre and at its button, inside the paper, with the panes starting right under it.
+CASES['wall resume strip'] = async (page) => {
+  const problems = [];
+  await openLab(page, { pack: 'shapes', mac: true, resume: true });
+  const r = await page.evaluate(() => {
+    const strip = document.querySelector('.resume-strip');
+    if (!strip) return null;
+    const b = strip.getBoundingClientRect(), btn = strip.querySelector('button').getBoundingClientRect(), main = document.querySelector('.shell > .main').getBoundingClientRect();
+    const hit = (x, y) => document.elementFromPoint(x, y);
+    const center = hit(b.x + b.width / 2, b.y + b.height / 2), onButton = hit(btn.x + btn.width / 2, btn.y + btn.height / 2);
+    const below = document.querySelector('.pane-switch, .panes');
+    return { strip: [b.top, b.bottom], main: main.top, center: !!center?.closest('.resume-strip'), button: !!onButton?.closest('button'), below: below.getBoundingClientRect().top };
+  });
+  if (!r) problems.push('resume=1 did not show the resume strip');
+  else {
+    if (!r.center) problems.push('the restored-session strip is not what is on top at its centre (clipped by the paper?)');
+    if (!r.button) problems.push('the strip\'s dismiss button cannot be hit');
+    if (Math.abs(r.strip[0] - r.main) > 0.5) problems.push(`the strip starts at ${r.strip[0]}px, not at the paper's top ${r.main}px`);
+    if (Math.abs(r.below - r.strip[1]) > 0.5) problems.push(`the panes start at ${r.below}px, not under the strip's foot ${r.strip[1]}px`);
+  }
+  await openLab(page, { pack: 'shapes' });
+  return problems;
+};
+
 // Poster: a flat field column in the focused app's colour (clamp(240px, 21vw, 340px), so 268.8px at 1280) with the stage flush
 // beside it, a six-block dock, numbered rows with the current one inverted, a 72px band per pane in its app's colour (56px
 // narrow), a 10px seam of ink and no rounded corner anywhere. At the narrow width the field is a strip whose lists open from a
