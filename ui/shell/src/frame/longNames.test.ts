@@ -48,6 +48,9 @@ describe("long names in the shell's chrome", () => {
     // the same width at which the gate hides its sidebar
     expect(read("../styles.css")).toMatch(/@media \(max-width: 720px\) \{[^}]*\n[^}]*\.shell\.setup \{ --sbw: 0px !important; \}/);
   });
+  it("a first-run step taller than its card fades where it is cut", () => {
+    expect(read("../pages/onboarding/index.tsx")).toContain('class="onb-body mini-scroll-fade"');
+  });
   it("the shortcuts list keeps its names readable in a phone-width window", () => {
     const css = read("../styles.css");
     const narrow = css.slice(css.indexOf("@media (max-width: 480px) {\n  .sc-grid"));
