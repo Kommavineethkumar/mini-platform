@@ -129,6 +129,19 @@ describe("an installed app's map", () => {
   it("lights what the app holds, never a denial", () => {
     expect(heldLines([{ id: "host.pty", reason: "Builds" }, { id: "net.fetch" }] as never, grants as never)).toEqual([{ id: "host.pty", constraints: {}, reason: "Builds", on: true }]);
   });
+  it("lights what the host grants without asking (no grant row), as Automatic and not revocable", () => {
+    const lines = heldLines([{ id: "storage.kv", reason: "Keep notes" }, { id: "shell.sidebar" }, { id: "net.fetch" }] as never, grants as never);
+    expect(lines).toEqual([
+      { id: "host.pty", constraints: {}, reason: undefined, on: true },
+      { id: "storage.kv", constraints: {}, reason: "Keep notes", on: true, autoGranted: true },
+      { id: "shell.sidebar", constraints: {}, reason: undefined, on: true, autoGranted: true },
+    ]);
+    const onRevoke = vi.fn();
+    mount({ lines, onRevoke });
+    expect(tile("storage.kv").getAttribute("data-state")).toBe("lit");
+    expect(tile("storage.kv").tagName).toBe("DIV");
+    expect(tile("host.pty").tagName).toBe("BUTTON");
+  });
   it("revokes every held grant for the capability and leaves denials", () => {
     expect(grantsToRevoke(grants as never, "host.pty").map((g: { id: string }) => g.id)).toEqual(["g1", "g2"]);
     expect(grantsToRevoke(grants as never, "net.fetch")).toEqual([]);
