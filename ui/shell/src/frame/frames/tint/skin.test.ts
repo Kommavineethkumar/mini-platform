@@ -47,3 +47,9 @@ describe("tint strip width rules", () => {
     expect(css).toMatch(/\[data-pointer="coarse"\] \.tint-field \{ min-width: 52px; \}/);
   });
 });
+
+describe("tint menus beside the window buttons", () => {
+  it("caps a menu's height so it cannot reach up under the window buttons", () => {
+    expect(css).toMatch(/:root\[data-frame="tint"\]:has\(\.shell\.traffic\) \.mini-menu \{ max-height: calc\(var\(--vvh\) - var\(--traffic-h\) - 16px\); \}/);
+  });
+});

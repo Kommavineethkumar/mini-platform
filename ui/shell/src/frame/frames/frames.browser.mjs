@@ -2902,7 +2902,7 @@ async function visitPack(browser, { pack, frame }, part) {
   }
   if (wide) {
     // Tint's strip under a finger at the wide width: see tintWideCoarse.
-    if (frame === 'tint') { await tintWideCoarse(browser, pack); await tintStripWidths(browser, pack); }
+    if (frame === 'tint') { await tintWideCoarse(browser, pack); await tintStripWidths(browser, pack); await tintMenuClearOfButtons(browser, pack); }
     return;
   }
   // One pane at 390, light and dark, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of
@@ -3009,6 +3009,41 @@ async function tintStripWidths(browser, pack) {
       });
     });
   }
+}
+
+/**
+ * Tint's browser More menu in a window about as tall as the menu, beside the macOS window buttons (the lab's mac=1): the kit places a menu at
+ * max(8px, ...) of its own height, so a menu as tall as the window sat at y=8 and, opened in the left pane, under the buttons' 80x40.
+ * tint.css caps its height, so it scrolls and its top stays below them.
+ */
+async function tintMenuClearOfButtons(browser, pack) {
+  const where = `${pack} 600 menu beside the window buttons`;
+  await visit(where, browser, { width: 600 }, async (page) => {
+    await openLab(page, { pack, panes: 2, mac: true });
+    const check = checksOn(where, page, { pack, panes: 2, mac: true }, 600);
+    await check('a More menu as tall as the window stays out from under the window buttons', async (p) => {
+      await p.setViewportSize({ width: 600, height: 150 }); // shorter than the lab's 148px More menu plus its margins
+      await twoFrames(p);
+      const more = p.locator('.shell .tint-strip [data-testid="band-more"]').locator('visible=true').first();
+      if (!(await more.count())) return ['no More button in a strip'];
+      await more.click();
+      await p.waitForTimeout(500);
+      const m = await p.evaluate(() => {
+        const el = document.querySelector('.mini-menu[role="menu"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), scrolls: el.scrollHeight > el.clientHeight, traffic: !!document.querySelector('.shell.traffic') };
+      });
+      await p.keyboard.press('Escape');
+      if (!m) return ['the More menu did not open'];
+      const problems = [];
+      if (!m.traffic) problems.push('the lab has no window buttons (.shell.traffic) to keep clear of');
+      if (m.left < 80 && m.top < 40) problems.push(`the menu at ${m.left},${m.top} ${m.w}x${m.h} lies under the window buttons (80x40)`);
+      if (m.top + m.h > 150) problems.push(`the menu at ${m.left},${m.top} ${m.w}x${m.h} runs past the window's bottom edge`);
+      return problems;
+    });
+  });
 }
 
 // ------------------------------------------------------------------ full screen

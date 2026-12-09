@@ -331,3 +331,8 @@
 @media (prefers-reduced-motion: reduce) {
   :root[data-frame="tint"]:not([data-motion="full"]) :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph) { transition: none; }
 }
+
+/* A menu taller than the window (the browser's More menu with Forward and Reload in it is 784px in an 800px window) is placed at the 8px edge
+   margin, and when it opens near the left edge that puts it under the macOS window buttons. While those buttons are drawn it may not grow
+   into their height, so it scrolls instead and its top never rises above them (kit components.tsx places a menu at max(8px, ...) of its own height). */
+:root[data-frame="tint"]:has(.shell.traffic) .mini-menu { max-height: calc(var(--vvh) - var(--traffic-h) - 16px); }
