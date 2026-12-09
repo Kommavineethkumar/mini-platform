@@ -194,4 +194,21 @@ describe("recent answers from the pane", () => {
     await mount();
     expect(sections()).not.toContain("Recent answers in Notes");
   });
+
+  it("switching Recent answers off forgets what was kept, so on again starts empty", async () => {
+    await runFromBar("List notes");
+    expect(barAnswers.value).toHaveLength(1);
+    labBarAnswers.value = false;
+    expect(barAnswers.value).toEqual([]);
+    labBarAnswers.value = true;
+    await mount();
+    expect(sections()).not.toContain("Recent answers in Notes");
+  });
+
+  it("switching the bar it rides on off forgets them too", async () => {
+    await runFromBar("List notes");
+    expect(barAnswers.value).toHaveLength(1);
+    labBar.value = false;
+    expect(barAnswers.value).toEqual([]);
+  });
 });

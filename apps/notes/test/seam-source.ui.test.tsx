@@ -26,7 +26,8 @@ vi.mock("@mini/sdk", () => ({
   },
 }));
 import { App } from "../src/App";
-import { createSources, editBetween, mapRange, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, swapLanding, watchSeams } from "../src/seams";
+import { createLandings, createSources, editBetween, mapRange, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, swapLanding, watchSeams } from "../src/seams";
+import { SEAM_LANDING } from "@mini/types/seam";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -71,6 +72,27 @@ describe("following a passage through edits", () => {
     s.add("n", "Title\nPlan\n line, more", 0, 5); s.add("m", "other", 0, 2);
     expect(s.size).toBe(2);
     expect(s.take(a)).toEqual({ ok: false, reason: "Notes no longer knows where that came from." });
+  });
+  it("a passage that was removed (deleted, or dragged out) is not reported as a change to take", () => {
+    const changed: string[] = [];
+    const s = createSources((t) => changed.push(t));
+    must(s.add("n", "Plan\nfirst line", 5, 10));
+    s.seen("n", "Plan\n line");
+    expect(changed).toEqual([]);
+  });
+  it("a reloaded pane's tokens never answer to one handed out before the reload", () => {
+    const before = createSources(() => undefined);
+    const old = must(before.add("n", "Plan\nfirst line", 5, 10));
+    // The page loads again: new counters, another passage copied first.
+    const after = createSources(() => undefined);
+    const fresh = must(after.add("n", "Zebra crossing", 0, 5));
+    expect(fresh).not.toBe(old);
+    expect(after.take(old)).toEqual({ ok: false, reason: "Notes no longer knows where that came from." });
+    expect(SEAM_LANDING.test(fresh)).toBe(true);
+    const l1 = createLandings().add({ at: 0, inserted: "a", replaced: "" } as never);
+    const l2 = createLandings().add({ at: 0, inserted: "b", replaced: "" } as never);
+    expect(l1).not.toBe(l2);
+    expect(SEAM_LANDING.test(l1)).toBe(true);
   });
   it("swaps what landed for the change, where it landed or where it moved once, and otherwise not", () => {
     expect(swapLanding("Plan\nold first", { at: 5, inserted: "old" }, "new")).toEqual({ draft: "Plan\nnew first", at: 5 });
