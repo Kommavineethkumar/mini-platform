@@ -82,3 +82,20 @@ fn rendered_agent_chat_shares_one_answer_with_the_project() {
         .status().unwrap();
     assert!(status.success());
 }
+
+#[test]
+#[ignore = "requires offline-installed Agent UI dependencies and Corepack"]
+fn browser_selection_reaches_a_teammate_through_agent_chat() {
+    let p = start();
+    let c = crew(&p);
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/agent", "exec", "vitest", "run", "test/composer-handoff.test.tsx", "-t", "joins Browser selection"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("COREPACK_ENABLE_NETWORK", "0")
+        .env("MINI_P427_FIXTURE", json!({
+            "base": p.base, "org": c.w.org, "workspace": c.w.eng, "project": c.w.project,
+            "author": c.rahul, "reader": c.priya, "outside": c.outsider
+        }).to_string())
+        .status().unwrap();
+    assert!(status.success());
+}
