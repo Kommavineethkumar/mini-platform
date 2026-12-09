@@ -10,7 +10,7 @@ describe("labs", () => {
     expect(labOn("true")).toBe(false);
     expect(labOn(1)).toBe(false);
     expect(labOn(true)).toBe(true);
-    const off = { kin: false, point: false, paper: false, customs: false, touch: false, bar: false };
+    const off = { kin: false, point: false, paper: false, customs: false, touch: false, bar: false, cairn: false };
     expect(coreLabsFrom(undefined)).toEqual(off);
     expect(coreLabsFrom({})).toEqual(off);
   });
@@ -21,7 +21,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "cairn"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
