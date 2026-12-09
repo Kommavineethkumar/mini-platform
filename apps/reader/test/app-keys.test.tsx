@@ -433,3 +433,33 @@ describe("a web link", () => {
     write.mockRestore();
   });
 });
+
+it("keeps Reader Find open and on the same match for composition or held Enter", async () => {
+  const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockReturnValue({
+    hits: [{ page: 1, ordinal: 0, snippet: "fixture" }, { page: 2, ordinal: 0, snippet: "fixture" }],
+    searched: 300, total: 300, truncated: false,
+  });
+  try {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    await act(() => { input.value = "fixture"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const count = () => host.querySelector(".findbar .count")?.textContent;
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    const typeKey = (pressed: string, init: KeyboardEventInit = {}, fallback = false) => {
+      const event = new KeyboardEvent("keydown", { key: pressed, bubbles: true, cancelable: true, ...init });
+      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+      input.dispatchEvent(event);
+      return event;
+    };
+    await act(() => { expect(typeKey("Enter", { isComposing: true }).defaultPrevented).toBe(false); });
+    await act(() => { expect(typeKey("Enter", {}, true).defaultPrevented).toBe(false); });
+    await act(() => { expect(typeKey("Enter", { repeat: true }).defaultPrevented).toBe(true); });
+    expect(count()).toBe("1 of 2");
+    await act(() => { expect(typeKey("Escape", {}, true).defaultPrevented).toBe(false); });
+    expect(host.contains(input)).toBe(true);
+    await act(() => { expect(typeKey("Enter").defaultPrevented).toBe(true); });
+    expect(count()).toBe("2 of 2");
+    await act(() => { typeKey("Escape"); });
+    expect(host.contains(input)).toBe(false);
+  } finally { search.mockRestore(); }
+});

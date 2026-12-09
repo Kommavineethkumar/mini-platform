@@ -613,6 +613,7 @@ export function App() {
   keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
       if (layers.current.print) {
@@ -718,7 +719,11 @@ export function App() {
             <Icon name="search" size={14} />
             <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
               onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } }} />
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
+              }} />
             {view === "page"
               ? <span class="count" aria-live="polite" aria-busy={pf.searching ? "true" : undefined}>{pf.count}</span>
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>}
