@@ -25,6 +25,25 @@ shell test suite.
 - Missing: Reopen restores the room as it is now, not as it was; no per-pane diaries; no scroll positions.
 - Code: ui/shell/src/state/journal.ts, journalStore.ts, frame/sidebar/Journal.tsx, pages/settings/PrivacyJournal.tsx.
 
+## Mise en place (`start.html#mise`, replaced The next thing)
+- Switch: Settings › Labs › Mise en place (`labs.mise`), off by default.
+- Two local sources, no model. Schedule's Up next rows (its `next` widget, read once a minute while the lab is on): an
+  event starting in the next 30 minutes, or up to 10 minutes ago, gets its desk. A room whose name the event's title
+  carries is that desk; otherwise Schedule beside Notes opened on a search for the title. And rooms you keep opening at
+  this hour: visits within 45 minutes of now on two of the same weekday or three of any day in the last five weeks.
+- The first empty pane (the shell's new tab) shows a dashed card: "Set the desk for Design review", "Because your 10:00
+  Design review starts in 12 minutes.", Rooms' small miniature, the apps it opens, and Set it up, Not now, Never for this.
+  The palette lists the same desks ("Set the desk for …").
+- Set it up goes through `replaceLayout` (or enters the room): one undo step, the old views parked, not closed. The toast
+  and the palette offer Put it back for 10 minutes while the panes are still the ones it set; a room is left first so its
+  autosave keeps the room as set. Not now lasts until the moment ends; Never for this is per event title or per room, with
+  an Undo. Answers stay in localStorage (`mini.mise.v1`). Nothing is offered while locked or presenting.
+- It only arranges panes: it never runs the Agent, sends, edits or acts before you press. Entering a room does load that
+  room's pages, as entering it by hand does.
+- Missing: the editable rule (press the because line, drag a pane onto it), "Load page" for web panes, recents, review
+  queue and Agent activity as sources, opening at a position inside a pane (ROOMS-SPEC G2), and the Dashboard as a surface.
+- Code: ui/shell/src/state/mise.ts, miseStore.ts, frame/MiseCard.tsx, frame/miseCommands.ts.
+
 ## Shortcuts page and the Hyper key (`settings.html#hyper`, SET-04)
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
   resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
