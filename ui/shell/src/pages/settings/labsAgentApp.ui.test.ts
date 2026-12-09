@@ -85,12 +85,12 @@ describe("Settings › Labs, the Agent's labs", () => {
     stored[AGENT_APP] = { labsStain: true, labsReplay: "true", labsShades: 1, labsCrew: false, labsNotebook: true };
     await mount();
     expect(toggle("stain").getAttribute("aria-checked")).toBe("true");
-    expect(sub("stain")).toBe("On. Agent requests.");
+    expect(sub("stain")).toBe("On. Where: Agent requests.");
     expect(toggle("notebook").getAttribute("aria-checked")).toBe("true");
     for (const id of ["replay", "stream", "shades", "crew", "porthole", "zoom", "wakelater"]) {
       expect(toggle(id).getAttribute("aria-checked"), id).toBe("false");
       expect(toggle(id).disabled, id).toBe(false);
-      expect(sub(id), id).toBe("Off.");
+      expect(sub(id), id).toMatch(/^Off\. Where: /);
     }
   });
 
@@ -136,7 +136,7 @@ describe("Settings › Labs, the Agent's labs", () => {
     for (const id of Object.keys(AGENT_LABS)) {
       expect(toggle(id).disabled, id).toBe(true);
       expect(toggle(id).getAttribute("aria-checked"), id).toBe("false");
-      expect(sub(id), id).toBe("Needs Agent, which is not installed.");
+      expect(sub(id), id).toMatch(/^Needs Agent, which is not installed\. Where: /);
     }
     expect(vi.mocked(api.settings).mock.calls.some(([id]) => id === AGENT_APP)).toBe(false);
     toggle("stain").click();
@@ -150,7 +150,7 @@ describe("Settings › Labs, the Agent's labs", () => {
     await mount();
     for (const id of Object.keys(AGENT_LABS)) {
       expect(toggle(id).disabled, id).toBe(true);
-      expect(sub(id), id).toBe("Needs Agent, which is not installed.");
+      expect(sub(id), id).toMatch(/^Needs Agent, which is not installed\. Where: /);
     }
     expect(api.settings).not.toHaveBeenCalled();
   });
@@ -171,6 +171,6 @@ describe("Settings › Labs, the Agent's labs", () => {
     await flush();
     expect(toggle("zoom").disabled).toBe(false);
     expect(toggle("zoom").getAttribute("aria-checked")).toBe("true");
-    expect(sub("zoom")).toBe("On. Agent, pinch the chat or the length switch at its top.");
+    expect(sub("zoom")).toBe("On. Where: Agent, pinch the chat or the length switch at its top.");
   });
 });
