@@ -5,6 +5,8 @@ import { computed, effect, signal } from "@preact/signals";
 import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
 import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
+import { glanceRow } from "./glanceSafe";
+import { glanceAudience } from "./glanceSafeStore";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { visibleInterval } from "./visibleInterval";
@@ -134,11 +136,13 @@ const ptySessions = computed<SbEntry[]>(() => {
  * while Mini is locked or Presenting (and under the org's ceilings) a private row becomes a neutral placeholder ("Private item") and
  * a hidden one is dropped. A row is private when it says `private: true`, or says nothing and its app declared
  * `shell.sidebar` `privacy: "private"`. The one function is `redactSidebarEntry` (`@mini/types`), shared with the Rust contract.
+ * With Glance-safe on, `glanceRow` (state/glanceSafe.ts) then takes details off every row for the audience of the moment.
  */
 export const entries = computed<SbEntry[]>(() => {
   const on = appById.value;
   const h = hidden.value, z = snoozed.value;
   const ctx = audienceContext.value;
+  const glance = glanceAudience.value;
   const only = sidebarAppScope.value;
   // App-published active means active within that app, not the focused shell view.
   const focusedAppId = focused.value?.appId;
@@ -150,7 +154,9 @@ export const entries = computed<SbEntry[]>(() => {
     const r = redactSidebarEntry(e, sidebarRowsPrivate(app.manifest), ctx);
     if (r.level !== "hidden" && r.entry) {
       const { selected: _selected, ...row } = r.entry;
-      out.push(row.state?.active && row.appId === focusedAppId && (!row.ownerInstance || row.ownerInstance === focused.value?.id) ? { ...row, selected: true } : row);
+      const shown = row.state?.active && row.appId === focusedAppId && (!row.ownerInstance || row.ownerInstance === focused.value?.id) ? { ...row, selected: true } : row;
+      // Glance-safe (Labs): beside, sharing or away, a row loses its details, and in the quieter two its title becomes the site or kind.
+      out.push(glanceRow(shown, glance));
     }
   }
   return out;

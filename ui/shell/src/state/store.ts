@@ -411,15 +411,21 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
 export interface ToastItem {
   id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number;
   actionFor?: number; alsoOnPage?: boolean; at?: number;
+  /** The app that sent it, by name. */
+  from?: string;
+  /** The words came from an app or a request (Glance-safe shortens both while anyone else may be looking; state/glanceSafe.ts). */
+  private?: boolean;
 }
 export const toasts = signal<ToastItem[]>([]);
 let toastSeq = 0;
-export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean } = {}): number {
+export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean } = {}): number {
   const id = ++toastSeq;
   const ttl = o.ttl ?? (o.action ? 7000 : 4500);
   const item: ToastItem = { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl, at: Date.now() };
   if (o.actionFor != null) item.actionFor = o.actionFor;
   if (o.alsoOnPage) item.alsoOnPage = true;
+  if (o.from) item.from = o.from;
+  if (o.private) item.private = true;
   raisedAttention.set(id, attentionMs());
   toasts.value = [...toasts.value.slice(-3), item];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is

@@ -81,6 +81,8 @@ export interface Settings {
   labsAskWhere: boolean;
   /** Labs, Gathered highlights (core/highlights.ts): mark passages in Reader and see them gathered beside the article. Off by default. */
   labsGathered: boolean;
+  /** Labs, Downloads land (core/landing.ts): a finished download lands as a card at the bottom of the pane, with a shelf of recent ones. Off by default. */
+  labsDownloads: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -95,6 +97,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsLookAgain: false,
   labsAskWhere: false,
   labsGathered: false,
+  labsDownloads: false,
 };
 
 export const KV = {
@@ -117,6 +120,8 @@ export const KV = {
   owners: "browser.owners",
   /** Recent downloads (never from private tabs). */
   downloads: "browser.downloads",
+  /** Labs, Downloads land: the ids of downloads taken off the shelf (ids only, never names or paths; never private rows). */
+  downloadShelf: "browser.downloadShelf",
   /** Site icons by host: small data URLs the sidebar shows. */
   icons: "browser.icons",
   /** Tiny page thumbnails by tab (Stacks piles). */

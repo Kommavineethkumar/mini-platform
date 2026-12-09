@@ -21,10 +21,14 @@ export const orgAudience = signal<AudiencePolicy>({});
 /** Mini is locked (idle lock, vault locked, the person locked it). */
 export const lockedNow = computed(() => showsLock(protection.value));
 
+/** Glance-safe (Labs, state/glanceSafeStore.ts): someone beside you, sharing or away. While set, the window redacts as if presenting,
+ *  without touching the Presenting switch itself. False with the lab off. */
+export const shieldFromGlance = signal(false);
+
 /** The viewer for anything drawn in the main window. A drawing surface adds its own `surface`. */
 export const audienceContext = computed<AudienceContext>(() => ({
   locked: lockedNow.value,
-  presenting: presenting.value,
+  presenting: presenting.value || shieldFromGlance.value,
   widgetsWhenLocked: widgetsWhenLocked.value,
   policy: orgAudience.value,
 }));

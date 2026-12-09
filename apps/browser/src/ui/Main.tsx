@@ -65,6 +65,7 @@ import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
+import { DownloadLanding } from "./Landing";
 import { askParams, openUrlOf, shareData } from "../core/share";
 import { suggest } from "../core/suggest";
 import { enterPick, resolveCommit } from "../core/omnibox";
@@ -721,6 +722,9 @@ export function Main() {
           ))}
         </div>
       </div>
+
+      {/* Downloads land (Labs): a finished download lands here, under the page, with the shelf. Nothing with the switch off. */}
+      <DownloadLanding />
 
       {mode.value === "iframe" && web && !standalone && !offscreenTab && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
