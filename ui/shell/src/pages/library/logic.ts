@@ -193,14 +193,22 @@ export const slotsOf = (a: ShellApp): Slot[] => [...new Set(a.manifest.views.fla
 
 // ---------------------------------------------------------------- install review
 
-export interface ReviewLine { id: string; reason?: string; constraints?: unknown; autoGranted: boolean; isNew: boolean; accepted: boolean; perUse: boolean }
+export interface ReviewLine {
+  id: string; reason?: string; constraints?: unknown; autoGranted: boolean; isNew: boolean; accepted: boolean; perUse: boolean;
+  /** How an update changes this line when it is new: a permission the installed version never asked for, or a wider one. */
+  change?: "new" | "wider";
+}
 
 /** Lines for the review dialog. `previous` is the installed manifest when this is an update, so new permissions are marked. */
 export function reviewLines(review: InstallReview, previous?: { capabilities: CapabilityRequest[] }): ReviewLine[] {
   const had = new Set<string>(previous?.capabilities.map((c) => c.id));
   // The host says which lines an update adds (`review.update.added`); without it, compare with the installed manifest.
-  const added = new Set<string>(review.update?.added.map((a) => a.id));
-  return review.capabilities.map((c) => ({ ...c, perUse: c.perUse === true, isNew: review.update ? added.has(c.id) : previous ? !had.has(c.id) : false, accepted: true }));
+  const added = new Map<string, "new" | "wider">(review.update?.added.map((a) => [a.id, a.change]));
+  return review.capabilities.map((c) => {
+    const isNew = review.update ? added.has(c.id) : previous ? !had.has(c.id) : false;
+    const change = isNew ? (review.update ? added.get(c.id) : "new") : undefined;
+    return { ...c, perUse: c.perUse === true, isNew, ...(change ? { change } : {}), accepted: true };
+  });
 }
 
 /** Capability ids to confirm: automatic ones always, the rest only when the person left them on. */

@@ -286,6 +286,8 @@
 .upd-btn:hover { transform: scale(1.12); }
 .upd-btn:focus-visible { outline: 2px solid var(--sys-accent, #2f6fed); outline-offset: 2px; }
 .upd-btn[data-state="error"] { background: var(--danger, #c8372d); }
+/* Needs review (What it can touch lab): the update asks for more access, so the icon takes amber, the colour for "needs you". */
+.upd-btn[data-needs="review"] { background: var(--warn-wash); color: var(--warn-ink); box-shadow: inset 0 0 0 1px var(--warn-ink); }
 .upd-btn[data-state="busy"] { opacity: .6; cursor: progress; }
 .upd-btn[data-state="busy"] svg { animation: upd-spin 1s linear infinite; }
 .upd-corner { position: absolute; right: -3px; top: -3px; box-shadow: 0 0 0 1.5px var(--sb-ring, var(--bg)); }
