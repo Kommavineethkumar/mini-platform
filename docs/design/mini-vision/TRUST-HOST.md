@@ -292,3 +292,104 @@ Refusals (`error.detail.reason`):
 | `leash.shortened` | `{ line, from?, run }` |
 | `leash.expired` | `{ line, level, expiresAt }` |
 | `trust.ended` | `{ line: "harness:<id>", harness, agent, struck, endsWith: "session" }`, written when a harness line ends with its agent's process, whether it was struck or ended on its own |
+
+# Part 5: guests (spec step 11, sections 7, 5.6 and 6.1 to 6.5)
+
+A guest is an external agent (Claude Code, Codex, any MCP client) that connects to Mini over MCP. It lists apps only until the person allows each pane. The code is `crates/mini-host/src/guest.rs`; the tests are `crates/mini-host/tests/guests.rs` and `crates/mini-mcp/tests/connect.rs`.
+
+## Connect
+
+`POST /api/v1/agents/connect` raises an `agent_connect` request, as before. Its card:
+
+```ts
+{
+  v: 1, kind: "connect", risk: "medium", title: "Connect {agent} as a guest",
+  who: { kind: "external", name: "{agent}" },
+  what:  { text: "Connect {agent} as a guest", source: "mini" },
+  where: { text: "Mini · lists apps only until you allow each pane", source: "mini" },
+  cost:  { text: "Free", source: "mini" },
+  undo:  { text: "Revoke any time", state: "undoable", source: "mini" },
+  offers: [{ id: "deny", decision: "deny", label: "Don't connect" }, { id: "once", decision: "allow_once", label: "Connect", primary: true }]
+}
+```
+
+- Only `allow_once` connects. `allow_always` is still taken from older shells and makes nothing lasting. Any other allow is refused with `invalid_input`, `reason: "connect_once"`.
+- The connection itself is the only thing that lasts: the agent's token. It shows in `/trust` as a line of its own (below).
+
+## A guest's call
+
+- Guest calls reach the host as `POST /api/v1/actions/invoke` with the agent's external token, so the request has `via: "mcp"`. The MCP server sends the MCP session id as `task`.
+- `InvokeRequest` gains `claim?: string`: what the agent says the call is for. The MCP server takes it from the tool call's `params._meta.reason`, as one line of at most 300 characters (`mini_mcp::MAX_CLAIM_CHARS`). The host keeps it on an asking request as `detail.claim` (cut to 300 again) and only for an external actor. Requests from an external actor also carry `detail.sessionStartedAt`, the first time the host saw that MCP session (kept in memory, at most 4096 sessions).
+- The card of a guest's call into a pane:
+
+```ts
+{
+  kind: "guest", who: { kind: "external", name: "{agent}" }, via: "mcp",
+  title / what: { text: "Let {agent} edit in {Pane}" | "Let {agent} read in {Pane}", sub: "{action title}" },
+  because: { text: "{agent} says: \"{claim}\"", by: "agent" },   // only when the call carried a claim (120 characters shown)
+  guest: { agentId: "ag_…", pane: "Notes", pattern: "notes.*", verb: "edit" | "read", session?: "{MCP session}", sessionStartedAt?: number },
+  offers: …   // the matrix: "O T A D" at low, "O T· A D" at medium, "O D" at high
+}
+```
+
+- `read` is used when the action has no side effect or its verb reads. The shell shows the violet Guest badge "Guest · {agent} · via MCP", a "{agent} is waiting" line with the time left and how long the MCP session has run, and the because line as the agent's words.
+
+## Pane scope
+
+- "Always for this…" on a guest's card makes a pane scope, not a rule for the one action:
+
+```ts
+{
+  actorKind: "external", actionPattern: "{appprefix}.*", where: "*" | "{place}", decision: "allow",
+  scope: { kind: "project", id } | { kind: "workspace", id },   // the context the call came from
+  kind: "guest", risk: "{the card's risk}", constraints: { agent: "ag_…" },
+  expiresAt: now + 90 days (low) | 30 days (medium), createdFrom: { requestId, via }
+}
+```
+
+- `constraints.agent` binds the rule to that one agent. Another agent's calls, and every caller that cannot name an agent, never match it.
+- A pane scope covers a call only when all of these hold:
+  - the call is not destructive;
+  - the call's risk is no higher than the risk the scope was given at;
+  - the call's kind is not send, pay, delete, share, install, credential or run.
+
+  Any other call in the pane asks as before. So a pane scope never covers more than a card could have allowed for good.
+- High risk never gets a lasting yes from a card (`lasting_needs_ledger`) and gets no task yes (`task_yes_not_offered`).
+- `fullModeForGuests` is unchanged: it caps an org member whose role is `guest`, not an MCP guest.
+- A task yes on a guest's card lasts for the MCP session (its `task`), within the usual 8-hour cap.
+
+## On `/trust` lines
+
+Guest lines carry three new fields:
+
+```ts
+via?: "mcp";
+session?: { id: string; startedAt?: number; endsAt?: number };   // the MCP session the yes was given in
+constraints?: { amountMax?: …, agent?: string };
+```
+
+- **The connection:**
+
+```ts
+{
+  id: "agent:<agentId>", ref: { store: "agent", id: "<agentId>" }, source: "guest", decision: "allow",
+  who: { kind: "external", name: "{agent}", id: "<agentId>" }, kind: "connect", action: "connect",
+  where: "*", whereLabel: "Mini", scope: { kind: "everywhere", label: "Lists apps only until you allow each pane" },
+  risk: "medium", givenAt, expiresAt: null, endsWith: "disconnect", revocable: "now",
+  status: "active" | "revoked", lastUsedAt?: number, via: "mcp"
+}
+```
+
+- **A pane scope** is a `rule:<id>` line with `source: "guest"`, `who: { kind: "external", name, id: "<agentId>" }`, `via: "mcp"`, `constraints.agent`, and the `session` the yes was given in (no `endsAt`: the scope outlives the session).
+- **A task yes** given in an MCP session keeps `scope.kind: "task"`, with `scope.label: "This MCP session"`, `via: "mcp"` and `session: { id, startedAt, endsAt }`, where `endsAt` is the yes's own end.
+
+## Strike and Disconnect
+
+- **Striking a pane scope** (`POST /api/v1/trust/rule:<id>/revoke`) removes the rule as for any line. The session goes on, the token still works, and the next call in the pane asks. Restore puts the same rule back for the same agent.
+- **Disconnect** is `DELETE /api/v1/agents/{id}`, or striking the `agent:<id>` line. Both:
+  - delete the agent's tokens at once, so the next call gets 401;
+  - mark the agent `revoked`;
+  - keep the connection line struck for 30 days;
+  - strike the agent's pane scopes;
+  - log `agent.revoked` and emit `trust.changed`.
+- A struck connection line cannot be restored: the call is refused with `conflict`, `reason: "agent_cannot_restore"`. The agent asks to connect again.

@@ -46,7 +46,8 @@ export function AgentAccess(props: PageProps) {
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
 
-      {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast} />}
+      {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast}
+        focusLine={typeof props.params?.line === "string" ? props.params.line : undefined} />}
 
       <SettingGroup id="rules" title="Advanced: rules" sub="The patterns behind the ledger, checked before every action. Org rules win and are locked.">
         <Setting id="add-rule" title="Add rule" sub="Always allow, ask or deny a kind of action."

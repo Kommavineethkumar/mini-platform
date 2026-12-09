@@ -88,6 +88,18 @@ impl PendingCall {
     }
 }
 
+/// The longest reason (`_meta.reason`) a `tools/call` may give, in characters.
+pub const MAX_CLAIM_CHARS: usize = 300;
+
+/// What the agent says a call is for: `params._meta.reason` of a `tools/call` (TRUST-HOST.md Part 5), trimmed, one line,
+/// at most [`MAX_CLAIM_CHARS`]. Mini quotes it on the approval card as the agent's words; it decides nothing.
+fn claim_of(params: &Value) -> Option<String> {
+    let text = params.get("_meta")?.get("reason")?.as_str()?;
+    let one_line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = one_line.chars().take(MAX_CLAIM_CHARS).collect();
+    (!cut.is_empty()).then_some(cut)
+}
+
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
@@ -654,6 +666,7 @@ impl McpServer {
             task: session.map(String::from),
             wait_ms: self.wait_ms,
             stain: None,
+            claim: claim_of(&params),
         };
         Ok(self.invoke(actor, request).await)
     }
@@ -877,7 +890,7 @@ mod tests {
         let now = 2_000_000_000_000;
         let call = |expires_at: i64| PendingCall {
             actor: Actor::External { agent_id: "ag_1".into(), name: "A".into() },
-            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None },
+            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None, claim: None },
             expires_at,
         };
         let mut m = HashMap::new();

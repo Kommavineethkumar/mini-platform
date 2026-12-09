@@ -3010,13 +3010,10 @@ async fn agent_connect_poll(State(s): State<S>, _l: SameOrigin, Path(request_id)
     }
 }
 
+/// Disconnect (TRUST-HOST.md Part 5): the agent's tokens stop working, and its pane scopes in the ledger are struck with it.
 async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let agent = s.store.agent_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such agent."))?;
-    s.store.tokens_delete_for_agent(&id)?;
-    s.store.agent_set_status(&id, "revoked")?;
-    s.token_changed.notify_waiters();
-    s.log(&Actor::User, None, "agent.revoked", None, format!("Disconnected {}", agent.name), "ok", json!({ "agentId": id }), None, None);
+    crate::guest::disconnect(&s, &id)?;
     ok(json!({}))
 }
 

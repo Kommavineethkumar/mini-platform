@@ -97,7 +97,8 @@ export function endText(l: TrustLine, now: number): string {
   if (l.locked) return "Until your organisation changes it";
   if (l.status === "revoked") return expiredWhileStruck(l, now) ? "Expired while struck" : l.revokedAt ? `Struck ${agoWords(now - l.revokedAt)}` : "Struck";
   if (isHarnessLine(l)) return "Ends with the conversation";
-  if (l.endsWith === "task" && (l.expiresAt === null || l.expiresAt > now)) return "Ends with the task";
+  if (isConnectionLine(l)) return "Until you disconnect it";
+  if (l.endsWith === "task" && (l.expiresAt === null || l.expiresAt > now)) return l.session ? "Ends with the MCP session" : "Ends with the task";
   // An ask line the earned leash knows: it has no end because it asks every time.
   if (l.expiresAt === null && l.decision === "ask" && l.leash) return LEASH_LEVEL_LABEL[1];
   if (l.expiresAt === null) return l.legacy ? "Made before yeses had an end date" : "No end date shown";
@@ -123,6 +124,8 @@ export function endTone(l: TrustLine): string {
   if (l.endsWith === "task") return l.status === "expiring" ? "active" : l.status;
   // A harness line ends with its conversation: it has no date, and that is not a missing end.
   if (isHarnessLine(l)) return "active";
+  // A guest's connection lasts until it is disconnected: that is its end, not a missing one.
+  if (isConnectionLine(l)) return "active";
   if (l.expiresAt === null && l.decision === "ask" && l.leash) return "active";
   if (l.expiresAt === null && !l.locked) return "never";
   return l.status;
@@ -130,7 +133,13 @@ export function endTone(l: TrustLine): string {
 
 /** A line with no end that the person should look at: a legacy yes, or one whose end Mini can't read (older host). */
 export const showsNoEnd = (l: TrustLine): boolean =>
-  l.decision === "allow" && l.expiresAt === null && !l.locked && l.status !== "revoked" && l.endsWith !== "task" && !isHarnessLine(l);
+  l.decision === "allow" && l.expiresAt === null && !l.locked && l.status !== "revoked" && l.endsWith !== "task" && !isHarnessLine(l) && !isConnectionLine(l);
+
+/**
+ * A guest's connection (TRUST-HOST.md Part 5, `agent:<id>`): the external agent's token, lasting until the person disconnects it.
+ * Its strike is Disconnect (the token stops working and the agent's pane scopes are struck), and it can't be restored.
+ */
+export const isConnectionLine = (l: Pick<TrustLine, "ref" | "endsWith">): boolean => l.ref?.store === "agent" || l.endsWith === "disconnect";
 
 /**
  * A harness line (TRUST-HOST.md Part 3): an agent's "Allow for this conversation", kept until its process ends. Striking it ends
@@ -154,11 +163,13 @@ export function restoreRefusal(e: unknown): string | undefined {
   const reason = d && typeof d === "object" ? (d as { reason?: unknown }).reason : undefined;
   if (reason === "expired_while_struck") return "This yes reached its end while it was struck, so it can't come back. The agent will ask next time, and you can allow it again then.";
   if (reason === "harness_cannot_restore") return "This agent was ended, so its yes can't come back. It will ask again.";
+  if (reason === "agent_cannot_restore") return "This agent was disconnected, so it can't come back from here. It will ask to connect again.";
   return undefined;
 }
 
 /** What a strike announces (spec 6.11): the sentence and what happens next. A harness line says when the agent ends. */
 export const struckMessage = (l: TrustLine, when?: TrustRevokeBody["when"]): string => {
+  if (isConnectionLine(l)) return `Disconnected ${l.who.name}. It will ask to connect again.`;
   if (!isHarnessLine(l)) return `Struck: ${l.sentence}. It will ask next time.`;
   const name = l.who.name.charAt(0).toUpperCase() + l.who.name.slice(1);
   return when === "now"
@@ -364,7 +375,19 @@ export function detailRows(l: TrustLine, now: number): [string, string][] {
   ];
   const cap = l.constraints?.amountMax;
   if (cap) rows.push(["Most per payment", `${cap.value.toFixed(2)} ${cap.currency}`]);
+  // A guest's line (TRUST-HOST.md Part 5): which agent, over what, and the MCP session it was given in.
+  if (l.who.kind === "external" && l.who.id) rows.push(["Agent", `${l.who.name} (${l.who.id})`]);
+  if (l.via) rows.push(["Comes in", l.via === "mcp" ? "Over MCP" : l.via]);
+  if (l.session) rows.push(["MCP session", sessionWords(l.session, now)]);
   return rows;
+}
+
+/** An MCP session in words: its id, how long ago Mini first saw it, and when the yes ends with it. */
+export function sessionWords(s: NonNullable<TrustLine["session"]>, now: number): string {
+  const parts = [s.id];
+  if (s.startedAt !== undefined) parts.push(`started ${agoWords(now - s.startedAt)}`);
+  if (s.endsAt !== undefined) parts.push(s.endsAt > now ? `ends ${new Date(s.endsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "ended");
+  return parts.join(", ");
 }
 
 const VIA_WORD: Record<string, string> = {
@@ -419,6 +442,12 @@ export function exportCsv(lines: TrustLine[]): string {
 /** The file name for an export made on `now`'s day: `mini-trust-2026-12-09.json`. */
 export const exportName = (now: number, ext: "json" | "csv"): string => `mini-trust-${new Date(now).toISOString().slice(0, 10)}.${ext}`;
 
+/** The element id of a line's row, so a link from a step ("the mark left after a permission", spec 5.9) can open it. */
+export const ledgerRowId = (lineId: string): string => `tl-line-${lineId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+
+/** What the ledger says when a link names a line it no longer lists. */
+export const GONE_LINE = "That yes is no longer in the ledger. It may have ended or been struck.";
+
 // ---------------------------------------------------------------- Legacy yeses (spec 6.11 "Never", step 13)
 
 /** Days a legacy yes gets when the person keeps it (spec 6.11: "Keep 30 days", "Set all to 30 days"). */
@@ -427,6 +456,15 @@ export const LEGACY_KEEP_DAYS = 30;
 /** A local yes made before yeses had an end, as the read model marks it. Nothing changes it until the person acts. */
 export const isLegacyLine = (l: TrustLine): boolean =>
   !!l.fromHost && !!l.legacy && l.ref.store === "rule" && l.decision === "allow" && !l.locked && l.status !== "revoked" && l.expiresAt === null;
+
+/**
+ * A legacy yes the shell can give 30 days without changing what it covers. The rules API can't carry a rule's limits
+ * (`constraints`, such as one agent or a pay cap), so a yes that has any keeps its row's Strike and is never remade here.
+ */
+export function canKeepLegacy(l: TrustLine, rule: Rule | undefined): boolean {
+  const limited = (c: object | undefined) => !!c && Object.values(c).some((v) => v !== undefined && v !== null);
+  return isLegacyLine(l) && !limited(rule?.constraints) && !limited(l.constraints);
+}
 
 /**
  * The rule that replaces a legacy yes the person keeps: the same who, action, place, scope and decision, ending in 30 days. The

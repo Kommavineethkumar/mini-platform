@@ -5,8 +5,8 @@ import { HostError } from "../../api/client";
 import {
   HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupCount, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
   lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
-  EXPORT_FORMAT, LEGACY_KEEP_DAYS, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportJson, exportName, hasLiveTwin, isLegacyLine, keepBody,
-  keptMessage, renewDays, renewForm, renewRuleBody, renewWay, sameLine,
+  EXPORT_FORMAT, LEGACY_KEEP_DAYS, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportJson, exportName, hasLiveTwin, isLegacyLine, keepBody, canKeepLegacy, ledgerRowId,
+  keptMessage, renewDays, renewForm, renewRuleBody, renewWay, sameLine, isConnectionLine, sessionWords,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -342,9 +342,50 @@ describe("legacy yeses", () => {
     expect(keepBody(legacy(), r, NOW)).toEqual({ actorKind: "external", actionPattern: "notes.*", where: "*", decision: "allow", scope: { kind: "workspace", id: "w1" }, expiresAt: NOW + LEGACY_KEEP_DAYS * DAY });
     expect(keepBody(legacy(), undefined, NOW)).toEqual({ actorKind: "agent", actionPattern: "editor.write.v1", where: "~/Projects/mini-docs", decision: "allow", expiresAt: NOW + 30 * DAY });
   });
+  it("are kept only when the rules API can make the same rule: never one with limits", () => {
+    expect(canKeepLegacy(legacy(), rule({ id: "r1" }))).toBe(true);
+    expect(canKeepLegacy(legacy(), rule({ id: "r1", constraints: { agent: "ag_1" } }))).toBe(false);
+    expect(canKeepLegacy(legacy({ constraints: { amountMax: { value: 10, currency: "EUR" } } }), undefined)).toBe(false);
+    expect(canKeepLegacy(legacy(), rule({ id: "r1", constraints: {} }))).toBe(true);
+    expect(canKeepLegacy(legacy({ legacy: undefined }), undefined)).toBe(false);
+  });
+  it("name a row a link can open", () => {
+    expect(ledgerRowId("rule:r_1")).toBe("tl-line-rule_r_1");
+    expect(ledgerRowId("harness:ag_1:2")).toBe("tl-line-harness_ag_1_2");
+  });
   it("say how many were kept and when they end", () => {
     expect(keptMessage(1, 1, NOW)).toMatch(/^Kept 1 yes for 30 days\. It ends on /);
     expect(keptMessage(3, 3, NOW)).toMatch(/^Kept 3 yeses for 30 days\. They end on /);
     expect(keptMessage(2, 3, NOW)).toBe("Kept 2 of 3 yeses for 30 days. The rest still have no end.");
+  });
+});
+
+describe("guests (TRUST-HOST.md Part 5)", () => {
+  const conn: HostTrustLine = {
+    id: "agent:ag_1", ref: { store: "agent", id: "ag_1" }, source: "guest", decision: "allow", who: { kind: "external", name: "Claude Code", id: "ag_1" },
+    kind: "connect", action: "connect", where: "*", whereLabel: "Mini", scope: { kind: "everywhere", label: "Lists apps only until you allow each pane" },
+    risk: "medium", givenAt: NOW - DAY, expiresAt: null, endsWith: "disconnect", revocable: "now", status: "active", via: "mcp",
+  };
+  it("reads a connection as lasting until it is disconnected, never as a yes with no end", () => {
+    const [l] = hostLedgerLines([conn], NOW);
+    expect(isConnectionLine(l)).toBe(true);
+    expect(isHarnessLine(l)).toBe(false);
+    expect(endText(l, NOW)).toBe("Until you disconnect it");
+    expect(endTone(l)).toBe("active");
+    expect(showsNoEnd(l)).toBe(false);
+    expect(disconnectTarget(l)).toEqual({ id: "ag_1", name: "Claude Code" });
+    expect(struckMessage(l)).toBe("Disconnected Claude Code. It will ask to connect again.");
+    expect(restoreRefusal(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "agent_cannot_restore" } }))).toContain("disconnected");
+  });
+  it("shows the agent, the channel and the MCP session in a guest line's details", () => {
+    const [l] = hostLedgerLines([{ ...conn, id: "req:q1", ref: { store: "request", id: "q1" }, source: "task", kind: "guest", action: "notes.create.v1", endsWith: "task",
+      expiresAt: NOW + 3_600_000, session: { id: "mcp_s1", startedAt: NOW - 10 * 60_000, endsAt: NOW + 3_600_000 } }], NOW);
+    expect(isConnectionLine(l)).toBe(false);
+    expect(endText(l, NOW)).toBe("Ends with the MCP session");
+    const rows = Object.fromEntries(detailRows(l, NOW));
+    expect(rows.Agent).toBe("Claude Code (ag_1)");
+    expect(rows["Comes in"]).toBe("Over MCP");
+    expect(rows["MCP session"]).toMatch(/^mcp_s1, started 10 min ago, ends /);
+    expect(sessionWords({ id: "s" }, NOW)).toBe("s");
   });
 });

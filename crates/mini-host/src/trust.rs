@@ -102,6 +102,12 @@ pub struct TrustLine {
     /// allow or ask rule for the agent or external agents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leash: Option<crate::leash::LeashMeta>,
+    /// How the yes reaches the host when not from Mini itself: `mcp` for a guest's lines (TRUST-HOST.md Part 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
+    /// A guest's MCP session timer: the session the yes came from, when it started and when the yes ends with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::guest::LineSession>,
 }
 
 fn status_of(expires_at: Option<i64>, now: i64, revoked_at: Option<i64>) -> String {
@@ -193,7 +199,16 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
     let id = format!("rule:{}", rule.id);
     let (uses, last_used_at) = uses_of(state, &id);
     let legacy = org.is_none() && rule.decision == RuleDecision::Allow && rule.expires_at.is_none() && rule.created_from.is_none();
-    TrustLine {
+    // A guest's pane scope names its agent (so Disconnect can reach it), comes over MCP and keeps the session it was given in.
+    let agent = crate::guest::rule_agent(rule);
+    let (via, session) = match agent {
+        Some(_) => {
+            let from = rule.created_from.as_ref().and_then(|o| o.request_id.as_deref()).and_then(|id| state.store.request_get(id).ok().flatten());
+            (Some("mcp".to_string()), from.and_then(|r| crate::guest::session_of(state, &r, None)))
+        }
+        None => (None, None),
+    };
+    let mut line = TrustLine {
         r#ref: LineRef { store: "rule".into(), id: rule.id.clone() },
         id,
         source: if org.is_some() {
@@ -205,7 +220,7 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
         }
         .into(),
         decision: rule.decision,
-        who: who_of_rule(&rule.actor_kind),
+        who: agent.map_or_else(|| who_of_rule(&rule.actor_kind), |a| crate::guest::who_of_agent(state, a)),
         kind,
         action: rule.action_pattern.clone(),
         r#where: if rule.r#where.is_empty() { "*".into() } else { rule.r#where.clone() },
@@ -226,7 +241,12 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
         last_used_at,
         constraints: rule.constraints.clone().filter(|c| !c.is_empty()),
         leash: None,
-    }
+        via: None,
+        session: None,
+    };
+    line.via = via;
+    line.session = session;
+    line
 }
 
 /// An allowed task yes's line. `None` for a request that is not a task yes.
@@ -246,6 +266,10 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
     let via = r.detail["decidedVia"].as_str().map(String::from);
     let id = format!("req:{}", r.id);
     let (uses, last_used_at) = uses_of(state, &id);
+    // A guest's task yes is its MCP session's: it ends with the session (or its own end), and the line shows the timer.
+    let session = crate::guest::session_of(state, r, Some(end));
+    let scope_label = if session.is_some() { "This MCP session" } else { "This task" };
+    let mcp = session.as_ref().map(|_| "mcp".to_string());
     Some(TrustLine {
         r#ref: LineRef { store: "request".into(), id: r.id.clone() },
         id,
@@ -256,7 +280,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         action: r.action.clone().or_else(|| r.capability.clone()).unwrap_or_default(),
         r#where: place.to_string(),
         where_label: where_label(place),
-        scope: LineScope { kind: "task".into(), id: Some(task), label: "This task".into() },
+        scope: LineScope { kind: "task".into(), id: Some(task), label: scope_label.into() },
         risk: request_risk(r, kind),
         given_at: r.decided_at.unwrap_or(r.created_at),
         given_via: via.clone(),
@@ -272,6 +296,8 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         last_used_at,
         constraints: None,
         leash: None,
+        via: mcp,
+        session,
     })
 }
 
@@ -309,6 +335,8 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         last_used_at,
         constraints: None,
         leash: None,
+        via: None,
+        session: None,
     }
 }
 
@@ -348,6 +376,8 @@ pub(crate) fn line_from_harness(line: &crate::harness::Line) -> TrustLine {
         last_used_at: None,
         constraints: None,
         leash: None,
+        via: None,
+        session: None,
     }
 }
 
@@ -400,6 +430,8 @@ pub fn lines(state: &HostState, include_blocks: bool) -> MiniResult<Vec<TrustLin
         }
     }
     out.extend(state.acp_sessions.harness().lines().iter().map(line_from_harness));
+    // Guests (TRUST-HOST.md Part 5): each allowed connection is a line with its token's status.
+    out.extend(crate::guest::agent_lines(state)?);
     tombstones(state, ENDED_NS, now)?; // only pruned here: an ended line is not listed
     if !include_blocks {
         out.retain(|l| l.decision == RuleDecision::Allow);
@@ -490,7 +522,7 @@ pub fn note_use(state: &HostState, line_id: &str, action: &str) {
 
 fn parse_line_id(line_id: &str) -> MiniResult<(&str, &str)> {
     let (store, id) = line_id.split_once(':').ok_or_else(|| MiniError::not_found("No such line."))?;
-    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness") {
+    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness" | "agent") {
         return Err(MiniError::not_found("No such line."));
     }
     Ok((store, id))
@@ -547,6 +579,11 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
     let now = now_ms();
     let (store, id) = parse_line_id(line_id)?;
     let line = match store {
+        // Striking a connection is Disconnect: its tokens stop working and its pane scopes go with it.
+        "agent" => {
+            state.store.agent_get(id)?.filter(|a| a.status == "active").ok_or_else(|| MiniError::not_found("No such line."))?;
+            crate::guest::disconnect(state, id)?
+        }
         "harness" => {
             let (line, process) = state.acp_sessions.harness().strike(id).ok_or_else(|| MiniError::not_found("No such line. Its agent may have ended."))?;
             state.acp_sessions.end_thread(process, when);
@@ -607,6 +644,8 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
     let now = now_ms();
     let (store, id) = parse_line_id(line_id)?;
     let line = match store {
+        // A disconnected agent's token is gone: it asks to connect again.
+        "agent" => return Err(crate::guest::cannot_restore()),
         // The agent that kept it was ended, so there is nothing to put back: it will ask again.
         "harness" => {
             return Err(MiniError::new(ErrorCode::Conflict, "This agent was ended, so its yes cannot come back. It will ask again.")
@@ -860,7 +899,7 @@ pub fn create_line(state: &HostState, b: &NewLine) -> MiniResult<TrustLine> {
         created_from: Some(RuleOrigin { request_id: None, via: Some("settings".into()) }),
         kind: Some(p.kind),
         risk: Some(p.risk),
-        constraints: p.amount_max.clone().map(|a| RuleConstraints { amount_max: Some(a) }),
+        constraints: p.amount_max.clone().map(|a| RuleConstraints { amount_max: Some(a), agent: None }),
     };
     state.store.rule_insert(&rule)?;
     let line = line_from_rule(state, &rule, now);

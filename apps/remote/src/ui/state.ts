@@ -10,6 +10,7 @@ import {
   summarize, togglePin as togglePinModel,
   type ActionLayout, type FocusPref, type FollowSource, type Pins, type RemoteSummary, type Target,
 } from "../model";
+import { presenceCheck, type PresenceCheck } from "../presence";
 
 // ---------------------------------------------------------------- stores
 
@@ -62,11 +63,11 @@ export function linkStore(sessionId: string): PrefStore {
 
 export type Feedback = "run" | "ok" | "err";
 
-export interface RemoteSettings { followActiveByDefault: boolean; showTopbarActivities: boolean; hapticFeedback: boolean }
+export interface RemoteSettings { followActiveByDefault: boolean; showTopbarActivities: boolean; hapticFeedback: boolean; requestDetails: boolean }
 
 export function readSettings(v: Record<string, unknown> | null | undefined): RemoteSettings {
   const s = v ?? {};
-  return { followActiveByDefault: s.followActiveByDefault !== false, showTopbarActivities: s.showTopbarActivities !== false, hapticFeedback: s.hapticFeedback !== false };
+  return { followActiveByDefault: s.followActiveByDefault !== false, showTopbarActivities: s.showTopbarActivities !== false, hapticFeedback: s.hapticFeedback !== false, requestDetails: s.requestDetails !== false };
 }
 
 /** Something the action sheet asks before running: a form for inputs, or a confirmation. */
@@ -119,6 +120,8 @@ export interface RemoteCtl {
   isPinned(appId: string, actionId: string): boolean;
   patchSnapshot(fn: (s: RemoteSnapshot) => RemoteSnapshot): void;
   haptic(): void;
+  /** Face ID or a fingerprint before a yes on a phone (TRUST-SPEC.md 5.11); true when the person confirmed it is them. */
+  confirmPerson: PresenceCheck;
 }
 
 export interface ControllerInit {
@@ -126,9 +129,11 @@ export interface ControllerInit {
   store: PrefStore;
   slot?: string | null;
   settings?: Record<string, unknown> | null;
+  /** How a yes on a phone is confirmed; the Companion's sheet or a plain confirm by default. */
+  presence?: PresenceCheck;
 }
 
-export function useRemote({ source, store, slot: initialSlot = null, settings: initialSettings = null }: ControllerInit): RemoteCtl {
+export function useRemote({ source, store, slot: initialSlot = null, settings: initialSettings = null, presence }: ControllerInit): RemoteCtl {
   const [snapshot, setSnapshot] = useState<RemoteSnapshot>(emptySnapshot);
   const [commandLifecycle,setCommandLifecycle] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -222,6 +227,8 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     if (t) clearTimeout(t);
     if (f === "ok" || f === "err") timers.current.set(key, setTimeout(() => mark(key, null), f === "ok" ? 1400 : 2600));
   }, []);
+
+  const confirmPerson = useMemo(() => presence ?? presenceCheck(), [presence]);
 
   const haptic = useCallback(() => {
     if (!settings.hapticFeedback) return;
@@ -317,5 +324,6 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     isPinned: (appId, actionId) => (pins[appId] ?? []).includes(actionId),
     patchSnapshot: (fn) => setSnapshot((s) => fn(s)),
     haptic,
+    confirmPerson,
   };
 }
