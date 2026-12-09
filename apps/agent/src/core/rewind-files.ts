@@ -56,10 +56,10 @@ async function expectedAfterHash(p: Pick<AgentPlatform, "store">, f: FileSnapsho
   return typeof f.afterContent === "string" ? contentHash(f.afterContent) : undefined;
 }
 
-type Current = { state: "text"; text: string } | { state: "missing" } | { state: "unknown" };
+export type Current = { state: "text"; text: string } | { state: "missing" } | { state: "unknown" };
 
-/** The file or note as it is now, read through the app's own read action. */
-async function readCurrent(p: Pick<AgentPlatform, "invoke">, f: FileSnapshot, task: string, ctx: RunContext | undefined, has: (id: string) => boolean): Promise<Current> {
+/** The file or note as it is now, read through the app's own read action (also Replay's "Read the file now"). */
+export async function readCurrent(p: Pick<AgentPlatform, "invoke">, f: FileSnapshot, task: string, ctx: RunContext | undefined, has: (id: string) => boolean): Promise<Current> {
   const prefix = appPrefix(f.action);
   const action = f.path ? `${prefix}.read.v1` : `${prefix}.get.v1`;
   if (!has(action)) return { state: "unknown" };

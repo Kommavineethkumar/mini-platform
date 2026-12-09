@@ -2,7 +2,7 @@
 // file the chat changed looked like after a turn or one of its steps, the change from then to how the chat left it, and
 // the tool steps up to there.
 import { describe, expect, it } from "vitest";
-import { worldAt, worldSteps, type WorldCache } from "../src/core/replay-world";
+import { lastSnapshot, readOnDisk, readOnly, worldAt, worldSteps, type WorldCache } from "../src/core/replay-world";
 import type { Conversation, ConvItem, FileSnapshot, Run, Step } from "../src/core/types";
 
 const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
@@ -123,5 +123,80 @@ describe("Replay: the world at a step", () => {
     expect(made.files.find((f) => f.label === "src/c.ts")).toMatchObject({ state: "removed_later", then: "c1", summary: "Removed later" });
     const gone = await worldAt(store(), c, r, { turn: 3 });
     expect(gone.files.find((f) => f.label === "src/c.ts")!.summary).toBe("Removed here");
+  });
+});
+
+describe("Replay: read the file now", () => {
+  /** A host whose Editor holds `files`; any action that is not a read is recorded and fails the test. */
+  function host(files: Record<string, string>, opts: { catalog?: string[] } = {}) {
+    const calls: [string, unknown, string | undefined][] = [];
+    const st = store();
+    return {
+      calls,
+      store: st,
+      listTools: async () => (opts.catalog ?? ["editor.read.v1", "editor.write.v1"]).map((id) => ({ id }) as never),
+      invoke: async (action: string, input: any, _task: string, mode?: string) => {
+        calls.push([action, input, mode]);
+        if (!/\.(read|get)\.v1$/.test(action)) throw new Error(`wrote with ${action}`);
+        if (!input.path) return { status: "ok", output: { text: "" } } as never;
+        return input.path in files ? { status: "ok", output: { content: files[input.path] } } as never : { status: "denied", error: { code: "not_found", message: "gone" } } as never;
+      },
+    };
+  }
+
+  it("finds the newest kept change to a file", () => {
+    expect(lastSnapshot(conv(), "src/a.ts")?.afterContent).toBe("v4");
+    expect(lastSnapshot(conv(), "src/nope.ts")).toBeUndefined();
+  });
+
+  it("says the disk matches when it holds what the runs left, reading in Read mode only", async () => {
+    const h = host({ "src/a.ts": "v4" });
+    const r = await readOnDisk(h, conv(), "src/a.ts", { now: () => 7 });
+    expect(r).toMatchObject({ label: "src/a.ts", state: "same", at: 7, text: "v4", summary: "On disk now: the same as the runs left it." });
+    expect(r.diff).toBeUndefined();
+    expect(h.calls).toEqual([["editor.read.v1", { path: "src/a.ts" }, "read"]]);
+  });
+
+  it("says plainly when the disk differs from how the runs left it, with the difference", async () => {
+    const h = host({ "src/a.ts": "v4\nedited by hand" });
+    const r = await readOnDisk(h, conv(), "src/a.ts");
+    expect(r.state).toBe("changed");
+    expect(r.summary).toBe("On disk now: changed since the runs left it: 2 lines added, 1 line removed.");
+    expect(r.diff!.unified).toContain("+edited by hand");
+    expect(h.calls.every(([a]) => a === "editor.read.v1")).toBe(true);
+  });
+
+  it("says when a file the runs left is gone, and when it can't read", async () => {
+    expect((await readOnDisk(host({}), conv(), "src/c.ts")).summary).toBe("On disk now: not there. The runs left it in place, so it was removed outside this chat.");
+    const none = await readOnDisk(host({ "src/c.ts": "c1" }, { catalog: ["editor.write.v1"] }), conv(), "src/c.ts");
+    expect(none.state).toBe("unreadable");
+    expect(none.summary).toBe("Mini could not read it now, so it can't say whether it changed.");
+  });
+
+  it("knows a file the runs removed: still gone is the same, there again is not", async () => {
+    const c = conv();
+    c.checkpoints![2]!.files.push(snap("src/c.ts", "c1", undefined, 30, { action: "editor.delete.v1" }));
+    expect((await readOnDisk(host({}), c, "src/c.ts")).state).toBe("same");
+    const back = await readOnDisk(host({ "src/c.ts": "c2" }), c, "src/c.ts");
+    expect(back.state).toBe("back");
+    expect(back.summary).toBe("On disk now: there again, though the runs removed it.");
+  });
+
+  it("compares with the kept hash when no copy is kept, and says when there is nothing to compare with", async () => {
+    const c = conv();
+    const last = c.checkpoints![2]!.files[1]!;
+    delete last.afterContent;
+    expect((await readOnDisk(host({ "src/a.ts": "v4" }), c, "src/a.ts")).state).toBe("unverified");
+    last.afterSha256 = "0".repeat(64);
+    expect((await readOnDisk(host({ "src/a.ts": "v4" }), c, "src/a.ts")).state).toBe("changed");
+  });
+
+  it("refuses every action that is not a read", async () => {
+    const h = host({ "src/a.ts": "v4" });
+    const ro = readOnly(h);
+    await expect(ro.invoke("editor.write.v1", { path: "src/a.ts", content: "x" }, "t")).rejects.toThrow("Replay only reads");
+    await expect(ro.invoke("notes.delete.v1", { id: "n" }, "t")).rejects.toThrow("Replay only reads");
+    await ro.invoke("notes.get.v1", { id: "n" }, "t", "act" as never);
+    expect(h.calls).toEqual([["notes.get.v1", { id: "n" }, "read"]]);
   });
 });

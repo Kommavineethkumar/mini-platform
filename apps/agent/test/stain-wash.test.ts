@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { StainTable, stainFlag, stainForHost, type StainFlag } from "../src/core/stain";
 import {
-  MAX_WASHES, rootRunId, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
+  MAX_WASHES, WASH_KEEP_MS, rootRunId, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
 } from "../src/core/stain-wash";
 import type { Run, Step } from "../src/core/types";
 
@@ -105,7 +105,7 @@ describe("the wash and Vouch on a run (Labs: Stain)", () => {
     expect(v0.clean).toBe(false);
 
     const rec = washValue(undefined, v0.items[0]!, known, 1_000)!;
-    expect(rec.entries).toEqual([{ key: "refunds@harbourferries-claims.example", value: "refunds@harbourferries-claims.example", origin: "harbourferries.example", how: "wash", source: "typed", at: 1_000 }]);
+    expect(rec.entries).toEqual([{ key: "refunds@harbourferries-claims.example", value: "refunds@harbourferries-claims.example", origin: "harbourferries.example", how: "wash", source: "typed", at: 1_000, until: 1_000 + WASH_KEEP_MS }]);
     const v1 = viewStain(f, rec, known, "step1");
     expect(v1.items[0]).toMatchObject({ state: "washed", line: "Washed by you: it is in your own message." });
     expect(v1.clean).toBe(true);

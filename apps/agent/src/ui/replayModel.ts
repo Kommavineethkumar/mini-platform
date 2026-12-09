@@ -6,9 +6,9 @@
 // undone (a message sent since, a branch it names dropped or shortened) the toast says so instead of vanishing.
 // What the runs did outside Mini (mail sent, pages acted on) is listed and never rewound.
 import { branchFromItem, findCheckpointForItem, switchBranch } from "../core/branch";
-import { reapplyScopeFiles, replayScope, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
+import { reapplyScopeFiles, replayScope, replayTurns, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
 import { readSettings } from "../core/settings";
-import type { AgentPlatform, Conversation, FileSnapshot, ReplayUndoRecord, RewindFilesResult } from "../core/types";
+import type { AgentPlatform, Conversation, FileSnapshot, ReplayUndoRecord, RewindFilesResult, Run } from "../core/types";
 import type { UiState } from "./uiState";
 
 /** What "Undo rewind" needs to take the last rewind back: the record kept on the chat, and which chat it is. */
@@ -219,4 +219,47 @@ export async function undoRewind(h: ReplayHost): Promise<UndoOutcome> {
   } catch (e) {
     return { ok: true, files: { changed: [], skipped: lost, errors: [errText(e)] } };
   }
+}
+
+// ---------------------------------------------------------------- the way in from a step (run view and run inspector)
+
+/** Where a step stands in a chat: its turn, the world view's id for it, and whether its turn is the newest. */
+export interface ReplayStepAt {
+  turn: number;
+  total: number;
+  /** `<runId>:<stepId>`, as `worldSteps` names it. */
+  step: string;
+  /** Its turn is the newest one: nothing comes after it to rewind. */
+  last: boolean;
+}
+
+/**
+ * Where tool step `stepId` of `run` stands in `conv`'s turns, or undefined when it is not one of them (a model step, a
+ * sub-agent's run, a run of another chat or of a branch set aside).
+ */
+export function replayStepIn(conv: Conversation | undefined, run: Run | undefined, stepId: string): ReplayStepAt | undefined {
+  if (!conv || !run) return undefined;
+  // Only the run's own tool steps are steps of the world view (a sub-agent's steps belong to its own run).
+  if (!run.steps.some((s) => s.id === stepId && s.kind !== "model")) return undefined;
+  const turns = replayTurns(conv);
+  const ti = turns.findIndex((t) => t.runIds.includes(run.id));
+  if (ti < 0) return undefined;
+  return { turn: ti + 1, total: turns.length, step: `${run.id}:${stepId}`, last: ti === turns.length - 1 };
+}
+
+/** The run inspector's hand-off to the chat view (view params `replay`): open Replay at this step of this run. */
+export interface ReplayLaunch {
+  runId: string;
+  stepId: string;
+  /** Focus the scrubber's own "Rewind to here" (it still needs a press). */
+  rewind?: boolean;
+}
+
+const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+/** Read `replay` from view params, or undefined. Never throws. */
+export function parseReplayLaunch(params: unknown): ReplayLaunch | undefined {
+  const r = (params && typeof params === "object" ? (params as { replay?: unknown }).replay : undefined) as { runId?: unknown; stepId?: unknown; rewind?: unknown } | undefined;
+  if (!r || typeof r !== "object" || typeof r.runId !== "string" || typeof r.stepId !== "string" || !ID.test(r.runId) || !ID.test(r.stepId)) return undefined;
+  return { runId: r.runId, stepId: r.stepId, ...(r.rewind === true ? { rewind: true } : {}) };
 }
