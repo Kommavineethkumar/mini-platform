@@ -112,13 +112,24 @@ export function JointRows({ list }: { list: JointRun[] }) {
 
 export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccessToDecide[]; onDecided: () => unknown }) {
   const [busy, wrap] = useBusy();
-  const pending = useRef<AbortController>();
-  useEffect(() => () => pending.current?.abort(), []);
+  const pending = useRef<{ controller: AbortController; row: api.ProjectAccessToDecide; submitted: boolean }>();
+  const latest = useRef(list);
+  latest.current = list;
+  const stillListed = (r: api.ProjectAccessToDecide) => latest.current.some(item =>
+    item.id === r.id && item.projectId === r.projectId && item.requesterId === r.requesterId &&
+    item.projectName === r.projectName && item.requester === r.requester,
+  );
+  useEffect(() => () => pending.current?.controller.abort(), []);
+  useEffect(() => {
+    const review = pending.current;
+    if (review && !review.submitted && !stillListed(review.row)) review.controller.abort();
+  }, [list]);
   if (!list.length) return <QueueEmpty kind="project" />;
   const decide = async (r: api.ProjectAccessToDecide, decision: "approve" | "deny") => {
-    if (pending.current) return;
-    const account = api.getAccount(), review = new AbortController();
-    const current = () => !review.signal.aborted && account === api.getAccount();
+    if (pending.current || !stillListed(r)) return;
+    const account = api.getAccount();
+    const review = { controller: new AbortController(), row: r, submitted: false };
+    const current = () => !review.controller.signal.aborted && account === api.getAccount();
     pending.current = review;
     const approve = decision === "approve";
     try {
@@ -126,9 +137,10 @@ export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccess
         const ok = await confirmDialog({
           title: approve ? `Let ${r.requester} back into ${r.projectName}?` : `Deny ${r.requester}'s request?`,
           body: approve ? `${r.requester} rejoins ${r.projectName} as a member.` : `${r.requester} stays out of ${r.projectName}. They can ask again.`,
-          confirmLabel: approve ? "Approve" : "Deny", danger: !approve, signal: review.signal,
+          confirmLabel: approve ? "Approve" : "Deny", danger: !approve, signal: review.controller.signal,
         });
-        if (!ok || !current()) return;
+        if (!ok || !current() || !stillListed(r)) return;
+        review.submitted = true;
         await api.decideProjectAccess(r.projectId, r.id, decision);
         if (!current()) return;
         toast(approve ? `${r.requester} is back in ${r.projectName}` : `Request from ${r.requester} denied`);
