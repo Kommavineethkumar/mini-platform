@@ -36,6 +36,14 @@ describe("making a companion", () => {
     expect(text).toContain("never write, send or browse");
   });
 
+  it("asks a companion to point back at earlier notes by id and lets it suggest a time, which the person decides on", () => {
+    const text = companionInstructions();
+    expect(text).toContain("[[n_abc123]]");
+    expect(text).toContain("Use only ids you saw in the Notes results.");
+    expect(text).toContain("Follow up: tomorrow");
+    expect(text).toContain("The person decides whether to bring it back.");
+  });
+
   it("only uses actions the Notes manifest declares with no side effect, so they are reads", () => {
     const manifest = JSON.parse(readFileSync(new URL("../../notes/manifest.json", import.meta.url), "utf8")) as { actions: { id: string; sideEffect?: string }[] };
     for (const id of COMPANION_ACTIONS) {
@@ -90,6 +98,12 @@ describe("replies", () => {
     for (const t of ["PASSING thought", "I would pass on this plan because", "No"]) expect(isPass(t)).toBe(false);
   });
 
+  it("takes PASS on the first line as nothing to say, even when the model explains itself after it", () => {
+    expect(isPass("PASS\n\nNothing to add to this entry.")).toBe(true);
+    expect(isPass("**Pass.**\nThe entry is clear.")).toBe(true);
+    expect(isPass("A real point\n\nPASS")).toBe(false);
+  });
+
   it("splits the summary line from the rest, plain and bounded", () => {
     expect(splitReply("\n**This repeats Tuesday's plan**\n\nYou wrote the same on [Tuesday](https://a.example).\n")).toEqual({ summary: "This repeats Tuesday's plan", text: "You wrote the same on [Tuesday](https://a.example)." });
     expect(splitReply("## Summary: A risk")).toEqual({ summary: "A risk", text: "" });
@@ -101,6 +115,18 @@ describe("replies", () => {
     expect(replyFrom("PASS", o)).toBeNull();
     expect(replyFrom(undefined, o)).toBeNull();
     expect(replyFrom("A thought\n\nBecause.", o)).toEqual({ ...o, summary: "A thought", text: "Because." });
+  });
+
+  it("keeps a companion's suggested time apart from its text, read from when it wrote", () => {
+    const at = new Date(2026, 11, 9, 10, 0).getTime();
+    const o = { noteId: "n_1", botId: "bot_a", botName: "Scout", runId: "run_1", at };
+    expect(replyFrom("Worth a second look\n\nThe quote may change.\n\nFollow up: tomorrow", o)).toEqual({ ...o, summary: "Worth a second look", text: "The quote may change.", followUpAt: new Date(2026, 11, 10, 9, 0).getTime() });
+    // a line it cannot read is still taken out, and suggests nothing
+    expect(replyFrom("Worth a look\n\nFollow up: someday", o)).toEqual({ ...o, summary: "Worth a look", text: "" });
+    // a reply that is only a suggestion says nothing
+    expect(replyFrom("Follow up: tomorrow", o)).toBeNull();
+    const kept = { ...o, summary: "s", text: "" };
+    expect(readReplies([{ ...kept, followUpAt: 5 }, { ...kept, noteId: "n_2", followUpAt: "soon" }])).toEqual([{ ...kept, followUpAt: 5 }, { ...kept, noteId: "n_2" }]);
   });
 
   it("keeps one reply per note and companion, the newest, within the cap", () => {

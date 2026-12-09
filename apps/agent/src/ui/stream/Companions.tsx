@@ -2,15 +2,23 @@
 // something worth saying (core/stream/companions.ts). This wraps the Stream view: the rail gets a Companions section (each one's
 // face, name and what it is doing now, Manage, and Add a companion), each entry its companions' replies, and the composer's
 // post wakes them. Replies are read from the Agent's own storage, where the worker keeps them (core/stream/wake.ts).
+// It also adds the stream's memory in both directions: Echoes (a reply's links back to the earlier entries it points at, and
+// under those a line that they came up again, Echoes.tsx) and Come back to it (send an entry forward; it is back by the box
+// when its time comes, and a companion may suggest the time, Later.tsx).
 import { BotAvatar, Button, useFieldId } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { repliesByNote, type StreamReply } from "../../core/stream/companions";
 import { timeLabel } from "../../core/stream/days";
+import { backlinks, echoText, type Backlink } from "../../core/stream/echoes";
 import type { StreamEntry } from "../../core/stream/entries";
 import { streamOn } from "../../core/stream/gate";
+import type { Later } from "../../core/stream/later";
+import type { KvStore } from "../../core/types";
 import { Markdown } from "../markdown";
 import { addCompanion, addWords, checkCompanion, companionKv, loadCompanions, loadReplies, manageCompanion, registerSweep, wakeCompanions, type CompanionMini, type CompanionView } from "./companionData";
-import { StreamView, type StreamViewMini } from "./Stream";
+import { Backlinks, EchoLinks } from "./Echoes";
+import { BackForYou, LaterButton, LaterLine, LaterSuggestion, useLater, type LaterApi } from "./Later";
+import { StreamView, type StreamTools, type StreamViewMini } from "./Stream";
 
 export type StreamCompanionsMini = StreamViewMini & CompanionMini;
 
@@ -28,8 +36,7 @@ export const foldable = (text: string): boolean => text.length > FOLD_CHARS || t
 
 const busy = (c: CompanionView) => c.state === "Reading" || c.state === "Thinking" || c.state === "Writing";
 
-function useCompanions(mini: StreamCompanionsMini, on: boolean, o: { fastMs: number; slowMs: number }) {
-  const kv = useMemo(() => companionKv(mini), [mini]);
+function useCompanions(mini: StreamCompanionsMini, kv: KvStore, on: boolean, o: { fastMs: number; slowMs: number }) {
   const [companions, setCompanions] = useState<CompanionView[] | null>(null);
   const [replies, setReplies] = useState<StreamReply[]>([]);
   const [wokeAt, setWokeAt] = useState(0);
@@ -90,19 +97,45 @@ function useCompanions(mini: StreamCompanionsMini, on: boolean, o: { fastMs: num
 export function StreamWithCompanions({ mini, now, fastMs = COMPANIONS_FAST_MS, slowMs = COMPANIONS_SLOW_MS }: { mini: StreamCompanionsMini; now?: () => number; fastMs?: number; slowMs?: number }) {
   const [on, setOn] = useState(() => streamOn(mini.settings));
   useEffect(() => mini.on("settings", (s) => setOn(streamOn(s as Record<string, unknown>))), [mini]);
-  const { companions, replies, posted, add } = useCompanions(mini, on, { fastMs, slowMs });
+  const kv = useMemo(() => companionKv(mini), [mini]);
+  const clock = useMemo(() => now ?? Date.now, [now]);
+  const { companions, replies, posted, add } = useCompanions(mini, kv, on, { fastMs, slowMs });
+  const later = useLater(kv, on, clock, replies);
   const byNote = useMemo(() => repliesByNote(replies), [replies]);
+  const laterByNote = useMemo(() => new Map(later.list.map((l) => [l.noteId, l])), [later.list]);
   const faces = useMemo(() => new Map((companions ?? []).map((c) => [c.id, c])), [companions]);
-  const renderReplies = useCallback((e: StreamEntry) => {
+  // Backlinks need the entries, which only the stream has: worked out once per (replies, entries).
+  const backs = useRef<{ replies: StreamReply[]; entries: StreamTools["entries"]; map: Map<string, Backlink[]> } | null>(null);
+  const backlinksOf = useCallback((tools: StreamTools) => {
+    if (backs.current?.replies !== replies || backs.current.entries !== tools.entries) {
+      backs.current = { replies, entries: tools.entries, map: backlinks(replies.map((r) => ({ ...r, text: replyWords(r) })), tools.entries) };
+    }
+    return backs.current.map;
+  }, [replies]);
+  const renderReplies = useCallback((e: StreamEntry, tools: StreamTools) => {
     const list = byNote.get(e.id);
-    if (!list?.length) return null;
-    return <Replies list={list} faces={faces} />;
-  }, [byNote, faces]);
+    const item = laterByNote.get(e.id);
+    const back = backlinksOf(tools).get(e.id);
+    const waiting = !!item && item.at > tools.now;
+    if (!list?.length && !waiting && !back?.length) return null;
+    return (
+      <>
+        {item && <LaterLine item={item} now={tools.now} api={later} />}
+        {back?.length ? <Backlinks list={back} tools={tools} /> : null}
+        {list?.length ? <Replies list={list} faces={faces} tools={tools} item={item} later={later} /> : null}
+      </>
+    );
+  }, [byNote, faces, laterByNote, backlinksOf, later]);
+  const renderEntryTools = useCallback((e: StreamEntry) => <LaterButton entry={e} item={laterByNote.get(e.id)} clock={clock} api={later} />, [laterByNote, clock, later]);
+  const renderEnd = useCallback((tools: StreamTools) => <BackForYou api={later} tools={tools} clock={clock} />, [later, clock]);
   return (
-    <StreamView mini={mini} now={now} onPosted={posted} renderReplies={renderReplies}
+    <StreamView mini={mini} now={now} onPosted={posted} renderReplies={renderReplies} renderEntryTools={renderEntryTools} renderEnd={renderEnd}
       railExtra={<CompanionsRail mini={mini} companions={companions} onAdd={add} />} />
   );
 }
+
+/** A reply's words as echoes are found in them: its summary line and its text. */
+const replyWords = (r: Pick<StreamReply, "summary" | "text">) => `${r.summary}\n${r.text}`;
 
 /**
  * A companion's face: its picture, or the look the Agent draws it with (its glyph, or its generated face). A reply whose
@@ -114,17 +147,26 @@ function Face({ id, name, c, state = "idle" }: { id: string; name: string; c?: C
   return <BotAvatar seed={look?.seed || id} {...(look?.hue !== undefined ? { hue: look.hue } : {})} {...(glyph ? { glyph } : {})} {...(c?.src ? { src: c.src } : {})} state={state} size="sm" />;
 }
 
-function Replies({ list, faces }: { list: StreamReply[]; faces: Map<string, CompanionView> }) {
+interface ReplyCtx {
+  tools: StreamTools;
+  item?: Later;
+  later: LaterApi;
+}
+
+function Replies({ list, faces, ...ctx }: { list: StreamReply[]; faces: Map<string, CompanionView> } & ReplyCtx) {
   return (
     <ul class="st-reply-list" aria-label={list.length === 1 ? "1 reply" : `${list.length} replies`}>
-      {list.map((r) => <li key={`${r.botId}:${r.noteId}`}><Reply r={r} c={faces.get(r.botId)} /></li>)}
+      {list.map((r) => <li key={`${r.botId}:${r.noteId}`}><Reply r={r} c={faces.get(r.botId)} {...ctx} /></li>)}
     </ul>
   );
 }
 
-function Reply({ r, c }: { r: StreamReply; c?: CompanionView }) {
+function Reply({ r, c, tools, item, later }: { r: StreamReply; c?: CompanionView } & ReplyCtx) {
   const id = useFieldId("st-reply");
-  const long = foldable(r.text);
+  const known = (noteId: string) => tools.entries.has(noteId);
+  const summary = echoText(r.summary, known) || r.summary;
+  const text = echoText(r.text, known);
+  const long = foldable(text);
   const [open, setOpen] = useState(false);
   const name = c?.name ?? r.botName;
   return (
@@ -135,17 +177,19 @@ function Reply({ r, c }: { r: StreamReply; c?: CompanionView }) {
           <span class="st-reply-who" id={`${id}-who`}>{name}</span>
           <time class="st-time" dateTime={new Date(r.at).toISOString()}>{timeLabel(r.at)}</time>
         </div>
-        <p class="st-reply-summary">{r.summary}</p>
-        {r.text && (
+        <p class="st-reply-summary">{summary}</p>
+        {text && (
           <div class="st-reply-text" id={`${id}-text`} data-folded={long && !open ? "true" : undefined}>
-            <Markdown text={r.text} />
+            <Markdown text={text} />
           </div>
         )}
-        {r.text && long && (
+        {text && long && (
           <button type="button" class="st-reply-more" aria-expanded={open} aria-controls={`${id}-text`} onClick={() => setOpen(!open)}>
             {open ? "Show less" : "Show more"}
           </button>
         )}
+        <EchoLinks text={replyWords(r)} noteId={r.noteId} tools={tools} />
+        <LaterSuggestion noteId={r.noteId} followUpAt={r.followUpAt} botId={r.botId} botName={name} item={item} now={tools.now} api={later} />
       </div>
     </article>
   );

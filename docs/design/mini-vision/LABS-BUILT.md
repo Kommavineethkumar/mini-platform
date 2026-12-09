@@ -28,6 +28,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
+| Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
 | First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
@@ -234,6 +235,15 @@ From a mymind post on highlights that gather next to your notes (PR 18). Browser
 - Defaults taken: echoes match words, not meaning (no model is asked); the `#highlights` tag is added to every note sent from the rail; highlights are kept per address, not per project profile, so "All reading" lists pages from every profile.
 - Not built: marks on live pages (an engine draws those), Stain marks on passages the Agent read, Kin (where a page came from) on the gathered pages, a Rooms or Voice view of highlights, recolouring a mark from the keyboard (the rail's buttons cover everything else).
 - Checked: Browser `pnpm typecheck` passes and its tests pass (1561, 4 skipped), with new cases in `core/highlights.test.ts`, `ui/Highlights.test.tsx` and `ui/Main.gathered.test.ts`; `lint:style` passes. Not looked at in a running Mini.
+
+### Stream (from a reference, not in the hub's queue)
+
+From Distill v3, a personal stream with AI companions. Agent app setting `labsStream`, off by default; design in `docs/design/stream.md`.
+
+- Part 1 (PR 19): every note in the workspace as one timeline by day, a box that posts to Notes, link cards (nothing fetched), and #tags as lists that filter. Part 2 (PR 22): companions, Read mode bots limited to `notes.list.v1` and `notes.search.v1`, reply under an entry only when they have something to say; the Agent wakes them itself after a post and on its own 5 minute schedule, and keeps their final answers.
+- The stream remembers, both ways. Echoes: a companion points back at earlier notes by id (or quotes them word for word), and Stream links to the real entry in its own words; the earlier entry says it came up again; either jumps to the other. Nothing is drawn for a note the stream does not have. Come back to it: a clock beside each entry sends it forward; it is back by the box when its time comes (Mark done, Later again, Go to entry). A companion may suggest the time with a `Follow up:` line, shown as one button the person may press.
+- No new action, permission or capability: companions stay read-only, replies and times live in the Agent's own storage, and nothing is sent or notified.
+- Not built: speaking an entry with Voice, Gathered highlights landing in the stream, a stream per Room, replying to a companion, and an entry coming back while Stream is closed.
 
 ### First look (from the owner, not in the hub's queue)
 

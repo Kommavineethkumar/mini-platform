@@ -202,7 +202,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "stream",
     name: "Stream",
-    sentence: "Everything you jot down in Notes shows as one timeline, grouped by day, with your #tags as lists you can filter by.",
+    sentence: "Everything you jot down in Notes shows as one timeline with your #tags as lists; read-only companions reply under an entry and link back to what you wrote before, and any entry can come back to you later.",
     where: "Agent › Stream",
     switch: { kind: "app", app: AGENT_APP, key: "labsStream" },
   },

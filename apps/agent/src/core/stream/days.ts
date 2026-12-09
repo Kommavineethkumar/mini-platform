@@ -30,6 +30,13 @@ export function dayLabel(ms: number, now = Date.now(), locale?: string): string 
 /** The time on an entry's right, in the person's own clock (12 or 24 hour, from the locale). */
 export const timeLabel = (ms: number, locale?: string): string => new Date(ms).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 
+/** When something was written, to follow "you wrote": "today at 9:00 AM", "on Monday at 9:00 AM", "on Tue, 3 November at …". */
+export function writtenWhen(ms: number, now = Date.now(), locale?: string): string {
+  const day = dayLabel(ms, now, locale);
+  const time = timeLabel(ms, locale);
+  return day === "Today" || day === "Yesterday" ? `${day.toLowerCase()} at ${time}` : `on ${day} at ${time}`;
+}
+
 export interface Day<T> {
   key: string;
   label: string;
