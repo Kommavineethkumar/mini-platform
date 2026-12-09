@@ -78,3 +78,6 @@ export const labMaterials = signal(false);
 
 /** Focus dims the world (labs.focusdim): a focus block dims every pane but one and holds notices for a digest at the end. */
 export const labFocusDim = signal(false);
+
+/** Say it, see it (labs.sayit): a spoken command shows in the command bar as the action Mini understood, editable, and waits for a yes. */
+export const labSayIt = signal(false);

@@ -18,6 +18,7 @@ import { GlanceAwayMount } from "./GlanceSafe";
 import { QuietAccountMount } from "./QuietHour";
 import { FocusDigestMount, FocusSheetMount } from "./FocusDim";
 import { ZoomDeskMount } from "./ZoomDesk";
+import { SayItMount } from "./SayItBar";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -43,6 +44,7 @@ export function Overlays() {
     <>
       <OcclusionLayer />
       {paletteOpen.value && <Palette />}
+      <SayItMount />
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {launcherOpen.value && <Launcher />}
       {shortcutsOpen.value && <ShortcutsSheet />}
