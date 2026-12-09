@@ -1894,6 +1894,12 @@ export async function evalIn<T = any>(tabId: string, script: string): Promise<T>
   throw new MiniApiError("not_found", "The page is not open yet.");
 }
 
+/** Look again: what the page's own response said about keeping a copy, where the engine's page layer draws the tab; null otherwise. */
+async function docCacheIn(tabId: string): Promise<{ noStore: boolean | null; private: boolean | null } | null> {
+  const info = pages.value[tabId];
+  return info?.wvId ? wv.docCache(info.wvId) : null;
+}
+
 /** Ask from where it asked: the engine's own answer for a tab its page layer draws (`anchor`), or null where there is none. */
 export async function anchorIn(tabId: string, a: AnchorArgs): Promise<unknown> {
   const info = pages.value[tabId];
@@ -2017,7 +2023,7 @@ function afterLoad(tabId: string) {
   void fetchIcon(t.url, (s) => evalIn(tabId, s));
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
-  noteLoaded(tabId, (s) => evalIn(tabId, s));
+  noteLoaded(tabId, (s) => evalIn(tabId, s), undefined, () => docCacheIn(tabId));
   // Pins as places: "Back to …" waits for the place's page to bring it back to the kept spot.
   notePlaceLoaded(tabId, (s) => evalIn(tabId, s));
 }
