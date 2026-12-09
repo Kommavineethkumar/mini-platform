@@ -15,6 +15,7 @@ import { makeUi, type MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
 import { makePoint } from "./pointParts";
+import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { makeSurface } from "./oneSurface";
@@ -383,6 +384,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
   function wire(b: Bridge) {
     for (const [type, cb] of bridgeSubs) b.on(type, cb);
+    // Phone as a remote hand (labs): every frame answers the shell's `hand.at` / `hand.press` by itself (./hand, CONTRACT § 5).
+    listenHand({ onBridge: (type, cb) => b.on(type, cb), post: (type, payload) => b.post(type, payload), getDocument: () => getEnv().document });
     b.on("theme", (m) => {
       if (m.theme !== "light" && m.theme !== "dark") return;
       const s = need();

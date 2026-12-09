@@ -25,6 +25,7 @@ const KNOWN = {
   "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true, "app.error": true,
   "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true, "shell.chords": true, "shell.glide": true, "shell.chrome": true, "shell.busy": true,
   "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true,
+  "hand.at": true, "hand.press": true, "hand.target": true, "hand.done": true,
   "layoutEdit.apply": true, "layoutEdit.enter": true, "layoutEdit.mode": true, "layoutEdit.scope": true, "layoutEdit.overrides": true,
   "layoutEdit.patch": true, "layoutEdit.select": true, "layoutEdit.exit": true,
   "layoutEdit.ready": true, "layoutEdit.selected": true, "layoutEdit.change": true, "layoutEdit.changes": true, "layoutEdit.regions": true, "layoutEdit.key": true,

@@ -14,6 +14,7 @@ import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointPartMessage, parsePointPartsMessage, type PointPartMessage, type PointPartsMessage } from "@mini/types/pointParts";
+import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -60,6 +61,10 @@ export type AppMessage =
   | PointPartMessage
   /** Change it by pointing, keyboard reach: every named part on screen, answering the shell's `point.list` (CONTRACT § 5). */
   | PointPartsMessage
+  /** Phone as a remote hand (labs): what a remote click would reach, answering the shell's `hand.at` (`@mini/types/remoteHand`, CONTRACT § 5). */
+  | HandTargetMessage
+  /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
+  | HandDoneMessage
   | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
   | { type: "glass.panels"; panels: GlassPanelReport[] }
@@ -269,6 +274,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointPartMessage(d);
     case "point.parts": // every named part on screen, answering `point.list`, for Tab and the arrows while pointing
       return parsePointPartsMessage(d);
+    case "hand.target": // Phone as a remote hand (labs): what is at the point the shell asked about; the shell decides on it
+      return parseHandTargetMessage(d);
+    case "hand.done": // Phone as a remote hand (labs): what the press the shell let go did
+      return parseHandDoneMessage(d);
     case "selection": { // what the person has selected in the app (CONTRACT § 5, "Selection report")
       if (typeof d.text !== "string") return null;
       const isPrivate = d.private === true;
