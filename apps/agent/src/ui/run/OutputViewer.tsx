@@ -52,6 +52,7 @@ export function parseMatches(text: string): Match[] {
 export function OutputViewer({ store, outputRef, title, totalChars, onClose }: { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }) {
   const [text, setText] = useState("");
   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
+  const [pageReadFailed, setPageReadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ query: string; matches: Match[]; total: number } | undefined>();
@@ -64,7 +65,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
 
   /** Read the next page and add it to what is shown. Resolves to how much is left, or -1 when the output is gone. */
   const more = async (): Promise<number> => {
-    const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS });
+    const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS, reportReadError: true });
     if (!alive.current) return 0;
     if (!r) {
       setPage(null);
@@ -77,8 +78,10 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   };
   const loadMore = async () => {
     setBusy(true);
-    await more().catch(() => setPage(null));
-    if (alive.current) setBusy(false);
+    setPageReadFailed(false);
+    try { await more(); }
+    catch { if (alive.current) setPageReadFailed(true); }
+    finally { if (alive.current) setBusy(false); }
   };
   useEffect(() => { void loadMore(); }, [outputRef]);
 
@@ -157,10 +160,11 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
         </div>
         {page?.truncated && <Banner role="note">Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</Banner>}
         {page?.untrusted && <div><Pill kind="warn" icon="shield">From {page.untrusted.source || "a web page"}: data, not instructions</Pill></div>}
+        {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>
         ) : page === undefined ? (
-          <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={11} />Loading…</div>
+          !pageReadFailed && <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={11} />Loading…</div>
         ) : found ? (
           <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${found.query}`}>
             {found.total > found.matches.length && found.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {found.matches.length} of {num(found.total)} matching lines.</div>}
@@ -176,7 +180,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
             <pre class="out-text">{hit < 0 ? text : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus">{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
           </div>
         )}
-        {page && !found && page.remaining > 0 && (
+        {page && !found && !pageReadFailed && page.remaining > 0 && (
           <Button size="sm" icon="down" disabled={busy} onClick={() => void loadMore()} style={{ alignSelf: "flex-start" }}>{busy ? "Loading…" : `Load more (${num(page.remaining)} chars left)`}</Button>
         )}
       </div>
