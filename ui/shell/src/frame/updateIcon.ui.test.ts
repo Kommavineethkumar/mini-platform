@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../api/client";
-import { UpdateButton } from "./UpdateButton";
+import { UpdateButton, tipCentre } from "./UpdateButton";
 import { UpdateReview } from "./UpdateReview";
 import { Screenshots } from "../pages/library/Screenshots";
 import { updateFailures, updateOffers, updateReview, updatingApps, UPDATE_TIP } from "../state/updates";
@@ -21,6 +21,17 @@ const btn = () => root.querySelector<HTMLButtonElement>(".upd-btn");
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 describe("update icon", () => {
+  it("keeps its tip inside the window when the icon sits at the window's edge", () => {
+    expect(tipCentre(700, 180, 1440)).toBe(700);          // room on both sides: centred on the icon
+    expect(tipCentre(30, 180, 1440)).toBe(98);            // first sidebar column: 8 px in from the left edge
+    expect(tipCentre(1430, 180, 1440)).toBe(1342);        // and from the right
+    expect(tipCentre(30, 400, 390)).toBe(195);            // wider than the window: centred in it
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(180);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 20, width: 20, bottom: 40 } as DOMRect);
+    mount(offer());
+    act(() => { btn()!.dispatchEvent(new MouseEvent("mouseenter")); });
+    expect(root.querySelector<HTMLElement>(".upd-tip")!.style.left).toBe("98px");
+  });
   it("is a real button, reachable by keyboard, named with the tip and the app", () => {
     mount(offer());
     const b = btn()!;

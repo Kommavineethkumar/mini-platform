@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useExit, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -850,7 +850,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       onMouseMove={() => { const i = flat.indexOf(it); if (i !== sel) setSel(i); }}
                       onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
                       <ItemMark it={it} size={28} />
-                      <span class="tl"><span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}</span>
+                      <span class="tl"><span class="a" title={longTip(it.title)}>{it.title}</span>{it.sub && <span class="b" title={longTip(it.sub, 40)}>{it.sub}</span>}</span>
                       {selected && <Kbd>↵</Kbd>}
                     </button>
                   );

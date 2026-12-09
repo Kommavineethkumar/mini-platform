@@ -90,7 +90,7 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
 
 function Card() {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, { onEscape: () => { islandOpen.value = false; } });
+  useFocusScope(ref, { onEscape: () => { islandOpen.value = false; }, trap: true });
   useExit(ref); // closing leaves a fading copy that shrinks back toward the island (kit exit.ts, motion.css)
   const list = presented();
   const top = list[0] ?? null;

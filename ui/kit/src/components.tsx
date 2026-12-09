@@ -9,6 +9,7 @@ import { useExit } from "./exit";
 import { popups, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
+import { useScrollEdges } from "./scrollEdge";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -158,6 +159,14 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
   );
 }
 
+/** Where a tab strip `width` wide, scrolled to `scrollLeft`, must scroll to so the tab at `left`..`left + w` shows
+ *  whole with `pad` px of its neighbour; unchanged when it already does. */
+export function tabScrollLeft(scrollLeft: number, width: number, left: number, w: number, pad = 32): number {
+  if (left - pad < scrollLeft) return Math.max(0, left - pad);
+  if (left + w + pad > scrollLeft + width) return left + w + pad - width;
+  return scrollLeft;
+}
+
 export function Tabs<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
@@ -167,10 +176,17 @@ export function Tabs<T extends string>({ items, value, onChange, label }: { item
     if (n) { e.preventDefault(); onChange(n.value); requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('button[aria-selected="true"]')?.focus()); }
   };
   const anySelected = items.some((it) => it.value === value);
+  // More tabs than fit: the strip scrolls sideways (its cut edge fades) and the selected tab is kept in view.
+  useScrollEdges(ref, items.length, "x");
+  useLayoutEffect(() => {
+    const list = ref.current;
+    const on = list?.querySelector<HTMLElement>('button[aria-selected="true"]');
+    if (list && on) list.scrollLeft = tabScrollLeft(list.scrollLeft, list.clientWidth, on.offsetLeft, on.offsetWidth);
+  }, [value, items.length]);
   return (
     <div ref={ref} role="tablist" aria-label={label} class={`mini-tabs${ready ? " ready" : ""}`} onKeyDown={move}>
       {items.map((it, i) => (
-        <button type="button" role="tab" aria-selected={it.value === value} tabIndex={it.value === value || (!anySelected && i === 0) ? 0 : -1} onClick={() => onChange(it.value)}>{it.label}</button>
+        <button type="button" role="tab" aria-selected={it.value === value} tabIndex={it.value === value || (!anySelected && i === 0) ? 0 : -1} title={longTip(plainLabel(it.label))} onClick={() => onChange(it.value)}>{it.label}</button>
       ))}
       {box && <span class="bar" aria-hidden="true" style={{ width: box.w, transform: `translateX(${box.x}px)` }} />}
     </div>
@@ -480,7 +496,28 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
 export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, label }: { columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[]; rows: T[]; onRowClick?: (row: T) => void; selected?: (row: T) => boolean; compact?: boolean; empty?: ComponentChildren; label?: string }) {
   const body = useRef<HTMLTableSectionElement>(null);
   const [cursor, setCursor] = useState(-1);
-  if (!rows.length && empty) return <>{empty}</>;
+  // A table wider than its place (five columns in a 390 px pane) scrolls sideways inside its own box, instead of dragging
+  // the whole page sideways with it. The box exists only while it is needed: a table that fits keeps its sticky header.
+  const fit = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  const shown = rows.length > 0 || !empty;
+  useLayoutEffect(() => {
+    const box = fit.current, host = box?.parentElement, table = box?.firstElementChild as HTMLElement | null | undefined;
+    if (!box || !host || !table) return;
+    const check = () => {
+      const cs = getComputedStyle(host);
+      const room = host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      setWide(room > 0 && table.offsetWidth > room + 1);
+    };
+    check();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(check);
+    ro.observe(host); ro.observe(table);
+    return () => ro.disconnect();
+  }, [shown, columns.length]);
+  // Its cut edge fades (tokens.css, .tbl-fit[data-more-x]), so the column that continues past the pane does not look like the last.
+  useScrollEdges(fit, `${wide}:${rows.length}:${columns.length}`, "x");
+  if (!shown) return <>{empty}</>;
   const keyed = onRowClick !== undefined;
   const stop = cursor >= 0 && cursor < rows.length ? cursor : Math.max(0, keyed && selected ? rows.findIndex((r) => selected(r)) : 0);
   const onKey = (e: KeyboardEvent, row: T, i: number) => {
@@ -493,6 +530,7 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
     (body.current?.children[next] as HTMLElement | undefined)?.focus();
   };
   return (
+    <div ref={fit} class="tbl-fit" data-wide={wide ? "" : undefined} tabIndex={wide && !keyed ? 0 : undefined} role={wide && !keyed ? "group" : undefined} aria-label={wide && !keyed ? label : undefined}>
     <table class="tbl" aria-label={label}>
       <thead><tr>{columns.map((c) => <th style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
@@ -504,6 +542,7 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -679,6 +718,9 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
   useOverlayHold("dialog");
   useExit(ref);
+  // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
+  const body = useRef<HTMLDivElement>(null);
+  useScrollEdges(body);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
   const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: "mini-dialog", style: { width } };
   const inner = (
@@ -689,7 +731,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
           {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
         </div>
       )}
-      <div class="db">{children}</div>
+      <div ref={body} class="db mini-scroll-fade">{children}</div>
       {footer && <div class="df">{footer}</div>}
     </>
   );
@@ -919,13 +961,27 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   );
 }
 
+/** The words of a label when it is plain text (a string, a number or a list of them); undefined for anything richer. */
+export function plainLabel(children: ComponentChildren): string | undefined {
+  const parts = Array.isArray(children) ? children : [children];
+  if (!parts.length || !parts.every((p) => typeof p === "string" || typeof p === "number")) return undefined;
+  return parts.join("");
+}
+/** A row that cuts a long name with an ellipsis also carries the whole name as a tooltip: the text itself from this
+ *  length on, nothing for a name short enough to be read in full. */
+export function longTip(text: string | undefined | null, from = 24): string | undefined {
+  return text && text.length >= from ? text : undefined;
+}
+
 export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
+  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
+  const tip = longTip(plainLabel(children));
   return (
     <button type="button" role="menuitem" class={`mi${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
-      <span class="t">{children}{sub && <span class="mi-sub">{sub}</span>}</span>
+      <span class="t" title={tip}>{children}{sub && <span class="mi-sub">{sub}</span>}</span>
       {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
       {shortcut && <span class="mi-k">{shortcut}</span>}
     </button>

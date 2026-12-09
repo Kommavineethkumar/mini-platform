@@ -7,7 +7,7 @@
 // selector (../model.ts); the current row scrolls into view through ../indicator.ts and is optimistic through ../useCurrent.ts.
 // The lens math and the open/close state are pure (./lens.ts).
 import { useEffect, useId, useReducer, useRef } from "preact/hooks";
-import { AppIcon, Icon } from "@mini/kit";
+import { AppIcon, Icon, longTip } from "@mini/kit";
 import { api } from "../../../api/client";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { categoryIcon, openApp } from "../../../state/launcher";
@@ -285,8 +285,8 @@ export function RulerPaneHead({ item, focusedPane, onPointerDown }: PaneHeadProp
     <div class="ruler-head" data-app={kind} onPointerDown={onPointerDown} title="Drag to move this view"
       data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
       <h2 class="ruler-ttl">
-        <span data-crumb="">{app}</span>
-        {title && title !== app && <><span class="ruler-sl" aria-hidden="true">/</span><span data-ttl="">{title}</span></>}
+        <span data-crumb="" title={longTip(app)}>{app}</span>
+        {title && title !== app && <><span class="ruler-sl" aria-hidden="true">/</span><span data-ttl="" title={longTip(title)}>{title}</span></>}
       </h2>
       {kind !== "agent" && <FrameField item={item} class="ruler-field" variant="bare" />}
       <div class="ruler-tools">

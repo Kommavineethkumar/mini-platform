@@ -11,8 +11,14 @@
 /* The words keep at least 200px: a control too wide to sit beside them (Theme pack's picker and buttons in a half-width pane)
    moves under them, as in a narrow Settings (styles.css @container), instead of squeezing the title to one word per line. */
 .set-row .tx { flex: 1 1 200px; min-width: 0; }
-.set-row .ti { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); }
-.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
+/* A row whose trailing controls are small and fixed (a workspace: Open, then its menu): the words give way and wrap, and the
+   controls stay on the row. Left to wrap, a 343px row put the menu button alone on a second line for want of 3px. */
+.set-row.set-row-inline { flex-wrap: nowrap; }
+.set-row.set-row-inline > :not(.tx) { flex: none; }
+/* A name with no spaces (a workspace called after a file path) breaks where the row ends, instead of running under the
+   row's buttons and out of the card. `anywhere`, since the title's text is a flex item and must be allowed to shrink. */
+.set-row .ti { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: break-word; }
 .set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
 /* Drawn 18px; the press area reaches 24px. */
 .set-help-btn { position: relative; }

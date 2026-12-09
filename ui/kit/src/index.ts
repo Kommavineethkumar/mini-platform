@@ -28,6 +28,7 @@ export * from "./widgets";
 export * from "./connection";
 export * from "./codeInput";
 export * from "./statePanel";
+export * from "./scrollEdge";
 export * from "./stepper";
 export * from "./parts/approvalCard";
 export * from "./parts/banner";

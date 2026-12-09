@@ -45,9 +45,11 @@ button { -webkit-tap-highlight-color: transparent; }
 .topband:has(.tb-center:not(.idle)) .tb-title.solo { max-width: min(460px, 40vw, max(120px, calc(50% - 350px))); }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
 .band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; }
-.phead.tb-crumb { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
+.phead.tb-crumb { display: flex; flex: 0 1 auto; align-items: center; gap: var(--sp-15); min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
 .phead.tb-crumb .app { color: var(--ink); font-weight: var(--fw-semibold); }
 .phead.tb-crumb:has(.ttl) .app { color: var(--ink2); font-weight: var(--fw-medium); }
+/* A long title must give way inside its band slot (.tb-title.solo is capped above), not run past it under the island: the crumb shrinks, so the title (.ttl) and subtitle end in an ellipsis. */
+.tb-title.solo > .phead.tb-crumb { flex: 0 1 auto; max-width: 100%; }
 .phead .sub { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .phead .sub::before { content: "·"; margin-right: var(--sp-15); color: var(--faint); }
 .tb-view { display: flex; align-items: center; gap: var(--sp-05); }
@@ -70,12 +72,15 @@ button { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 1000px) { .tb-title { display: none; } }
 
 /* island */
-.island { position: relative; min-height: var(--isl-h, 30px); padding: 0 13px; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); white-space: nowrap; border: 0; min-width: 0; max-width: min(520px, 40vw); -webkit-app-region: no-drag; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.island { position: relative; min-height: var(--isl-h, 30px); padding: 0 13px; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); white-space: nowrap; border: 0; min-width: 0; max-width: min(520px, 40vw, calc(100vw - var(--sbw, 0px) - 2 * (var(--tb-right-w, 200px) + var(--sp-3)))); -webkit-app-region: no-drag; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .island .isl-line { position: absolute; left: 14px; right: 14px; bottom: 3px; pointer-events: none; }
 .island .isl-line .mini-pline { height: 1.5px; background: transparent; }
 .island:hover { box-shadow: var(--hover-shadow); }
 .island .tx { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: var(--fw-semibold); }
 .island-wrap { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: var(--r-pill); transition: box-shadow var(--dur-fast) var(--ease); }
+/* The shell's own pill keeps to the free middle of the band (--tb-room-w, frame/TopBand.tsx): in a narrow window a long
+   title is cut short instead of the pill covering the sidebar button and the bell. Never below a readable 120 px. */
+.island-wrap[data-presenter="builtin"] { max-width: max(120px, var(--tb-room-w, 100vw)); }
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
 .island-wrap .island { box-shadow: none; background: transparent; color: var(--ink2); }
@@ -136,7 +141,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .pane { position: relative; background: var(--ground); border-radius: 11px; box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair3), 0 1px 3px color-mix(in srgb, var(--ink) 6%, transparent); }
 .phead { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; }
-.phead .app { color: var(--ink2); font-weight: var(--fw-medium); white-space: nowrap; }
+/* A long app name gives way like the title does: it ends in an ellipsis and the header's buttons stay in view. */
+.phead .app { color: var(--ink2); font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .phead .sep { color: var(--muted); }
 .phead .ttl { font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .phead .ico { color: var(--ink2); display: flex; }
@@ -158,10 +164,12 @@ button { -webkit-tap-highlight-color: transparent; }
   transition: background-color var(--t-quick) var(--e-quick), transform var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
 .grip.v::before { top: 0; bottom: 0; left: 5px; width: 1px; }
 .grip.h::before { left: 0; right: 0; top: 5px; height: 1px; }
-/* The line is 1px and the track 11px; the hit area is 25px (2.5.8) by a transparent strip either side, so nothing looks different. */
-.grip::after { content: ""; position: absolute; }
-.grip.v::after { top: 0; bottom: 0; left: -7px; right: -7px; }
-.grip.h::after { left: 0; right: 0; top: -7px; bottom: -7px; }
+/* The line is 1px and the track 11px; the hit area is 25px (2.5.8) by a transparent strip either side, so nothing looks different.
+   The strip is its own child, not the grip's ::after: a theme draws a handle on ::after while the grip is hovered (Tint), and a
+   pseudo-element it replaced took the strip, and the hit area with it, from under the pointer. */
+.grip-hit { position: absolute; }
+.grip.v > .grip-hit { top: 0; bottom: 0; left: -7px; right: -7px; }
+.grip.h > .grip-hit { left: 0; right: 0; top: -7px; bottom: -7px; }
 .grip:hover::before, .grip:focus-visible::before, .grip.on::before { background: var(--sys-accent); }
 .grip[data-snapped]::before { background: var(--progress); box-shadow: 0 0 10px 1px color-mix(in srgb, var(--progress) 45%, transparent); }
 .grip.v:hover::before, .grip.v:focus-visible::before, .grip.v.on::before, .grip.v[data-snapped]::before { transform: scaleX(3); }
@@ -239,6 +247,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .sc-grid { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2) var(--sp-6); font-size: var(--fs-body); align-items: center; }
 .sc-grid .k { display: flex; gap: var(--sp-1); justify-content: flex-end; align-items: center; min-height: 20px; }
 .sc-grid h4 { grid-column: 1 / -1; margin: var(--sp-25) 0 0; font-size: var(--fs-meta); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+/* In a phone-width window the keys column may not take what it likes (a binding written in words is long): the name
+   keeps close to half the row and the keys wrap, instead of the name breaking into three lines beside free space. */
+@media (max-width: 480px) {
+  .sc-grid { grid-template-columns: minmax(45%, 1fr) minmax(0, auto); column-gap: var(--sp-3); }
+  .sc-grid .k { flex-wrap: wrap; text-align: right; }
+}
 .mono-box { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); background: var(--wash); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-25); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
 
 /* Reduced motion: tokens.css shortens durations and stops loops for the setting and the system preference. */
@@ -421,6 +435,11 @@ body { overscroll-behavior: none; }
 .topband { top: var(--safe-top); right: var(--safe-right); left: calc(var(--sbw) + var(--safe-left)); }
 .main { top: calc(48px + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: var(--safe-right); bottom: var(--safe-bottom); }
 .shell.nosb .main { left: var(--safe-left); }
+/* In a phone-width window the centred island (142px with its Voice half) leaves 4px short of the right group and sits over the view's "More actions" button;
+   Edit layout (also in the palette) steps aside until it is on, which is the one state that must keep its way out. */
+@media (max-width: 430px) {
+  .tb-edit:not([aria-pressed="true"]) { display: none; }
+}
 @media (max-width: 720px) {
   .tb-layouts { display: none; }
   .topband { gap: var(--sp-05); padding-right: var(--sp-15); }

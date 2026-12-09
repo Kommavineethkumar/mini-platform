@@ -37,6 +37,7 @@ import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
 import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
+import { centredRoom } from "./voice/geometry";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -209,6 +210,7 @@ export function TopBand() {
     && relay.data?.status.state === "running" && !(relay.data.status.sessions && relay.data.status.sessions > 0);
   const rightRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
+  const spaceRef = useRef<HTMLSpanElement>(null);
   // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
   useEffect(() => { wireToolbar(); }, []);
   const bv = bandView.value;
@@ -221,13 +223,19 @@ export function TopBand() {
     const el = rightRef.current;
     if (!el) return;
     const root = document.documentElement;
-    const write = () => root.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
+    const free = spaceRef.current, band = headerRef.current;
+    const write = () => {
+      root.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
+      // The widest pill that fits in the middle of the band without covering the buttons either side (styles.css `.island-wrap`).
+      if (free && band) root.style.setProperty("--tb-room-w", `${centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect())}px`);
+    };
     write();
     // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
-    const clear = () => root.style.removeProperty("--tb-right-w");
+    const clear = () => { root.style.removeProperty("--tb-right-w"); root.style.removeProperty("--tb-room-w"); };
     if (typeof ResizeObserver === "undefined") return clear;
     const ro = new ResizeObserver(write);
     ro.observe(el);
+    if (free) ro.observe(free);
     return () => { ro.disconnect(); clear(); };
   }, []);
   return (
@@ -248,7 +256,7 @@ export function TopBand() {
         ) : null}
       </div>
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-mini-region="shell.topband.centre" data-mini-region-label="Island"><IslandView /></div>
-      <span class="window-drag-space" style={{ flex: 1 }} />
+      <span ref={spaceRef} class="window-drag-space" style={{ flex: 1 }} />
       <div ref={rightRef} class="tb-right" data-glass="" data-glass-id="band-right" data-glass-depth="1" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls">
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
       {solo && !bv && <PaneBandActions item={solo} />}
