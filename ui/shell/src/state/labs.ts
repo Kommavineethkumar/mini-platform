@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -154,6 +154,13 @@ export const LABS: readonly Lab[] = [
     where: "Notices (toasts)",
     defaultOn: true,
     switch: { kind: "core", key: "labs.tide" },
+  },
+  {
+    id: "tideline",
+    name: "Missed notices",
+    sentence: "Notices that run out while you are away collect in a thin line at the bottom of the window, so you can catch up on them.",
+    where: "Bottom edge of the window",
+    switch: { kind: "core", key: "labs.tideline" },
   },
   {
     id: "copycall",
@@ -366,6 +373,14 @@ export const LABS: readonly Lab[] = [
     sentence: "Apps your organisation publishes can introduce themselves with a short note the first time you open each new version, and Builder lets you write one.",
     where: "Opening a new app; Builder › Ship and Workshop",
     switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsFirstLook" },
+  },
+  // Not from the hub's ranking: Workload Authorization Grants (an open OAuth profile Anthropic co-authored).
+  {
+    id: "agentids",
+    name: "Agent IDs",
+    sentence: "Each agent signs in to an MCP server with its own short-lived ID that Mini signs, instead of one shared key, so the server can see which agent is calling and grant it only what it needs.",
+    where: "Settings › MCP servers",
+    switch: { kind: "core", key: "labs.agentids" },
   },
 ];
 

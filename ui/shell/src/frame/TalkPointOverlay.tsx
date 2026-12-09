@@ -11,12 +11,14 @@ import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { isRuntimeWindow } from "../state/store";
 import { BAND_H } from "../state/island";
 import { extendPath, markLabel, pathD, type Pt, type ShellMark } from "../state/talkPoint";
-import { escapeTalkMark, markFrom, talkMarks, voiceLive } from "../state/talkPointLive";
+import { escapeTalkMark, markFrom, talkMarks, talkTarget, voiceLive } from "../state/talkPointLive";
 import { pointPhase } from "./layoutEdit/point";
 import { takeover } from "./voice/hostState";
 import "./talkPoint.css";
 
 export const TALK_HINT = "Click to pin, draw to capture · Esc undoes";
+/** Added to the hint while an Agent pane on screen will take the words (state/talkPoint.ts `agentTarget`). */
+export const TALK_TO_PANE = "Goes to the Agent pane";
 
 /** The layer is up: the lab is on, Voice listens, this is the main window, and nothing else is taking the pointer (Lasso's capture, pointing, the layout editor, the voice stage). */
 export const talkPointActive = computed(() =>
@@ -31,6 +33,7 @@ function MarkLayer() {
   const [path, setPath] = useState<Pt[] | null>(null);
   const drawing = useRef<Pt[] | null>(null);
   const marks = talkMarks.value;
+  const hint = talkTarget.value ? `${TALK_HINT} · ${TALK_TO_PANE}` : TALK_HINT;
   const vp = () => ({ w: window.innerWidth, h: window.innerHeight });
 
   useEffect(() => {
@@ -63,7 +66,7 @@ function MarkLayer() {
   const cancel = () => { drawing.current = null; setPath(null); };
 
   return (
-    <div class="tp" style={{ top: `${BAND_H}px` }} role="application" aria-label={`Talk and point. ${TALK_HINT.replace(" · ", ". ")}.`} aria-describedby="tp-hint"
+    <div class="tp" style={{ top: `${BAND_H}px` }} role="application" aria-label={`Talk and point. ${hint.replaceAll(" · ", ". ")}.`} aria-describedby="tp-hint"
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onContextMenu={(e) => e.preventDefault()}>
       <svg class="tp-ink" aria-hidden="true" style={{ top: `${-BAND_H}px`, height: `calc(var(--vvh) + ${BAND_H}px)` }}>
         {marks.map((m) => (m.path ? <path key={m.n} d={pathD(m.path)} /> : null))}
@@ -72,7 +75,7 @@ function MarkLayer() {
       <ul class="tp-marks" aria-label="Marks">
         {marks.map((m) => <MarkView key={m.n} m={m} />)}
       </ul>
-      <div id="tp-hint" class="tp-hint" role="status">{TALK_HINT}</div>
+      <div id="tp-hint" class="tp-hint" role="status">{hint}</div>
     </div>
   );
 }
@@ -83,7 +86,7 @@ function MarkView({ m }: { m: ShellMark }) {
   const y = m.box.y - BAND_H;
   const tag = m.kind !== "region" ? null : m.capturing ? null : m.picture ? "Captured" : "No picture";
   return (
-    <li class={`tp-mark ${m.kind}`} style={{ left: `${x}px`, top: `${y}px` }} aria-label={markLabel(m)} title={m.note ?? m.on}>
+    <li class={`tp-mark ${m.kind}${m.kind === "pin" && m.picture ? " pic" : ""}`} style={{ left: `${x}px`, top: `${y}px` }} aria-label={markLabel(m)} title={m.note ?? m.on}>
       <span class="tp-n" aria-hidden="true">{m.n}</span>
       {tag && <span class={`tp-tag${m.picture ? "" : " quiet"}`} aria-hidden="true">{tag}</span>}
     </li>

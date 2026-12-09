@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
-import { labTide } from "./labSignals";
+import { labTide, labTideLine } from "./labSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
@@ -380,16 +380,54 @@ export const sortedIslandEntries = computed(() => sortEntries(islandEntries.valu
 export const livePending = computed(() => pendingRequests.value);
 
 // ------------------------------------------------------------------ toasts
-/** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus). */
-/** `from`: the app that sent it, by name. `private`: the words came from an app or a request (Glance-safe shortens both while anyone
- *  else may be looking; state/glanceSafe.ts). */
-export interface ToastItem { id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number; from?: string; private?: boolean }
+// The attention clock: milliseconds the window has been visible and focused this session. A toast notes the clock when
+// raised; at its timeout the difference is how long it could have been seen.
+const raisedAttention = new Map<number, number>();
+const attention = { total: 0, since: null as number | null };
+/** The window is visible and has focus (focus inside an app's frame counts). */
+export function windowAttended(): boolean {
+  if (typeof document === "undefined") return true;
+  if (document.visibilityState === "hidden") return false;
+  return typeof document.hasFocus !== "function" || document.hasFocus();
+}
+function attentionMs(now = Date.now()): number { return attention.total + (attention.since != null ? now - attention.since : 0); }
+function followAttention(): void {
+  const now = Date.now();
+  const on = windowAttended();
+  if (on && attention.since == null) attention.since = now;
+  else if (!on && attention.since != null) { attention.total += now - attention.since; attention.since = null; }
+}
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  followAttention();
+  window.addEventListener("focus", followAttention);
+  window.addEventListener("blur", followAttention);
+  document.addEventListener("visibilitychange", followAttention);
+}
+
+/** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus, and
+ *  while the window is hidden). `actionFor`: how long the action stays good after the toast was raised, when it outlasts
+ *  the toast (a delete that can be undone for 10 minutes); without it the action ends with the toast. `alsoOnPage`: the
+ *  same news is already shown on a page (an error the page keeps), so the tide line does not keep a second copy. */
+export interface ToastItem {
+  id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number;
+  actionFor?: number; alsoOnPage?: boolean; at?: number;
+  /** The app that sent it, by name. */
+  from?: string;
+  /** The words came from an app or a request (Glance-safe shortens both while anyone else may be looking; state/glanceSafe.ts). */
+  private?: boolean;
+}
 export const toasts = signal<ToastItem[]>([]);
 let toastSeq = 0;
-export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; from?: string; private?: boolean } = {}): number {
+export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean } = {}): number {
   const id = ++toastSeq;
   const ttl = o.ttl ?? (o.action ? 7000 : 4500);
-  toasts.value = [...toasts.value.slice(-3), { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl, ...(o.from ? { from: o.from } : {}), ...(o.private ? { private: true } : {}) }];
+  const item: ToastItem = { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl, at: Date.now() };
+  if (o.actionFor != null) item.actionFor = o.actionFor;
+  if (o.alsoOnPage) item.alsoOnPage = true;
+  if (o.from) item.from = o.from;
+  if (o.private) item.private = true;
+  raisedAttention.set(id, attentionMs());
+  toasts.value = [...toasts.value.slice(-3), item];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
   // still up when the lab is turned off goes within one more ttl.
   const arm = () => setTimeout(() => {
@@ -399,7 +437,47 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   arm();
   return id;
 }
-export const dismissToast = (id: number) => { toasts.value = toasts.value.filter((t) => t.id !== id); };
+export const dismissToast = (id: number) => {
+  raisedAttention.delete(id);
+  toasts.value = toasts.value.filter((t) => t.id !== id);
+};
+
+// ------------------------------------------------------------------ the tide line (Tide lab, start-command.md §7 item 10)
+// A toast whose timer ran out while the person was elsewhere is not lost: it collects in the tide line at the window's
+// bottom edge (frame/TideLine.tsx). "Elsewhere": the window is hidden or not focused when the toast times out, or it
+// was visible and focused for less than TIDE_SEEN_MS while the toast was up. Session only: nothing is persisted.
+
+/** A toast that had the window visible and focused for at least this long while it was up counts as seen. */
+export const TIDE_SEEN_MS = 1500;
+/** The tide keeps this many, oldest out first. */
+export const TIDE_MAX = 50;
+/** A missed toast: what it said, when it timed out, and until when its action is good (`actionUntil`, epoch ms). */
+export interface TideItem { id: number; text: string; icon?: string; action?: string; onAction?: () => void; at: number; missedAt: number; actionUntil?: number }
+export const tide = signal<TideItem[]>([]);
+
+/** The toast stack's timer ran out on toast `id`: it goes, and under Tide it collects in the tide line when the person
+ *  was elsewhere. A toast that is also on a page never collects; approval requests never come here (never timed). */
+export function toastTimedOut(id: number): void {
+  followAttention();
+  const t = toasts.peek().find((x) => x.id === id);
+  const raised = raisedAttention.get(id) ?? 0;
+  dismissToast(id);
+  if (!t || !labTide.peek() || !labTideLine.peek() || t.alsoOnPage) return;
+  if (windowAttended() && attentionMs() - raised >= TIDE_SEEN_MS) return;
+  const now = Date.now();
+  const item: TideItem = { id: t.id, text: t.text, at: t.at ?? now, missedAt: now };
+  if (t.icon) item.icon = t.icon;
+  if (t.action) {
+    item.action = t.action;
+    if (t.onAction) item.onAction = t.onAction;
+    item.actionUntil = t.actionFor != null ? (t.at ?? now) + t.actionFor : now;
+  }
+  tide.value = [...tide.peek().slice(-(TIDE_MAX - 1)), item];
+}
+export const dropTideItem = (id: number) => { tide.value = tide.value.filter((t) => t.id !== id); };
+export const clearTide = () => { tide.value = []; };
+// Turning the lab off clears the line; nothing waits for it to come back.
+effect(() => { if ((!labTide.value || !labTideLine.value) && tide.peek().length) tide.value = []; });
 // A browser pop-out that refused a warm handoff answers after the fact; the opener says so here.
 setWebPopRefusalHandler((error) => { toast(error, { icon: "warn" }); });
 

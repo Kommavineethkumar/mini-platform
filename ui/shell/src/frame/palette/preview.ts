@@ -1,7 +1,7 @@
 // "The bar knows the pane", second step (Labs: `labs.bar`, design hub command.html#bar): while the bar is open over a
 // pane, arrowing onto a row the shell can describe without running it draws the result as a ghost outline over the
-// panes ("Preview · ↵ commit · Esc cancel"). Nothing changes until Return. Apps' own actions declare no preview or dry
-// run in the action catalog yet, so only the shell's own pane and layout commands preview; an app action never does.
+// panes ("Preview · ↵ commit · Esc cancel"). Nothing changes until Return. Only the shell's own pane and layout commands
+// draw boxes here; an app action that declares a text `preview` in the catalog gets a sentence instead (`appPreview.ts`).
 // Pure geometry here (`barPreview`), plus one reader of the boxes on screen (`readPreviewContext`).
 import { columnSlots, type ShellLayout } from "../../state/layout";
 import { ARRANGEMENT_PRESETS } from "../../state/savedLayouts";

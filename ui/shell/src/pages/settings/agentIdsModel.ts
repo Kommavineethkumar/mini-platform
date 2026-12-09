@@ -1,0 +1,85 @@
+// Agent IDs (Labs, `labs.agentids`): what Settings › MCP servers shows about the grants Mini signs. The host does the
+// signing (crates/mini-host/src/wag.rs); this file only shapes its answer for the page.
+import type { ContextsTree } from "@mini/types";
+
+export interface AgentIdGrant {
+  at: number; jti: string; sub: string; agentId: string; nickname?: string; server: string; audience: string; scope?: string | null; workspace?: string | null; expiresAt: number;
+}
+
+export interface AgentIdsStatus {
+  enabled: boolean;
+  issuer?: string | null;
+  ttlSeconds: number;
+  recent: AgentIdGrant[];
+  kid?: string;
+  jwks?: unknown;
+  discovery?: unknown;
+  discoveryUrl?: string;
+  jwksUrl?: string;
+}
+
+/** The issuer address rule the host applies: https, a host, no credentials, query, fragment or trailing slash. */
+export function issuerProblem(raw: string): string | undefined {
+  const s = raw.trim();
+  if (!s) return undefined;
+  let u: URL;
+  try { u = new URL(s); } catch { return "Enter a full address, like https://ids.example.com/mini."; }
+  if (u.protocol !== "https:") return "The address must start with https://.";
+  if (u.username || u.password) return "Leave the user name and password out of the address.";
+  if (u.search || u.hash || s.includes("?") || s.includes("#")) return "Leave out ? and # parts.";
+  if (s.endsWith("/")) return "Leave off the / at the end.";
+  return undefined;
+}
+
+/** Pretty JSON for a document the person publishes. */
+export const docText = (v: unknown): string => JSON.stringify(v, null, 2);
+
+/** One line for a recent grant: who, which server, which scope. */
+export function grantLine(g: AgentIdGrant): string {
+  const who = g.nickname || g.agentId;
+  return g.scope ? `${who} → ${g.server} (${g.scope})` : `${who} → ${g.server}`;
+}
+
+/** Group recent grants by agent, newest agent first, with a count and the newest time for each. */
+export function byAgent(recent: AgentIdGrant[]): { sub: string; name: string; count: number; last: number; servers: string[] }[] {
+  const m = new Map<string, { sub: string; name: string; count: number; last: number; servers: string[] }>();
+  for (const g of recent) {
+    const row = m.get(g.sub) ?? { sub: g.sub, name: g.nickname || g.agentId, count: 0, last: 0, servers: [] };
+    row.count += 1;
+    row.last = Math.max(row.last, g.at);
+    if (!row.servers.includes(g.server)) row.servers.push(g.server);
+    m.set(g.sub, row);
+  }
+  return [...m.values()].sort((a, b) => b.last - a.last);
+}
+
+/** What the setup steps say is still missing, in order. */
+export function nextStep(s: Pick<AgentIdsStatus, "enabled" | "issuer">, wagServers: number): string | undefined {
+  if (!s.enabled) return undefined;
+  if (!s.issuer) return "Add the address where you will publish Mini's keys.";
+  if (wagServers === 0) return "Edit an MCP server and choose \"Sign agents in with their own ID\".";
+  return undefined;
+}
+
+/** Grants still alive at `now`, with the share of their life left (1 = just made, 0 = gone), newest first. */
+export function liveGrants(recent: AgentIdGrant[], now: number): { grant: AgentIdGrant; left: number; seconds: number }[] {
+  return recent
+    .filter((g) => g.expiresAt > now)
+    .map((g) => { const life = Math.max(1, g.expiresAt - g.at); const ms = g.expiresAt - now; return { grant: g, left: Math.min(1, ms / life), seconds: Math.ceil(ms / 1000) }; })
+    .sort((a, b) => b.grant.at - a.grant.at);
+}
+
+/** Every workspace an agent can work in, by the id the host uses, with a label. */
+export function workspaceChoices(tree: ContextsTree | null | undefined): { id: string; label: string }[] {
+  if (!tree) return [];
+  const out = tree.local.map((l) => ({ id: l.id, label: l.name }));
+  for (const a of tree.accounts ?? []) for (const o of a.orgs ?? []) for (const w of o.workspaces ?? []) out.push({ id: w.id, label: `${o.name} › ${w.name}` });
+  return out;
+}
+
+/** A fenced workspace list in words. */
+export function fenceText(ids: string[], choices: { id: string; label: string }[]): string {
+  if (!ids.length) return "Agents in any workspace";
+  const names = ids.map((id) => choices.find((c) => c.id === id)?.label ?? id);
+  return `Only agents in ${names.join(", ")}`;
+}

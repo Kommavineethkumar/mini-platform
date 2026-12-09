@@ -217,7 +217,7 @@ function tone(t: WorkTask): "ok" | "warn" | "neutral" | "danger" | "agent" {
  */
 function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string }) {
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState<{ report?: string; text: string } | null>(null);
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
   const [priorDraft, setPriorDraft] = useState("");
   const running = useRef(false);
@@ -229,15 +229,16 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
     if (running.current || (op === "post" && (!revision || previousEdit))) return;
     running.current = true;
     setBusy(true);
-    setNote("");
+    setNote(null);
+    const report = op === "post" ? key : undefined;
     try {
       const out = await (op === "post" && revision
         ? c.workAct(op, t.id, text, { run: revision.run, hash: revision.hash })
         : c.workAct(op, t.id, text));
-      if (out.outcome === "skipped") setNote(out.reason);
-      if (out.outcome === "failed") setNote(out.error);
+      if (out.outcome === "skipped") setNote({ report, text: out.reason });
+      if (out.outcome === "failed") setNote({ report, text: out.error });
     } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e));
+      setNote({ report, text: e instanceof Error ? e.message : String(e) });
     } finally { running.current = false; setBusy(false); }
   };
   const w = t.work;
@@ -266,7 +267,7 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
       {showReport && <Button size="sm" kind="primary" disabled={busy || !!previousEdit || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
       {w?.state === "waiting_owner" && <Button size="sm" disabled={busy} onClick={() => void act("decline")}>Turn down</Button>}
       {w?.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act("retry")}>Try again</Button>}
-      {note && <span class="muted" role="status">{note}</span>}
+      {note && (note.report === undefined || (showReport && note.report === key)) && <span class="muted" role="status">{note.text}</span>}
     </span>
   );
 }

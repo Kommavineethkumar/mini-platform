@@ -23,9 +23,10 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
 | Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
+| Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off: Undo is not offered in the line yet, and native pages can cover it |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
-| Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
+| Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent, or the same from the icon's or tab's menu; tap the tab in front; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
@@ -156,6 +157,11 @@ From a design post: drag from the tab in front onto another one to open a split,
 - Tab onto tab: the middle third of another Browser tab's row splits the two tabs into two Browser panes; the dragged tab moves to a new Browser view with the Panes tab drop's params (`tabAdoptParams` in `state/tabDrop.ts`) unless the two are already in different views. The edges of the row still reorder.
 - Tab onto the Agent's icon: the Agent opens beside the Browser pane showing that tab, handed `{ page: { url, title }, source: "pair" }` (a context chip; no prompt, nothing sent, no mode).
 - Not checked: native drags between a Browser page's own tab strip and the sidebar, and whether the Browser selects the tab it adopts, need a running Mini.
+- Second step: the tap and the keyboard.
+  - Tap the tab in front, as in the design post: in a Pair split, a click on the sidebar row of the tab the focused pane shows gives that pane the whole window (`tapPairTab` in `state/pair.ts`, wired in `frame/sidebar/rows.tsx`). In one pane, a click on a tab of the pane out of sight brings that pane back to the front and shows the tab there; before, it was activated in whichever Browser view was in front. Any other row click is today's activate. This is what makes two-tab pairs tappable, since both members share the Browser's icon.
+  - Pair was drag only. With the lab on, an app icon's menu (right-click or the context-menu key) lists "Side by side with" the pairable apps open now, those on screen first, at most six; on a pair member it offers "Fill the window" or "Restore Pair split". A Browser tab's row menu offers "Split with" the tab the focused Browser pane shows, and "Ask the Agent beside it", the keyboard form of the drop on the Agent's icon.
+  - A private tab is never handed to the Agent: the drop on the Agent's icon refuses it and its menu leaves the item out (Kin never links to or from one either).
+  - A tab handed to the Agent opens the Agent's compact `panel` view when no Agent view is open yet (an open one is still moved, not duplicated). It is the chat made for beside a page, and the view Talk and point's marked words go to (below).
 
 ## Round four
 
@@ -168,7 +174,7 @@ From a design post: drag from the tab in front onto another one to open a split,
 ### Tide (queue row 18)
 
 - The kit's toast stack can now time its own toasts (`ui/kit/src/toasts.tsx`): `pauseOnHover` waits while the pointer is over a toast or focus is in it, `countdown` draws a thin bar of the time left (still under reduced motion), and `undoWindowMs` keeps a toast with an action up at least 8 seconds. The shell's toast host passes them with the lab on; approval requests are never timed. On by default.
-- Not built: the rising line, triage, pausing while the window is hidden.
+- Not built: triage. Round six added pausing while the window is hidden and the rising line (its own switch, Missed notices).
 
 ### Copy as call (queue row 20)
 
@@ -184,6 +190,11 @@ The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the 
 - Spec: `docs/superpowers/specs/2026-12-09-talk-and-point-design.md`. While Voice listens, a click drops a numbered pin and a loop drawn with the mouse marks an area in red ink, with a picture of it from the frame under it through Lasso's capture path (the Browser answers; never a private tab). Esc takes the last mark back. A region with no picture keeps a quiet note on the mark, never a toast.
 - The shell keeps the marks (`ui/shell/src/state/talkPoint.ts`, `talkPointLive.ts`, the layer `frame/TalkPointOverlay.tsx`) and follows Voice's published `voice.session` through the link broker's new `onState`. It tells Voice the marks with `command voice.marks` on every change; Voice sends the words to the Agent's panel with the marks' numbers placed in the sentence (when the browser's recognition gives timing), a "Marks:" list and the pictures attached. The shape and the message builder are shared in `@mini/types/talkPoint`. With no marks Voice hands off exactly as before.
 - Off by default: it takes clicks in Mini's window while Voice listens, and the occlusion hold and capture have not been seen in a running Mini.
+- Second step: pins that show what they point at, and words to the Agent beside you.
+  - A pin was only a name ("pin on Browser, example.com"), so "what does this mean [1]" left the Agent guessing. Now a pin over a frame that shares pictures asks for the area around it (320 by 200 px, moved to stay inside the frame; `pinView` in `state/talkPoint.ts`) and the Marks line says where the pin sits in it: `[1] pin on Browser, example.com, 0.9 s into the sentence, picture attached as "Mark 1" with the pin 50% across and 40% down`. A pin with a picture gets a second ring; one without stays a plain pin and nothing is said (no note, no tag). Never from a private tab.
+  - Areas come first: when the four pictures are full, an area's picture takes the places of the newest pins' pictures (`makeRoom`), and those pins stay with a note. A pin never takes another mark's place.
+  - When an Agent `panel` view is on screen as a column, marked words go to it instead of opening the side panel: the Agent of a Pair split first, else the focused one, else the only one (`agentTarget`, the `talkTarget` signal). The shell names it in `voice.marks` (`to: {instance, view: "panel"}`, checked by `checkTalkTarget`); Voice opens the same `panel` view with that `instance`, so the shell hands the open Agent the words (`view.params`, which it already takes) and, if that pane has closed meanwhile, the open falls back to the side panel exactly as before. The hint says so: "Goes to the Agent pane". Words with no marks still go as they always did.
+  - Together with Pair: drop a tab on the Agent's icon, then talk and point at the page. The words, the marks and their pictures land in the chat that already has the page attached, beside it, instead of a second Agent in the side panel.
 - Not built: pop-out windows and the top band, pictures from apps other than the Browser, a marked sentence to a named bot.
 
 ### Crew (from a reference, not in the hub's queue)
@@ -219,6 +230,36 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 - Themes: every colour, radius and shadow is a token, so a theme pack restyles it; a pack's own token `x-glide` colours the backdrop.
 - Not built: the chord inside an app frame (keys there do not reach the shell; the palette works from anywhere), and live pictures of the apps on their cards.
 - Files: `ui/shell/src/state/glide.ts` (pure), `state/glideStore.ts`, `frame/Glide.tsx`, `frame/glide.css`, `frame/glideCommands.ts`; tests `state/glide.test.ts`, `frame/glide.ui.test.ts`, `ui/kit/src/spring.test.ts`.
+
+## Round six
+
+### Pre-mended (rank 9), third step
+
+- A task routed to a provider with no key is now planned on the Models page (`pages/common/fixPlanners.ts`, `models.key`): the card says which task has no key, stages a move to a provider that is set up, and Fix it saves the route with Undo next to it. No key is ever shown.
+- A host Mini cannot reach gets a card that really tries again: by itself after 2, 4, 8 and 16 seconds and then every 30, at once on Try again, and when the browser comes back online. It waits while the window is hidden and tries once it is shown. A full disk gets the one thing to do and no tries of its own.
+
+### Living seams (queue row 10), crossings
+
+- The seam's badge and ledger are counted as overlays, so a native page under a pane lifts out of the way while you read them (`state/seamsOcclusion.ts`, `state/occlusion.ts`), and a seam that cannot lift says so.
+- Apps can now tell Mini what crossed: `mini.seam.crossed({ kind, via })` (SDK `sdk/js/src/seam.ts`, types `sdk/types/seam.ts`, CONTRACT.md). The shell records it on the right seam (`state/seamsCrossed.ts`). Off by default: no app calls it yet.
+
+### Customs (rank 7), the crossing
+
+- When the wall stops a memory, "Ask in <room> instead" opens a short note (`apps/agent/src/ui/CustomsNote.tsx`): the question as it would be asked there, cleaned and kept short, for you to edit and copy. It copies the note only; Mini has no bridge call that lets an app switch Room, so nothing is moved for you.
+
+### Replay (queue row 17), the scrubber
+
+- `ReplayScrubber.tsx` with `replayTurns` and `replayAt` in `core/replay.ts`: a strip over the chat's turns; moving along it shows what rewinding to that point would take back before you choose "Rewind to here". It changes nothing by itself.
+
+### Tide (queue row 18), the rising line
+
+- The kit's toasts can pause while the window is hidden (`pauseWhenHidden`) and report why each one went (`onDismiss(id, reason)`). With Tide on, notices pause while the window is hidden.
+- With the separate switch Missed notices (`labs.tideline`, off), a notice that runs out while you are away collects in a thin line at the bottom of the window (`frame/TideLine.tsx`); it rises as more collect, and you can open it to read them or clear it. Approval requests and notices already shown on the page never collect. Off by default: Undo is not offered in the line yet, and a native page can cover it.
+
+### The bar knows the pane (rank 10), app previews
+
+- An app's action can carry a `preview` (`sdk/types/actionPreview.ts`, contract cases in `sdk/js/contract/action-preview.cases.json`, CONTRACT.md "Action previews"); ⌘K shows it under the row (`frame/palette/appPreview.ts`). Notes declares previews on create, search and update. The Rust host drops `preview` for now, so a running Mini shows it only once crates' manifest types carry it.
+- Not built: Copy as call on Settings rows (Mini has no settings command line to show).
 
 ### Gathered highlights (from a reference, not in the hub's queue)
 
@@ -276,6 +317,16 @@ From a design post about commenting on a canvas to instruct an agent. Canvas set
 - Sends and answers stay on this device, per board and person (20, for a week), never in the board's shared rooms. Add to chat sends nothing, so it leaves no pin.
 - Not built: a comment on several shapes or an area at once, an answer that edits the board, the answer card's look in a running Mini.
 
+### Agent IDs (from a reference, not in the hub's queue)
+
+- The reference: Workload Authorization Grants (WAG), an open OAuth profile Anthropic co-authored (IETF draft-carleton-workload-authz-grant). An agent platform signs each agent a short-lived grant; the agent presents it at a system's token endpoint with the JWT bearer grant (RFC 7523) and gets a token for that agent alone. No shared API key or client secret.
+- Mini is the agent platform. `crates/mini-host/src/wag.rs` keeps an Ed25519 issuer key in `<profile>/wag/issuer.key` (0600), signs `EdDSA` grants (`typ: oauth-wag+jwt`, 45 seconds, unique `jti`, `sub` = `wimse://<issuer host>/agent/<agent>`), records each one (who, server, scope, workspace, when; never the grant) and exchanges it at the server's token address.
+- An MCP server entry takes `"wag": { "tokenUrl", "audience", "scope"?, "workspaces"? }` (https only; not with OAuth or an Authorization header). Each agent gets its own connection with its own token and session; Mini itself (listing tools, the person's own calls) signs in as `agent/mini`.
+- The Mini twist: the workspace fence. Claude Tag lets admins pick which Slack channels may reach a system; here a server can be limited to the workspaces whose agents may get an ID, and every grant names the workspace it was made in. The fence only narrows: an agent outside it gets no ID; the person is not fenced.
+- Settings › MCP servers › Agent IDs: the issuer address, the discovery document and public keys to publish there (a Mac's loopback address can't serve them), badges for the IDs alive now that empty and fade as they run out, and recent IDs by agent.
+- Off by default (`labs.agentids`): it needs an issuer address the person publishes and a server whose sign-in service trusts it, and it has not been tried against a real WAG server.
+- Not built: key rotation, ES256 keys (some sign-in services may accept only ES256), publishing the documents through the org portal, Agent IDs on approval cards and in the Trust ledger.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -286,6 +337,7 @@ From a design post about commenting on a canvas to instruct an agent. Canvas set
 - Round four (Talk and point): `pnpm typecheck`, `lint:style` and `check:case` pass; Shell tests pass except the same `storeRemoteLayout.test.ts` failure, Voice tests all pass.
 - Crew: agent `pnpm typecheck`, `lint:style` and `check:case` pass; the new tests (`crew.test.ts`, `crew-card.test.tsx`) and the Shell Labs tests pass.
 - Round five: `pnpm typecheck` and `lint:style` pass. Shell 3990 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1572 and SDK 1332 pass; Agent 3007 pass with the same `bot-face-sites.test.tsx` failure; the Rust `kin_tests` pass on the shared cases.
+- Round six: `pnpm typecheck` and `lint:style` pass. Shell 4196 pass with the same `storeRemoteLayout.test.ts` failure; Kit 810, Browser 1583 and SDK 1374 pass; Agent 3107 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
 - Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.

@@ -1,0 +1,397 @@
+//! Agent IDs (Labs, `labs.agentids`): Workload Authorization Grants (WAG) for the MCP servers Mini connects to.
+//!
+//! WAG is an open OAuth profile (IETF draft-carleton-workload-authz-grant). Instead of one shared API key or
+//! client secret, the agent platform (here, Mini) signs a short-lived grant for the one agent making the call. The
+//! agent presents it at the server's token endpoint with the JWT bearer grant (RFC 7523) and gets an access token
+//! that is scoped to that agent. The server's authorization server trusts Mini's issuer once, by its public keys.
+//!
+//! * Mini's issuer key is an Ed25519 key kept in `<profile>/wag/issuer.key` (0600). Grants are signed `EdDSA`.
+//! * The issuer URL is where the person publishes Mini's discovery document and keys (they can't be served from
+//!   this Mac's loopback address). Settings › MCP servers shows both documents to copy.
+//! * Each grant names one agent in `sub` (`wimse://<issuer host>/agent/<agent>`), lives 45 seconds, carries a unique
+//!   `jti`, and is recorded (who, which server, which scope, when) in the activity log and the recent list.
+//! * Nothing here widens what an agent may do: a WAG server's tools are still actions that ask before they run,
+//!   and the token only reaches the server the person configured.
+
+use crate::state::HostState;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use base64::Engine as _;
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+use mini_contract::{now_ms, Actor, ErrorCode, MiniError, MiniResult};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The core setting behind the Labs switch.
+pub const LAB_SETTING: &str = "labs.agentids";
+const NS: &str = "core:wag";
+/// Grants live this long (the draft's profile and Claude's own platform use 45 seconds).
+pub const GRANT_TTL_SECS: i64 = 45;
+/// `nbf` is set this far before `iat` for clock skew.
+const SKEW_SECS: i64 = 15;
+const RECENT_MAX: usize = 50;
+pub const GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+pub const TYP: &str = "oauth-wag+jwt";
+pub const PLATFORM: &str = "mini";
+
+/// Is the Labs switch on? Off unless the person turned it on.
+pub fn enabled(state: &HostState) -> bool {
+    state.store.setting_get(LAB_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+// ---------------------------------------------------------------- the issuer key
+
+fn key_path(profile: &Path) -> PathBuf {
+    profile.join("wag").join("issuer.key")
+}
+
+/// This profile's issuer key, made on first use.
+pub fn signing_key(profile: &Path) -> MiniResult<SigningKey> {
+    let path = key_path(profile);
+    if let Ok(bytes) = std::fs::read(&path) {
+        let seed: [u8; 32] = bytes.as_slice().try_into().map_err(|_| MiniError::internal("The Agent IDs key file is damaged."))?;
+        return Ok(SigningKey::from_bytes(&seed));
+    }
+    let dir = path.parent().unwrap_or(profile);
+    std::fs::create_dir_all(dir).map_err(|e| MiniError::internal(format!("could not create the Agent IDs folder: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let seed: [u8; 32] = rand::random();
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    use std::io::Write as _;
+    match opts.open(&path) {
+        Ok(mut f) => {
+            f.write_all(&seed).map_err(|e| MiniError::internal(format!("could not save the Agent IDs key: {e}")))?;
+            Ok(SigningKey::from_bytes(&seed))
+        }
+        // Another caller made it first: use theirs.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => signing_key(profile),
+        Err(e) => Err(MiniError::internal(format!("could not save the Agent IDs key: {e}"))),
+    }
+}
+
+/// The key id: the first 16 characters of the base64url SHA-256 of the public key.
+pub fn kid(key: &VerifyingKey) -> String {
+    let h = Sha256::digest(key.as_bytes());
+    B64.encode(h)[..16].to_string()
+}
+
+/// The JWK Set an authorization server reads (RFC 8037 OKP key).
+pub fn jwks(key: &VerifyingKey) -> Value {
+    json!({ "keys": [{ "kty": "OKP", "crv": "Ed25519", "x": B64.encode(key.as_bytes()), "kid": kid(key), "alg": "EdDSA", "use": "sig" }] })
+}
+
+/// The discovery document published at `{issuer}/.well-known/openid-configuration`.
+pub fn discovery(issuer: &str) -> Value {
+    json!({ "issuer": issuer, "jwks_uri": format!("{issuer}/jwks.json"), "id_token_signing_alg_values_supported": ["EdDSA"] })
+}
+
+// ---------------------------------------------------------------- configuration
+
+/// An issuer URL: https, a host, no credentials, query or fragment, no trailing slash.
+pub fn valid_issuer(s: &str) -> bool {
+    secure_url(s) && !s.ends_with('/') && reqwest::Url::parse(s).ok().is_some_and(|u| u.query().is_none())
+}
+
+pub fn secure_url(s: &str) -> bool {
+    s.len() <= 2000
+        && reqwest::Url::parse(s).ok().is_some_and(|u| u.scheme() == "https" && u.host().is_some() && u.username().is_empty() && u.password().is_none() && u.fragment().is_none())
+}
+
+pub fn issuer(state: &HostState) -> Option<String> {
+    state.store.kv_get(NS, "config").ok().flatten().and_then(|v| v["issuer"].as_str().map(String::from)).filter(|s| valid_issuer(s))
+}
+
+pub fn set_issuer(state: &HostState, issuer: Option<&str>) -> MiniResult<()> {
+    match issuer.map(str::trim).filter(|s| !s.is_empty()) {
+        None => state.store.kv_set(NS, "config", &json!({})),
+        Some(s) if valid_issuer(s) => state.store.kv_set(NS, "config", &json!({ "issuer": s })),
+        Some(_) => Err(MiniError::invalid("The issuer address must start with https://, with no query, fragment or trailing /.")),
+    }
+}
+
+// ---------------------------------------------------------------- who a grant names
+
+/// The agent a grant is for: its stable id and the name shown to the server (`nickname`).
+pub fn agent_of(actor: &Actor) -> (String, String) {
+    let clean = |s: &str| -> String {
+        let s: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).take(96).collect();
+        if s.is_empty() { "_".into() } else { s }
+    };
+    match actor {
+        Actor::Agent { app_id, .. } => (clean(app_id), "Mini Agent".into()),
+        Actor::External { agent_id, name } => (format!("external.{}", clean(agent_id)), name.chars().take(64).collect()),
+        Actor::App { app_id } => (format!("app.{}", clean(app_id)), app_id.chars().take(64).collect()),
+        // The person, or Mini itself (listing tools): Mini's own identity.
+        Actor::User | Actor::System => ("mini".into(), "Mini".into()),
+    }
+}
+
+pub fn subject(issuer: &str, agent: &str) -> String {
+    let host = reqwest::Url::parse(issuer).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
+    format!("wimse://{host}/agent/{agent}")
+}
+
+// ---------------------------------------------------------------- the grant
+
+#[derive(Debug, Clone)]
+pub struct GrantReq<'a> {
+    pub issuer: &'a str,
+    /// The authorization server's issuer (the grant's only audience).
+    pub audience: &'a str,
+    pub scope: Option<&'a str>,
+    pub actor: &'a Actor,
+    pub server: &'a str,
+    /// Where the agent is working (Mini's workspace id), so a server can trace and limit by it.
+    pub workspace: Option<&'a str>,
+    pub org: Option<&'a str>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Grant {
+    pub jwt: String,
+    pub jti: String,
+    pub sub: String,
+    pub claims: Value,
+}
+
+pub fn claims(req: &GrantReq, now_s: i64, jti: &str) -> Value {
+    let (agent, nickname) = agent_of(req.actor);
+    let mut c = json!({
+        "iss": req.issuer,
+        "sub": subject(req.issuer, &agent),
+        "aud": [req.audience],
+        "iat": now_s,
+        "nbf": now_s - SKEW_SECS,
+        "exp": now_s + GRANT_TTL_SECS,
+        "jti": jti,
+        "agent_id": agent,
+        "nickname": nickname,
+        "platform": PLATFORM,
+    });
+    if let Actor::Agent { run_id, .. } = req.actor {
+        c["run_id"] = json!(run_id);
+    }
+    if let Some(s) = req.scope {
+        c["scope"] = json!(s);
+    }
+    if let Some(w) = req.workspace {
+        c["workspace"] = json!(w);
+    }
+    if let Some(o) = req.org {
+        c["org"] = json!(o);
+    }
+    c
+}
+
+/// Sign a compact JWS (`EdDSA`, `typ: oauth-wag+jwt`).
+pub fn sign(key: &SigningKey, claims: &Value) -> String {
+    let header = json!({ "alg": "EdDSA", "typ": TYP, "kid": kid(&key.verifying_key()) });
+    let input = format!("{}.{}", B64.encode(header.to_string()), B64.encode(claims.to_string()));
+    let sig = key.sign(input.as_bytes());
+    format!("{input}.{}", B64.encode(sig.to_bytes()))
+}
+
+pub fn new_jti() -> String {
+    let b: [u8; 16] = rand::random();
+    B64.encode(b)
+}
+
+/// Mint a grant for `req` and record it. The grant itself is never stored or logged.
+pub fn mint(state: &HostState, req: &GrantReq) -> MiniResult<Grant> {
+    let key = signing_key(&state.profile)?;
+    let now_s = now_ms() / 1000;
+    let jti = new_jti();
+    let c = claims(req, now_s, &jti);
+    let jwt = sign(&key, &c);
+    let sub = c["sub"].as_str().unwrap_or_default().to_string();
+    let row = json!({
+        "at": now_ms(), "jti": jti, "sub": sub, "agentId": c["agent_id"], "nickname": c["nickname"],
+        "server": req.server, "audience": req.audience, "scope": req.scope, "workspace": req.workspace, "expiresAt": (now_s + GRANT_TTL_SECS) * 1000,
+    });
+    remember(state, row.clone());
+    state.emit(mini_contract::Event::new("wag.issued", json!({ "server": req.server, "agentId": c["agent_id"] })));
+    state.log(req.actor, Some(crate::mcp_client::APP_ID), "wag.issued", None, format!("Gave {} a 45-second ID for MCP server {}", c["nickname"].as_str().unwrap_or("an agent"), req.server), "ok", row, None, None);
+    Ok(Grant { jwt, jti, sub, claims: c })
+}
+
+fn remember(state: &HostState, row: Value) {
+    let mut list = recent(state);
+    list.insert(0, row);
+    list.truncate(RECENT_MAX);
+    let _ = state.store.kv_set(NS, "recent", &Value::Array(list));
+}
+
+/// The newest grants first (no grant text, only who, where and when).
+pub fn recent(state: &HostState) -> Vec<Value> {
+    state.store.kv_get(NS, "recent").ok().flatten().and_then(|v| v.as_array().cloned()).unwrap_or_default()
+}
+
+/// What Settings shows: the switch, the issuer, the documents to publish and the recent grants.
+pub fn status_json(state: &HostState) -> MiniResult<Value> {
+    let on = enabled(state);
+    let mut v = json!({ "enabled": on, "issuer": issuer(state), "recent": recent(state), "ttlSeconds": GRANT_TTL_SECS });
+    if on {
+        let key = signing_key(&state.profile)?.verifying_key();
+        v["kid"] = json!(kid(&key));
+        v["jwks"] = jwks(&key);
+        if let Some(i) = issuer(state) {
+            v["discovery"] = discovery(&i);
+            v["discoveryUrl"] = json!(format!("{i}/.well-known/openid-configuration"));
+            v["jwksUrl"] = json!(format!("{i}/jwks.json"));
+        }
+    }
+    Ok(v)
+}
+
+// ---------------------------------------------------------------- the exchange
+
+/// The token request body (RFC 7523 JWT bearer grant; no client id or secret).
+pub fn token_form<'a>(grant: &'a str, resource: &'a str, scope: Option<&'a str>) -> Vec<(&'static str, &'a str)> {
+    let mut form = vec![("grant_type", GRANT_TYPE), ("assertion", grant), ("resource", resource)];
+    if let Some(s) = scope {
+        form.push(("scope", s));
+    }
+    form
+}
+
+/// Read a token response: a bearer token and when to stop using it (5 seconds early).
+pub fn parse_token(v: &Value) -> Option<(String, u64)> {
+    let token = v["access_token"].as_str().filter(|s| s.len() >= 4 && s.len() <= 8192 && s.bytes().all(|b| (0x21..=0x7e).contains(&b)))?;
+    if !v["token_type"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("bearer")) {
+        return None;
+    }
+    let expires = v["expires_in"].as_u64().filter(|s| *s > 5 && *s <= 86_400)?;
+    Some((token.to_owned(), expires - 5))
+}
+
+/// Present `grant` at `token_url` and return the access token and its deadline.
+pub async fn exchange(token_url: &str, grant: &Grant, resource: &str, scope: Option<&str>, timeout: Duration, server: &str) -> MiniResult<(String, std::time::Instant)> {
+    let failure = |why: &str| MiniError::new(ErrorCode::UpstreamError, format!("MCP server {server}: the Agent ID was not accepted ({why})."));
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build().map_err(|_| failure("no client"))?;
+    let started = std::time::Instant::now();
+    let mut response = client.post(token_url).form(&token_form(&grant.jwt, resource, scope)).send().await.map_err(|_| failure("token address unreachable"))?;
+    let status = response.status();
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| failure("answer cut off"))? {
+        if body.len() + chunk.len() > 64 * 1024 {
+            return Err(failure("answer too large"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    if !status.is_success() {
+        let code = v["error"].as_str().filter(|e| e.len() <= 64 && e.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).unwrap_or("refused");
+        return Err(failure(code).with_detail(json!({ "reason": "wag_refused", "status": status.as_u16(), "error": code })));
+    }
+    let (token, secs) = parse_token(&v).ok_or_else(|| failure("bad token answer"))?;
+    let deadline = started + Duration::from_secs(secs);
+    if std::time::Instant::now() >= deadline {
+        return Err(failure("token already expired"));
+    }
+    Ok((token, deadline))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signature, Verifier};
+
+    fn agent() -> Actor {
+        Actor::Agent { run_id: "run_1".into(), app_id: "dev.mini.agent".into() }
+    }
+
+    #[test]
+    fn claims_name_one_agent_and_live_45_seconds() {
+        let a = agent();
+        let req = GrantReq { issuer: "https://ids.example.com/mini", audience: "https://auth.example.com", scope: Some("tickets:read"), actor: &a, server: "tickets", workspace: Some("local:ws_work"), org: None };
+        let c = claims(&req, 1_000, "j1");
+        assert_eq!(c["sub"], "wimse://ids.example.com/agent/dev.mini.agent");
+        assert_eq!(c["aud"], json!(["https://auth.example.com"]));
+        assert_eq!(c["exp"].as_i64().unwrap() - c["iat"].as_i64().unwrap(), 45);
+        assert!(c["nbf"].as_i64().unwrap() < c["iat"].as_i64().unwrap());
+        assert_eq!(c["platform"], "mini");
+        assert_eq!(c["scope"], "tickets:read");
+        assert_eq!(c["run_id"], "run_1");
+        assert_eq!(c["jti"], "j1");
+        assert_eq!(c["workspace"], "local:ws_work");
+        assert!(c.get("org").is_none());
+    }
+
+    #[test]
+    fn different_agents_get_different_subjects() {
+        let ext = Actor::External { agent_id: "ag 7/../x".into(), name: "Claude Code".into() };
+        let (id, nick) = agent_of(&ext);
+        assert_eq!(id, "external.ag_7_.._x");
+        assert_eq!(nick, "Claude Code");
+        assert_ne!(subject("https://i.example.com", &id), subject("https://i.example.com", &agent_of(&agent()).0));
+        assert_eq!(agent_of(&Actor::User).0, "mini");
+        assert!(!claims(&GrantReq { issuer: "https://i.example.com", audience: "https://a", scope: None, actor: &Actor::User, server: "s", workspace: None, org: None }, 0, "j").as_object().unwrap().contains_key("scope"));
+    }
+
+    #[test]
+    fn grant_verifies_against_the_published_key() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let c = json!({ "iss": "https://i.example.com", "sub": "wimse://i.example.com/agent/mini" });
+        let jwt = sign(&key, &c);
+        let parts: Vec<&str> = jwt.split('.').collect();
+        assert_eq!(parts.len(), 3);
+        let header: Value = serde_json::from_slice(&B64.decode(parts[0]).unwrap()).unwrap();
+        assert_eq!(header["typ"], TYP);
+        assert_eq!(header["alg"], "EdDSA");
+        let set = jwks(&key.verifying_key());
+        assert_eq!(header["kid"], set["keys"][0]["kid"]);
+        let x: [u8; 32] = B64.decode(set["keys"][0]["x"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let pk = VerifyingKey::from_bytes(&x).unwrap();
+        let sig = Signature::from_slice(&B64.decode(parts[2]).unwrap()).unwrap();
+        pk.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig).unwrap();
+        let body: Value = serde_json::from_slice(&B64.decode(parts[1]).unwrap()).unwrap();
+        assert_eq!(body, c);
+    }
+
+    #[test]
+    fn issuer_addresses_are_checked() {
+        assert!(valid_issuer("https://ids.example.com/mini"));
+        assert!(!valid_issuer("http://ids.example.com"));
+        assert!(!valid_issuer("https://ids.example.com/"));
+        assert!(!valid_issuer("https://u:p@ids.example.com"));
+        assert!(!valid_issuer("https://ids.example.com?x=1"));
+        assert!(!valid_issuer("https://ids.example.com#f"));
+        assert_eq!(discovery("https://i.example.com")["jwks_uri"], "https://i.example.com/jwks.json");
+    }
+
+    #[test]
+    fn token_request_and_answer() {
+        let form = token_form("g", "https://mcp.example.com/mcp", Some("read"));
+        assert_eq!(form[0], ("grant_type", GRANT_TYPE));
+        assert!(form.iter().all(|(k, _)| *k != "client_id" && *k != "client_secret"));
+        assert_eq!(token_form("g", "r", None).len(), 3);
+        assert_eq!(parse_token(&json!({ "access_token": "abcd", "token_type": "Bearer", "expires_in": 300 })), Some(("abcd".into(), 295)));
+        assert_eq!(parse_token(&json!({ "access_token": "abcd", "token_type": "mac", "expires_in": 300 })), None);
+        assert_eq!(parse_token(&json!({ "access_token": "abcd", "token_type": "Bearer" })), None);
+        assert_eq!(parse_token(&json!({ "access_token": "a b c", "token_type": "Bearer", "expires_in": 60 })), None);
+    }
+
+    #[test]
+    fn the_key_is_made_once_and_kept_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = signing_key(dir.path()).unwrap();
+        let b = signing_key(dir.path()).unwrap();
+        assert_eq!(a.verifying_key(), b.verifying_key());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(key_path(dir.path())).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+}
