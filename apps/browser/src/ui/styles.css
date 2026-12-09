@@ -185,6 +185,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .ask-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); cursor: pointer; }
 .ask-mark:hover { color: var(--ink); background: var(--hover); }
 .ask-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.cut-mark { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 
 .dl-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-2); font-size: var(--fs-body); }
 .dl-row { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border-radius: 7px; }

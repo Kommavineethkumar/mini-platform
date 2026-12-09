@@ -104,3 +104,34 @@ export function storedLines(r: StoredResult): string[] {
   store(r.session, "storage for this tab");
   return out;
 }
+
+/** At most this many sites get their own "Other data" line; the rest are counted. */
+export const DATA_FIRST = 5;
+
+const DATA_WORDS: Record<string, string> = { databases: "databases", workers: "a worker that can run with the page closed", caches: "offline files", httpCache: "cached files" };
+const DATA_ORDER = ["databases", "workers", "caches", "httpCache"];
+
+/** "Other data": a line per site that keeps databases, workers or cached files here, the page's own site first, then
+ *  the largest ("news.test (this site): databases and offline files, 2.1 MB"), and a line counting the rest. */
+export function dataLines(r: StoredResult): string[] {
+  const by = new Map<string, { site: string; own: boolean; kinds: string[]; bytes: number | null }>();
+  let more = r.data?.otherDomains ?? 0;
+  for (const d of r.data?.sites ?? []) {
+    const site = registrableDomain(d.domain);
+    if (!site) continue;
+    const row = by.get(site) ?? { site, own: false, kinds: [], bytes: null };
+    row.own = row.own || d.own;
+    for (const k of d.kinds) if (DATA_WORDS[k] && !row.kinds.includes(k)) row.kinds.push(k);
+    if (d.bytes != null) row.bytes = (row.bytes ?? 0) + d.bytes;
+    by.set(site, row);
+  }
+  const rows = [...by.values()].filter((x) => x.kinds.length).sort((a, b) => Number(b.own) - Number(a.own) || (b.bytes ?? 0) - (a.bytes ?? 0) || a.site.localeCompare(b.site));
+  const out = rows.slice(0, DATA_FIRST).map((x) => {
+    const words = DATA_ORDER.filter((k) => x.kinds.includes(k)).map((k) => DATA_WORDS[k]);
+    const what = words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+    return `${x.site}${x.own ? " (this site)" : ""}: ${what}${x.bytes ? `, ${sizeWords(x.bytes)}` : ""}`;
+  });
+  more += Math.max(0, rows.length - DATA_FIRST);
+  if (more > 0) out.push(`and ${more} more ${more === 1 ? "site" : "sites"}`);
+  return out;
+}

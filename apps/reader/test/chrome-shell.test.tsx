@@ -321,7 +321,7 @@ describe("Spreads in a window too narrow for them", () => {
   const group = () => host.querySelectorAll<HTMLElement>('.view-menu [role="group"]')[1]!;
   const spreadItems = () => [...group().querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
   const focused = () => document.activeElement?.textContent ?? "";
-  const press = async (k: string) => { await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  const press = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
   const narrow = (over: Partial<BarProps> = {}) => mountBar({ viewOpen: true, prefs: { ...DEFAULT_PREFS, spread: "two" }, spreadsAllowed: false, ...over });
 
   it("offers the Spreads items as today when the flag is absent", async () => {

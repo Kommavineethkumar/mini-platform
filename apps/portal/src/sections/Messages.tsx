@@ -596,22 +596,42 @@ function useRecipients(people: Person[], o: { outside: boolean; remote: boolean;
 }
 type Recipients = ReturnType<typeof useRecipients>;
 
-function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string; id: string; hint?: ComponentChildren }) {
-  const [active, setActive] = useState(0);
+function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; onEdit?(): void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const current = () => input.current?.value === r.text;
+  const edit = (action: () => void) => { onEdit?.(); action(); };
+  const [highlight, renderHighlight] = useState(0);
+  const selection = useRef(0);
+  const picked = useRef(false);
+  const setActive = (index: number) => { selection.current = index; renderHighlight(index); };
   const [focused, setFocused] = useState(false);
   const options = focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
   const listId = `${id}-list`;
+  const indexOf = (index: number) => Math.max(0, Math.min(index, options.length - 1));
+  const active = indexOf(highlight);
+  const choose = (p: Person) => {
+    if (picked.current || !current()) return;
+    picked.current = true;
+    edit(() => r.add({ address: p.address, label: p.name }));
+    setActive(0);
+  };
   const onKey = (e: KeyboardEvent) => {
-    if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
-    if (e.key === "Enter" || e.key === "," || e.key === ";") {
-      if (!r.text.trim()) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
-      const p = options[active];
-      if (p) r.add({ address: p.address, label: p.name }); else r.commit();
+      if (current()) setActive((indexOf(selection.current) + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+      return;
+    }
+    if (e.key === "Enter" || e.key === "," || e.key === ";") {
+      if (!r.text.trim() && current()) return;
+      e.preventDefault();
+      if (!current() || e.repeat || picked.current) return;
+      const p = options[indexOf(selection.current)];
+      if (p) choose(p); else edit(() => { r.commit(); });
       setActive(0);
       return;
     }
-    if (e.key === "Backspace" && !r.text && r.chips.length) r.remove(r.chips[r.chips.length - 1]!.address);
+    if (e.key === "Backspace" && current() && !r.text && r.chips.length) edit(() => r.remove(r.chips[r.chips.length - 1]!.address));
     if (e.key === "Escape" && options.length) { e.preventDefault(); e.stopPropagation(); setFocused(false); }
   };
   return (
@@ -621,19 +641,19 @@ function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string;
         {r.chips.map((c) => (
           <span key={c.address} class="msg-chip" title={c.address}>
             {c.label}{addressParts(c.address)?.host ? <span class="muted">@{addressParts(c.address)!.host}</span> : null}
-            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}`} onClick={() => r.remove(c.address)}><Icon name="x" size={11} /></button>
+            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}`} onClick={() => edit(() => r.remove(c.address))}><Icon name="x" size={11} /></button>
           </span>
         ))}
-        <input id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
+        <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
-          onInput={(e) => { r.setText((e.target as HTMLInputElement).value); setActive(0); }} onKeyDown={onKey}
-          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); r.commit(); }} />
+          onInput={(e) => { picked.current = false; edit(() => r.setText(e.currentTarget.value)); setActive(0); }} onKeyDown={onKey}
+          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); if (current() && !picked.current) r.commit(); }} />
       </div>
       {options.length > 0 && (
         <ul id={listId} class="msg-people msg-people-below" role="listbox" aria-label={`${label}: people`}>
           {options.map((p, i) => (
-            <li key={p.address} id={`${listId}-${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); r.add({ address: p.address, label: p.name }); }}>
+            <li key={p.address} id={`${listId}-${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); choose(p); }}>
               {p.name}{p.email && <span class="muted"> {p.email}</span>}
             </li>
           ))}
@@ -730,19 +750,19 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
       <fieldset disabled={busy} style={{ display: "contents" }}>
       <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
-      {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" label="To" hint={outsideHint} />}
+      {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />}
       {kind === "channel" && (
         <>
           <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
           {scopes.length
             ? <Select label="Belongs to" value={scope} options={scopes} onChange={(value) => changeDestination(setScope, value)} hint="Members of that workspace or project can be added. Channels stay inside the organisation." />
             : <p class="hint">You are in no workspace or project yet, so you cannot start a channel.</p>}
-          <RecipientPicker r={channelMembers} id="msg-new-members" label="Members" hint="You are a member too. Add more later from the channel's members." />
+          <RecipientPicker r={channelMembers} id="msg-new-members" onEdit={() => { destinationRevision.current++; }} label="Members" hint="You are a member too. Add more later from the channel's members." />
         </>
       )}
       {kind === "mail" && (
         <>
-          <RecipientPicker r={mailTo} id="msg-new-to" label="To" hint={outsideHint} />
+          <RecipientPicker r={mailTo} id="msg-new-to" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />
           <Field label="Subject" value={subject} onInput={setSubject} />
           <TextArea label="Message" rows={5} value={body} onInput={setBody} />
         </>

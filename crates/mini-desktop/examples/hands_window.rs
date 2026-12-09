@@ -501,10 +501,11 @@ async fn drive(ready: Ready, out: PathBuf) {
         call(
             &ready,
             "eval",
-            json!({"id": id, "script": "(document.cookie='xr_secret=v4lue; max-age=86400; path=/', localStorage.setItem('xr_key', 'abcd'), 1)"})
+            json!({"id": id, "script": "(document.cookie='xr_secret=v4lue; max-age=86400; path=/', localStorage.setItem('xr_key', 'abcd'), indexedDB.open('xr_db_secret', 1).onupgradeneeded = (e) => e.target.result.createObjectStore('xr_store'), 1)"})
         )
         .await
     );
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
     let stored = step!("stored", call(&ready, "stored", json!({"id": id})).await);
     check!(
         "stored counts the page's own cookie and storage, without names or values",
@@ -517,6 +518,39 @@ async fn drive(ready: Ready, out: PathBuf) {
             && !v.to_string().contains("xr_key")),
         format!("{stored:?}")
     );
+    check!(
+        "stored lists the database the page made as the page's own other data, without its name",
+        stored.as_ref().is_some_and(|v| v["data"]["sites"].as_array().is_some_and(|a| a
+            .iter()
+            .any(|s| s["own"] == json!(true) && s["kinds"].as_array().is_some_and(|k| k.contains(&json!("databases")))))
+            && !v.to_string().contains("xr_db_secret")
+            && !v.to_string().contains("xr_store")),
+        format!("{stored:?}")
+    );
+    // X-ray blocking (BRW-20): cut the other origin's host; a request to it fails, and goes through again once the cut is lifted.
+    let other_pic = format!("{}/pic.svg", ready.host_url.replace("127.0.0.1", "localhost").trim_end_matches('/'));
+    let probe = |tag: &str| {
+        format!(
+            "(window.__xb='wait', fetch({other_pic:?} + '?{tag}', {{ mode: 'no-cors', cache: 'no-store' }}).then(() => {{ window.__xb = 'load'; }}, () => {{ window.__xb = 'error'; }}), 1)"
+        )
+    };
+    step!("probe before blocking", call(&ready, "eval", json!({"id": id, "script": probe("b0")})).await);
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let open = step!("probe result before blocking", call(&ready, "eval", json!({"id": id, "script": "String(window.__xb)"})).await);
+    check!("a request to the other host goes through before the cut", open.as_ref().is_some_and(|v| v.to_string().contains("load")), format!("{open:?}"));
+    let blocked = step!("setBlocked", call(&ready, "setBlocked", json!({"id": id, "hosts": ["localhost"]})).await);
+    check!("setBlocked answers with the hosts it blocks", blocked.as_ref().is_some_and(|v| v["blocked"] == json!(1)), format!("{blocked:?}"));
+    step!("probe while blocked", call(&ready, "eval", json!({"id": id, "script": probe("b1")})).await);
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let cut = step!("probe result while blocked", call(&ready, "eval", json!({"id": id, "script": "String(window.__xb)"})).await);
+    check!("a request to a blocked host fails", cut.as_ref().is_some_and(|v| v.to_string().contains("error")), format!("{cut:?}"));
+    let after = step!("origins while blocked", call(&ready, "origins", json!({"id": id})).await);
+    println!("HANDS origins while blocked -> {after:?}");
+    step!("setBlocked lifted", call(&ready, "setBlocked", json!({"id": id, "hosts": []})).await);
+    step!("probe after lifting", call(&ready, "eval", json!({"id": id, "script": probe("b2")})).await);
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let back = step!("probe result after lifting", call(&ready, "eval", json!({"id": id, "script": "String(window.__xb)"})).await);
+    check!("the request goes through again once the cut is lifted", back.as_ref().is_some_and(|v| v.to_string().contains("load")), format!("{back:?}"));
     step!(
         "overlay xray",
         call(&ready, "overlay", json!({"id": id, "xray": true})).await

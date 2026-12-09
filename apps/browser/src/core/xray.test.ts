@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastsWords, siteDetail, siteOfOrigin, sizeWords, storedLines, xrayOf, xraySummary } from "./xray";
+import { dataLines, lastsWords, siteDetail, siteOfOrigin, sizeWords, storedLines, xrayOf, xraySummary } from "./xray";
 
 const o = (origin: string, count: number, kinds: string[] = ["script"], failed = 0) => ({ origin, count, failed, kinds });
 
@@ -54,5 +54,25 @@ describe("X-ray, kept on this device", () => {
     const c = { count: 2, session: 2, longestDays: 0, domains: [], otherDomains: 0 };
     expect(storedLines({ ...none, cookies: c, session: { keys: 1, bytes: 10, partial: true } })).toEqual(["2 cookies, all gone when you quit", "Over 10 bytes in storage for this tab (1 entry)"]);
     expect(storedLines({ ...none, cookies: { ...c, count: 0 } })).toEqual(["No cookies for these sites"]);
+  });
+
+  it("lists the other data each site keeps, the page's own site first, and counts the rest", () => {
+    const none = { top: null, cookies: null, local: null, session: null };
+    expect(dataLines(none)).toEqual([]);
+    expect(dataLines({ ...none, data: null })).toEqual([]);
+    const sites = [
+      { domain: "px.ads.test", own: false, kinds: ["httpCache"], bytes: 9000 },
+      { domain: "news.test", own: true, kinds: ["databases"], bytes: null },
+      { domain: "www.news.test", own: true, kinds: ["workers", "caches", "unknown"], bytes: 3 * 1024 * 1024 },
+      ...["a", "b", "c", "d"].map((x) => ({ domain: `${x}.test`, own: false, kinds: ["databases"], bytes: 10 })),
+    ];
+    expect(dataLines({ ...none, data: { sites, otherDomains: 1 } })).toEqual([
+      "news.test (this site): databases, a worker that can run with the page closed and offline files, 3.0 MB",
+      "ads.test: cached files, 9 kB",
+      "a.test: databases, 10 bytes",
+      "b.test: databases, 10 bytes",
+      "c.test: databases, 10 bytes",
+      "and 2 more sites",
+    ]);
   });
 });

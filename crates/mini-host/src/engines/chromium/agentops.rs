@@ -94,6 +94,9 @@ fn is_gone(e: &MiniError) -> bool {
     m.contains("context") || m.contains("no frame") || m.contains("not found")
 }
 
+/// Origins `stored` asks Chromium for other site data, the page's own first.
+const MAX_DATA_ORIGINS: usize = 20;
+
 impl Chromium {
     // ------------------------------------------------------------------------------------- frames
 
@@ -371,11 +374,29 @@ impl Chromium {
                 Err(_) => Value::Null,
             }
         };
+        // Other site data: what Chromium counts for each host's own origin (`Storage.getUsageAndQuota`), the page's own
+        // host first, at most `MAX_DATA_ORIGINS` of them. The HTTP cache is not counted per origin, so it is not listed.
+        let data = if hosts.is_empty() {
+            Value::Null
+        } else {
+            let mut seen: Vec<(String, Vec<String>, Option<u64>)> = Vec::new();
+            let mut read_any = false;
+            for h in hosts.iter().take(MAX_DATA_ORIGINS) {
+                if let Ok(r) = b.cdp.send("Storage.getUsageAndQuota", json!({ "origin": format!("https://{h}") }), Some(&t.session)).await {
+                    read_any = true;
+                    let (kinds, bytes) = sites::cdp_usage_kinds(&r);
+                    if !kinds.is_empty() {
+                        seen.push((h.clone(), kinds, bytes));
+                    }
+                }
+            }
+            if read_any { sites::data_summary(seen, &hosts) } else { Value::Null }
+        };
         let page = match self.collect_frames(&t, &b).await.and_then(|frames| self.main_of(&t, &frames).map(|m| (m.session.clone(), m.id.clone()))) {
             Ok((session, frame)) => self.agent_call(&t, &b, &session, &frame, "stored", &[]).await.unwrap_or(Value::Null),
             Err(_) => Value::Null,
         };
-        Ok(json!({ "top": top, "cookies": cookies, "local": page.get("local").cloned().unwrap_or(Value::Null), "session": page.get("session").cloned().unwrap_or(Value::Null) }))
+        Ok(json!({ "top": top, "cookies": cookies, "data": data, "local": page.get("local").cloned().unwrap_or(Value::Null), "session": page.get("session").cloned().unwrap_or(Value::Null) }))
     }
 
     /// `anchor` (Ask from where it asked): arm the top document to remember the person's last press, find what raised a
