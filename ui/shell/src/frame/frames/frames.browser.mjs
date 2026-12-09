@@ -1406,6 +1406,50 @@ CASES['dial reduced motion'] = async (page) => {
   return problems;
 };
 
+/**
+ * Dial, tinted card: Settings > Appearance > Sidebar color washes the card (orange, green, blue). The labels drawn in --faint (the
+ * section names, the + and x marks, the times) must keep 4.5:1 on the washed card in dark, where the wash lifts the ground most.
+ */
+CASES['dial tinted card'] = async (page) => {
+  const problems = [];
+  await reopen(page, { dark: true });
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  for (const tint of ['orange', 'green', 'blue']) {
+    await page.evaluate((t) => document.querySelector('.shell').setAttribute('data-tint', t), tint);
+    await twoFrames(page);
+    const r = await page.evaluate(() => {
+      const num = (s) => (s.match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number);
+      const rgba = (s) => { // 'rgb(1, 2, 3)', 'rgba(1, 2, 3, .5)' or 'color(srgb 0.1 0.2 0.3 / 0.5)'
+        const n = num(s.replace(/^color\(srgb/, ''));
+        const unit = s.startsWith('color(') ? 255 : 1;
+        return { c: n.slice(0, 3).map((v) => v * unit), a: n.length > 3 ? n[3] : 1 };
+      };
+      const over = (top, under) => top.c.map((v, i) => v * top.a + under[i] * (1 - top.a));
+      const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+      const card = document.querySelector('.dl-card');
+      const cs = getComputedStyle(card);
+      const base = rgba(cs.backgroundColor).c;
+      const wash = rgba(cs.backgroundImage.match(/rgba?\([^)]*\)|color\(srgb[^)]*\)/)?.[0] ?? 'rgba(0,0,0,0)');
+      const ground = over(wash, base);
+      const out = [];
+      for (const el of card.querySelectorAll('.dl-sec > header, .dl-sec h2, .dl-sec h3, .dl-add, .dl-x, .dl-sec time, .dl-sec i')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width) continue;
+        const fg = rgba(getComputedStyle(el).color);
+        const c = over(fg, ground);
+        const [hi, lo] = [lum(c), lum(ground)].sort((a, b) => b - a);
+        out.push({ el: `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 12)}`, ratio: (hi + 0.05) / (lo + 0.05) });
+      }
+      return out;
+    });
+    if (!r.length) { problems.push('no faint label found on the card to measure'); break; }
+    for (const x of r) if (x.ratio < 4.5) problems.push(`${x.el} is ${x.ratio.toFixed(2)}:1 on the ${tint}-tinted card in dark, under 4.5`);
+  }
+  await reopen(page, {});
+  return problems;
+};
+
 CASES.dial = async (page, width) => {
   const problems = [];
   const narrow = width <= 560;

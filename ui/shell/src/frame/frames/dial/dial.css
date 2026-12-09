@@ -280,6 +280,8 @@
 /* Sidebar colour (Appearance): the shell's tint washes the hub's list card; the window ground keeps the pack's own colour. */
 :root[data-frame="dial"] .shell { background: var(--shell-glass); }
 :root[data-frame="dial"] .dl-card { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+/* The wash lifts the card's ground, and --faint (section names, the + and x marks, times) fell to 3.9:1 on it in dark: draw them a step darker (lighter in dark: nearer --muted) while the card is washed. */
+:root[data-frame="dial"] .shell:is([data-tint="orange"], [data-tint="green"], [data-tint="blue"]) .dl-card { --faint: color-mix(in srgb, var(--faint) 40%, var(--muted)); }
 
 /* No tabs, chats or lists to show: no empty pill. */
 :root[data-frame="dial"] .dl-card:not(:has(.dl-sec)) { display: none; }
