@@ -143,7 +143,7 @@
   margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--faint);
 }
 :root[data-frame="island"] .is-row ul {
-  display: flex; gap: var(--sp-15); min-width: 0; margin: 0; padding: var(--sp-15) 28px var(--sp-15) 3px; overflow-x: auto; list-style: none; scrollbar-width: none;
+  display: flex; gap: var(--sp-15); min-width: 0; margin: 0; padding: var(--sp-15) 28px var(--sp-15) 3px; overflow-x: auto; list-style: none; scrollbar-width: none; scroll-padding-inline: 8px 36px;
   -webkit-mask: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent); mask: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent);
 }
 :root[data-frame="island"] .is-row ul::-webkit-scrollbar { display: none; }
