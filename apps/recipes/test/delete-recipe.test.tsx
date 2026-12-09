@@ -88,7 +88,7 @@ it("retires the canceled recipe editor before a stale Save can fire", async () =
   Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
   const button = (name: string) => {
     const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
-    if (!found) throw new Error("Missing " + name);
+    if (!found) throw new Error(`Missing ${name}`);
     return found;
   };
   const show = (key: string) => act(() => render(<Editor key={key} recipe={fixture} actions={[]} onClose={close} onSaved={saved} />, root));
