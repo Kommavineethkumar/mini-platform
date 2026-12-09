@@ -241,7 +241,10 @@
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own page, not the whole window. */
 :root[data-frame="leaf"] .leaf { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
 
-/* The open drawer lies over the page: a soft edge shadow so the page behind it reads as behind, not as a second column. */
+/* The open drawer lies over the page: a soft edge shadow to the page behind it, so that reads as behind, not as a second column.
+   The shade is dark in both schemes: the ink would be a pale glow on the dark ground (a shadow never lightens what it falls on). */
+:root[data-frame="leaf"] { --leaf-shade: color-mix(in srgb, var(--ink) 45%, transparent); }
+:root.dark[data-frame="leaf"] { --leaf-shade: black; }
 @media (max-width: 720px) {
-  :root[data-frame="leaf"] .leaf[data-open] { box-shadow: 10px 0 24px -14px color-mix(in srgb, var(--ink) 35%, transparent); }
+  :root[data-frame="leaf"] .leaf[data-open] { box-shadow: 10px 0 24px -14px var(--leaf-shade); }
 }

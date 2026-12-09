@@ -502,6 +502,7 @@ CASES.leaf = async (page, width) => {
     if (!cover || !near(cover.width, 44) || !near(cover.height, 44)) problems.push(`the strip button is ${cover ? `${cover.width}x${cover.height}` : 'missing'}, not 44x44`);
     const shut = await page.evaluate(() => { const n = document.querySelector('.leaf'); return !!n && n.hasAttribute('inert') && getComputedStyle(n).visibility === 'hidden'; });
     if (!shut) problems.push('the closed drawer is not inert and hidden');
+    { const shut2 = await page.evaluate(() => getComputedStyle(document.querySelector('.leaf')).boxShadow); if (shut2 && shut2 !== 'none') problems.push(`the closed drawer has an edge shadow: ${shut2}`); }
     await page.locator('.leaf-cover').click();
     await page.waitForFunction(() => { const n = document.querySelector('.leaf'); return !!n && n.hasAttribute('data-open') && n.getAnimations().every((a) => a.playState !== 'running'); }, null, { timeout: 3000 }).catch(() => {});
     const open = await page.evaluate(() => {
@@ -509,6 +510,23 @@ CASES.leaf = async (page, width) => {
       return { open: !!n?.hasAttribute('data-open') && !n.hasAttribute('inert'), expanded: b?.getAttribute('aria-expanded') };
     });
     if (!open.open || open.expanded !== 'true') problems.push('the strip button did not open the drawer');
+    // ── Pencil ── The open drawer lies over the page and says so with a soft edge shadow to its right, dark in both schemes: the page
+    // behind it must not read as a second column, and a shadow drawn in the ink would be a pale glow on the dark ground.
+    {
+      const sh = await page.evaluate(() => {
+        const num = (c) => (c.match(/-?\d*\.?\d+/g) ?? []).map(Number);
+        const lum = ([r, g, b]) => { const f = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const cs = getComputedStyle(document.querySelector('.leaf'));
+        const shadow = cs.boxShadow; if (!shadow || shadow === 'none') return { none: true };
+        const color = shadow.match(/(rgba?\([^)]*\)|color\([^)]*\))/)?.[0] ?? '';
+        const rest = shadow.replace(color, '').trim().split(/\s+/).map((x) => parseFloat(x));
+        const c = num(color.replace(/^color\(srgb/, '(')); const g = num(cs.backgroundColor);
+        const scaled = color.startsWith('color(') ? c.slice(0, 3).map((x) => x * 255) : c.slice(0, 3);
+        return { shade: lum(scaled.map((x) => x / 255)), ground: lum(g.slice(0, 3).map((x) => x / 255)), alpha: c.length > 3 ? c[3] : 1, x: rest[0], blur: rest[2] };
+      });
+      if (sh.none) problems.push('the open drawer has no edge shadow');
+      else if (!(sh.x > 0 && sh.blur > 0) || !(sh.shade < sh.ground) || !(sh.alpha >= 0.3)) problems.push(`the open drawer's edge shadow is wrong: ${JSON.stringify(sh)} (wants an offset to the right, a blur, a colour darker than the drawer's ground, at least 30% opaque)`);
+    }
     { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
     const main2 = await boxOf(page, '.shell .main');
     if (main2 && !near(main2.left, LEAF.strip)) problems.push(`the open drawer moved the stage to ${main2.left}px`);
