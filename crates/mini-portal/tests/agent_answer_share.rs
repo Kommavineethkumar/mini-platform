@@ -98,4 +98,29 @@ fn browser_selection_reaches_a_teammate_through_agent_chat() {
         }).to_string())
         .status().unwrap();
     assert!(status.success());
+    let list = p.ok(p.get(&format!("/orgs/{}/snapshots", c.w.org), &c.priya));
+    let rows = list["snapshots"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "the recipient must see the sender's original saved answer");
+    assert_eq!(rows[0]["kind"], "run");
+    assert_eq!(rows[0]["projectId"], c.w.project);
+    let snapshot = rows[0]["id"].as_str().unwrap();
+    let recipient = p.ok(p.get("/me", &c.priya));
+    let control = p.ok(p.get("/me", &c.outsider));
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/packet-history-ui.test.ts", "-t", "reads only the exact project Agent answer fixture"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("COREPACK_ENABLE_NETWORK", "0")
+        .env("MINI_P428_RECIPIENT", json!({
+            "base": p.base, "org": c.w.org, "project": c.w.project,
+            "author": { "id": c.rahul_id, "token": c.rahul },
+            "peer": { "id": recipient["user"]["id"], "token": c.priya },
+            "control": { "id": control["user"]["id"], "token": c.outsider },
+            "existing": { "id": snapshot, "title": "Agent answer",
+                "content": "REVIEWED-FIXTURE-ANSWER: remember the handover list." }
+        }).to_string())
+        .status().unwrap();
+    assert!(status.success());
+    let after = p.ok(p.get(&format!("/orgs/{}/snapshots", c.w.org), &c.priya));
+    assert_eq!(after["snapshots"].as_array().unwrap().len(), 1, "the recipient check performs no additional write");
+
 }
