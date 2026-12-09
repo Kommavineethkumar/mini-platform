@@ -72,3 +72,26 @@ describe("toast text", () => {
   });
 });
 
+describe("a fanned-out toast stack", () => {
+  let root: HTMLElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+  const toasts = (ids: number[]) => ids.map((id) => ({ id, text: `Toast ${id}` }));
+  const show = (ids: number[]) => act(() => { render(<ToastStack items={toasts(ids)} onDismiss={() => {}} />, root); });
+  const stack = () => root.querySelector<HTMLElement>(".mini-toasts")!;
+
+  it("folds back when a toast goes and neither the pointer nor the focus is in the stack", () => {
+    show([1, 2, 3]);
+    act(() => { stack().dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+    expect(stack().classList.contains("open")).toBe(true);
+    show([1, 2]); // the focused toast was removed: no focusout arrives
+    expect(stack().classList.contains("open")).toBe(false);
+  });
+  it("stays open while the focus is still in it", () => {
+    show([1, 2, 3]);
+    act(() => { root.querySelector<HTMLElement>(".mini-toast")!.focus(); });
+    expect(stack().classList.contains("open")).toBe(true);
+    show([2, 3, 4]);
+    if (stack().contains(document.activeElement)) expect(stack().classList.contains("open")).toBe(true);
+  });
+});

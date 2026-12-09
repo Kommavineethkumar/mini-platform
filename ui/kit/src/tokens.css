@@ -591,6 +591,11 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-toasts > .mini-toast.behind > * { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .mini-toasts > .mini-toast > * { transition: opacity var(--dur-base) var(--ease); }
 .mini-toast { box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 8px 7px 14px; border-radius: var(--r-xl);
+/* A modal dialog is the frontmost thing: toasts go behind it (and behind the palette) instead of lying on its buttons.
+   On a narrow or short window a toast and a dialog's footer share the same corner; the toast is back in front as soon
+   as the dialog closes. 40 and 60 are the scrims' own layers (.mini-scrim, the shell's .pal-scrim). */
+:root:has(.mini-dialog) .mini-toasts { z-index: 40; }
+:root:has(.palette):not(:has(.mini-dialog)) .mini-toasts { z-index: 60; }
   background: var(--mat-thin); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--ink); font-size: var(--fs-body);
   animation: mini-rise var(--dur-layout) var(--ease) backwards; touch-action: pan-y; }
 .mini-toast .ti { display: flex; flex: none; color: var(--muted); }
