@@ -245,8 +245,11 @@ export function listingLines(asked: readonly CapabilityRequest[], update?: Listi
     if (seen.has(c.id)) continue;
     seen.add(c.id);
     const a = added.get(c.id);
-    // Without the catalogue's word, anything the installed copy never asked for is new (an older host sends no `permissionsAdded`).
-    const change = a ? a.change : !update?.added && had && !had.has(c.id) && c.id !== "shell.sidebar" ? "new" : undefined;
+    // Anything the installed copy never asked for is new, whatever the catalogue left out (an older host sends no
+    // `permissionsAdded`, and a list that misses a line must not make the map say "nothing new"). The catalogue leaves
+    // out what Mini grants without asking, so with its word those are not counted either.
+    const unseen = !!had && !had.has(c.id) && c.id !== "shell.sidebar" && !(update?.added && AUTO_GRANTED.has(c.id));
+    const change = a ? a.change : unseen ? "new" : undefined;
     lines.push({ id: c.id, constraints: constraintsOf(c), reason: c.reason, on: true, autoGranted: AUTO_GRANTED.has(c.id), perUse: c.perUse === true, ...(change ? { isNew: true, change } : {}) });
   }
   // An added line the listing's own list leaves out is still drawn: the map never shows less than the update asks for.

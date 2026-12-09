@@ -37,6 +37,14 @@ describe("a listing's map", () => {
     expect(lines.filter((l) => l.isNew).map((l) => [l.id, l.change])).toEqual([["net.fetch", "new"]]);
   });
 
+  it("an empty catalogue list never hides a line the installed copy did not ask for", () => {
+    const update = { added: [], installed: ["host.pty"] };
+    const lines = listingLines(asked as never, update);
+    // Network is new; its own storage is granted without asking, which the catalogue never counts.
+    expect(lines.filter((l) => l.isNew).map((l) => [l.id, l.change])).toEqual([["net.fetch", "new"]]);
+    expect(listingSentences(lines, { version: "1.3.0", update })[0]).toBe("1.3.0 adds Network.");
+  });
+
   it("says nothing about an update it cannot read, and nothing for a plain listing", () => {
     expect(listingKnowsDiff(undefined)).toBe(false);
     expect(listingKnowsDiff({})).toBe(false);
