@@ -1516,14 +1516,18 @@ CREATE TABLE IF NOT EXISTS template_creation_operations(
   created_at INTEGER NOT NULL,
   PRIMARY KEY(org_id, actor_id, operation_id));
 "# },
-    Migration { name: "template_creation_closure", hooks: &[], sql: r#"
-ALTER TABLE template_creation_operations ADD COLUMN closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1) AND (closed=0 OR template_id IS NULL));
-"# },
+    // The column is added by a hook, so the migration runs again harmlessly over a database that has it.
+    Migration { name: "template_creation_closure", hooks: &[template_creation_closed_column], sql: "SELECT 1;" },
     // An admin's yes on an agent request covers this one request (`once`) or the rest of its task (`task`), where the Mac's
     // card offered a task yes (TRUST-SPEC.md 5.11, plan row 12). Never a lasting rule (T7). The column is added by a hook,
     // so the migration runs again harmlessly over a database that has it.
     Migration { name: "agent_request_allowed_for", hooks: &[agent_request_allowed_for_column], sql: "SELECT 1;" },
 ];
+
+fn template_creation_closed_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("template_creation_operations", "closed",
+        "ALTER TABLE template_creation_operations ADD COLUMN closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1) AND (closed=0 OR template_id IS NULL))")])
+}
 
 fn agent_request_allowed_for_column(c: &Connection) -> MiniResult<()> {
     ensure_columns(c, &[("agent_requests", "allowed_for",
