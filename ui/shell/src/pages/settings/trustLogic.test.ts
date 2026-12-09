@@ -405,4 +405,15 @@ describe("guests (TRUST-HOST.md Part 5)", () => {
     expect(rows["MCP session"]).toMatch(/^mcp_s1, started 10 min ago, ends /);
     expect(sessionWords({ id: "s" }, NOW)).toBe("s");
   });
+  it("shows the Agent IDs issued for a wag server's line, read-only", () => {
+    const agentIds = { server: "tickets", count24h: 2, lastIssuedAt: NOW - 5 * 60_000,
+      recent: [{ agent: "agent/dev.mini.agent", scope: "tickets:write", workspace: "local:ws_work", at: NOW - 5 * 60_000 }, { agent: "agent/dev.mini.agent", at: NOW - 2 * 3_600_000 }] };
+    const rows = Object.fromEntries(detailRows(one({ action: "mcp.tickets.*", agentIds }), NOW));
+    expect(rows["Agent IDs"]).toBe("2 for tickets in the last 24 hours, the last 5 min ago");
+    expect(rows["Recent IDs"]).toBe("agent/dev.mini.agent 5 min ago in local:ws_work (tickets:write); agent/dev.mini.agent 2 h ago");
+    const none = Object.fromEntries(detailRows(one({ action: "mcp.tickets.*", agentIds: { server: "tickets", count24h: 0 } }), NOW));
+    expect(none["Agent IDs"]).toBe("None for tickets in the last 24 hours");
+    expect(none["Recent IDs"]).toBeUndefined();
+    expect(Object.fromEntries(detailRows(one(), NOW))["Agent IDs"]).toBeUndefined();
+  });
 });

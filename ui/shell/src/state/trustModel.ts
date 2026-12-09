@@ -63,7 +63,15 @@ export interface ApprovalCard {
   stain?: CardStain;
   /** A guest's card: the pane an Always would cover and the MCP session (TRUST-HOST.md Part 5). */
   guest?: CardGuest;
+  /** Agent IDs (Labs): who an MCP tool call signs in to its `wag` server as. Information only; it never changes the offers. */
+  agentId?: CardAgentId;
 }
+
+/**
+ * Agent IDs on the card (Labs `labs.agentids`): "Signs in to tickets with its own agent ID (agent/dev.mini.agent)". `outside`:
+ * the agent works outside the server's workspace fence, so it gets no ID there.
+ */
+export interface CardAgentId { text: string; server: string; agent: string; subject?: string; workspaces?: string[]; outside?: boolean }
 
 // ---------------------------------------------------------------- risk (spec 5.3)
 
@@ -437,7 +445,10 @@ export function hostCard(r: Pick<ApprovalRequest, "detail">): ApprovalCard | und
   const offers = c.offers.filter((o): o is Offer => isRecord(o) && OFFER_IDS.includes(o.id as OfferId) && typeof o.label === "string"
     && DECISIONS_OF[o.id as OfferId].includes(o.decision as Decision));
   const flags = Array.isArray(c.flags) ? c.flags.filter((f): f is CardFlag => typeof f === "string") : [];
-  return { ...(c as unknown as ApprovalCard), offers, flags }; // the shape was checked field by field above
+  const { agentId, ...rest } = c;
+  const id = isRecord(agentId) && typeof agentId.text === "string" && typeof agentId.server === "string" && typeof agentId.agent === "string"
+    ? { agentId: agentId as unknown as CardAgentId } : {};
+  return { ...(rest as unknown as ApprovalCard), offers, flags, ...id }; // the shape was checked field by field above
 }
 
 /**

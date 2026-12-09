@@ -327,3 +327,41 @@ describe("a guest (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)"
     expect(decide).toHaveBeenCalledWith("req_a", "allow_once", undefined);
   });
 });
+
+describe("Agent IDs on an MCP tool call's card (Labs)", () => {
+  const cell = (text: string, sub?: string) => ({ text, ...(sub ? { sub } : {}), source: "mini" });
+  const mcpReq = (agentId?: unknown): ApprovalRequest => req({
+    action: "mcp.tickets.create", summary: "Create a ticket", risk: "medium",
+    detail: { appName: "MCP · tickets", card: {
+      v: 1, kind: "other", risk: "medium", title: "Create a ticket", who: { kind: "agent", name: "Agent" },
+      what: cell("Create a ticket"), where: cell("MCP · tickets"), cost: cell("Free"),
+      undo: { ...cell("Can't be undone"), state: "no" },
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }],
+      flags: [], routedTo: "user", expiresAt: Date.now() + 300_000, ...(agentId ? { agentId } : {}),
+    } },
+  });
+  const whereCell = () => [...document.querySelectorAll(".ac-cell")][1];
+
+  it("says quietly under Where which identity the call signs in with, and offers the same buttons", () => {
+    open(mcpReq());
+    const without = offerLabels();
+    expect(document.querySelector(".ac-agent-id")).toBeNull();
+    act(() => { render(null, root); });
+    open(mcpReq({ text: "Signs in to tickets with its own agent ID (agent/dev.mini.agent)", server: "tickets", agent: "agent/dev.mini.agent",
+      subject: "wimse://ids.example.com/agent/dev.mini.agent" }));
+    const line = whereCell().querySelector(".ac-agent-id");
+    expect(line?.textContent).toBe("Signs in to tickets with its own agent ID (agent/dev.mini.agent)");
+    expect(line?.getAttribute("title")).toBe("wimse://ids.example.com/agent/dev.mini.agent");
+    expect(line?.classList.contains("outside")).toBe(false);
+    expect(offerLabels()).toEqual(without);
+  });
+
+  it("marks an agent outside the server's workspace fence, and drops a malformed line", () => {
+    open(mcpReq({ text: "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only", server: "tickets",
+      agent: "agent/dev.mini.agent", workspaces: ["local:ws_work"], outside: true }));
+    expect(whereCell().querySelector(".ac-agent-id.outside")?.textContent).toContain("Gets no agent ID for tickets");
+    act(() => { render(null, root); });
+    open(mcpReq({ text: 42, server: "tickets" }));
+    expect(document.querySelector(".ac-agent-id")).toBeNull();
+  });
+});

@@ -28,6 +28,9 @@
 .ac-head { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
 .ac-sub { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
 .ac-from { font-size: var(--fs-meta); color: var(--muted); font-style: italic; }
+/* Agent IDs (Labs): who an MCP call signs in as, said quietly under Where. Information only. */
+.ac-agent-id { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
+.ac-agent-id.outside { color: var(--warn-ink); }
 .ac-cell.unknown .ac-head { color: var(--danger-ink); }
 .ac-glyph { display: inline-block; margin-right: var(--sp-1); font-weight: var(--fw-semibold); }
 .ac-glyph.ok { color: var(--ok-ink); } .ac-glyph.warn { color: var(--warn-ink); } .ac-glyph.danger { color: var(--danger-ink); } .ac-glyph.neutral { color: var(--muted); }
