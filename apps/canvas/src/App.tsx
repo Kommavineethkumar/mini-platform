@@ -25,6 +25,7 @@ import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool,
 import { applyLinear, boxBounds, invert } from "./transform";
 import { annotateLab, queueKey, target } from "./annotate";
 import { AnnotateLayer } from "./AnnotateLayer";
+import { boardPicture } from "./boardPicture";
 import { COLLAB_LIMITS } from "@mini/types";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -643,7 +644,14 @@ export function App() {
   annotating.current = { allowed: canAnnotate, picking: canAnnotate && commenting };
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
-    return s && b ? target(id, s, b, s.kind === "frame" ? frameName(id) : undefined) : null;
+    if (!s || !b) return null;
+    const holder = frameOf(store.current.doc, store.current.tree, id);
+    return target(id, s, b, s.kind === "frame" ? frameName(id) : undefined, holder && holder !== id ? frameName(holder) : undefined);
+  };
+  /** Comments to the Agent: the board around the commented shapes, drawn for the Agent with each one outlined and numbered. */
+  const pictureOf = (marks: readonly { n: number; shape: ShapeId }[]) => {
+    const stage = stageRef.current, pal = palette.current ?? (stage ? readPalette(stage) : null);
+    return pal ? boardPicture(store.current, pal, marks) : null;
   };
   const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
   const pinName = (id: ShapeId) => (frameNo.has(id) ? frameName(id) : shapeName(store.current.doc.get(id)));
@@ -766,7 +774,7 @@ export function App() {
           </div>
           {canAnnotate && annotateKey && (
             <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey } : undefined}
-              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} vp={vp}
+              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
           {editing && editShape && (

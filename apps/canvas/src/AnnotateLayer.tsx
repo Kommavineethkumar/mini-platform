@@ -7,7 +7,7 @@ import { mini, type Kv } from "@mini/sdk";
 import { Button, Checkbox, IconButton, Kbd, formatShortcut } from "@mini/kit";
 import {
   MAX_ANNOTATION, MAX_QUEUE, enqueue, keyAction, launchChat, launchNow, launchQueued, readQueue, removeIds, storedQueue, toggle,
-  type Action, type AgentLaunch, type Annotation, type Target,
+  type Action, type AgentLaunch, type Annotation, type Picture, type Target,
 } from "./annotate";
 import type { ShapeId } from "./model";
 import type { Viewport } from "./tools";
@@ -28,7 +28,7 @@ function handOff(launch: AgentLaunch, done: string, onError: (msg: string) => vo
   return true;
 }
 
-export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, vp, stageWidth, pinsRef, placePins, onError }: {
+export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, picture, vp, stageWidth, pinsRef, placePins, onError }: {
   /** Where this person's queue for this board is kept; without it the queue lives only as long as the view. */
   storage?: AnnotateStorage;
   /** The shape the composer is open for, or null. */
@@ -36,6 +36,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
   onComposeClose: () => void;
   /** The shape as it is now (label, kind, canvas bounds), or null once it is gone. */
   describe: (id: ShapeId) => Target | null;
+  /** A picture of the board around these shapes, each marked with its number, or null when none can be drawn. */
+  picture?: (marks: readonly { n: number; shape: ShapeId }[]) => Picture | null;
   vp: Viewport;
   stageWidth: () => number;
   /** The pins' box: App moves each pin onto its shape's top-left corner whenever it paints. */
@@ -98,7 +100,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
       const next = enqueue(queueRef.current, t, text, newId(), Date.now());
       if (!next) { onError(`You can queue up to ${MAX_QUEUE} comments. Send or remove some first.`); return; }
       setQueue(next);
-    } else if (!handOff(action === "now" ? launchNow(t, text) : launchChat(t, text), action === "now" ? "Sent to the Agent" : "Added to the Agent chat", onError)) {
+    } else if (!handOff((action === "now" ? launchNow : launchChat)(t, text, picture?.([{ n: 1, shape: t.shape }])), action === "now" ? "Sent to the Agent" : "Added to the Agent chat", onError)) {
       return; // the comment stays in the composer
     }
     setDraft("");
@@ -111,10 +113,12 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
     // A shape still on the canvas is described as it is now; a removed one as it was when queued.
     const items = picked.map((a) => {
       const now = describe(a.shape);
-      return now ? { ...a, label: now.label, kind: now.kind, rect: now.rect, shapeText: now.text } : a;
+      return now ? { ...a, label: now.label, kind: now.kind, rect: now.rect, shapeText: now.text, frame: now.frame } : a;
     });
     const n = items.length;
-    if (!handOff(launchQueued(items), `Sent ${n} ${n === 1 ? "comment" : "comments"} to the Agent`, onError)) return;
+    // The picture's numbers are the message's: 1, 2, 3 in the order sent, whatever the pins said.
+    const image = picture?.(items.map((a, i) => ({ n: i + 1, shape: a.shape })));
+    if (!handOff(launchQueued(items, image), `Sent ${n} ${n === 1 ? "comment" : "comments"} to the Agent`, onError)) return;
     setQueue(removeIds(queueRef.current, picked.map((a) => a.id)));
   };
 

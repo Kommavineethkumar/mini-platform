@@ -284,6 +284,23 @@ describe("Comments to the Agent, switched on", () => {
     expect(launched(1).params).not.toHaveProperty("prompt");
   });
 
+  it("sends a picture of the board around the shape, numbered as the message when several go together", async () => {
+    const shot = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,iVBORw0KGgo=");
+    try {
+      await mount(true);
+      await enterComments();
+      await comment(150, 120, "Bigger", {});
+      expect(launched().params.attachments).toHaveLength(2);
+      expect(launched().params.attachments[1]).toEqual({ kind: "image", title: "Canvas picture · Event heading", mediaType: "image/png", data: "iVBORw0KGgo=" });
+      await comment(150, 120, "Bolder", { metaKey: true });
+      await comment(450, 150, "Rounder", { metaKey: true });
+      await click(pill());
+      await click(button("Send 2 checked to the Agent"));
+      expect(launched(1).params.attachments.map((x) => x.kind)).toEqual(["text", "image"]);
+      expect(launched(1).params.attachments[0].text).toContain("marked with its number");
+    } finally { shot.mockRestore(); }
+  });
+
   it("C opens the composer for the one selected shape", async () => {
     await mount(true);
     await clickAt(450, 150);

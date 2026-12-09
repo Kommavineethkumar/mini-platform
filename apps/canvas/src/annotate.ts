@@ -39,15 +39,19 @@ export function shapeLabel(s: Pick<Shape, "kind" | "text">, frameName?: string):
   return KIND_NAME[s.kind];
 }
 
-/** The shape a comment is about, as it was (or is) on the canvas: `rect` is in canvas units, rounded. */
-export interface Target { shape: ShapeId; label: string; kind: ShapeKind; rect: Rect; text?: string }
+/**
+ * The shape a comment is about, as it was (or is) on the canvas: `rect` is in canvas units, rounded. `frame` names the frame
+ * it sits in (not set for a frame itself or a shape on the open canvas), so the Agent knows which part of the board it is.
+ */
+export interface Target { shape: ShapeId; label: string; kind: ShapeKind; rect: Rect; text?: string; frame?: string }
 
-export function target(id: ShapeId, s: Pick<Shape, "kind" | "text">, bounds: Rect, frameName?: string): Target {
+export function target(id: ShapeId, s: Pick<Shape, "kind" | "text">, bounds: Rect, frameName?: string, inFrame?: string): Target {
   const text = s.text?.trim() ? s.text.trim().slice(0, MAX_ANNOTATION) : undefined;
+  const frame = inFrame?.trim() ? clip(oneLine(inFrame), MAX_LABEL) : undefined;
   return {
     shape: id, label: shapeLabel(s, frameName), kind: s.kind,
     rect: { x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.round(bounds.w), h: Math.round(bounds.h) },
-    ...(text ? { text } : {}),
+    ...(text ? { text } : {}), ...(frame ? { frame } : {}),
   };
 }
 
@@ -58,52 +62,84 @@ export function targetPhrase(t: Pick<Target, "label" | "kind">): string {
   return `the "${t.label}" ${NOUN[t.kind]}`;
 }
 
-/** The shape's details for the Agent: what it is, where, how big, and the text it holds. */
+/** The shape's details for the Agent: what it is, where, how big, the frame it sits in, and the text it holds. */
 export function shapeDetails(t: Target): string {
   const { x, y, w, h } = t.rect;
   const lines = [`${KIND_NAME[t.kind]} "${t.label}" at x ${x}, y ${y}, ${w} × ${h} (canvas units)`];
+  if (t.frame) lines.push(`In ${t.frame}`);
   if (t.text) lines.push(`Text: ${t.text}`);
   return lines.join("\n");
 }
 
 const AGENT = { app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" } as const;
 export interface TextAttachment { kind: "text"; title: string; text: string }
+/** A picture of the board around the shapes (boardPicture.ts), in the shape the Agent's launch takes. */
+export interface ImageAttachment { kind: "image"; title: string; mediaType: "image/png"; data: string }
+export interface Picture { mediaType: "image/png"; data: string }
+/** The Agent takes a handed-over picture of up to 4 MB (launch.ts `MAX_LAUNCH_IMAGE_B64`). */
+export const MAX_PICTURE_B64 = Math.ceil((4 * 1024 * 1024) / 3) * 4;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /**
  * `mini.ui.openView` options for the Agent's panel in the sidebar (as Voice opens it), so the canvas keeps its pane.
  * No `mode`: a hand-off runs in whatever mode the person chose for the Agent.
  */
 export interface AgentLaunch {
   app: "dev.mini.agent"; view: "panel"; slot: "sidebar-panel";
-  params: { source: "canvas"; attachments: TextAttachment[]; prompt?: string; send?: true };
+  /** The shapes' details first, then the picture when there is one. */
+  params: { source: "canvas"; attachments: [TextAttachment] | [TextAttachment, ImageAttachment]; prompt?: string; send?: true };
 }
 
 const attachment = (title: string, text: string): TextAttachment => ({ kind: "text", title: clip(title, MAX_TITLE), text: text.slice(0, MAX_ATTACHMENT) });
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Send one comment now: the comment, phrased with its shape, sent at once with the shape's details attached. */
-export function launchNow(t: Target, comment: string): AgentLaunch {
-  const prompt = `On my canvas, about ${targetPhrase(t)}: ${comment.trim()}`.slice(0, MAX_PROMPT);
-  return { ...AGENT, params: { prompt, send: true, source: "canvas", attachments: [attachment(`Canvas · ${t.label}`, shapeDetails(t))] } };
+/** A picture fit to hand over: plain base64 PNG within the Agent's limit, or nothing (and the hand-off goes without it). */
+export function pictureAttachment(title: string, p: Picture | null | undefined): ImageAttachment | null {
+  if (p?.mediaType !== "image/png" || !p.data || p.data.length > MAX_PICTURE_B64 || !BASE64.test(p.data)) return null;
+  return { kind: "image", title: clip(title, MAX_TITLE), mediaType: "image/png", data: p.data };
 }
+
+const PICTURE_ONE = "The picture shows this part of the board, with the shape outlined.";
+const PICTURE_MANY = "The picture shows this part of the board, with each shape outlined and marked with its number.";
+
+/** The details, then the picture when there is one, with a line in the details that says what the picture marks. */
+function withPicture(details: TextAttachment, image: ImageAttachment | null, marks: string): [TextAttachment] | [TextAttachment, ImageAttachment] {
+  return image ? [{ ...details, text: `${details.text}\n\n${marks}`.slice(0, MAX_ATTACHMENT) }, image] : [details];
+}
+
+/** Send one comment now: the comment, phrased with its shape, sent at once with the shape's details and a picture of it attached. */
+export function launchNow(t: Target, comment: string, picture?: Picture | null): AgentLaunch {
+  const prompt = `On my canvas, about ${targetPhrase(t)}: ${comment.trim()}`.slice(0, MAX_PROMPT);
+  const image = pictureAttachment(`Canvas picture · ${t.label}`, picture);
+  return { ...AGENT, params: { prompt, send: true, source: "canvas", attachments: withPicture(attachment(`Canvas · ${t.label}`, shapeDetails(t)), image, PICTURE_ONE) } };
+}
+
 
 /**
  * Add one comment to the Agent's chat as context: no `prompt` and no `send`, so what the person is typing to the Agent stays
  * theirs. The title carries the start of the comment, because the Agent folds two chips with the same title into one.
  */
-export function launchChat(t: Target, comment: string): AgentLaunch {
+export function launchChat(t: Target, comment: string, picture?: Picture | null): AgentLaunch {
   const text = `Comment on my canvas, about ${targetPhrase(t)}: ${comment.trim()}\n\n${shapeDetails(t)}`;
-  return { ...AGENT, params: { source: "canvas", attachments: [attachment(`Canvas · ${t.label}: ${oneLine(comment)}`, text)] } };
+  const image = pictureAttachment(`Canvas picture · ${t.label}: ${oneLine(comment)}`, picture);
+  return { ...AGENT, params: { source: "canvas", attachments: withPicture(attachment(`Canvas · ${t.label}: ${oneLine(comment)}`, text), image, PICTURE_ONE) } };
 }
 
-/** Several queued comments as one message: a numbered list, with every shape's details in one attachment. */
-export function launchQueued(items: readonly Pick<Annotation, "text" | "label" | "kind" | "rect" | "shape" | "shapeText">[]): AgentLaunch {
-  const ts = items.map((a) => ({ t: { shape: a.shape, label: a.label, kind: a.kind, rect: a.rect, ...(a.shapeText ? { text: a.shapeText } : {}) }, text: a.text.trim() }));
+/**
+ * Several queued comments as one message: a numbered list, with every shape's details in one attachment and, when there is
+ * one, a picture whose marks carry the same numbers as the list.
+ */
+export function launchQueued(items: readonly Pick<Annotation, "text" | "label" | "kind" | "rect" | "shape" | "shapeText" | "frame">[], picture?: Picture | null): AgentLaunch {
+  const ts = items.map((a) => ({ t: { shape: a.shape, label: a.label, kind: a.kind, rect: a.rect, ...(a.shapeText ? { text: a.shapeText } : {}), ...(a.frame ? { frame: a.frame } : {}) }, text: a.text.trim() }));
   const prompt = ["Comments on my canvas:", ...ts.map(({ t, text }, i) => `${i + 1}. ${sentence(`about ${targetPhrase(t)}`)}: ${text}`)].join("\n").slice(0, MAX_PROMPT);
   const details = ts.map(({ t }, i) => `${i + 1}. ${shapeDetails(t).replace(/\n/g, "\n   ")}`).join("\n");
   const n = ts.length;
+  const image = pictureAttachment(`Canvas picture · ${n} ${n === 1 ? "shape" : "shapes"}`, picture);
   return {
     ...AGENT,
-    params: { prompt, send: true, source: "canvas", attachments: [attachment(`Canvas · ${n} ${n === 1 ? "shape" : "shapes"}`, `The shapes these comments are about, in order:\n\n${details}`)] },
+    params: {
+      prompt, send: true, source: "canvas",
+      attachments: withPicture(attachment(`Canvas · ${n} ${n === 1 ? "shape" : "shapes"}`, `The shapes these comments are about, in order:\n\n${details}`), image, n === 1 ? PICTURE_ONE : PICTURE_MANY),
+    },
   };
 }
 
@@ -121,6 +157,8 @@ export interface Annotation {
   text: string;
   /** The shape's own text when it was queued. */
   shapeText?: string;
+  /** The frame the shape sat in when it was queued. */
+  frame?: string;
   created: number;
   checked: boolean;
 }
@@ -134,7 +172,10 @@ export const renumber = (q: readonly Annotation[]): Annotation[] => q.map((a, i)
 export function enqueue(q: readonly Annotation[], t: Target, text: string, id: string, created: number): Annotation[] | null {
   const body = text.trim().slice(0, MAX_ANNOTATION);
   if (!body || q.length >= MAX_QUEUE) return null;
-  const a: Annotation = { id, n: q.length + 1, shape: t.shape, label: t.label, kind: t.kind, rect: t.rect, text: body, ...(t.text ? { shapeText: t.text } : {}), created, checked: true };
+  const a: Annotation = {
+    id, n: q.length + 1, shape: t.shape, label: t.label, kind: t.kind, rect: t.rect, text: body,
+    ...(t.text ? { shapeText: t.text } : {}), ...(t.frame ? { frame: t.frame } : {}), created, checked: true,
+  };
   return renumber([...q, a]);
 }
 
@@ -153,9 +194,10 @@ function readAnnotation(v: unknown): Annotation | null {
   if (typeof a.text !== "string" || !a.text.trim() || a.text.length > MAX_ANNOTATION) return null;
   if (a.shapeText !== undefined && (typeof a.shapeText !== "string" || a.shapeText.length > MAX_ANNOTATION)) return null;
   const { x, y, w, h } = a.rect;
+  const frame = typeof a.frame === "string" && a.frame.trim() && a.frame.length <= MAX_LABEL + 1 ? a.frame : undefined;
   return {
     id: a.id, n: 0, shape: a.shape, label: a.label, kind: a.kind as ShapeKind, rect: { x, y, w, h }, text: a.text,
-    ...(typeof a.shapeText === "string" && a.shapeText ? { shapeText: a.shapeText } : {}),
+    ...(typeof a.shapeText === "string" && a.shapeText ? { shapeText: a.shapeText } : {}), ...(frame ? { frame } : {}),
     created: a.created, checked: a.checked !== false,
   };
 }
