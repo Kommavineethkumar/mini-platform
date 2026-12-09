@@ -75,6 +75,12 @@ body { overflow: hidden; background: var(--ground); }
 
 .notes .collaboration { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 .notes .collaboration .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* One surface (labs): where else the open note lives, or the press that puts it on a canvas */
+.notes .surface-strip { flex: none; margin: 0; min-inline-size: 0; border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.notes .surface-strip .grow { flex: 1; }
+.notes .surface-also { color: var(--ink2); }
+.notes .surface-warn { color: var(--warn-ink); }
+.notes .surface-delete { margin: var(--sp-2) 0 0; }
 
 /* Quiet borderless editorial prompt when no note is open */
 

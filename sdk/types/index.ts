@@ -597,6 +597,15 @@ export interface TrustKeepBody { ids: string[]; days?: number }
 export interface TrustKeepResult { kept: TrustLine[]; skipped: { id: string; reason: "not_found" | "org_line" | "not_a_yes" | "has_end" }[] }
 /** `GET /api/v1/trust/export` (spec 6.10): every line, request ids left out. */
 export interface TrustExport { format: "mini-trust.v1"; exportedAt: number; device: { name: string; os: string }; lines: TrustLine[] }
+/**
+ * `GET /api/v1/trust/stain-stats` (Labs "Stain", shell only): Stain's own health check over the last `days` days, kept only on
+ * this device. Counts and durations only. `stained` counts the stained cards the person was asked; `allowed` and `denied` their
+ * own Allow once and Don't allow on them; `vouched` the allowed ones that carried a vouch. `vouchShare` is `vouched / (allowed +
+ * denied)` (null when nothing was decided) and `medianVouchMs` the median time from a card being made to the first vouch on it
+ * (null with no vouch). `theatre` is the spec's kill criterion: at least 10 decided and more than 3 in 10 vouched, or at least 5
+ * vouches and a median under 2 seconds.
+ */
+export interface StainStats { days: number; stained: number; allowed: number; denied: number; vouched: number; vouchShare: number | null; medianVouchMs: number | null; theatre: boolean }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
@@ -808,6 +817,14 @@ export type BridgeMessage =
   // App → shell: the passage a lift named with `source` (a token, ids only, `mini.seam.source`) changed in the app since (`mini.seam.changed`,
   // `./seam` `parseSeamChanged`). Nothing about how. The seam's ledger may then offer "Take the change"; only the person's press runs it.
   | { mini: 1; type: "seam.changed"; source: string }
+  // App → shell: One surface (labs `surface`; `./oneSurface`, CONTRACT § 5 "One surface"). An item here is the same object as an item in
+  // another app; the shell keeps the links on this device and answers with the commands `surface.state` and `surface.take`. Ignored with the lab off.
+  | { mini: 1; type: "surface.hello" }
+  | { mini: 1; type: "surface.put"; place: { scope: string; item: string; where: string; params: Record<string, string> }; text: string; to: string }
+  | { mini: 1; type: "surface.edit"; id: string; text: string }
+  | { mini: 1; type: "surface.seen"; id: string; rev: number }
+  | { mini: 1; type: "surface.unlink"; id: string; why: "copy" | "deleted" }
+  | { mini: 1; type: "surface.open"; id: string; app: string }
   // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
   // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
   | { mini: 1; type: "point.at"; x: number; y: number; seq: number }
