@@ -260,7 +260,7 @@ if (process.env.MINI_P89_ROLLOUT_PORTAL) it("reads real Portal workflow readines
 
 async function fillPilot(version: string) {
   const update = async (label: string, value: string, event: string) => {
-    const el = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`)!;
+    const el = root.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | HTMLSelectElement;
     await act(async () => { el.value = value; el.dispatchEvent(new Event(event, { bubbles: true })); });
   };
   await update("App check", "passed", "change");
@@ -320,7 +320,7 @@ it("reports the pilot observation and note just entered before the form repaints
   await fillPilot("0.1.1-beta.1");
   await act(async () => {
     const update = (label: string, value: string, event: string) => {
-      const el = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`)!;
+      const el = root.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | HTMLSelectElement;
       el.value = value;
       el.dispatchEvent(new Event(event, { bubbles: true }));
     };

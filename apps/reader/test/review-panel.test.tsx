@@ -63,11 +63,11 @@ describe("review panel", () => {
     const box = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
     box.focus();
     await type(box, "確認したい点");
-    const escape = (options: KeyboardEventInit = {}) =>
+    const escapeKey = (options: KeyboardEventInit = {}) =>
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
-    const tracked = escape();
-    const flagged = escape({ isComposing: true });
-    const legacy = escape();
+    const tracked = escapeKey();
+    const flagged = escapeKey({ isComposing: true });
+    const legacy = escapeKey();
     Object.defineProperty(legacy, "keyCode", { value: 229 });
     await act(() => {
       box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
@@ -75,14 +75,14 @@ describe("review panel", () => {
       box.dispatchEvent(new Event("compositionend", { bubbles: true }));
       box.dispatchEvent(flagged);
       box.dispatchEvent(legacy);
-      box.dispatchEvent(escape({ repeat: true }));
+      box.dispatchEvent(escapeKey({ repeat: true }));
     });
     expect(onClose).not.toHaveBeenCalled();
     expect([tracked, flagged, legacy].map(e => e.defaultPrevented)).toEqual([false, false, false]);
     expect(document.activeElement).toBe(box);
     expect(box.value).toBe("確認したい点");
     expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
-    await act(() => { box.dispatchEvent(escape()); });
+    await act(() => { box.dispatchEvent(escapeKey()); });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

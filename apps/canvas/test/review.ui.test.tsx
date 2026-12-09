@@ -118,7 +118,7 @@ describe("comments pinned in Inspect", () => {
   it("sends the latest finished shape comment at most once while it is pending", async () => {
     const { el, room } = mount();
     const box = input(el, "Comment on this rectangle");
-    const comment = [...el.querySelectorAll("button")].find(b => b.textContent === "Comment")!;
+    const comment = [...el.querySelectorAll("button")].find(b => b.textContent === "Comment") as HTMLButtonElement;
     const update = vi.mocked(room.update);
     let fail!: (reason: Error) => void;
     const held = new Promise<never>((_, reject) => { fail = reject; });
