@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { coreLabsFrom, LABS, labOn } from "./labs";
+import { AGENT_APP, CANVAS_APP, coreLabsFrom, LABS, labNeeds, labOn } from "./labs";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
@@ -21,6 +21,15 @@ describe("labs", () => {
   it("only fully working labs are on by default, and each can be turned off", () => {
     expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["kin", "point", "touch", "bar", "premended", "gravity", "tide", "receipt", "a11ypreview"]);
     expect(coreLabsFrom({ "labs.bar": false, labs: { touch: false } })).toMatchObject({ bar: false, touch: false, point: true });
+  });
+
+  it("names the app an app lab needs when it is not installed, and nothing while apps are loading", () => {
+    const canvasLab = LABS.find((l) => l.switch.kind === "app" && l.switch.app === CANVAS_APP)!;
+    const coreLab = LABS.find((l) => l.switch.kind === "core")!;
+    expect(labNeeds(canvasLab, new Set([AGENT_APP]))).toBe("Canvas");
+    expect(labNeeds(canvasLab, new Set([CANVAS_APP]))).toBeNull();
+    expect(labNeeds(canvasLab, null)).toBeNull();
+    expect(labNeeds(coreLab, new Set())).toBeNull();
   });
 
   it("reads core switches flat or nested", () => {

@@ -34,6 +34,18 @@ export const BUILDER_APP = "dev.mini.builder";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
+/** The apps that own a lab switch, by the name Mini shows them under. */
+const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder" };
+
+/**
+ * The app a lab needs that is not installed here, by name, or null. An app lab keeps its switch in that app's settings,
+ * so without the app there is nothing to read or turn on. `installed` is null while the app list has not loaded.
+ */
+export function labNeeds(lab: Lab, installed: ReadonlySet<string> | null): string | null {
+  if (lab.switch.kind !== "app" || !installed || installed.has(lab.switch.app)) return null;
+  return LAB_APP_NAMES[lab.switch.app] ?? lab.switch.app;
+}
+
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
 export const LABS: readonly Lab[] = [
   {
