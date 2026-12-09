@@ -1,0 +1,154 @@
+// Policy you can read: the sentence table, the person's reading of the published policy, and the admin's draft diff.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { AREAS, FIELDS, defaultValues, jsonToForm } from "./policy";
+import { direction, policyReadOn, readDraft, readPublished, sentencesFor, sentencesFromValues, sourceLine, tally } from "./policyRead";
+
+describe("sentences", () => {
+  it("writes every key of every area as a sentence, with no field title or raw value leaking through", () => {
+    for (const a of AREAS) {
+      const out = sentencesFromValues(a.id, defaultValues(a.id));
+      expect(out.length).toBeGreaterThanOrEqual(FIELDS[a.id].length);
+      for (const s of out) {
+        expect(s.text).toMatch(/[.]$/);
+        // A key without a writer falls back to "Title: value."; every shipped key has its own words.
+        expect(s.text).not.toMatch(/^[^:]+: /);
+        expect(s.enforcement).toMatch(/\.$/);
+      }
+    }
+  });
+
+  it("says Mini's defaults as defaults, and nothing is locked by them", () => {
+    const all = AREAS.flatMap((a) => sentencesFromValues(a.id, defaultValues(a.id)));
+    expect(all.every((s) => s.isDefault)).toBe(true);
+    expect(all.filter((s) => s.locks).map((s) => s.id)).toEqual([]);
+  });
+
+  it("a fixed start page reads as fixed by the organisation, with where the person sees it", () => {
+    const [start] = sentencesFor("dashboard", { startPage: "dashboard" });
+    expect(start).toMatchObject({ id: "dashboard.startPage", text: "Mini opens on the Dashboard for everyone.", locks: true, isDefault: false, enforcer: "app" });
+    expect(start.forYou).toContain("Settings › General");
+    expect(start.enforcement).toBe("Enforced by the app on members' devices.");
+  });
+
+  it("agent modes, domains and high-risk rules read as what the agent may and may not do", () => {
+    const s = sentencesFor("agent", {
+      allowFull: false, domains: ["*.acme.com", "github.com"],
+      highRisk: [{ action: "terminal.run git push", appliesTo: "Everyone", decision: "admin", routeTo: "admins", slaMinutes: 60 }, { action: "files.delete", appliesTo: "Guests", decision: "blocked" }],
+    });
+    const text = (id: string) => s.find((x) => x.id === id)?.text;
+    expect(text("agent.allowFull")).toBe("You can't use the agent's Full mode.");
+    expect(text("agent.domains")).toBe("The agent may act only on *.acme.com and github.com.");
+    expect(text("agent.highRisk:terminal.run git push")).toBe("When an agent wants to “terminal.run git push”, an admin must approve it first.");
+    expect(s.find((x) => x.id === "agent.highRisk:terminal.run git push")?.forYou).toContain("within 1 hour");
+    expect(text("agent.highRisk:files.delete")).toBe("Agents may never “files.delete” (for Guests).");
+    expect(s.some((x) => x.id === "agent.highRisk")).toBe(false);
+  });
+
+  it("an empty rule list says your own settings decide", () => {
+    expect(sentencesFor("agent", {}).find((x) => x.id === "agent.highRisk")?.text).toContain("your own settings decide");
+  });
+
+  it("caps and holds read in days, sizes in units, providers by name", () => {
+    expect(sentencesFor("data", { "retention.history.maxDays": 30 }).find((x) => x.key === "retention.history.maxDays")?.text).toBe("Browsing history is kept at most 30 days.");
+    expect(sentencesFor("data", { "retention.audit.minDays": 1 }).find((x) => x.key === "retention.audit.minDays")?.text).toBe("Nothing in the activity log on your device is deleted before 1 day, even if you ask.");
+    expect(sentencesFor("data", { snapshotPayloadLimitBytes: 5 * 1024 ** 3 }).find((x) => x.key === "snapshotPayloadLimitBytes")?.text).toBe("Shared snapshots may hold up to 5 GB in all.");
+    expect(sentencesFor("models", { allowedProviders: ["anthropic", "ollama"] })[0].text).toBe("In organisation workspaces you may use only Anthropic and Ollama (local).");
+  });
+
+  it("a malformed stored value reads as Mini's default rather than as nonsense", () => {
+    const [start] = sentencesFor("dashboard", { startPage: 42 });
+    expect(start).toMatchObject({ text: "You choose where Mini opens.", isDefault: true, locks: false });
+  });
+});
+
+describe("the person's reading of the published policy", () => {
+  const published = {
+    dashboard: { version: 3, publishedAt: 1_700_000_000_000, publishedBy: { id: "u1", name: "Priya Nair" }, json: { startPage: "dashboard" } },
+    agent: { version: 1, json: { allowFull: false } },
+    browser: { version: 2, json: {} },
+  };
+
+  it("lists only what the organisation set away from Mini's defaults, in the order of the policy areas", () => {
+    const r = readPublished(published);
+    expect(r.map((x) => x.area)).toEqual(["agent", "dashboard"]);
+    expect(r[1]).toMatchObject({ label: "Dashboard", version: 3, publishedBy: "Priya Nair" });
+    expect(r[1].sentences.map((s) => s.id)).toEqual(["dashboard.startPage"]);
+  });
+
+  it("with defaults on, every area reads, and an unpublished one says so", () => {
+    const r = readPublished(published, true);
+    expect(r.map((x) => x.area)).toEqual(AREAS.map((a) => a.id));
+    expect(sourceLine(r.find((x) => x.area === "models")!, "Acme")).toBe("Mini's default · nothing published for models");
+    expect(sourceLine(r.find((x) => x.area === "dashboard")!, "Acme")).toBe("Acme · Dashboard policy v3");
+  });
+
+  it("nothing published reads as nothing set", () => {
+    expect(readPublished({})).toEqual([]);
+  });
+});
+
+describe("the admin's draft, against the version in force", () => {
+  it("marks taking a choice away as tighter and giving one back as looser", () => {
+    expect(direction("agent", "allowFull", true, false)).toBe("tighter");
+    expect(direction("agent", "allowFull", false, true)).toBe("looser");
+    expect(direction("browser", "httpsOnly", false, true)).toBe("tighter");
+    expect(direction("dashboard", "startPage", "person", "dashboard")).toBe("tighter");
+    expect(direction("dashboard", "startPage", "dashboard", "person")).toBe("looser");
+    expect(direction("dashboard", "startPage", "dashboard", "newtab")).toBe("changed");
+    expect(direction("browser", "downloads", "ask", "allow")).toBe("looser");
+    expect(direction("models", "maxTokensPerRun", 0, 5000)).toBe("tighter");
+    expect(direction("models", "maxTokensPerRun", 5000, 0)).toBe("looser");
+    expect(direction("agent", "domains", [], ["a.com"])).toBe("tighter");
+    expect(direction("agent", "domains", ["a.com"], [])).toBe("looser");
+    expect(direction("agent", "domains", ["a.com"], ["a.com", "b.com"])).toBe("looser");
+    expect(direction("browser", "blockedDomains", ["a.com"], [])).toBe("looser");
+    expect(direction("models", "allowedProviders", ["anthropic", "openai"], ["anthropic"])).toBe("tighter");
+    expect(direction("devices", "minVersion", "1.2.0", "1.10.0")).toBe("tighter");
+    expect(direction("devices", "minVersion", "1.2.0", "")).toBe("looser");
+  });
+
+  it("updates line by line as the form changes, and only the lines that changed are marked", () => {
+    const publishedJson = { allowFull: false };
+    const values = jsonToForm("agent", publishedJson).values;
+    expect(tally(readDraft("agent", publishedJson, values))).toEqual({ tighter: 0, looser: 0, changed: 0 });
+
+    const edited = { ...values, allowFull: true, allowRead: false };
+    const diff = readDraft("agent", publishedJson, edited);
+    const full = diff.find((d) => d.sentence.id === "agent.allowFull")!;
+    expect(full).toMatchObject({ change: "looser", was: "You can't use the agent's Full mode." });
+    expect(full.sentence.text).toBe("You may use the agent's Full mode, where it acts on its own inside the grants you gave it.");
+    expect(diff.find((d) => d.sentence.id === "agent.allowRead")?.change).toBe("tighter");
+    expect(tally(diff)).toEqual({ tighter: 1, looser: 1, changed: 0 });
+  });
+
+  it("a removed rule stays visible as a looser line instead of quietly disappearing", () => {
+    const rule = { action: "terminal.run git push", appliesTo: "Everyone", decision: "blocked", routeTo: "approvers", slaMinutes: 30 };
+    const diff = readDraft("agent", { highRisk: [rule] }, { ...defaultValues("agent"), highRisk: [] });
+    const gone = diff.find((d) => d.sentence.text.startsWith("Removed:"))!;
+    expect(gone.change).toBe("looser");
+    expect(gone.sentence.text).toContain("terminal.run git push");
+  });
+
+  it("a new rule that needs approval is tighter; a rule moving from blocked to approval is looser", () => {
+    const base = defaultValues("agent");
+    const rule = { action: "net.post", appliesTo: "Everyone", decision: "admin" as const, routeTo: "approvers" as const, slaMinutes: 30 };
+    expect(readDraft("agent", {}, { ...base, highRisk: [rule] }).find((d) => d.sentence.id === "agent.highRisk:net.post")?.change).toBe("tighter");
+    expect(readDraft("agent", { highRisk: [{ ...rule, decision: "blocked" }] }, { ...base, highRisk: [rule] }).find((d) => d.sentence.id === "agent.highRisk:net.post")?.change).toBe("looser");
+  });
+});
+
+describe("the Labs switch", () => {
+  it("is on only for a stored true", () => {
+    expect(policyReadOn({ labsPolicyRead: true })).toBe(true);
+    expect(policyReadOn({ labsPolicyRead: "yes" })).toBe(false);
+    expect(policyReadOn({})).toBe(false);
+    expect(policyReadOn(undefined)).toBe(false);
+  });
+
+  it("is declared in the Portal manifest, off by default", () => {
+    const m = JSON.parse(readFileSync(join(__dirname, "../manifest.json"), "utf8"));
+    expect(m.settings).toContainEqual(expect.objectContaining({ key: "labsPolicyRead", type: "boolean", default: false }));
+  });
+});
