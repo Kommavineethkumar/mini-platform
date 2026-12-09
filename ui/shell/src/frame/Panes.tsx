@@ -47,6 +47,25 @@ const tearChip = signal<{ x: number; y: number } | null>(null);
 interface Ticks { axis: "x" | "y"; at: { f: number; pos: number }[]; on: number | null }
 const ticks = signal<Ticks | null>(null);
 export const isInteracting = () => dragging.value !== null || tabDrag.value !== null || resizing.value;
+
+// ---------------------------------------------------------------- the pane the command bar belongs to (Labs: "bar")
+/** The pane an anchored command bar (⌘K, lab "The bar knows the pane") is open over, or null. Its pane marks itself. */
+export const barAnchorPane = signal<string | null>(null);
+
+/** Where a pane is on screen, for the command bar to open over it: its box and the top of its body (under its header). */
+export interface PaneAnchorRect { left: number; top: number; width: number; height: number; bodyTop: number }
+
+/** The on-screen box of the pane holding view `id`, or null when that view has no pane on screen (sidebar, closed). */
+export function paneAnchorRect(id: string): PaneAnchorRect | null {
+  const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id;
+  const el = document.querySelector<HTMLElement>(`section.pane[data-pane="${esc}"]`);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return null;
+  const body = el.querySelector<HTMLElement>(":scope > .pbody")?.getBoundingClientRect();
+  const bodyTop = body && body.top >= r.top && body.top < r.bottom ? body.top : r.top;
+  return { left: r.left, top: r.top, width: r.width, height: r.height, bodyTop };
+}
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 // ---------------------------------------------------------------- arrange (keyboard + menu paths)
@@ -231,7 +250,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
   // A pane a sidebar drop just placed snaps in once (magnet.css `pane-magnet-snap`).
   const attaching = !absorbing && lastAttached.value === item.id;
   return (
-    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} style={style}
+    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} style={style}
       aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
