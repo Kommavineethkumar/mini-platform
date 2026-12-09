@@ -92,7 +92,8 @@ async function reverseDiffers(page, forward) {
   const names = new Map(forward.filter((s) => !s.body).map((s) => [s.key, `${s.name} (${s.what})`]));
   await page.evaluate((k) => document.querySelector(`[data-stop="${k}"]`)?.focus(), keys[keys.length - 1]);
   const back = [];
-  for (let i = 0; i < keys.length + 8; i++) {
+  // Going back may pass stops the forward walk never met (Spine's ruler opens when focus enters its rows from below), so allow for them.
+  for (let i = 0; i < keys.length + 60; i++) {
     await page.keyboard.press('Shift+Tab');
     await page.waitForTimeout(100);
     const k = await page.evaluate(() => { const e = document.activeElement; return e && e.dataset ? e.dataset.stop || '' : ''; });

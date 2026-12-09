@@ -120,11 +120,12 @@
 :root[data-frame="wall"] .wall-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="wall"] .wall-hint { flex: none; font-style: normal; font-size: var(--fs-sm); color: rgba(255, 255, 255, .72); }
 :root[data-frame="wall"] .wall-row:is(:hover, :focus-within) .wall-sh { transform: rotate(14deg) scale(1.12); }
-:root[data-frame="wall"] .wall-x { --hit: 28px; --draw: 28px; display: none; margin-right: var(--sp-15); color: inherit; }
+/* A row's close button shows for the pointer, for keyboard focus and on the current row. Unseen it is still there (out of the
+   row's flow, taking no press): display: none made it unfocusable until the row had focus, so Shift+Tab from the next row skipped it. */
+:root[data-frame="wall"] .wall-x { --hit: 28px; --draw: 28px; margin-right: var(--sp-15); color: inherit; }
+:root[data-frame="wall"] .wall-row:not(:hover, :focus-within, :has(.wall-hit[aria-current="true"])) .wall-x { position: absolute; opacity: 0; pointer-events: none; }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-x { --hit: 44px; margin-right: 0; }
 :root[data-frame="wall"] .wall-x::after { border-radius: var(--r-round); transition: background .15s; }
-:root[data-frame="wall"] .wall-row:is(:hover, :focus-within) .wall-x,
-:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) .wall-x { display: grid; }
 :root[data-frame="wall"] .wall-x:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .16); }
 /* where you are: the row turns to paper and its shape fills */
 :root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) { background: #fff; color: var(--wall-navy); }
@@ -180,7 +181,7 @@
   :root[data-frame="wall"] .wall-hit { justify-content: center; padding: 0; }
   /* closing a tab is in More */
   :root[data-frame="wall"] :is(.wall-hit .wall-lb, .wall-hint),
-  :root[data-frame="wall"] .wall-row:is(:hover, :focus-within, :has(.wall-hit[aria-current="true"])) .wall-x { display: none; }
+  :root[data-frame="wall"] .wall-row .wall-x { display: none; }
   :root[data-frame="wall"] .wall-foot { flex-direction: column; padding: var(--sp-2) 0 var(--sp-3); }
   :root[data-frame="wall"] .wall-me { flex: none; padding: 0 var(--sp-15); }
   :root[data-frame="wall"] :is(.wall-who, .wall-key) { display: none; }
