@@ -2,7 +2,7 @@
 // maintainers review and decide; everyone on the project can see the catalog. The gate lives in core/workshop.ts
 // and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Checkbox, Chip, ErrorNote, Icon, Select } from "@mini/kit";
+import { Banner, Checkbox, Chip, ErrorNote, Field, Icon, Select } from "@mini/kit";
 import { patchCapability, toggleCapability } from "../core/edit";
 import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type ReviewView } from "../core/workshop";
 import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
@@ -246,8 +246,7 @@ function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean
       <h3 class="cap-t">Build from a template</h3>
       <div class="row-gap">
         <Select label="Template" width={280} value={templateId} options={WORKSHOP_TEMPLATES.map((t) => ({ value: t.appId, label: t.title }))} onChange={(v) => { setTemplateId(v); reset(); }} />
-        <label class="lbl" for="ws-version">Version</label>
-        <input id="ws-version" class="inp mono" value={version} onInput={(e) => { setVersion((e.target as HTMLInputElement).value); reset(); }} />
+        <Field label="Version" mono width={140} value={version} onInput={(v) => { setVersion(v); reset(); }} />
       </div>
       <div class="row-gap">
         <Checkbox checked={site} label="Also read tickets from another site" onChange={(v) => { setSite(v); reset(); }} />
