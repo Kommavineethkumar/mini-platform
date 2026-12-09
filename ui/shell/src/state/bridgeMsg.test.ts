@@ -13,6 +13,11 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.hyper", code: "KeyS" })).toEqual({ type: "shell.hyper", code: "KeyS" });
     expect(ok({ mini: 1, type: "shell.hyper", code: "<b>" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.key" })).toBeNull();
+    // ⌘, may say where the frame's pointer points (Change it by pointing); a malformed point is dropped, the key is kept.
+    const part = { id: "note-list", label: "Notes list", section: "settings", row: "sort", rect: { x: 0, y: 0, w: 240, h: 500 } };
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+,", point: { here: true, part } })).toEqual({ type: "shell.key", combo: "Mod+,", point: { here: true, part } });
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+,", point: { here: true, part: { ...part, section: "x" } } })).toEqual({ type: "shell.key", combo: "Mod+," });
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+K", point: { here: true, part } })).toEqual({ type: "shell.key", combo: "Mod+K" });
     expect(ok({ mini: 1, type: "shell.glide", act: "next" })).toEqual({ type: "shell.glide", act: "next" });
     expect(ok({ mini: 1, type: "shell.glide", act: "release", key: "Control" })).toEqual({ type: "shell.glide", act: "release" });
     expect(ok({ mini: 1, type: "shell.glide", act: "open" })).toBeNull();

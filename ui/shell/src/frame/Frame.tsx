@@ -84,7 +84,7 @@ import { handleCentrally } from "./bridge";
 import { glideFromFrame } from "../state/glideStore";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
-import { settingsKey } from "./layoutEdit/pointGesture";
+import { settingsKey, settingsKeyFromFrame } from "./layoutEdit/pointGesture";
 import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
@@ -106,7 +106,12 @@ function runShellKey(k: ShellKey) {
 // Keyboard focus in an app frame keeps keydown from the shell's window; the frame's SDK runtime forwards the reserved
 // combos instead. Not while the layout editor is on: its keys come first in the shell too.
 function wireShellKeys() {
-  handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off" && shellKeyStillBound(msg.combo)) runShellKey(msg.combo); });
+  handleCentrally("shell.key", (ctx, msg) => {
+    if (layoutEditPhase.peek() !== "off" || !shellKeyStillBound(msg.combo)) return;
+    // ⌘, from an app that says where its pointer is: that app's part, with labs.point (layoutEdit/pointGesture.ts).
+    if (msg.combo === "Mod+,") settingsKeyFromFrame(ctx, msg.point);
+    else runShellKey(msg.combo);
+  });
   handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runForwardedHyper(msg.code); });
   // The Glide chord from a frame (lab `labs.glide`; the frame listens for it only while the shell says the lab is on).
   handleCentrally("shell.glide", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") glideFromFrame(msg.act); });

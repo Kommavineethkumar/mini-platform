@@ -734,7 +734,8 @@ export type BridgeMessage =
   | { mini: 1; type: "toast"; text: string; action?: string }
   | { mini: 1; type: "focus" }
   // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.
-  | { mini: 1; type: "shell.key"; combo: ShellKey }
+  // With "Mod+," an app that named its parts adds `point` (./pointParts `ShellKeyPoint`): whether the pointer points here, and the named part under it.
+  | { mini: 1; type: "shell.key"; combo: ShellKey; point?: { here: boolean; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null } }
   // A Hyper chord (./shellKeys `hyperCodeOf`) pressed while this frame had keyboard focus: the physical key's code only.
   | { mini: 1; type: "shell.hyper"; code: string }
   // Shell → app: which held chords the shell keeps for itself right now. `glide` is Control+Tab (the lab `labs.glide`); sent

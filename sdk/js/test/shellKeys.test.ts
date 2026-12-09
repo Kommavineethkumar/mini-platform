@@ -86,6 +86,23 @@ describe("installShellKeys", () => {
   it("does nothing without a window", () => {
     expect(() => installShellKeys({ post() {} }, {} as Document)()).not.toThrow();
   });
+  it("adds where the pointer points to ⌘, only, when the app says so (Change it by pointing)", () => {
+    const posts: { type: string; payload: Record<string, unknown> }[] = [];
+    const handlers = new Map<string, (e: KeyboardEvent) => void>();
+    const doc = { defaultView: { addEventListener: (t: string, f: (e: KeyboardEvent) => void) => { handlers.set(t, f); }, removeEventListener() {} } } as unknown as Document;
+    let here: { here: boolean; part: null } | undefined = { here: true, part: null };
+    installShellKeys({ post: (type, payload) => { posts.push({ type, payload }); } }, doc, { mac: true, pointHere: () => here });
+    const press = (key: string) => handlers.get("keydown")?.({ isTrusted: true, defaultPrevented: false, isComposing: false, repeat: false, metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, key, preventDefault() {} } as unknown as KeyboardEvent);
+    press(",");
+    press("k");
+    here = undefined;
+    press(",");
+    expect(posts).toEqual([
+      { type: "shell.key", payload: { combo: "Mod+,", point: { here: true, part: null } } },
+      { type: "shell.key", payload: { combo: "Mod+K" } },
+      { type: "shell.key", payload: { combo: "Mod+," } },
+    ]);
+  });
 });
 
 // Glide (the shell's lab `labs.glide`): the frame forwards Control+Tab only while the shell says the lab is on.

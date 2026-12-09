@@ -13,7 +13,7 @@ import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoR
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
-import { parsePointPartMessage, parsePointPartsMessage, type PointPartMessage, type PointPartsMessage } from "@mini/types/pointParts";
+import { parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 
 export interface FrameCommandReply {
@@ -41,7 +41,8 @@ export type AppMessage =
   | { type: "toast"; text: string; action?: string; tone?: "error" }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
-  | { type: "shell.key"; combo: ShellKey }
+  // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
+  | { type: "shell.key"; combo: ShellKey; point?: ShellKeyPoint }
   | { type: "shell.hyper"; code: string }
   // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
   | { type: "shell.glide"; act: GlideAct }
@@ -244,8 +245,11 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return typeof d.complete === "boolean" ? { type: "handoff.mode", complete: d.complete } : null;
     case "focus":
       return { type: "focus" };
-    case "shell.key":
-      return isShellKey(d.combo) ? { type: "shell.key", combo: d.combo } : null;
+    case "shell.key": {
+      if (!isShellKey(d.combo)) return null;
+      const point = d.combo === "Mod+," ? parseShellKeyPoint(d.point) : null;
+      return point ? { type: "shell.key", combo: d.combo, point } : { type: "shell.key", combo: d.combo };
+    }
     case "shell.hyper":
       return isHyperCode(d.code) ? { type: "shell.hyper", code: d.code } : null;
     case "shell.glide":
