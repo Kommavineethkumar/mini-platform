@@ -8,9 +8,10 @@
 // panel is open, ⌘, again opens Settings on that part's first row, so the whole window is one more press away.
 //
 // Inside an app frame the shell sees no pointer moves (frames are cross-origin), only the pointer entering the frame, and the frame
-// forwards ⌘, as `shell.key` (@mini/types/shellKeys). So over an app the part is the pane itself; the app's own regions are not parts.
+// forwards ⌘, as `shell.key` (@mini/types/shellKeys). So over an app the part is the pane itself here; once pointing is on, an app
+// that names its parts (pointFrame.ts) is asked what is under the pointer, and ⌘, in such a part's panel opens the app's settings.
 import { openCore } from "../../state/store";
-import { canPoint, openPart, openPartByGesture, openSetting, partOf, pointPhase, pointTarget, stopPointing, targetAt } from "./point";
+import { canPoint, openAppSettings, openFramePart, openPart, openPartByGesture, openSetting, partOf, pointPhase, pointTarget, stopPointing, targetAt } from "./point";
 
 /** How long a hover counts as pointing after the pointer last moved. */
 export const HOVER_FRESH_MS = 4000;
@@ -51,6 +52,9 @@ export function hoveredPart(): HTMLElement | null {
 export function settingsKey(): "part" | "settings" {
   const ph = pointPhase.peek();
   if (ph === "open") {
+    // A part inside an app frame: ⌘, again opens that app's own settings at the part's section.
+    const fp = openFramePart();
+    if (fp) { openAppSettings(fp.appId, fp.part.section, fp.part.row); return "settings"; }
     const el = pointTarget.peek();
     const first = el ? partOf(el)?.settings[0] : undefined;
     if (first) { openSetting(first); return "settings"; }
