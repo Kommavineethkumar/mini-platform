@@ -637,6 +637,14 @@ This step has its own switch, `labs.baranswers` (Recent answers in the bar), off
 - Copied lines keep secrets out: a fixed value a control sends is written as a placeholder when its field's name reads as a password, token, key, PIN or card field, or the value looks like a card number (Luhn), a signed token, a well-known key or a long random string (`scrubSecrets` in `palette/call.ts`).
 - Not built: performing a pasted line with Visible hands on the real controls (the design's version; this step uses the palette's form and confirm step), and pasting from the Agent or a terminal pane.
 
+### Copy as call (queue row 20), the pasted line shown on the real control
+
+- A pasted line's confirm step names the control on screen that runs the same action: "The Tag it red button in the top bar sends this same call. Mini points to it once the line has run." (or "runs the same action with its own values" when the button sends other input; "…, under More actions in the top bar, …" for one in the overflow; a sidebar widget's button of that app). Matching is pure (`frame/palette/pastedControl.ts`); finding the control in the page is `findControl` in `frame/PastedHand.tsx`. A Builder preview, another app's strip, hidden actions and disabled or inert controls never count. The floating palette names nothing (it cannot see the window).
+- Once the line ran from that step's own press and the host answered ok, Mini rings that control and puts a note under it ("Ran Tag. The Tag it red button …"), said to screen readers too. The ring pulses three times and holds still under reduced motion. It goes on Escape, Got it, any press elsewhere or after 8 seconds. Nothing is pressed for the person: the run is still the palette's, and a press on the ringed control is the person's own. A pending, denied or failed run points at nothing.
+- Widgets: `CallScope` takes the widget's `app` and marks it (`data-call-app`) so a button is matched to its own app.
+- Tests: `frame/palette/pastedControl.test.ts`, `frame/pastedHand.ui.test.ts`. Not seen in a running Mini.
+- Not built: the hand pressing the control itself (the design's Visible hands; here the run stays in the palette, so a pasted line can never press a control the confirm step did not show), Dashboard widgets inside an app's frame, and pasting from the Agent or a terminal pane.
+
 ## Round twelve
 
 Six more steps, built in parallel. Kin's found and cites links ride Kin's on switch; the rest stay behind their own off switches.
@@ -794,6 +802,17 @@ Six more steps, built in parallel, each under its existing switch. What it can t
 - The bar knows the pane: one undo. An action's answer may offer an undo (the same app's own action); for 10 minutes the empty bar lists "Undo …" and ⌘Z picks it, run only on a press and once. Notes answers with undos for a new note, a move to Trash and a text edit.
 - Pre-mended: STA-10. A window that can't reach Mini's host shows the three-part card, asks the host again on a backoff (never while hidden) and on Try again, and reloads once the host answers. A lost session or code reloads only on a press.
 - Tide: a request's toast shows the card's four cells (What → Where, Cost · Undo) and offers Deny and Approve in place only when it can show them; Approve waits 500 ms after the toast appears or shifts under the pointer.
+
+## Round twenty-five
+
+Six more steps, built in parallel, each under its existing switch. Kin's cites and Gravity's Undo ride their on switches: a cite only shows, and Undo only adds a way back on a press. The in-place settings fixes stay under `labs.pointlive`, still off until its end-to-end script passes again.
+
+- Stain: money amounts are stained values. A page's "€22" marks a send that carries 22 EUR, in its text or an amount field; amounts match by number and currency, not spelling. Vouch picks the page's spelling; wash is offered only when the person wrote the same amount. It only marks more.
+- Kin: a page saved to Notes cites its tab (`kinFrom`, the sender app from the action's actor). A pinned note publishes it as a `cites` link; the tab's mark reads "Cited in …" and pulling its thread lights the note. Private tabs and notes are never named.
+- Passing paper: drag a pane by its header over another Room's row in the Rooms sidebar; letting go opens Pass this pane with that Room picked. Nothing crosses until Hand across is pressed.
+- Copy as call: a pasted line's confirm step names the control that sends the same call ("The Tag it red button in the top bar"), and after its run answers ok Mini rings that control with a note for 8 seconds. Nothing is pressed for the person.
+- Change it by pointing (`labs.pointlive`): Undo reads the saved value first and leaves a setting changed elsewhere alone, saying so; every `labs*` switch, Mini's own guards and settings whose words ask, send, share, keep, allow and the like only open their page.
+- Gravity: unpinning from Mini or "Pin this page instead" keeps the place given up for one minute, on this device only; a toast offers Undo for 10 seconds, which pins it back with its spot and other places if nothing changed since.
 
 ## Checked, and not checked
 
