@@ -200,6 +200,36 @@ fn lenient_environment<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<
 /// A monitor's logical rectangle `(x, y, w, h)`.
 pub type MonitorRect = (f64, f64, f64, f64);
 
+/// What the shell last painted behind everything: the scheme and the stage's ground colour (a theme pack's, when one is
+/// on). Kept in `<profile>/ground.json` so the next start can give the window and the web view that colour before the
+/// page loads, and the first frame is not the system's default (white, or the vibrancy of the OS's own scheme).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ground {
+    pub rgb: [u8; 3],
+    pub dark: bool,
+}
+
+impl Ground {
+    pub fn path(profile: &Path) -> PathBuf {
+        profile.join("ground.json")
+    }
+    pub fn load(profile: &Path) -> Option<Ground> {
+        std::fs::read(Self::path(profile)).ok().and_then(|b| serde_json::from_slice::<Ground>(&b).ok())
+    }
+    pub fn save_with(&self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), self, "the first-paint ground");
+    }
+    /// `#rrggbb`, as the shell sends it.
+    pub fn parse_hex(v: &str) -> Option<[u8; 3]> {
+        let h = v.strip_prefix('#')?;
+        if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let n = u32::from_str_radix(h, 16).ok()?;
+        Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
+    }
+}
+
 impl WindowState {
     pub fn path(profile: &Path) -> PathBuf {
         profile.join("window.json")
@@ -549,6 +579,18 @@ pub fn popover_rect(anchor: (f64, f64, f64, f64), work_area: MonitorRect, width:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ground_round_trips_and_only_plain_hex_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Ground::load(dir.path()), None);
+        Ground { rgb: [235, 235, 234], dark: false }.save_with(dir.path(), &Saver::inline());
+        assert_eq!(Ground::load(dir.path()), Some(Ground { rgb: [235, 235, 234], dark: false }));
+        assert_eq!(Ground::parse_hex("#131314"), Some([19, 19, 20]));
+        for bad in ["131314", "#13131", "#13131g", "rgb(1,2,3)", "#1313141"] {
+            assert_eq!(Ground::parse_hex(bad), None, "{bad}");
+        }
+    }
 
     const SCREEN: MonitorRect = (0.0, 0.0, 1920.0, 1080.0);
 

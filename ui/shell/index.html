@@ -39,6 +39,7 @@
     if (/^(blue|violet|pink|red|orange|green|graphite)$/.test(a)) document.documentElement.setAttribute("data-accent", a);
     if (JSON.parse(localStorage.getItem("mini.density") || '"comfortable"') === "compact") document.documentElement.setAttribute("data-density", "compact");
     if (JSON.parse(localStorage.getItem("mini.transparency") || '"system"') === "reduced") document.documentElement.setAttribute("data-transparency", "reduced");
+    if (localStorage.getItem("mini.material") === "liquid" && !matchMedia("(prefers-reduced-transparency: reduce)").matches) document.documentElement.setAttribute("data-material", "liquid");
     if (JSON.parse(localStorage.getItem("mini.contrast") || '"system"') === "more") document.documentElement.setAttribute("data-contrast", "more");
   } catch (e) {}
 </script>

@@ -5,6 +5,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import type { ViewItem } from "../state/layout";
+/** The address without the scheme and pack the shell adds for the app's first frame (`withBoot`, `mb`). */
+const noBoot = (u: string | null | undefined) => u?.replace(/&mb=[^&]*$/, "");
 
 vi.mock("../state/events", async (original) => ({
   ...await original<typeof import("../state/events")>(),
@@ -210,7 +212,7 @@ it("waits for the granted entry when booting a pop-out", async () => {
 
     const entryUrl = "/_grant/g_test/apps/dev.test.app/1.0.0/ui/index.html";
     await act(async () => { issueToken({ token: "app-token", entryUrl }); });
-    expect(iframe?.getAttribute("src")).toBe(`${HOST}${entryUrl}?view=main&instance=${instance}`);
+    expect(noBoot(iframe?.getAttribute("src"))).toBe(`${HOST}${entryUrl}?view=main&instance=${instance}`);
   } finally {
     vi.clearAllTimers();
     vi.useRealTimers();
