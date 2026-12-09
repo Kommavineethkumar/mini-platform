@@ -13,6 +13,7 @@ import { readSpotPosition, showSpot } from "./placeView";
 import { NoteRow } from "./NoteRow";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine } from "./cables";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
+import { placeSeams } from "./seams";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
 
@@ -125,6 +126,8 @@ export function App() {
   const selRef = useRef(sel); selRef.current = sel;
   /** The note the last render drew (selRef runs ahead of it while a note opens). */
   const shownSel = useRef(sel); shownSel.current = sel;
+  // Living seams (labs): a copy or drag from here names the note it came from (its id only), so the seam can bring you back.
+  useEffect(() => placeSeams(() => (shownSel.current.kind === "note" ? shownSel.current.id : null)), []);
   const pending = useRef<string | null>(null);
   const timer = useRef<number>();
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));

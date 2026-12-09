@@ -680,7 +680,7 @@ export function Panes() {
         );
       })}
       {seams.map((sm) => (
-        <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)}
+        <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)} shown={rendered}
           style={{ gridColumn: 2 * sm.index + 2, gridRow: spanAll ? "1" : "1 / -1" }} />
       ))}
       {/* Patch cables (labs): the cables plugged between panes, over them. Not while a pane, tab or sidebar row is dragged. */}

@@ -20,3 +20,20 @@
   transform: translateY(-50%);
 }
 .pal-call-detail .mono-box { word-break: break-all; }
+/* "Show calls" in the footer: a quiet toggle that reads like the hints beside it, pressed while the calls stay shown. */
+.pal-foot .pal-call-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-05) var(--sp-15);
+  margin: calc(var(--sp-05) * -1) 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pal-foot .pal-call-toggle:hover { color: var(--ink); background: var(--hover); }
+.pal-foot .pal-call-toggle[aria-pressed="true"] { color: var(--ink); background: var(--hover); border-color: var(--hair); }
+.pal-foot .pal-call-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

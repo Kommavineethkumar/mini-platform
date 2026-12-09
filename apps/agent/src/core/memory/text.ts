@@ -36,7 +36,8 @@ export function words(text: string): string[] {
     .normalize("NFKC")
     .replace(/['’]/g, "'")
     .split(/[^\p{L}\p{N}']+/u)
-    .map((w) => w.replace(/^'+|'+$/g, ""))
+    // A possessive is its word: "Birch's" finds "Birch", and "it's" is the stop word "it".
+    .map((w) => w.replace(/^'+|'+$/g, "").replace(/'s$/, ""))
     .filter((w) => w.length > 1 && !STOP.has(w))
     .map(stem);
 }

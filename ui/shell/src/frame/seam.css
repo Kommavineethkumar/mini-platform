@@ -22,13 +22,32 @@
 .seam-badge:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .seam-badge .n { font-variant-numeric: tabular-nums; }
 
-.seam-ledger { position: absolute; top: var(--sp-12); left: var(--sp-4); width: max-content; max-width: 280px; pointer-events: none;
+.seam-ledger { position: absolute; top: var(--sp-12); left: var(--sp-4); width: max-content; max-width: 300px; pointer-events: auto;
   padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--sheet); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
 .seam-ledger[hidden] { display: none; }
 .seam-ledger .lg-sub { color: var(--ink2); }
-.seam-ledger .lg-foot { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-micro); }
+.seam-ledger .lg-note { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-micro); }
 
-@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } }
+/* Round fifteen: the latest crossings, each with a way back to where it came from, the session's total and Clear seams. */
+.seam-ledger .lg-rows { list-style: none; margin: var(--sp-1) 0 0; padding: var(--sp-1) 0 0; border-top: 1px solid var(--hair); display: grid; gap: var(--sp-05); }
+.seam-ledger .lg-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-15); }
+.seam-ledger .lg-what { color: var(--ink2); }
+.seam-ledger .lg-go, .seam-ledger .lg-clear { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.seam-ledger .lg-go:hover, .seam-ledger .lg-clear:hover { color: var(--ink); }
+.seam-ledger .lg-go:focus-visible, .seam-ledger .lg-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
+.seam-ledger .lg-more { font-size: var(--fs-micro); }
+.seam-ledger .lg-foot { margin-top: var(--sp-1); padding-top: var(--sp-1); border-top: 1px solid var(--hair); display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--sp-2);
+  color: var(--muted); font-size: var(--fs-micro); }
+
+/* A quiet seam (nothing new for a while) fades toward the plain hairline; hover, focus or a new crossing brings it back. */
+.seam-line, .seam-badge { transition: opacity 0.6s var(--ease); }
+.seam-mark[data-quiet] .seam-line { opacity: 0.35; }
+.seam-mark[data-quiet] .seam-badge { opacity: 0.55; }
+.seam-mark[data-quiet] .seam-badge:hover, .seam-mark[data-quiet] .seam-badge:focus-visible { opacity: 1; }
+:root[data-motion="reduced"] :is(.seam-line, .seam-badge) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.seam-line, .seam-badge) { transition: none; } }
+
+@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } .seam-mark[data-quiet] :is(.seam-line, .seam-badge) { opacity: 1; } .seam-ledger :is(.lg-go, .lg-clear) { color: LinkText; } }
 
 /* Stacked panes (styles.css reflow) have no grips, so no seams either. */
 @media (max-width: 1110px) { .shell:not(.nosb) .panes[data-cols="3"] > .seam-mark { display: none; } }

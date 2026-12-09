@@ -15,6 +15,7 @@
 //
 // Nothing here is kept with the lab (`labs.seams`) off, and turning it off forgets it all. In memory only.
 import { watchClipboardWrites } from "@mini/sdk/seam";
+import type { SeamPlace } from "@mini/types/seam";
 import { labSeams } from "./labs";
 import { onNativeFocus } from "./menusCore";
 import { recordSeam } from "./seamsSession";
@@ -30,29 +31,30 @@ export const DRAG_END_GRACE_MS = 1500;
 export const CROSSING_INTERVAL_MS = 1000;
 
 type Pane = SeamEnd & { item: string };
-/** What a pane lifted, and when (ms since the epoch); a drag also when its frame said it ended. */
-export interface Lift { end: Pane; at: number; endedAt?: number }
+/** What a pane lifted, and when (ms since the epoch); a drag also when its frame said it ended; where in the app, if it said. */
+export interface Lift { end: Pane; at: number; endedAt?: number; place?: SeamPlace }
 /** The latest copy and the latest drag. */
 export interface Lifts { copy: Lift | null; drag: Lift | null }
 
 export const NO_LIFTS: Lifts = { copy: null, drag: null };
 
 /** `lifts` after `from` said `seam.lifted`. Never changes `lifts`. */
-export function liftAfter(lifts: Lifts, from: Pane, m: { via: "copy" | "drag"; ended: boolean }, at: number): Lifts {
-  if (m.via === "copy") return { ...lifts, copy: { end: from, at } };
-  if (!m.ended) return { ...lifts, drag: { end: from, at } };
+export function liftAfter(lifts: Lifts, from: Pane, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace }, at: number): Lifts {
+  const lift: Lift = m.place ? { end: from, at, place: m.place } : { end: from, at };
+  if (m.via === "copy") return { ...lifts, copy: lift };
+  if (!m.ended) return { ...lifts, drag: lift };
   const d = lifts.drag;
   return d && d.end.item === from.item && d.endedAt === undefined ? { ...lifts, drag: { ...d, endedAt: at } } : lifts;
 }
 
-/** Where a crossing into `to` came from, or null when that cannot be told (see the top of this file). */
-export function crossingSource(lifts: Lifts, to: SeamEnd, via: "paste" | "drop", now: number): SeamEnd | null {
+/** Where a crossing into `to` came from, or null when that cannot be told (see the top of this file). With the place the source app gave, if any. */
+export function crossingSource(lifts: Lifts, to: SeamEnd, via: "paste" | "drop", now: number): (SeamEnd & { place?: SeamPlace }) | null {
   if (!to.item) return null;
   const l = via === "paste" ? lifts.copy : lifts.drag;
   if (!l || l.end.item === to.item || now < l.at) return null;
   if (now - l.at > (via === "paste" ? COPY_LIFE_MS : DRAG_LIFE_MS)) return null;
   if (via === "drop" && l.endedAt !== undefined && now - l.endedAt > DRAG_END_GRACE_MS) return null;
-  return { app: l.end.app, item: l.end.item };
+  return l.place ? { app: l.end.app, item: l.end.item, place: l.place } : { app: l.end.app, item: l.end.item };
 }
 
 /** Per pane: whether a report at `now` is looked at (at most one per `intervalMs`). Pure apart from its own map. */
@@ -107,7 +109,7 @@ labSeams.subscribe((on) => {
  * An app frame said it lifted something (`seam.lifted`). Kept only with the lab on. A hidden frame is not where the person
  * is, so its copy is not kept as a source; it only makes the last copy unknown (the clipboard changed). True when kept.
  */
-export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: boolean }, opts: { hidden?: boolean } = {}, at: number = Date.now()): boolean {
+export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace }, opts: { hidden?: boolean } = {}, at: number = Date.now()): boolean {
   if (!labSeams.peek() || !from.item) return false;
   if (opts.hidden) { if (m.via === "copy") forgetCopy(); return false; }
   lifts = liftAfter(lifts, { app: from.app, item: from.item }, m, at);
@@ -124,5 +126,6 @@ export function recordAppCrossing(to: SeamEnd, c: { kind: SeamContent; via: "pas
   if (!from) return false;
   if (!gate(to.item, at)) return false;
   if (c.via === "drop") lifts = { ...lifts, drag: null };
-  return recordSeam({ from, to, kind: c.via, content: c.kind }, at);
+  const { place, ...end } = from;
+  return recordSeam(place ? { from: end, to, kind: c.via, content: c.kind, place } : { from: end, to, kind: c.via, content: c.kind }, at);
 }

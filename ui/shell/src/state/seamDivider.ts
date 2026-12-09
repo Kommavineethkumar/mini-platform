@@ -6,7 +6,8 @@
 // lands on that app's pane when exactly one pane on screen shows the app; with two or more it is not drawn, because a seam
 // on the wrong divider would say something that did not happen. Only dividers between neighbouring columns are drawn; a
 // pair whose panes are not neighbours (left and right of three) stays in Settings › Labs.
-import { contentsLine, type SeamContent, type SeamEnd, type SeamKind, type SeamPair } from "./seams";
+import type { SeamPlace } from "@mini/types/seam";
+import { contentsLine, type Seam, type SeamContent, type SeamEnd, type SeamKind, type SeamPair } from "./seams";
 
 /** A pane on screen: its layout item and its app. */
 export interface ShownPane { id: string; appId: string }
@@ -30,7 +31,8 @@ export interface DividerSeam {
 export function resolveEnd(end: SeamEnd, shown: readonly ShownPane[]): string | null {
   if (end.item) return shown.find((p) => p.id === end.item && p.appId === end.app)?.id ?? null;
   const same = shown.filter((p) => p.appId === end.app);
-  return same.length === 1 ? same[0]!.id : null;
+  const only = same[0];
+  return same.length === 1 && only ? only.id : null;
 }
 
 const add = <K extends string>(into: Partial<Record<K, number>>, from: Partial<Record<K, number>>) => {
@@ -82,4 +84,66 @@ const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste", "cable"];
 /** "1 dropped, 2 sent": how things crossed. */
 export function kindsLine(d: Pick<DividerSeam, "kinds">): string {
   return KIND_ORDER.filter((k) => (d.kinds[k] ?? 0) > 0).map((k) => `${d.kinds[k]} ${KIND_WORD[k]}`).join(", ");
+}
+
+// ---------------------------------------------------------------- the ledger's rows (round fifteen)
+
+/** How many crossings the ledger lists, latest first; the rest are counted. */
+export const LEDGER_ROWS = 4;
+/** After this long with nothing new crossing a divider, its seam fades back toward a plain hairline. */
+export const SEAM_QUIET_MS = 5 * 60_000;
+
+/** One crossing of a divider, for the ledger: which side it came from and, when that pane's app said where, its place there. */
+export interface LedgerRow {
+  at: number;
+  /** The side it came from. */
+  side: "left" | "right";
+  /** The pane it came from (a layout item id): where "Go to where it came from" goes. */
+  source: string;
+  kind: SeamKind;
+  content: SeamContent;
+  /** The source app's own view params for where it was lifted (ids only); only when the crossing names that pane. */
+  place?: SeamPlace;
+}
+
+/**
+ * The crossings of divider `d`, latest first, at most `max`, and how many more there are. An entry belongs to the divider
+ * when its two ends land on the divider's two panes, by the same rules as the drawn seam (`resolveEnd`).
+ */
+export function ledgerRows(log: readonly Seam[], d: Pick<DividerSeam, "left" | "right">, shown: readonly ShownPane[], max = LEDGER_ROWS): { rows: LedgerRow[]; more: number } {
+  const all: LedgerRow[] = [];
+  for (let i = log.length - 1; i >= 0; i--) {
+    const s = log[i];
+    if (!s) continue;
+    const f = resolveEnd(s.from, shown), t = resolveEnd(s.to, shown);
+    if (!f || !t || f === t) continue;
+    const side = f === d.left && t === d.right ? "left" : f === d.right && t === d.left ? "right" : null;
+    if (!side) continue;
+    const row: LedgerRow = { at: s.at, side, source: f, kind: s.kind, content: s.content };
+    all.push(s.place && s.from.item === f ? { ...row, place: s.place } : row);
+  }
+  all.sort((x, y) => y.at - x.at);
+  const n = Math.max(0, Math.floor(max));
+  return { rows: all.slice(0, n), more: Math.max(0, all.length - n) };
+}
+
+const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture" };
+const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", cable: "carried by a cable" };
+
+/** "Link pasted from Browser": one row in words. The same app on both sides says which side. */
+export function rowLine(r: Pick<LedgerRow, "side" | "kind" | "content">, leftName: string, rightName: string): string {
+  const same = leftName === rightName;
+  const from = r.side === "left" ? (same ? `${leftName} (left)` : leftName) : (same ? `${rightName} (right)` : rightName);
+  return `${ONE[r.content]} ${HOW[r.kind]} from ${from}`;
+}
+
+/** How long until a seam last crossed at `lastAt` goes quiet (0 when it already has). */
+export function quietIn(lastAt: number, now: number, quietMs = SEAM_QUIET_MS): number {
+  return Math.max(0, lastAt + quietMs - now);
+}
+
+/** "14 crossings between panes in this window this session": the session's total, for the ledger's foot. */
+export function sessionLine(total: number): string {
+  const n = Math.max(0, Math.floor(total));
+  return `${n} ${n === 1 ? "crossing" : "crossings"} between panes in this window this session`;
 }

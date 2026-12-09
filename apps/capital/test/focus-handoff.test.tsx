@@ -27,11 +27,12 @@ it("passes the original workspace through the Focus manifest into the real worke
     const ctx: WorkerCtx = {
       actor: { kind: "user" }, context: { workspace }, settings: {}, log() {},
       invoke: async () => { throw new Error("Unexpected worker call"); },
+      // biome-ignore lint/suspicious/noExplicitAny: a stand-in for the worker host, whose capability calls are untyped here
       async cap(cap, op, args: any): Promise<any> {
         if (cap === "schedule") { scheduled(args); return {}; }
         if (cap === "notify") return {};
         if (cap !== "storage.kv") throw new Error("Unexpected worker capability");
-        const key = workspace + "/" + args.key;
+        const key = `${workspace}/${args.key}`;
         if (op === "get") return { value: values.get(key) };
         if (op === "compareExchange") {
           const swapped = args.expectedWorkspace === workspace && JSON.stringify(values.get(key)) === JSON.stringify(args.expected.value);
