@@ -73,7 +73,7 @@ describe("the proposal strip in the ledger", () => {
   it("shows 1 proposal with the card's four cells, Not now and Widen for 30 days, and never an Always", async () => {
     lines = [proposed()];
     await mount();
-    expect(trust).toHaveBeenCalledWith({ includeBlocks: true });
+    expect(trust).toHaveBeenCalledWith({ includeBlocks: true, includeEnded: true });
     const strip = root.querySelector<HTMLElement>(".ls-strip")!;
     expect(strip.querySelector(".ls-head")?.textContent).toBe("1 proposal");
     expect([...strip.querySelectorAll("dl dt")].map((d) => d.textContent)).toEqual(["What", "Where", "Cost", "Undo"]);
@@ -169,6 +169,59 @@ describe("an earned row", () => {
     expect(revoke).toHaveBeenCalledWith("rule:r2");
     expect(decline).not.toHaveBeenCalled();
     expect(accept).not.toHaveBeenCalled();
+  });
+});
+
+describe("Strike and forgive on an earned row (TRUST-HOST.md Part 6)", () => {
+  const widened = () => {
+    const end = Date.now() + 20 * DAY;
+    return host({ id: "rule:r3", ref: { store: "rule", id: "r3" }, decision: "ask", expiresAt: end,
+      leash: meta({ level: 2, since: Date.now() - 2 * DAY, endsAt: end, because: "You widened this to asks once per task on 7 December." }) });
+  };
+
+  it("offers Strike on a line widened to ask once per task, and says it asks every time again", async () => {
+    lines = [widened()];
+    await mount();
+    await act(async () => { button("Strike")!.click(); });
+    await flush();
+    expect(revoke).toHaveBeenCalledWith("rule:r3");
+    expect(decline).not.toHaveBeenCalled();
+    expect(said()).toMatch(/^Struck: .+\. The widening ended, so it asks every time again\.$/);
+  });
+
+  it("offers no Strike on a plain ask line: it already asks every time", async () => {
+    lines = [host({ leash: meta({ level: 1, because: "Because you rewound it on 8 December, it asks every time again.", since: Date.now() - DAY }) })];
+    await mount();
+    expect(root.querySelector(".tl-row")).not.toBeNull();
+    expect(button("Strike")).toBeUndefined();
+  });
+
+  it("shows each rewind as a tick and forgives one via ledger, widening nothing", async () => {
+    const forgive = vi.fn(async () => ({ line: earned() }));
+    vi.spyOn(api, "forgiveLeash").mockImplementation(forgive as never);
+    const at = Date.now() - DAY;
+    lines = [earned({ leash: meta({ level: 3, endsAt: Date.now() + 20 * DAY, because: "x", ticks: [{ at: at - DAY, forgiven: true }, { at, forgiven: false, run: "run_1" }] }) })];
+    await mount();
+    const ticks = root.querySelector<HTMLElement>(".tl-ticks")!;
+    expect(ticks.querySelectorAll(".tl-tick.forgiven")).toHaveLength(1);
+    const press = ticks.querySelector<HTMLButtonElement>("button.tl-tick")!;
+    expect(press.getAttribute("aria-label")).toMatch(/^Forgive the rewind on /);
+    await act(async () => { press.click(); });
+    await flush();
+    expect(forgive).toHaveBeenCalledWith("rule:r2", { at, via: "ledger" });
+    expect(accept).not.toHaveBeenCalled();
+    expect(said()).toMatch(/^Forgiven: the rewind on .+ It counts as a clean use\. Nothing widens unless you accept a proposal\.$/);
+  });
+
+  it("says plainly when the rewind was already forgiven, and reads the lines again", async () => {
+    vi.spyOn(api, "forgiveLeash").mockImplementation((async () => { throw Object.assign(new Error("x"), { detail: { reason: "no_rewind" } }); }) as never);
+    lines = [earned({ leash: meta({ level: 3, endsAt: Date.now() + 20 * DAY, because: "x", ticks: [{ at: Date.now() - DAY, forgiven: false }] }) })];
+    await mount();
+    const calls = trust.mock.calls.length;
+    await act(async () => { root.querySelector<HTMLButtonElement>("button.tl-tick")!.click(); });
+    await flush();
+    expect(root.textContent).toContain("That rewind is already forgiven, or it is no longer counted.");
+    expect(trust.mock.calls.length).toBeGreaterThan(calls);
   });
 });
 

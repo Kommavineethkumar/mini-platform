@@ -500,6 +500,9 @@ describe("a refused decision (TRUST-HOST.md Decide, Part 2)", () => {
     expect(decideRefusal(refusal("blocked"))?.keep).toEqual(["deny"]);
     expect(decideRefusal(refusal("stained"))?.keep).toEqual(["deny", "once"]);
     expect(decideRefusal(refusal("lasting_needs_ledger"))?.text).toMatch(/made in Settings/);
+    // The surface refusals (TRUST-HOST "Surfaces"): from the menu bar, island, phone or Dashboard only once or not at all.
+    expect(decideRefusal(refusal("once_only_here"))).toMatchObject({ keep: ["deny", "once"], text: "From here this can be allowed once or not at all. A longer yes is made in Mini's main window." });
+    expect(decideRefusal(refusal("needs_full_card"))).toMatchObject({ keep: ["deny"], text: "Open this in Mini to see what it does before you allow it." });
     expect(decideRefusal(refusal("toString"))).toBeUndefined();
     expect(decideRefusal(refusal("something_new"))).toBeUndefined();
     expect(decideRefusal(new Error("x"))).toBeUndefined();

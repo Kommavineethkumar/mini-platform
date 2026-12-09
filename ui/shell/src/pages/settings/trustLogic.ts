@@ -3,7 +3,7 @@
 // The lines come from the host's read model (GET /api/v1/trust, TRUST-HOST.md), which keeps struck lines for 30 days and
 // restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
 // (GET /api/v1/rules), with a struck line kept on this Mac for 30 days so it can be made again.
-import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaProposal, Risk, Rule, TrustLineDraft, TrustRevokeBody } from "@mini/types";
+import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaProposal, LeashTick, Risk, Rule, TrustExport, TrustLineDraft, TrustRevokeBody } from "@mini/types";
 import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, type TrustLine } from "../../state/trustModel";
 import { LEASH_LEVEL_LABEL, defaultFormatDay, leashBecause, type LeashLevel, type LeashProposal } from "../../state/leash";
 
@@ -54,10 +54,13 @@ export function viewLines(lines: TrustLine[], view: LedgerView, query = "", sort
     .filter((l) => !q || l.sentence.toLowerCase().includes(q) || l.whereLabel.toLowerCase().includes(q) || l.action.toLowerCase().includes(q))
     .sort((a, b) =>
       Number(!!b.locked) - Number(!!a.locked)
-      || Number(a.status === "revoked") - Number(b.status === "revoked")
+      || Number(isGone(a)) - Number(isGone(b))
       || (sort === "expiry" ? end(a) - end(b) : b.givenAt - a.givenAt)
       || a.sentence.localeCompare(b.sentence));
 }
+
+/** A line that no longer applies: struck, or ended (TRUST-HOST.md Part 6 lists ended lines for 30 days). It sorts last. */
+const isGone = (l: TrustLine): boolean => l.status === "revoked" || l.status === "expired";
 
 /** Grouped by who the yes is for, org lines in their own group first. */
 export function groupLines(lines: TrustLine[]): LedgerGroup[] {
@@ -72,17 +75,18 @@ export function groupLines(lines: TrustLine[]): LedgerGroup[] {
   return out;
 }
 
-/** A group's count beside its name, agreeing with the summary: struck lines are not counted as yeses ("1 · 1 struck"). */
+/** A group's count beside its name, agreeing with the summary: struck and ended lines are not counted as yeses ("1 · 1 struck"). */
 export function groupCount(lines: TrustLine[]): string {
   const struck = lines.filter((l) => l.status === "revoked").length;
-  const live = lines.length - struck;
-  if (!struck) return String(live);
-  return live ? `${live} · ${struck} struck` : `${struck} struck`;
+  const ended = lines.filter((l) => l.status === "expired").length;
+  const live = lines.length - struck - ended;
+  const parts = [...(live || (!struck && !ended) ? [String(live)] : []), ...(struck ? [`${struck} struck`] : []), ...(ended ? [`${ended} ended`] : [])];
+  return parts.join(" · ");
 }
 
 /** "12 yeses, 3 end this week, 2 show no end" (spec 6.11 Many). */
 export function summary(lines: TrustLine[], now: number): string {
-  const yes = lines.filter((l) => l.decision === "allow" && l.status !== "revoked");
+  const yes = lines.filter((l) => l.decision === "allow" && !isGone(l));
   if (!yes.length) return "No lasting yeses.";
   const week = yes.filter((l) => l.expiresAt !== null && l.expiresAt - now <= 7 * DAY && l.expiresAt > now).length;
   const never = yes.filter(showsNoEnd).length;
@@ -170,6 +174,8 @@ export function restoreRefusal(e: unknown): string | undefined {
 /** What a strike announces (spec 6.11): the sentence and what happens next. A harness line says when the agent ends. */
 export const struckMessage = (l: TrustLine, when?: TrustRevokeBody["when"]): string => {
   if (isConnectionLine(l)) return `Disconnected ${l.who.name}. It will ask to connect again.`;
+  // An ask line the earned leash widened (TRUST-HOST.md Part 6): the strike ends the widening, and the line asks every time.
+  if (l.decision === "ask") return `Struck: ${l.sentence}. The widening ended, so it asks every time again.`;
   if (!isHarnessLine(l)) return `Struck: ${l.sentence}. It will ask next time.`;
   const name = l.who.name.charAt(0).toUpperCase() + l.who.name.slice(1);
   return when === "now"
@@ -300,57 +306,47 @@ const ownRuleLine = (l: TrustLine): boolean =>
 export const expiredWhileStruck = (l: TrustLine, now: number): boolean => l.status === "revoked" && l.expiresAt !== null && l.expiresAt <= now;
 
 /**
- * How a line is renewed (spec 6.4, 6.6, 6.11), or `undefined` when it can't be:
- * - `ledger`: the line is made again in the ledger's sheet, filled in with the same who, action, place, kind and risk and the
- *   risk's default end, with the host's sentence typed back (`POST /api/v1/trust/lines`). A renewal is never a one-click extend.
- * - `rule`: a line kept to one workspace or project. The ledger's lines have no such scope, so it is made again through the
- *   rules API with the same scope and the risk's default end, after one confirm. Only for kinds and risks that need no ledger.
- * Offered for a line that ends within 3 days, and for one that ended while it was struck. Not for a line the earned leash
- * widened: its Renew is the proposal card (`proposalFor`).
+ * Whether a line can be renewed here (spec 6.4, 6.6, 6.11; TRUST-HOST.md Part 6): a yes of your own or a guest's that ends within
+ * 3 days, ended while it was struck, or ended (listed for 30 days). The host renews it in place, so it keeps its id, its limits and
+ * its use count (`POST /api/v1/trust/{id}/renew`), and a line only the ledger may make has its sentence typed back. A renewal is
+ * never a one-click extend of a line that runs a while yet. Not for a line the earned leash widened: its Renew is the proposal
+ * card (`proposalFor`).
  */
-export function renewWay(l: TrustLine, now: number): "ledger" | "rule" | undefined {
-  if (!ownRuleLine(l) || !(l.status === "expiring" || expiredWhileStruck(l, now))) return undefined;
-  // A line the earned leash widened renews only through a new proposal the person accepts (spec 6.12), never the sheet.
-  if (isEarnedLine(l)) return undefined;
-  if (!LINE_KINDS.includes(l.kind)) return undefined;
-  const scoped = !!l.scope && l.scope.kind !== "everywhere";
-  if (!scoped) return "ledger";
-  return EXACT_KINDS.includes(l.kind) || lineRisk(l.kind, l.risk ?? "medium") === "high" ? undefined : "rule";
+export function canRenew(l: TrustLine, now: number): boolean {
+  if (!ownRuleLine(l) || !(l.status === "expiring" || l.status === "expired" || expiredWhileStruck(l, now))) return false;
+  return !isEarnedLine(l);
 }
 
-/** Whether a live yes already covers the same who, action and place: a struck line that was renewed needs no second Renew. */
+/** Whether a live yes already covers the same who, action and place: a line that ended and was made again needs no second Renew. */
 export const hasLiveTwin = (l: TrustLine, lines: readonly TrustLine[]): boolean =>
-  lines.some((x) => x !== l && x.status !== "revoked" && x.decision === "allow" && x.who.kind === l.who.kind && x.action === l.action && x.where === l.where);
+  lines.some((x) => x !== l && !isGone(x) && x.decision === "allow" && x.who.kind === l.who.kind && x.action === l.action && x.where === l.where);
 
-/** Whether a line made from the renew sheet is the line it renews (the person may have changed the sheet). */
-export const sameLine = (l: TrustLine, d: { who: string; action: string; where: string }): boolean =>
-  (l.who.kind === "external" ? "external" : "agent") === d.who && l.action === d.action && (l.where || "*") === (d.where || "*");
+/** The days from `now` to a renewed line's end, rounded, for "Renew for 30 days". */
+export const renewDaysTo = (expiresAt: number, now: number): number => Math.max(1, Math.round((expiresAt - now) / DAY));
 
-/** The ledger's sheet filled in for a renewal: the same line, with the risk's default end. */
-export function renewForm(l: TrustLine): LineForm {
-  const cap = l.constraints?.amountMax;
-  return {
-    who: l.who.kind === "external" ? "external" : "agent",
-    action: l.action, where: l.where === "*" ? "" : l.where, kind: l.kind, risk: l.risk ?? "medium",
-    amount: cap ? String(cap.value) : "", currency: cap?.currency ?? "",
-  };
+/** What a renewal announces: the sentence and the day it now ends. */
+export const renewedMessage = (l: TrustLine, expiresAt: number | null | undefined): string =>
+  `Renewed: ${l.sentence}.${typeof expiresAt === "number" ? ` It ends on ${dayWords(expiresAt)}.` : ""}`;
+
+/** A refused renewal in plain words (TRUST-HOST.md Part 6); `undefined` for any other error (the usual message is shown). */
+export function renewRefusal(e: unknown): string | undefined {
+  if ((e as { status?: number } | null)?.status === 404 && !reasonOf(e)) return RENEW_MISSING;
+  const reason = reasonOf(e);
+  if (reason === "confirm_mismatch") return lineRefusal(e);
+  if (reason === "renew_by_proposal") return "The earned leash widened this line, so it renews only when you accept a new proposal.";
+  if (reason === "use_restore") return "This line was struck and can still be restored. Use Restore instead.";
+  if (reason === "not_renewable") return "This line can't be renewed here.";
+  if (reason === "bad_expiry") return "That end is too long for this line.";
+  return undefined;
 }
 
-/** The days a renewed line lasts: the risk's default end (high 7, medium 30, low 90). */
-export const renewDays = (l: TrustLine): number => {
-  const d = lineEnds(lineRisk(l.kind, l.risk ?? "medium")).defaultEnd;
-  return d === "never" ? 90 : d;
+/** What the ledger says to a host that has no renew endpoint (404). */
+export const RENEW_MISSING = "This version of Mini can't renew lines here yet.";
+
+const reasonOf = (e: unknown): unknown => {
+  const d = (e as { detail?: unknown } | null)?.detail;
+  return d && typeof d === "object" ? (d as { reason?: unknown }).reason : undefined;
 };
-
-/** The rule the rules API makes for a scoped renewal: the same who, action, place and scope, ending in `days`. */
-export function renewRuleBody(l: TrustLine, rule: Rule | undefined, days: number, now: number): Omit<Rule, "id" | "createdAt" | "source"> {
-  const scope = rule?.scope ?? (l.scope?.id && (l.scope.kind === "workspace" || l.scope.kind === "project") ? { kind: l.scope.kind, id: l.scope.id } : undefined);
-  return {
-    actorKind: rule?.actorKind ?? (l.who.kind === "external" ? "external" : "agent"),
-    actionPattern: rule?.actionPattern ?? l.action, where: rule?.where || l.where || "*", decision: "allow",
-    ...(scope ? { scope } : {}), expiresAt: now + days * DAY,
-  };
-}
 
 /** The agent Disconnect ends (spec 6.5 "guest"): an external agent the line names. Lines for every external agent name none. */
 export function disconnectTarget(l: TrustLine): { id: string; name: string } | undefined {
@@ -421,6 +417,16 @@ export function exportJson(lines: TrustLine[], now: number): string {
   return JSON.stringify({ format: EXPORT_FORMAT, exportedAt: new Date(now).toISOString(), lines: lines.map(exportLine) }, null, 2);
 }
 
+/**
+ * The host's `mini-trust.v1` file (`GET /api/v1/trust/export`) cut to the lines on screen, each with its sentence as the ledger
+ * shows it. The host already leaves request ids and proposals out.
+ */
+export function exportHostJson(file: TrustExport, shown: readonly TrustLine[]): string {
+  const sentence = new Map(shown.map((l) => [l.id, l.sentence]));
+  const lines = file.lines.filter((l) => sentence.has(l.id)).map((l) => ({ ...l, sentence: sentence.get(l.id) }));
+  return JSON.stringify({ ...file, exportedAt: new Date(file.exportedAt).toISOString(), lines }, null, 2);
+}
+
 const CSV_HEAD = ["Sentence", "Who", "Source", "Kind", "Action", "Place", "Applies in", "Risk", "Given", "Ends", "Status", "Uses", "Last used"];
 const iso = (ms: number | null | undefined) => (typeof ms === "number" ? new Date(ms).toISOString() : "");
 /** One CSV cell: quoted, and a cell a spreadsheet would read as a formula starts with a quote mark instead. */
@@ -456,25 +462,6 @@ export const LEGACY_KEEP_DAYS = 30;
 /** A local yes made before yeses had an end, as the read model marks it. Nothing changes it until the person acts. */
 export const isLegacyLine = (l: TrustLine): boolean =>
   !!l.fromHost && !!l.legacy && l.ref.store === "rule" && l.decision === "allow" && !l.locked && l.status !== "revoked" && l.expiresAt === null;
-
-/**
- * A legacy yes the shell can give 30 days without changing what it covers. The rules API can't carry a rule's limits
- * (`constraints`, such as one agent or a pay cap), so a yes that has any keeps its row's Strike and is never remade here.
- */
-export function canKeepLegacy(l: TrustLine, rule: Rule | undefined): boolean {
-  const limited = (c: object | undefined) => !!c && Object.values(c).some((v) => v !== undefined && v !== null);
-  return isLegacyLine(l) && !limited(rule?.constraints) && !limited(l.constraints);
-}
-
-/**
- * The rule that replaces a legacy yes the person keeps: the same who, action, place, scope and decision, ending in 30 days. The
- * host can't add an end to a rule in place (`PATCH /api/v1/rules` takes no `expiresAt`), so the shell makes this rule and then
- * removes the old one. Built from the host's rule when the shell has it, else from the line.
- */
-export function keepBody(l: TrustLine, rule: Rule | undefined, now: number): Omit<Rule, "id" | "createdAt" | "source"> {
-  const actorKind = rule?.actorKind ?? (["agent", "external", "user", "any"].includes(l.who.kind) ? l.who.kind as Rule["actorKind"] : "agent");
-  return { ...renewRuleBody(l, rule, LEGACY_KEEP_DAYS, now), actorKind };
-}
 
 /** What keeping legacy yeses announces: how many, and the day they now end. */
 export function keptMessage(done: number, total: number, now: number): string {
@@ -604,6 +591,37 @@ export function leashDrops(before: readonly TrustLine[], after: readonly TrustLi
     out.push(`Shortened: ${l.sentence}. ${l.leash?.because ?? `It ${LEASH_LEVEL_LABEL[level].toLowerCase()} again.`}`);
   }
   return out;
+}
+
+/**
+ * Whether the row offers Strike: a yes that still applies, or an ask line the earned leash widened (level 2, it asks once per
+ * task). Striking that one ends the widening and keeps the line asking every time; it never removes the ask (TRUST-HOST.md
+ * Part 6), so a strike only ever tightens.
+ */
+export function canStrike(l: TrustLine): boolean {
+  if (l.locked || isGone(l)) return false;
+  if (l.decision === "allow") return true;
+  return l.decision === "ask" && (l.leash?.level ?? 1) === 2;
+}
+
+/** The rewinds a row shows as ticks (spec 6.12), oldest first: an unforgiven one can be forgiven, a forgiven one shows a ring. */
+export function rewindTicks(l: TrustLine): LeashTick[] {
+  if (l.locked || isGone(l) || !l.fromHost) return [];
+  return [...(l.leash?.ticks ?? [])].filter((t) => typeof t.at === "number").sort((a, b) => a.at - b.at);
+}
+
+/** A tick's words, for its button or its ring. */
+export const tickLabel = (t: LeashTick, fmt: (ms: number) => string = defaultFormatDay): string =>
+  t.forgiven ? `Rewind on ${fmt(t.at)}, forgiven` : `Forgive the rewind on ${fmt(t.at)}`;
+
+/** What forgiving a rewind announces. It counts as clean again; nothing widens unless the person accepts a proposal. */
+export const forgivenMessage = (l: TrustLine, t: LeashTick, fmt: (ms: number) => string = defaultFormatDay): string =>
+  `Forgiven: the rewind on ${fmt(t.at)} for ${l.sentence}. It counts as a clean use. Nothing widens unless you accept a proposal.`;
+
+/** A refused forgive in plain words, and whether to read the lines again. Undefined for any other error. */
+export function forgiveRefusal(e: unknown): { text: string; reload: boolean } | undefined {
+  if (reasonOf(e) === "no_rewind") return { text: "That rewind is already forgiven, or it is no longer counted.", reload: true };
+  return leashRefusal(e);
 }
 
 /** An earned line is renewed only by a new proposal the person accepts (spec 6.12), never by the ledger's sheet. */

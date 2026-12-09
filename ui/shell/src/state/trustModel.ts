@@ -765,7 +765,8 @@ export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean
 
 /** The reasons the host gives when it refuses a decision on a request (`invalid_input`, `detail.reason`). */
 export type DecideRefusalReason =
-  | "blocked" | "stained" | "lasting_needs_ledger" | "task_yes_not_offered" | "task_yes_needs_place" | "no_place_to_bind" | "where_not_a_parent";
+  | "blocked" | "stained" | "lasting_needs_ledger" | "task_yes_not_offered" | "task_yes_needs_place" | "no_place_to_bind" | "where_not_a_parent"
+  | "once_only_here" | "needs_full_card";
 
 /** A refused decision: what to say on the card, and the offers still left (Don't allow always among them). */
 export interface DecideRefusal { reason: DecideRefusalReason; text: string; keep: readonly OfferId[] }
@@ -781,6 +782,11 @@ const DECIDE_REFUSALS: Record<DecideRefusalReason, Omit<DecideRefusal, "reason">
   task_yes_needs_place: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
   no_place_to_bind: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
   where_not_a_parent: { text: "The place must be where this goes, or a folder or site that holds it. Pick another place.", keep: ALL_OFFERS },
+  // A surface outside the main window (menu bar, island, phone, Dashboard) asked for a task or lasting yes (spec 5.11, safety
+  // rule 7). The host's own words (dispatch.rs `check_surface`).
+  once_only_here: { text: "From here this can be allowed once or not at all. A longer yes is made in Mini's main window.", keep: ["deny", "once"] },
+  // The Dashboard shows a title only, so it may not allow at medium or high risk.
+  needs_full_card: { text: "Open this in Mini to see what it does before you allow it.", keep: ["deny"] },
 };
 
 /**

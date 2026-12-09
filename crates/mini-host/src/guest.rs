@@ -165,6 +165,7 @@ pub fn line_from_agent(a: &mini_store::ExternalAgent) -> TrustLine {
         leash: None,
         via: Some("mcp".into()),
         session: None,
+        ended_at: None,
     }
 }
 
