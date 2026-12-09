@@ -20,6 +20,8 @@
   /* The mock's --lit, by what it draws: the lit key's fill, a small mark (a badge, the current tag's dot) and the ring round a
      focused control. */
   --mt-lit: var(--x-lit); --mt-mark: var(--x-lit); --mt-ring: var(--x-lit);
+  /* How much of the lit fill stays when the current app's key is hovered and pressed; the rest is black (see .mt-lit below). */
+  --mt-lit-hover: 86%; --mt-lit-press: 72%;
   /* frames.css: no sidebar and no top bar; the stage is the sheet's page, inset in it, flat on the chrome, ending above the bar. */
   --frame-left: calc(var(--mt-strip) + var(--mt-pull)); --frame-top: var(--mt-top); --frame-inset: 8px; --frame-key-radius: 14px; --frame-tile-radius: 8px; --frame-radius: 26px;
   --frame-clip: hidden; --frame-ground: var(--ground); --frame-bottom: 100px; --frame-pane-radius: 0; --frame-field-grow: 1;
@@ -30,6 +32,7 @@
    fill (its own ink reads on it), the marks are the accent as a mark, and the ring is the shell's focus ring. */
 :root[data-frame="sheet"][data-accent] { --mt-lit: var(--accent-fill); --mt-mark: var(--sys-accent); --mt-ring: var(--focus-ring); }
 :root.dark[data-frame="sheet"] {
+  --mt-lit-hover: 92%; --mt-lit-press: 84%;
   --mt-bar-bg: linear-gradient(180deg, #323436, #2a2c2e);
   --mt-bar-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px rgba(255, 255, 255, .035), 0 0 0 1px rgba(0, 0, 0, .45),
     0 14px 28px -10px rgba(0, 0, 0, .6), 0 34px 60px -24px rgba(0, 0, 0, .6);
@@ -106,10 +109,11 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22); pointer-events: none; transform: translateY(var(--i-pos, 0));
   transition: transform .55s var(--mt-spring), background-color .16s;
 }
-/* The current app's key is already lit, so its hover and press show in the lit square itself: a step toward the ink (darker in light, lighter in dark, so it
-   keeps its contrast with the desk). The mock leaves this key unchanged on hover. */
-:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:hover) .mt-lit { background: color-mix(in srgb, var(--x-lit) 86%, var(--ink)); }
-:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:active) .mt-lit { background: color-mix(in srgb, var(--x-lit) 72%, var(--ink)); }
+/* The current app's key is already lit, so its hover and press show in the lit square itself: a step toward black, in both schemes, so the white
+   on it keeps 4.5:1 (it is 4.5:1 at rest in dark, so a step toward the light ink broke it: 3.7:1 hovered, 3.0:1 pressed) and it stays 3:1 off the
+   desk. It follows the accent (--mt-lit). The mock leaves this key unchanged on hover. */
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:hover) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-hover), #000); }
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:active) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-press), #000); }
 :root[data-frame="sheet"] .mt-app[aria-current="true"], :root[data-frame="sheet"] .mt-app[aria-current="true"]:hover { background: none; color: var(--on-accent); }
 :root[data-frame="sheet"] .mt-app[data-open]::after {
   content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: var(--r-round); background: var(--faint);
