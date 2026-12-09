@@ -19,11 +19,13 @@
 // host (a dialog closes without deciding). Mod+Enter is Review, as in the thread card, when there is a Review action.
 // The `compact` variant is the thread form (5.11): no because line, sub lines or preview, and no decision verbs (only
 // Review and `actions`). Composition: Icon from the kit's components.tsx, modPressed/isApplePlatform from platform.ts.
-// CSS in approvalCard.css (.mini-approval*).
+// CSS in approvalCard.css (.mini-approval*). A press dispatched by the remote hand (the paired phone's cursor) decides only
+// Don't allow: every other verb ignores it (`handPressing`).
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon } from "../components";
 import { isApplePlatform, modPressed } from "../platform";
+import { handPressing } from "@mini/types/remoteHand";
 import "./approvalCard.css";
 
 export type ApprovalWho = "agent" | "guest";
@@ -193,6 +195,9 @@ export function ApprovalCard(props: ApprovalCardProps) {
   const inert = (d: ApprovalDecision) => !!busy || (d !== "deny" && !armed);
   const decide = (d: ApprovalDecision) => {
     if (!live || inert(d) || sent.current !== null || !verbs.includes(d)) return;
+    // Phone as a remote hand (labs): a press from the paired phone's cursor may say no, never yes. The shell refuses it first;
+    // this is the card's own check of where the click came from (`@mini/types/remoteHand`).
+    if (d !== "deny" && handPressing(box.current?.ownerDocument ?? undefined)) return;
     sent.current = d;
     onDecide(d);
   };

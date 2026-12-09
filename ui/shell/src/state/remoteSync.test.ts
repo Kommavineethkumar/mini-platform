@@ -184,6 +184,16 @@ vi.mock("./status", async () => {
   const { signal } = await import("@preact/signals");
   return { wireStatus: vi.fn(), statusView: signal({ shown: [], more: [] }) };
 });
+// Say it, land it (labs.sayland) is its own store (saylandStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./saylandStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { sayDigest: signal(null), takeFromPhone: vi.fn(), wireSayLand: vi.fn() };
+});
+// Phone as a remote hand (labs.remotehand) is its own store (remoteHandStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./remoteHandStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { handDigest: signal(null), takeHandFromPhone: vi.fn(), wireRemoteHand: vi.fn() };
+});
 vi.mock("../api/client", () => ({ req: transport.req }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
 vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
@@ -264,6 +274,53 @@ describe("reactive bridge", () => {
     expect(store.openView).toHaveBeenLastCalledWith({ appId: "editor", viewId: "second" });
     send({ op: "open_view", appId: "files", viewId: "list", params: null });
     expect(store.openView).toHaveBeenLastCalledWith({ appId: "files", viewId: "list", params: null });
+  });
+  it("hands a capture from the phone (focus_app core/sayland) to Say it, land it on the desktop only, opening nothing, and publishes its digest", async () => {
+    const { store, send } = await setup();
+    const say = await import("./saylandStore");
+    expect(say.wireSayLand).toHaveBeenCalledTimes(1);
+    const params = { sayland: 1, kind: "capture", id: "sl_1", line: "Buy milk", room: null, roomName: "", to: "notes", at: 1 };
+    send({ op: "focus_app", appId: "core", viewId: "sayland", params, openIfClosed: false });
+    expect(say.takeFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    // A digest rides in the status items of the desktop's state.
+    (say.sayDigest as unknown as { value: unknown }).value = { v: 1, rooms: [], current: null, results: [] };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.sayland", sayland: { v: 1 } }] });
+    // A Mini Relay shell never takes one and never publishes one.
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    store.relayFollowHostApps.value = true;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    send({ op: "focus_app", appId: "core", viewId: "sayland", params, openIfClosed: false });
+    send({ op: "focus_app", appId: "core", viewId: "sayland", params, targetRelaySession: "mrs_1" });
+    expect(say.takeFromPhone).toHaveBeenCalledTimes(1);
+    expect(store.openView).not.toHaveBeenCalled();
+    (say.sayDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a move or click from the phone (focus_app core/remotehand) to the remote hand on the desktop only, opening nothing, and publishes its state", async () => {
+    const { store, send } = await setup();
+    const hand = await import("./remoteHandStore");
+    expect(hand.wireRemoteHand).toHaveBeenCalledTimes(1);
+    const params = { hand: 1, kind: "click", pad: "p1", seq: 2, x: 0.5, y: 0.5, phone: "Your phone" };
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false });
+    expect(hand.takeHandFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    (hand.handDigest as unknown as { value: unknown }).value = { v: 1, last: { pad: "p1", seq: 2, state: "refused", say: "“Allow once” needs your hand on the Mac." } };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.remotehand", remotehand: { v: 1, last: { state: "refused" } } }] });
+    // A Mini Relay shell never takes one and never publishes one.
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    store.relayFollowHostApps.value = true;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, targetRelaySession: "mrs_1" });
+    expect(hand.takeHandFromPhone).toHaveBeenCalledTimes(1);
+    expect(store.openView).not.toHaveBeenCalled();
+    (hand.handDigest as unknown as { value: unknown }).value = null;
   });
   it("isolates host and Mini Relay view commands unless Follow App Opens is enabled", async () => {
     const { store, send } = await setup();

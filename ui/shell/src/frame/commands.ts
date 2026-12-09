@@ -18,6 +18,8 @@ import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
 import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
 import { switchTheme } from "../state/themeWipeShell";
 import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
+import { TABLET_COMMANDS, TABLET_PALETTE_COMMANDS } from "./tabletRoomsCommands";
+import { CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
@@ -65,6 +67,7 @@ import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } 
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 import { LANES_ADD, LANES_LIST, LANES_PREFIX, LANES_SHOW, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
+import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
 function focusPaneAt(i: number): void {
@@ -216,6 +219,9 @@ export const COMMANDS: Record<string, () => void> = {
   ...WIPE_COMMANDS,
   // Zoom out to the desk: every room at once (labs.zoomout; frame/zoomCommands.ts).
   ...ZOOM_COMMANDS,
+  ...TABLET_COMMANDS,
+  // Chrome on demand: each pane's pace and "Show the top bar" (labs.chromeond; frame/chromeCommands.ts).
+  ...CHROME_COMMANDS,
 
   // Rehearsal: "Getting started" (labs.rehearse; frame/rehearseCommands.ts).
   ...REHEARSE_COMMANDS,
@@ -285,6 +291,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...TAPE_PALETTE_COMMANDS,
   ...WIPE_PALETTE_COMMANDS,
   ...ZOOM_PALETTE_COMMANDS,
+  ...TABLET_PALETTE_COMMANDS,
+  ...CHROME_PALETTE_COMMANDS,
 
   ...REHEARSE_PALETTE_COMMANDS,
 
@@ -312,6 +320,9 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...seasonsPaletteCommands(),
     // Lanes (labs.lanes; frame/lanesCommands.ts): the room you are in as lanes or a list, open a lane, add one.
     ...lanesPaletteCommands(),
+    // Fork the moment (labs.fork; frame/forkCommands.ts): Fork from here while Tape's scrubber is on a moment, and
+    // Keep fork, Back and Close fork while you are in a fork you have not kept.
+    ...forkPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
       name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
@@ -348,6 +359,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(SEASON_PREFIX) || name === SEASON_BACK || name === SEASON_EDIT) return runSeasonsCommand(name);
   // Lanes (labs.lanes; frame/lanesCommands.ts).
   if (name.startsWith(LANES_PREFIX) || name === LANES_SHOW || name === LANES_LIST || name === LANES_ADD) return runLanesCommand(name);
+  // Fork the moment (labs.fork; frame/forkCommands.ts).
+  if (FORK_NAMES.includes(name)) return runForkCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);

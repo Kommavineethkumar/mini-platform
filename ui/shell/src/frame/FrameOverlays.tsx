@@ -20,6 +20,7 @@ import { FocusDigestMount, FocusSheetMount } from "./FocusDim";
 import { ZoomDeskMount } from "./ZoomDesk";
 import { SayItMount } from "./SayItBar";
 import { RecdoMount } from "./Recdo";
+import { RoomsSheetMount } from "./TabletRooms";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -63,6 +64,7 @@ export function Overlays() {
       <TapePreviewMount />
       <RewindDeskMount />
       <ZoomDeskMount />
+      <RoomsSheetMount />
       {confirmDlg.value && <ConfirmDialog />}
       <RoomAskCardMount />
       <BuilderDialog />

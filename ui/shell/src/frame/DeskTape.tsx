@@ -9,7 +9,7 @@ import "./shareLayout.css";
 import "./layoutPicker.css";
 import "./deskTape.css";
 import { NOW_STEP, TAPE_DAYS, addressLabel, momentWhen, momentWords, paneName, restorable, rewindStart, rewindSteps, type TapeDock, type TapeMoment, type TapePane } from "../state/deskTape";
-import { deskNow, deskTape, forgetTapeSpan, openTape, restoreMoment, rewindOpen, tapeMoment, tapePreview, tapeRecord } from "../state/deskTapeStore";
+import { deskNow, deskTape, forgetTapeSpan, openTape, restoreMoment, rewindOpen, rewindPick, tapeMoment, tapePreview, tapeRecord } from "../state/deskTapeStore";
 import { labFork, labTape } from "../state/labs";
 import { forkFromMoment } from "../state/forkMomentStore";
 import { recallAppName } from "../state/layoutRecallStore";
@@ -116,6 +116,9 @@ function RewindDesk() {
   const pick = steps.some((s) => s.id === sel) ? sel : rewindStart(steps);
   const m = pick === NOW_STEP ? current : tape.moments.find((x) => x.id === pick) ?? null;
   useEffect(() => { box.current?.querySelector<HTMLElement>('[role="slider"], .sl-ft .primary')?.focus(); }, []);
+  // Where the scrubber stands, for the command bar's "Fork from here" (frame/forkCommands.ts).
+  useEffect(() => { rewindPick.value = pick === NOW_STEP || !m ? null : pick; }, [pick, m]);
+  useEffect(() => () => { rewindPick.value = null; }, []);
   const empty = steps.length < 2;
   const put = (id: string) => { if (restoreMoment(id)) close(); };
   return (

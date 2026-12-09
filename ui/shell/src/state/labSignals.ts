@@ -105,7 +105,20 @@ export const labFork = signal(false);
 
 /** Change it by pointing, in place (labs.pointlive): an app's plain choice changes right in the pointing panel, with Undo. */
 export const labPointLive = signal(false);
+
+/** Rooms on a tablet (labs.tabletrooms): at tablet width or on a touch-first screen, Rooms as a sheet of cards, swipes between rooms, two panes and a slide-over. */
+export const labTabletRooms = signal(false);
+
+/** Say it, land it (labs.sayland): a thought said or typed on the paired phone lands in the right Room's Notes (or as an Agent draft), settled on the phone first. */
+export const labSayLand = signal(false);
+
 /** Recent answers in the bar (labs.baranswers): an action's answer, run from the bar, stays under that app's commands for a while, in memory only. */
 export const labBarAnswers = signal(false);
 /** Requests wait for an answer (labs.tidesnooze): under Tide, a request's toast can only be answered or snoozed, and says how long it has waited. */
 export const labTideSnooze = signal(false);
+
+/** Chrome on demand (labs.chromeond): after sustained typing or reading in a pane, at that pane's pace, the top band settles into a seam; the window's buttons stay in a corner tab. */
+export const labChromeOnDemand = signal(false);
+
+/** Phone as a remote hand (mobile.html#remote-hand): the paired phone's pad drives the person's own second cursor inside Mini (state/remoteHandStore.ts). */
+export const labRemoteHand = signal(false);

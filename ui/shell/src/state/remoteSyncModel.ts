@@ -1,6 +1,8 @@
 import type { AudienceContext } from "@mini/types";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { REMOTE_APP_ID, type RemoteLiveActivity, type ShellRemoteCommand, type ShellRemoteStatePayload } from "../../../../apps/remote/src/protocol";
+import { digestItem, type SayDigest } from "../../../../apps/remote/src/sayland";
+import { handItem, type HandDigest } from "../../../../apps/remote/src/remotehand";
 import { CORE, type ViewItem } from "./layout";
 import type { ShownStatus } from "./statusModel";
 
@@ -16,6 +18,10 @@ export interface RemoteSyncInput {
   widgetsWhenLocked: AudienceContext["widgetsWhenLocked"];
   presenting: boolean;
   followHostApps?: boolean;
+  /** Say it, land it (labs.sayland): the Rooms digest for the paired phone, carried as one more status item (also while locked). */
+  sayland?: SayDigest | null;
+  /** Phone as a remote hand (labs.remotehand): the last remote click's outcome for the paired phone, one more status item (also while locked, to say it is paused). */
+  remotehand?: HandDigest | null;
 }
 
 const realApp = (id: string) => id !== CORE && id !== REMOTE_APP_ID;
@@ -54,11 +60,11 @@ export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string
     focusedItemId: input.focusedItemId,
     openViews,
     activities: input.locked && input.widgetsWhenLocked === "hide" ? [] : input.activities.map(remoteActivity),
-    statusItems: input.locked ? [] : input.statusItems.map((s) => ({
+    statusItems: [...(input.locked ? [] : input.statusItems.map((s) => ({
       appId: s.appId, appName: input.nameOf(s.appId), icon: s.icon, text: s.text,
       tooltip: s.tooltip, progress: s.progress, tint: s.tint,
       menu: s.menu?.map(({ id, label }) => ({ id, label })),
-    })),
+    }))), ...(input.sayland ? [digestItem(input.sayland)] : []), ...(input.remotehand ? [handItem(input.remotehand)] : [])],
     presenting: input.presenting,
     ...(typeof input.followHostApps === "boolean" ? { followHostApps: input.followHostApps } : {}),
   };

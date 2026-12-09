@@ -97,10 +97,28 @@ async function applyElementPop(url: string, selector: string, opts: HandoffMeta)
   }
 }
 
+/**
+ * `fresh: true` with a `url` (and no `tabId`): this view shows its own copy of that address in a new tab, even when a tab
+ * elsewhere already has it, so that tab is never taken, focused or routed to. The shell's Fork the moment (labs.fork)
+ * sends it when it reopens a page of an earlier desk. A later document of this view finds its tab again by owner and
+ * address, as a pop-out's element view does, and opens nothing a second time.
+ */
+async function applyFresh(url: string, opts: HandoffMeta) {
+  if (!opts.resume) { await openTab(url); return; }
+  const me = typeof viewInstance === "function" ? viewInstance() : undefined;
+  const mine = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.agent && ownerOf(owners.value, t.id, Date.now()) === me);
+  if (!mine) return;
+  await activate(mine.id);
+  if (!pages.value[mine.id]?.wvId) await takePageCommitted(mine.id);
+}
+
 async function applyViewParams(params: Record<string, unknown>, opts: HandoffMeta) {
   await refreshTabs();
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
     return applyElementPop(params.url, params.popElement, opts);
+  }
+  if (params.fresh === true && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) {
+    return applyFresh(params.url, opts);
   }
   const tab =typeof params.tabId === "string"
     ? tabs.value.tabs.find((t) => t.id === params.tabId)

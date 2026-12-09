@@ -77,6 +77,27 @@ async function boot() {
     await c.load();
     return;
   }
+  // Labs · The night crew: its board and standup. Nothing runs until the person presses Run the night there; with the lab
+  // off the view only says how to turn it on.
+  if (view === "nightcrew") {
+    const { nightCrewOn } = await import("./core/nightcrew");
+    if (!nightCrewOn(init.settings)) {
+      render(<Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › The night crew." />, root);
+      return;
+    }
+    const { NightCrew } = await import("./ui/NightCrew");
+    const openChat = (conversationId: string) => {
+      try {
+        mini.ui.openView({ view: "main", slot: "pane", params: { conversationId } } as never);
+      } catch {
+        // outside the shell
+      }
+    };
+    // Only what a crew run needs: the model list (the person's chosen model) and nothing that starts work on its own.
+    await c.loadModels().catch(() => undefined);
+    render(<div class="ag-main" style={{ height: "100%" }}><NightCrew host={c.nightCrewHost()} view={{ openChat }} /></div>, root);
+    return;
+  }
   if (view === "tasks") {
     // The Tasks view on its own: opening a chat from it goes to the chat view.
     const openChat = () => {
