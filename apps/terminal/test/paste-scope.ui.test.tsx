@@ -94,9 +94,9 @@ it("steps through the latest query and options even before Find repaints", async
   document.body.append(root);
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
-  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label^="Find in this session"]')!.click());
+  await act(() => (root.querySelector('button[aria-label^="Find in this session"]') as HTMLButtonElement).click());
   await vi.waitFor(() => expect(root.querySelector('input[aria-label="Find in terminal output"]')).not.toBeNull());
-  const input = root.querySelector<HTMLInputElement>('input[aria-label="Find in terminal output"]')!;
+  const input = root.querySelector('input[aria-label="Find in terminal output"]') as HTMLInputElement;
   const type = (value: string) => {
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -105,8 +105,8 @@ it("steps through the latest query and options even before Find repaints", async
   fixture.find.mockClear();
   await act(() => {
     type("new query");
-    root.querySelector<HTMLButtonElement>('button[title="Match case"]')!.click();
-    root.querySelector<HTMLButtonElement>('button[title="Regular expression"]')!.click();
+    (root.querySelector('button[title="Match case"]') as HTMLButtonElement).click();
+    (root.querySelector('button[title="Regular expression"]') as HTMLButtonElement).click();
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
   });
   expect(fixture.find.mock.calls).toEqual([
@@ -248,7 +248,7 @@ it("starts a fresh Find when switching panes and rejects late background pane co
   const field = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in terminal output"]');
   const openFind = async () => {
     await act(() => {
-      root.querySelector<HTMLButtonElement>('button[aria-label^="Find in this session"]')!.click();
+      (root.querySelector('button[aria-label^="Find in this session"]') as HTMLButtonElement).click();
     });
     await vi.waitFor(() => expect(field()).not.toBeNull());
   };

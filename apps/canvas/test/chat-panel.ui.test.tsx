@@ -18,7 +18,7 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
   };
   document.body.append(root);
   await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
-  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
+  const input = root.querySelector('[aria-label="Message"]') as HTMLTextAreaElement;
   const type = (value: string) => {
     input.value = value;
     input.setSelectionRange(value.length, value.length);
@@ -54,8 +54,8 @@ it("does not restore a saved Canvas chat draft over text entered before repaint"
   document.body.append(root);
   await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}}
     draftStorage={{ kv, key: "draft", workspace: "fixture-workspace" }} />, root));
-  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
-  const restore = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Use saved draft")!;
+  const input = root.querySelector('[aria-label="Message"]') as HTMLTextAreaElement;
+  const restore = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Use saved draft") as HTMLButtonElement;
   const type = (value: string) => {
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
