@@ -17,7 +17,7 @@ const binarySha = "1011be63f6f5fbe2a0b604ce05b14a6b41749751f9ae9c16d614525a6dad3
 
 it.skipIf(!binary).each(["switch to Beta", "switch back to Alpha"] as const)("shares the rendered Reader draft only to the last project: %s", async scenario => {
   const returning = scenario === "switch back to Alpha";
-  const bin = resolve(binary!);
+  const bin = resolve(binary ?? "");
   expect(createHash("sha256").update(await readFile(bin)).digest("hex")).toBe(binarySha);
   const lease = createServer().listen(0, "127.0.0.1");
   await once(lease, "listening");

@@ -19,13 +19,13 @@ const listed = { checks: [{ check, when: { rule: "Every Monday at 09:00 (Europe/
   { period: "2026-W45", scheduledFor: 0, status: "missed", trigger: "ledger", startedAt: 0, attempts: 0, duplicateWakes: 0 },
 ] }] };
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
-const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s)!;
+const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s) as HTMLButtonElement;
 
 it("shows when it runs, what each run gathered, what failed and who saw it", async () => {
   mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : {});
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
-  const text = host.textContent!;
+  const text = host.textContent ?? "";
   expect(text).toContain("Every Monday at 09:00 (Europe/Berlin)");
   expect(text).toContain("2026-11-30 08:00 UTC");
   expect(text).toContain("Seen by 1: Dev");
@@ -64,14 +64,14 @@ it("discards an old preview if the schedule is edited while it loads", async () 
     if (action === "checkin.check.list.v1") return { checks: [] };
     if (action === "checkin.check.preview.v1") {
       if (input?.time === "09:00") return new Promise(resolve => { finish = resolve; });
-      return previewFor(input!.time);
+      return previewFor(input?.time ?? "");
     }
     return {};
   });
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
   await act(() => { button("Preview").click(); });
-  const time = host.querySelector<HTMLInputElement>('input[placeholder="09:00"]')!;
+  const time = host.querySelector('input[placeholder="09:00"]') as HTMLInputElement;
   await act(() => {
     time.value = "11:30";
     time.dispatchEvent(new Event("input", { bubbles: true }));

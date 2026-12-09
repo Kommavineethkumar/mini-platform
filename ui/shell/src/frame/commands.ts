@@ -20,6 +20,8 @@ import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
+import { RECDO_COMMANDS, RECDO_PALETTE_COMMANDS } from "./recdoCommands";
+import { noteRecdoAction } from "../state/recdoStore";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
@@ -218,6 +220,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...REHEARSE_COMMANDS,
   // Say it, see it: the command bar's spoken mode (labs.sayit; frame/sayItCommands.ts).
   ...SAYIT_COMMANDS,
+  // Recipes by doing: Record, Stop and the draft (labs.recdo; frame/recdoCommands.ts).
+  ...RECDO_COMMANDS,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -290,6 +294,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
 
   ...RIM_PALETTE_COMMANDS,
   ...SAYIT_PALETTE_COMMANDS,
+  ...RECDO_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */
@@ -424,7 +429,10 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   if (kind === "action" && typeof payload.actionId === "string") {
     const input = payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? (payload.input as Record<string, unknown>) : {};
     const title = typeof payload.title === "string" ? payload.title : payload.actionId;
-    void api.invoke({ action: payload.actionId, input }).then((r) => {
+    const actionId = payload.actionId;
+    void api.invoke({ action: actionId, input }).then((r) => {
+      // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
+      void noteRecdoAction({ id: actionId, title }, input, r.status);
       if (r.status === "ok") {
         const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
           ? (r.output as { message: string }).message

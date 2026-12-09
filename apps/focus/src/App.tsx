@@ -109,6 +109,9 @@ export function App() {
   const startInFlight = useRef<number>();
   const [startingAt, setStartingAt] = useState<number>();
   const starting = startingAt === generation.current;
+  const controlInFlight = useRef<number>();
+  const [controllingAt, setControllingAt] = useState<number>();
+  const controlling = controllingAt === generation.current;
   async function loadDigest() {
     const version = generation.current;
     try {
@@ -276,13 +279,20 @@ export function App() {
     });
   };
   const controlTimer = (name: "pause" | "resume" | "cancel" | "complete") => {
-    if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
+    const version = generation.current;
+    if (controlInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
     const { startedAt, endsAt, status, remainingMs } = state.session;
     if (!startedAt || !endsAt) {
       invalidate.current();
       return;
     }
-    void act(name, { expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } });
+    controlInFlight.current = version;
+    setControllingAt(version);
+    void act(name, { expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } }).finally(() => {
+      if (controlInFlight.current !== version) return;
+      controlInFlight.current = undefined;
+      if (alive.current && generation.current === version) setControllingAt(undefined);
+    });
   };
   const toggle = () => controlTimer(paused ? "resume" : "pause");
   const savingPreset = savingPresetAt === generation.current;
@@ -307,9 +317,9 @@ export function App() {
         onExpire={() => invalidate.current()}
       />
       <div class="actions">
-        <button type="button" class="cta" onClick={toggle}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
-        <button type="button" class="sec-btn" onClick={() => controlTimer("complete")}><Icon name="check" size={13} />Finish early</button>
-        <button type="button" class="sec-btn quiet" onClick={() => controlTimer("cancel")}><Icon name="x" size={13} />Cancel</button>
+        <button type="button" class="cta" onClick={toggle} disabled={controlling}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
+        <button type="button" class="sec-btn" onClick={() => controlTimer("complete")} disabled={controlling}><Icon name="check" size={13} />Finish early</button>
+        <button type="button" class="sec-btn quiet" onClick={() => controlTimer("cancel")} disabled={controlling}><Icon name="x" size={13} />Cancel</button>
       </div>
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section class="stage-card setup" aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">

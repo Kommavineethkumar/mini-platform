@@ -60,6 +60,7 @@ import {
 } from "../state/desktopBridge";
 import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
+import { noteRecdoAction } from "../state/recdoStore";
 import "./palette.css";
 import "./palette/bar.css";
 import "./palette/call.css";
@@ -200,6 +201,8 @@ async function runAction(a: ActionInfo, input: Record<string, unknown>) {
   try {
     const r = await api.invoke({ action: a.id, input });
     recordAction(a.appId, a.id); // AK10: a count on this device, nothing else
+    // Recipes by doing (labs.recdo): kept only while the person is recording, and never a password, card or code field.
+    void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status);
     if (r.status === "ok") {
       const msg = r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
       toast(msg, { icon: "check" });
