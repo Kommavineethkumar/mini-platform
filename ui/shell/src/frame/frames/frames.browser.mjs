@@ -1081,10 +1081,16 @@ const shelfState = (page) => page.evaluate(() => {
     onOrb: document.activeElement?.classList.contains('is-orb') ?? false,
   };
 });
+// Open means grown AND settled: the shelf grows over .4s and a press made while its pills still move lands on another element on
+// the way up than on the way down (pointerdown on one, pointerup on another: no click). Wait for its animations to end and its height to hold.
 const shelfOpened = (page) => page.waitForFunction(() => {
   const s = document.querySelector('.is-shelf');
-  return !!s && !s.inert && s.getBoundingClientRect().height > 40;
-}, undefined, { timeout: 3000 }).then(() => true, () => false);
+  if (!s || s.inert) return false;
+  const h = s.getBoundingClientRect().height;
+  const still = h > 40 && s.getAnimations({ subtree: true }).every((a) => a.playState !== 'running') && h === window.__shelfH;
+  window.__shelfH = h;
+  return still;
+}, undefined, { timeout: 5000, polling: 'raf' }).then(() => true, () => false);
 const shelfClosed = (page) => page.waitForFunction(() => document.querySelector('.is-shelf')?.inert === true, undefined, { timeout: 3000 }).then(() => true, () => false);
 
 /** The shelf: closed and inert at rest; the pearl opens it; Escape, a press outside, a chosen pill and focus leaving close it. */
@@ -1163,6 +1169,24 @@ CASES['island shelf cap'] = async (page, width) => {
   await page.keyboard.press('Escape');
   await shelfClosed(page);
   await resize(page, width);
+  return problems;
+};
+
+// Pearl: a pane seam (grip) must not draw across the open shelf; the island paints above the seam.
+CASES['island shelf over seam'] = async (page, width) => {
+  const problems = [];
+  await reopen(page, { panes: 2 });
+  await twoFrames(page);
+  const grip = await page.evaluate(() => { const g = document.querySelector('.grip.v'); if (!g) return null; const b = g.getBoundingClientRect(); return { x: b.left + b.width / 2 }; });
+  if (!grip) { await reopen(page, { panes: 1 }); return []; } // narrow windows drop to one pane: no seam to cross
+  await page.locator('.is-orb').click();
+  if (!(await shelfOpened(page))) problems.push('the pearl did not open the shelf');
+  await page.waitForTimeout(700);
+  const hit = await page.evaluate((x) => { const r = document.querySelector('.is-isle').getBoundingClientRect(); const y = r.top + 20; if (x < r.left || x > r.right) return 'outside'; const e = document.elementFromPoint(x, y); return e && e.closest('.is-isle') ? 'island' : (e ? e.className : 'none'); }, grip.x);
+  if (hit !== 'island' && hit !== 'outside') problems.push(`the pane seam draws over the open shelf (element at the seam inside the shelf: ${hit})`);
+  await page.keyboard.press('Escape');
+  await shelfClosed(page);
+  await reopen(page, { panes: 1 });
   return problems;
 };
 

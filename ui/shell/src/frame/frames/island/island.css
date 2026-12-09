@@ -50,7 +50,7 @@
 /* ───────────── the island ───────────── */
 :root[data-frame="island"] :is(.is-isle, .is-tag, .is-row h3) { line-height: var(--is-lh); letter-spacing: normal; }
 :root[data-frame="island"] .is-isle {
-  position: absolute; z-index: 6; left: 50%; bottom: calc(var(--is-gap) + var(--safe-bottom, 0px)); translate: -50% 0;
+  position: absolute; z-index: 7; left: 50%; bottom: calc(var(--is-gap) + var(--safe-bottom, 0px)); translate: -50% 0;
   display: flex; flex-direction: column; width: min(100% - 24px, 760px); border-radius: 28px; color: var(--ink);
   background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: var(--is-edge);
 }
