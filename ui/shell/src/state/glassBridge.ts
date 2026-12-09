@@ -618,18 +618,29 @@ export function syncGlassKey(doc: Document, key: boolean): void {
   const v = key ? "on" : "off";
   if (doc.documentElement.getAttribute(GLASS_KEY_ATTR) !== v) doc.documentElement.setAttribute(GLASS_KEY_ATTR, v);
 }
-function trackGlassKey(w: Window): void {
-  const sync = () => syncGlassKey(w.document, w.document.hasFocus());
+const KEY_ACTIVITY = ["pointermove", "pointerdown", "keydown", "mouseenter"] as const;
+/** Follow the window's key state on the root. Returns a teardown that removes every listener, the tick and the observer. */
+export function trackGlassKey(w: Window): () => void {
+  const doc = w.document;
+  const sync = () => syncGlassKey(doc, doc.hasFocus());
   w.addEventListener("focus", sync); w.addEventListener("blur", sync);
-  w.document.addEventListener("visibilitychange", sync);
+  doc.addEventListener("visibilitychange", sync);
   // WKWebView sends no blur/focus event to a window when another window of the same app becomes key (measured on
   // macOS 26: hasFocus() went false with no event), so the scrim would stay "on" over a dimmed material. Also check
-  // on any pointer or key activity and on a slow tick: one attribute read, a write only when it changed.
-  for (const ev of ["pointermove", "pointerdown", "keydown", "mouseenter"]) w.document.addEventListener(ev, sync, { passive: true, capture: true });
-  w.setInterval(sync, 500);
+  // on any pointer or key activity and on a slow tick: one attribute read, a write only when it changed. A hidden
+  // document has nothing to show, so the tick skips it (visibilitychange covers the return).
+  for (const ev of KEY_ACTIVITY) doc.addEventListener(ev, sync, { passive: true, capture: true });
+  const tick = w.setInterval(() => { if (doc.visibilityState !== "hidden") sync(); }, 500);
   // Hiding then showing the window can drop root attributes: restore this one on every pass of the observer below.
-  new MutationObserver(() => { if (!w.document.documentElement.hasAttribute(GLASS_KEY_ATTR)) sync(); }).observe(w.document.documentElement, { attributes: true, attributeFilter: [GLASS_KEY_ATTR] });
+  const mo = new MutationObserver(() => { if (!doc.documentElement.hasAttribute(GLASS_KEY_ATTR)) sync(); });
+  mo.observe(doc.documentElement, { attributes: true, attributeFilter: [GLASS_KEY_ATTR] });
   sync();
+  return () => {
+    w.removeEventListener("focus", sync); w.removeEventListener("blur", sync);
+    doc.removeEventListener("visibilitychange", sync);
+    for (const ev of KEY_ACTIVITY) doc.removeEventListener(ev, sync, { capture: true });
+    w.clearInterval(tick); mo.disconnect();
+  };
 }
 
 export function installGlassBridge(opts: { dark: () => boolean }): void {

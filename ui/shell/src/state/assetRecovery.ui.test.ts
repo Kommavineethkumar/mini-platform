@@ -11,7 +11,7 @@ function deps(served: string | null): RecoveryDeps & { reload: ReturnType<typeof
     currentEntry: () => OLD,
     fetchIndex: async () => served,
     now: () => 5_000_000,
-    storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v) },
+    storage: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) },
     reload: vi.fn(),
   } as never;
 }
