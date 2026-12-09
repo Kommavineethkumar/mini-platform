@@ -62,6 +62,17 @@ describe("the Notebook tab", () => {
     expect(root.querySelector(".nb")).toBeNull();
   });
 
+  it("drops the Notebook tab and shows Remembered when the lab goes off while the sheet is open", async () => {
+    const settings: Record<string, unknown> = { labsNotebook: true };
+    await show(make(settings).ui);
+    expect(tab("Notebook")?.getAttribute("aria-selected")).toBe("true");
+    delete settings.labsNotebook;
+    await show(make(settings).ui);
+    expect(tab("Notebook")).toBeUndefined();
+    expect(root.querySelector(".nb")).toBeNull();
+    expect([...document.querySelectorAll<HTMLElement>('[role="tab"]')].some((t) => t.getAttribute("aria-selected") === "true")).toBe(true);
+  });
+
   it("opens first with the lab on, with who said each line and where", async () => {
     await show(make({ labsNotebook: true }).ui);
     expect(tab("Notebook")?.getAttribute("aria-selected")).toBe("true");

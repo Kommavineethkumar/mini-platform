@@ -78,7 +78,7 @@ import type { ReapplyResult } from "../core/replay";
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
-import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
@@ -418,7 +418,13 @@ export class Controller {
       void this.publishQueued();
     });
     mini.on("models.changed", () => { void this.loadModels(); });
+    let wakeLater = readSettings(mini.settings).labsWakeLater;
     mini.on("settings", (v) => {
+      // Labs: Wake me later turned on or off: the wake-ups the bots set join or leave the host's schedules now, not at the next run.
+      if (readSettings(v).labsWakeLater !== wakeLater) {
+        wakeLater = readSettings(v).labsWakeLater;
+        void registerBotSchedules(this.mini);
+      }
       // A higher limit starts runs that were waiting; a new default mode only applies to the next chat.
       this.slots.pump();
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
@@ -2932,7 +2938,12 @@ export class Controller {
   }
 
   async editMemory(id: string, text: string): Promise<boolean> {
-    return this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+    try {
+      return await this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      return false;
+    }
   }
 
   async pinMemory(id: string, on: boolean) {
@@ -2941,9 +2952,13 @@ export class Controller {
   }
 
   async forgetMemory(id: string) {
-    await this.memory.remove(id, this.memoryContext());
-    await this.loadMemory();
-    this.set({ memory: { ...this.state.memory, undo: undefined } });
+    try {
+      await this.memory.remove(id, this.memoryContext());
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, undo: undefined } });
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+    }
   }
 
   /**
@@ -3206,8 +3221,9 @@ export class Controller {
    * What the person already trusts, for the run a step belongs to: their own words (the message that started the lead run,
    * only when they typed it here: not a mail's or a task's chat, not a worker's run), the addresses they allowed a send to
    * before in this chat (`sentRecipients`) and, kept on this device, in other chats of this workspace, and in a team
-   * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts). Mini has no
-   * contact book the Agent can read, so contacts stay empty.
+   * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts), and any marked
+   * address of a waiting stained step the host said is their own (`askHostOwn`). Mini has no contact book the Agent can
+   * read, so contacts stay empty.
    */
   stainKnown(runId: string): KnownRecipients {
     const runs = this.state.runs;
@@ -3222,13 +3238,51 @@ export class Controller {
     const kept = stainSentIn(this.stainSentList(), ws).map((e) => e.address).filter((a) => !sent.includes(a));
     // People are read for the workspace this view is in; a run of another workspace gets none of them.
     const people = ws === here ? this.stainPeopleNow() : undefined;
-    return {
+    // The host's answers on the person's own addresses, for this run (asked below, memory only).
+    const confirmed = this.state.stainOwn?.[root.id] ?? [];
+    const own = [...(people?.own ?? []), ...confirmed.filter((a) => !people?.own.includes(a))];
+    const known: KnownRecipients = {
       ...(personal && root.prompt ? { typed: root.prompt } : {}),
       sent,
       ...(kept.length ? { sentBefore: kept } : {}),
-      ...(people?.own.length ? { own: people.own } : {}),
+      ...(own.length ? { own } : {}),
       ...(people?.members.length ? { members: people.members, ...(this.state.workspaceName ? { membersOf: this.state.workspaceName } : {}) } : {}),
     };
+    this.askHostOwn(runId, root.id, known);
+    return known;
+  }
+
+  /** The values already asked about with `actions.invoke/own`, by request and value: each is asked once. */
+  private stainOwnAsked = new Set<string>();
+
+  /**
+   * Stain (labs): ask the host whether a marked address is the person's own (`actions.invoke/own`), so they can wash their
+   * own address where no portal lists it (a personal workspace). Only for a step of the run that waits on the host's stained
+   * request, only for an address the run's known lists don't already make washable, once per value of a step. The host
+   * answers only about an address the call itself carries and never lists the person's addresses. A yes is kept for the lead
+   * run, in memory only; a no or a failure keeps nothing.
+   */
+  private askHostOwn(runId: string, rootId: string, known: KnownRecipients): void {
+    if (!stainOn(this.mini.settings) || this.disposed) return;
+    for (const step of this.state.runs[runId]?.steps ?? []) {
+      if (!step.stain || !step.request || step.status !== "waiting") continue;
+      const request = step.request;
+      for (const item of stainItems(step.stain)) {
+        const value = stainAddress(item.value);
+        if (!value || washableBy(item.value, known)) continue;
+        const asked = `${request}\n${value}`;
+        if (this.stainOwnAsked.has(asked)) continue;
+        this.stainOwnAsked.add(asked);
+        void this.mini
+          .cap("actions.invoke", "own", { request, value })
+          .then((r) => {
+            if (this.disposed || (r as { own?: unknown } | undefined)?.own !== true) return;
+            const have = this.state.stainOwn?.[rootId] ?? [];
+            if (!have.includes(value)) this.set({ stainOwn: { ...this.state.stainOwn, [rootId]: [...have, value] } });
+          })
+          .catch(() => undefined);
+      }
+    }
   }
 
   /** How long the person's own address and their workspace's members are used before they are read again. */

@@ -488,6 +488,13 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             let out = tokio::task::spawn_blocking(move || crate::trust::vouch_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
             Ok(CapOutput::Json(out))
         }
+        // Stain (TRUST-HOST.md Part 2): is this address, carried in the app's own pending stained request, the person's own?
+        "own" => {
+            let state = state.clone();
+            let (app_id, args) = (app.id.clone(), call.args.clone());
+            let out = tokio::task::spawn_blocking(move || crate::trust::own_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
         other => Err(MiniError::not_found(format!("actions.invoke has no operation {other}."))),
     }
 }

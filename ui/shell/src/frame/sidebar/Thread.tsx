@@ -225,6 +225,7 @@ export function bringBack(offer: Resurface, now: number = Date.now()): string[] 
     action: "Undo", ttl: RESURFACE_UNDO_MS, icon: "history", undo: true,
     onAction: () => {
       const n = undo();
+      if (!labGravity.peek()) return;
       announce(n ? (n === 1 ? "Put back in Later." : `Put ${n} tabs back in Later.`) : "Those tabs were opened since, so they stay up.");
     },
   });
@@ -235,7 +236,7 @@ export function bringBack(offer: Resurface, now: number = Date.now()): string[] 
  * Sunk tabs related to the row in front (Gravity, by weight): the reason for each, and two presses. Nothing moves until
  * "Bring back" is pressed; "Not now" hides this offer for the session.
  */
-function RelatedSunk({ offer, onBrought }: { offer: Resurface; onBrought: (keys: string[]) => void }) {
+function RelatedSunk({ offer, onBrought, onNotNow }: { offer: Resurface; onBrought: (keys: string[]) => void; onNotNow: () => void }) {
   const n = offer.rows.length;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a panel of the list, not a form; a fieldset brings a form's box and disabled semantics
@@ -252,7 +253,7 @@ function RelatedSunk({ offer, onBrought }: { offer: Resurface; onBrought: (keys:
       </ul>
       <div class="th-rs-acts">
         <Button kind="primary" size="sm" label={n === 1 ? `Bring back ${offer.rows[0].entry.title}` : `Bring back ${n} tabs`} onClick={() => onBrought(bringBack(offer))}>Bring back</Button>
-        <Button kind="ghost" size="sm" label={`Not now, keep ${n === 1 ? "it" : "them"} in Later`} onClick={() => notNowResurface(offer.id)}>Not now</Button>
+        <Button kind="ghost" size="sm" label={`Not now, keep ${n === 1 ? "it" : "them"} in Later`} onClick={() => { notNowResurface(offer.id); onNotNow(); }}>Not now</Button>
       </div>
     </div>
   );
@@ -319,6 +320,11 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const focusBrought = (keys: string[]) => requestAnimationFrame(() => {
     const row = [...(root.current?.querySelectorAll<HTMLElement>(".sb-item[data-entry]") ?? [])].find((el) => el.dataset.entry === keys[0]);
     row?.querySelector<HTMLElement>(".sb-r")?.focus();
+  });
+  /** After "Not now" the offer goes too: the keyboard goes back to the row it was about, else to the first row of the list. */
+  const focusFront = () => requestAnimationFrame(() => {
+    const rows = [...(root.current?.querySelectorAll<HTMLElement>(".sb-item[data-entry]") ?? [])];
+    (rows.find((el) => el.dataset.entry === sel) ?? rows[0])?.querySelector<HTMLElement>(".sb-r")?.focus();
   });
 
   // Rows slide to their place when the lens (or the order) changes: a stable key per row (the entry's key).
@@ -562,7 +568,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <div class="sb-filter"><Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} /></div>
         {gravity && <div class="sb-filter"><SortControl /></div>}
         {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} floated back up` : ""}</span>}
-        {!q && shownOffer && <RelatedSunk offer={shownOffer} onBrought={focusBrought} />}
+        {!q && shownOffer && <RelatedSunk offer={shownOffer} onBrought={focusBrought} onNotNow={focusFront} />}
         {q && <div class="sb-sechead" role="status">{hits.length + sunkHits.length} of {m.rows.length + m.sunk.length} tabs match</div>}
         {hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
         {sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}

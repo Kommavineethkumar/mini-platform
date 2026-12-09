@@ -338,9 +338,9 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
             <ListRow key={r.kind + r.url + i} id={`bb-sug-${i}`} role="option" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
               lead={<span aria-hidden="true"><Icon name={r.top && r.kind !== "search" ? "star" : ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
-              meta={r.label} />
+              meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
-          <div class="bb-foot"><span>⇥ complete</span><span>↵ go</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
+          <div class="bb-foot"><span>⇥ complete</span><span>↵ {(moved.current ? rows[sel] : rows.find((r) => r.enter))?.note ? "open at the change" : "go"}</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
         </div>
       )}
     </div>

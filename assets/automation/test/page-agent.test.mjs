@@ -81,6 +81,17 @@ test('snapshot has the contracted shape', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(s)).nodes.length, s.nodes.length);
 });
 
+test('with bounds asked for, a run of text is placed where its element is; without, it carries none', () => {
+  const { api } = page(FORM);
+  const placed = api.snapshot({ bounds: true }).nodes.filter((n) => n.role === 'text');
+  assert.ok(placed.length > 0);
+  for (const n of placed) {
+    assert.deepEqual(Object.keys(n.bounds).sort(), ['h', 'w', 'x', 'y']);
+    for (const v of Object.values(n.bounds)) assert.equal(Number.isFinite(v), true);
+  }
+  assert.equal(api.snapshot({}).nodes.some((n) => n.role === 'text' && 'bounds' in n), false);
+});
+
 test('implicit roles, names and states', () => {
   const s = page(FORM).api.snapshot({});
   assert.equal(byName(s, 'navigation', 'Main')?.role, 'navigation');
