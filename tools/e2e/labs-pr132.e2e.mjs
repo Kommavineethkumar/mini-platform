@@ -9,6 +9,8 @@
 //               the reload says "again"; dismissing the small note first does not hide it; off, the old panel.
 //   copycall    A pasted `mini call` line: off, the bar searches as usual; on, one row that opens the form with the line's
 //               values and asks before it runs; a line that chains is refused with a reason.
+//   registry    The Labs page after the merge with main: every lab has one row, this round's switch sits where the
+//               registry puts it, and the switches main gained meanwhile are there and off.
 //
 // The requests are raised the way the Agent raises them: a call sent to the host with the Agent's own token. The person's
 // part (the Labs switches, Snooze, Reload, the pasted line) is pressed and typed in the shell.
@@ -344,6 +346,27 @@ try {
       await type(LINE);
       assert.ok(!(await titles()).some((t) => /pasted line/i.test(t)), "no pasted-line row");
       await close();
+    });
+  }
+
+  if (wants("registry")) {
+    await check("Labs page: this round's switches sit beside the rounds merged since, each row once, in the registry's order", async () => {
+      watch();
+      await openLabs("tidesnooze");
+      const ids = await page.locator('[data-setting^="lab-"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-setting").slice(4)));
+      assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], "no lab has two rows");
+      const at = (id) => ids.indexOf(id);
+      assert.deepEqual([at("tidesnooze") - at("tide"), at("tideline") - at("tidesnooze")], [1, 1], `tidesnooze sits between Tide and Missed notices: ${ids.slice(at("tide"), at("tide") + 3)}`);
+      // The switches main gained while this round was open; each is kept in the host's settings and needs no app beyond the three installed here.
+      for (const id of ["tabletrooms", "sayland", "nightcrew", "chromeond", "remotehand"]) {
+        assert.ok(at(id) > at("tidesnooze"), `${id} has a row, after this round's`);
+        assert.equal(await sw(id).count(), 1, `${id} has one switch`);
+        assert.equal(await isOn(id), false, `${id} starts off`);
+      }
+      assert.ok(at("remotehand") === ids.length - 1, `Phone as a remote hand closes the list: ${ids.slice(-3)}`);
+      console.log(`       ${ids.length} rows on the Labs page with Notes, the Browser and the Agent installed`);
+      await snap(page, "pr132-registry-labs-page");
+      quiet("Labs page");
     });
   }
 } catch (e) {
