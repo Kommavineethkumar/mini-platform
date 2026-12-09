@@ -26,11 +26,15 @@
 // history kept in one Room only is written from that Room's view and kept in it (`keptRooms`, core/compact.ts); a history
 // that mixes Rooms is still summarised without any Room's tagged blocks.
 //
+// Round twenty-four, the hallway: with the lab on and the window in no Room, a run reads only what is kept in no Room
+// (`walledHistory` with the hallway's id walls every tagged block) and what it adds stays untagged, so nothing kept in a
+// Room is carried out through the hallway into another. Nothing is let into the hallway.
+//
 // A Room reaches a run only while the shell's Customs lab is on, so with the lab off nothing is tagged and a run with no
 // Room sees the history exactly as before (the tags are only stripped). Pure; no I/O.
 import type { ContentBlock, ModelMessage } from "./types";
 import { keptWords, type CustomsStop } from "./memory/customs";
-import type { RoomTag } from "./memory/rooms";
+import { isHallway, writeRoom, type RoomTag } from "./memory/rooms";
 
 /** A block that can carry a Room: a tool result, the words and reasoning of an assistant turn, or the person's message. */
 type Walled_ = Extract<ContentBlock, { type: "tool_result" | "text" | "thinking" | "redacted_thinking" | "image" }>;
@@ -76,6 +80,7 @@ function readableIn(t: ResultRoom, room: string): boolean {
 
 /** Tag the tool results of one turn with the Room the run is in. No Room, no tag (and nothing changes). */
 export function tagResults<T extends ContentBlock>(blocks: readonly T[], room: RoomTag | undefined): T[] {
+  room = writeRoom(room); // the hallway keeps its words shared: it read nothing kept in a Room
   if (!room) return [...blocks];
   return blocks.map((b) => (b.type === "tool_result" && !tagOf(b).room ? ({ ...b, room: room.id, ...(room.name ? { roomName: room.name } : {}) } as T) : b));
 }
@@ -85,6 +90,7 @@ export function tagResults<T extends ContentBlock>(blocks: readonly T[], room: R
  * results). No Room, no tag.
  */
 export function tagReply<T extends ContentBlock>(blocks: readonly T[], room: RoomTag | undefined): T[] {
+  room = writeRoom(room); // the hallway keeps its words shared: it read nothing kept in a Room
   if (!room) return [...blocks];
   return blocks.map((b) => (REPLY_TYPES.has(b.type) && !tagOf(b).room ? ({ ...b, room: room.id, ...(room.name ? { roomName: room.name } : {}) } as T) : b));
 }
@@ -94,27 +100,31 @@ export function tagReply<T extends ContentBlock>(blocks: readonly T[], room: Roo
  * the run is in. No Room, no tag: the content comes back exactly as given, a plain string included.
  */
 export function tagMessage(content: string | ContentBlock[], room: RoomTag | undefined): string | ContentBlock[] {
+  room = writeRoom(room); // the hallway keeps its words shared
   if (!room) return content;
   const blocks: ContentBlock[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
   return blocks.map((b) => (MESSAGE_TYPES.has(b.type) && !tagOf(b).room ? ({ ...b, room: room.id, ...(room.name ? { roomName: room.name } : {}) } as unknown as ContentBlock) : b));
 }
 
+/** What the model is told in the hallway, where nothing is brought: the person may ask in that Room instead. */
+export const HALLWAY_ASK = "The hallway reads only what belongs to no room, so if you need it, suggest the person ask in that room.";
+
 /** What the model reads instead of the person's message typed in another Room. Names the Room, never the words. */
-export function customsMessageNote(roomName: string | undefined): string {
+export function customsMessageNote(roomName: string | undefined, hallway = false): string {
   const where = roomName ? `another room (${roomName})` : "another room";
-  return `Customs: the person's message here was written in ${where} and stays there. Ask the person to bring it here if you need it.`;
+  return `Customs: the person's message here was written in ${where} and stays there. ${hallway ? HALLWAY_ASK : "Ask the person to bring it here if you need it."}`;
 }
 
 /** What the model reads instead of its own reply made in another Room. Names the Room, never the words. */
-export function customsReplyNote(roomName: string | undefined): string {
+export function customsReplyNote(roomName: string | undefined, hallway = false): string {
   const where = roomName ? `another room (${roomName})` : "another room";
-  return `Customs: your reply here was written in ${where} and stays there. Ask the person to bring it here if you need it.`;
+  return `Customs: your reply here was written in ${where} and stays there. ${hallway ? HALLWAY_ASK : "Ask the person to bring it here if you need it."}`;
 }
 
 /** What the model reads instead of a result kept in another Room. Names the Room (the person's own), never the content. */
-export function customsResultNote(roomName: string | undefined): string {
+export function customsResultNote(roomName: string | undefined, hallway = false): string {
   const where = roomName ? `another room (${roomName})` : "another room";
-  return `Customs: this tool result was read in ${where} and stays there. Ask the person to bring it here if you need it.`;
+  return `Customs: this tool result was read in ${where} and stays there. ${hallway ? HALLWAY_ASK : "Ask the person to bring it here if you need it."}`;
 }
 
 /** The results of one other Room that a run in this Room did not see. */
@@ -146,6 +156,7 @@ export interface Walled {
 export function walledHistory(history: readonly ModelMessage[], room: string | undefined, o: { hideAllTagged?: boolean } = {}): Walled {
   const held = new Set<string>();
   const rooms = new Map<string, WalledRoom>();
+  const hall = isHallway(room);
   const hides = (t: ResultRoom) => !!t.room && (o.hideAllTagged || (!!room && !readableIn(t, room)));
   const roomFor = (t: ResultRoom): WalledRoom => {
     let r = rooms.get(t.room!);
@@ -195,19 +206,19 @@ export function walledHistory(history: readonly ModelMessage[], room: string | u
       const t = tagOf(b);
       if (b.type === "tool_result" ? held.has(b.toolUseId) : hides(t)) {
         changed = true;
-        if (b.type === "tool_result") content.push({ type: "tool_result", toolUseId: b.toolUseId, content: customsResultNote(t.roomName) });
+        if (b.type === "tool_result") content.push({ type: "tool_result", toolUseId: b.toolUseId, content: customsResultNote(t.roomName, hall) });
         // The person's words become one note per Room; their pictures are dropped.
         else if (isMessage(b, m.role)) {
           const key = t.room ?? "";
           if (!messageNoted.has(key)) {
             messageNoted.add(key);
-            content.push({ type: "text", text: customsMessageNote(t.roomName) });
+            content.push({ type: "text", text: customsMessageNote(t.roomName, hall) });
           }
         }
         // A reply's words become one customs note; its reasoning is dropped (an earlier turn's reasoning may be left out).
         else if (b.type === "text" && !noted) {
           noted = true;
-          content.push({ type: "text", text: customsReplyNote(t.roomName) });
+          content.push({ type: "text", text: customsReplyNote(t.roomName, hall) });
         }
         continue;
       }
@@ -221,7 +232,7 @@ export function walledHistory(history: readonly ModelMessage[], room: string | u
     }
     if (!changed) return m;
     // Never an empty turn: a turn that was only reasoning made in another Room reads as the note.
-    if (!content.length) content.push({ type: "text", text: m.role === "user" ? customsMessageNote(undefined) : customsReplyNote(undefined) });
+    if (!content.length) content.push({ type: "text", text: m.role === "user" ? customsMessageNote(undefined, hall) : customsReplyNote(undefined, hall) });
     return { ...m, content };
   });
   return { messages, rooms: [...rooms.values()].filter((r) => r.count > 0 || (r.replies ?? 0) > 0 || (r.messages ?? 0) > 0), held };
@@ -299,7 +310,8 @@ function eachKept(histories: readonly ModelMessage[][], from: string, change: (t
  * `from`. One sent back from `to` earlier is let in again. Returns what changed. Edits in place; the caller saves.
  */
 export function bringKeptAcross(histories: readonly ModelMessage[][], from: string, to: RoomTag, at: number): Moved {
-  if (!from || from === to.id) return { results: 0, replies: 0 };
+  // Nothing is let into the hallway: every Room reads what the hallway writes.
+  if (!from || from === to.id || isHallway(to.id)) return { results: 0, replies: 0 };
   return eachKept(histories, from, (t) => {
     if (readableIn(t, to.id)) return undefined;
     const list = t.admitted ?? [];

@@ -80,13 +80,13 @@ it("keeps the exact rehearsal check when Keep comes before a stale confirmation"
     await vi.waitFor(() => expect(button("Dismiss local check")?.disabled).toBe(false));
     await act(() => button("Dismiss local check")?.click());
     await vi.waitFor(() => expect(button("Confirm local dismissal")?.disabled).toBe(false));
-    const original = button("Confirm local dismissal")!;
+    const original = (button("Confirm local dismissal") as HTMLButtonElement);
     await act(async () => { button("Keep checking")?.click(); original.click(); });
     expect(dismiss).not.toHaveBeenCalled();
     expect(button("Check rehearsal result")).toBeDefined();
     await act(() => button("Dismiss local check")?.click());
     await vi.waitFor(() => expect(button("Confirm local dismissal")?.disabled).toBe(false));
-    await act(async () => { const confirm = button("Confirm local dismissal")!; confirm.click(); confirm.click(); });
+    await act(async () => { const confirm = (button("Confirm local dismissal") as HTMLButtonElement); confirm.click(); confirm.click(); });
     expect(dismiss).toHaveBeenCalledTimes(1);
     expect(button("Check rehearsal result")).toBeUndefined();
     expect(check).toHaveBeenCalledTimes(1);
