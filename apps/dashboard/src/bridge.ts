@@ -11,10 +11,12 @@ export interface Bridge {
   onViewParams(fn: Listener<unknown>): () => void;
   /** The shell's Suggested widgets (AK10): the cards to draw, sent after `init` and on every change. */
   onSuggestions(fn: Listener<unknown>): () => void;
+  /** Dashboard that writes itself (labs.dashwrite): `{on, hints}`, sent after `init` and on every change. */
+  onDashWrite(fn: Listener<{ on?: unknown; hints?: unknown }>): () => void;
   /** The widgets of Library apps that are not installed (the catalog shows them; the Dashboard cannot read the catalogue itself). */
   onLibrary(fn: Listener<unknown>): () => void;
   /** Tell the shell what the person pressed on a card, whether the Dashboard is on screen, or to place a widget in its sidebar. */
-  send(type: "suggestion.act" | "suggestions.watch" | "widget.place", payload: Record<string, unknown>): void;
+  send(type: "suggestion.act" | "suggestions.watch" | "widget.place" | "dashwrite.clear", payload: Record<string, unknown>): void;
 }
 
 interface Env {
@@ -33,6 +35,8 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
   let token: string | null = null, hostUrl: string | null = null;
   const tokenL = new Set<Listener<string>>(), paramsL = new Set<Listener<unknown>>(), suggL = new Set<Listener<unknown>>(), libL = new Set<Listener<unknown>>();
   let lastLib: unknown, haveLib = false;
+  const dwL = new Set<Listener<{ on?: unknown; hints?: unknown }>>();
+  let lastDw: { on?: unknown; hints?: unknown } | undefined;
   let lastCards: unknown, haveCards = false; // the shell sends cards at hello, often before the app subscribes: replay them
 
   env.listen((data, fromParent) => {
@@ -48,6 +52,10 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
       case "suggestions":
         lastCards = data.cards; haveCards = true;
         suggL.forEach((f) => f(data.cards));
+        break;
+      case "dashwrite":
+        lastDw = { on: data.on, hints: data.hints };
+        dwL.forEach((f) => f(lastDw!));
         break;
       case "widgets.library":
         lastLib = data.widgets; haveLib = true;
@@ -66,6 +74,7 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
     onToken: sub(tokenL),
     onViewParams: sub(paramsL),
     onSuggestions: (fn) => { const off = sub(suggL)(fn); if (haveCards) fn(lastCards); return off; },
+    onDashWrite: (fn) => { const off = sub(dwL)(fn); if (lastDw) fn(lastDw); return off; },
     onLibrary: (fn) => { const off = sub(libL)(fn); if (haveLib) fn(lastLib); return off; },
     send: (type, payload) => { env.parent?.postMessage({ ...payload, mini: 1, type }, "*"); },
   };

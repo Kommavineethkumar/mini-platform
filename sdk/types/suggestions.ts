@@ -99,3 +99,31 @@ export function relevanceHolds(rule: RelevanceRule, data: unknown): boolean {
   if (typeof v === "string" && typeof w === "string") return rule.when.op === "==" ? v === w : rule.when.op === "!=" ? v !== w : false;
   return false;
 }
+
+// ---------------------------------------------------------------- Dashboard that writes itself (labs.dashwrite)
+// The shell notices, on this device, how an app is used (opened at what time of day, sitting in a room you enter, events on Schedule,
+// tabs you keep going back to) and sends the Dashboard one hint per app: a because line and the plain facts behind it. The Dashboard
+// picks the widget and shows it as a ghost; only the person's press adds it. A hint carries app names, times and counts, never an
+// item of an app's data (no titles, no pages).
+
+export type DashWriteSignal = "opens" | "counted" | "room" | "schedule" | "gravity";
+export const DASHWRITE_SIGNALS: readonly DashWriteSignal[] = ["opens", "counted", "room", "schedule", "gravity"];
+
+export interface DashWriteHint {
+  app: string;
+  appName: string;
+  /** One sentence, at most 80 characters: "You open Schedule most mornings". */
+  because: string;
+  /** What was noticed, newest first, at most 6 short lines: "Opened Monday at 9:04". */
+  evidence: string[];
+  signals: DashWriteSignal[];
+  /** Higher is stronger. */
+  score: number;
+}
+
+export const DASHWRITE_LIMITS = {
+  /** Hints sent at most. */
+  hints: 8,
+  /** Evidence lines per hint. */
+  evidence: 6,
+} as const;

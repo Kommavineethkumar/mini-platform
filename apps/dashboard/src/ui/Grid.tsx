@@ -73,8 +73,12 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
     <section
       class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : -1}
-      onPointerDown={(e) => { if (editing && !(e.target as HTMLElement).closest("button,input,select,textarea,a,.rz")) ctl.beginDrag(e, inst.id); }}
+      onPointerDown={(e) => {
+        if (!editing) { store.writer?.press(inst.id); return; } // Dashboard that writes itself: a press means the widget is in use
+        if (!(e.target as HTMLElement).closest("button,input,select,textarea,a,.rz")) ctl.beginDrag(e, inst.id);
+      }}
       onKeyDown={(e) => {
+        if (!editing && (e.key === "Enter" || e.key === " ")) store.writer?.press(inst.id);
         if (!editing || e.target !== e.currentTarget) return;
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") || e.key === "Enter") { e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openEdit(inst.id, { x: r.right - 300, y: r.top + 12 }); return; }
         ctl.key(e, inst.id);

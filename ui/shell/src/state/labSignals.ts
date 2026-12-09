@@ -69,3 +69,6 @@ export const labNextThing = signal(false);
 
 /** The door (labs.door): see an organisation's door, and what it can manage, see and never see, before joining. */
 export const labDoor = signal(false);
+
+/** Dashboard that writes itself (labs.dashwrite): ghost widgets on the Dashboard, proposed from local use, added only on a press. */
+export const labDashWrite = signal(false);
