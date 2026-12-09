@@ -3339,17 +3339,17 @@
       "default": false
     },
     {
-      "key": "labsReplay",
-      "type": "boolean",
-      "title": "Labs: Replay",
-      "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
       "key": "labsStream",
       "type": "boolean",
       "title": "Labs: Stream",
       "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReplay",
+      "type": "boolean",
+      "title": "Labs: Replay",
+      "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
