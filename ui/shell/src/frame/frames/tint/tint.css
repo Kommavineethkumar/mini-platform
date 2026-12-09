@@ -151,9 +151,10 @@
 :root[data-frame="tint"] .tint-run { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 :root[data-frame="tint"] .tint-run::-webkit-scrollbar { display: none; }
 :root[data-frame="tint"] .tint-sec { display: flex; flex-direction: column; gap: var(--sp-05); }
-:root[data-frame="tint"] .tint-sec ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
+/* the mock's tab list (.br-tabs) is inset 6px from the search row: rows 16-242 in the 256px side, its heading text at x=24 */
+:root[data-frame="tint"] .tint-sec ul { margin: 0; padding: 0 var(--sp-15); list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 :root[data-frame="tint"] .tint-h {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); margin: 0; padding: var(--sp-3) var(--sp-25) var(--sp-1);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); margin: 0; padding: var(--sp-3) calc(var(--sp-25) + var(--sp-1)) var(--sp-1);
   color: var(--faint); font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); letter-spacing: .04em; text-transform: uppercase; /* the mock's small-caps list heading (.br-th) */
 }
 :root[data-frame="tint"] .tint-h > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

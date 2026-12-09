@@ -73,3 +73,10 @@ describe("tint reduced motion", () => {
     expect(n).toBe(2);
   });
 });
+
+describe("tint tab list inset (the mock's .br-tabs)", () => {
+  it("insets list rows 6px and lines the heading up at x=24 in the 256px side", () => {
+    expect(css).toMatch(/\.tint-sec ul \{ margin: 0; padding: 0 var\(--sp-15\);/);
+    expect(css).toMatch(/padding: var\(--sp-3\) calc\(var\(--sp-25\) \+ var\(--sp-1\)\) var\(--sp-1\);/);
+  });
+});
