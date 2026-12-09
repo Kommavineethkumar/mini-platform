@@ -37,6 +37,8 @@ import { trafficLights, trafficRoom } from "./frames/actions";
 import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
+import { holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
 import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
@@ -242,6 +244,7 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 
 export function Frame() {
   useGlobalKeys();
+  useEffect(() => installFocusKeeper(), []);
   useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
@@ -297,15 +300,17 @@ export function Frame() {
   // That is every child of the shell but the stage, the frame layer (its pages are hidden by the layer itself), the toasts, the live
   // regions and the voice host (a live voice session stays): the sidebar and band, and whatever a theme frame draws around the stage
   // (rail, strip, ruler, dock, dial, bar), which is found by what it is not so a new frame needs no entry here.
+  const covering = useRef(false);
+  // What the cover made inert, so uncovering gives back only that: a frame's closed drawer keeps the inert it set itself.
+  const coveredByPage = useRef(new Set<Element>());
   useEffect(() => effect(() => {
     const over = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
     const root = shell.current;
     if (!root) return;
-    // Only what this effect made inert is released again: a frame keeps its own closed drawer or card inert (Pencil, Tint on a
-    // narrow window), and clearing that here put a drawer nobody can see back in the Tab order.
+    const mine = coveredByPage.current;
     const cover = (el: Element, on: boolean) => {
-      if (on) { if (!el.hasAttribute("inert")) { el.setAttribute("inert", ""); el.setAttribute("data-covered", ""); } }
-      else if (el.hasAttribute("data-covered")) { el.removeAttribute("data-covered"); el.removeAttribute("inert"); }
+      if (on) { if (!el.hasAttribute("inert")) { el.setAttribute("inert", ""); mine.add(el); } }
+      else if (mine.delete(el)) el.removeAttribute("inert");
     };
     const apply = () => {
       for (const el of root.children) if (!el.matches(COVER_KEEPS)) cover(el, over);
@@ -318,9 +323,12 @@ export function Frame() {
       const inside = stage ? [...[...stage.children].filter((c) => c.matches(".resume-strip, .banddock")), ...stage.querySelectorAll(".phead, .pane, .pane > *")] : [];
       for (const el of inside) cover(el, over && !keep.has(el));
     };
+    // Making the shell inert takes focus off it, so where it was is kept first: the page gives it back when it closes.
+    if (over && !covering.current) holdFocus();
+    covering.current = over;
+    if (!over) { for (const el of mine) el.removeAttribute("inert"); mine.clear(); return; }
     apply();
     // A frame can mount its chrome late (a drawer, a strip that waits for the layout): it is covered the moment it appears.
-    if (!over) return;
     const watch = new MutationObserver(apply);
     watch.observe(root, { childList: true, subtree: true });
     return () => watch.disconnect();
@@ -336,7 +344,7 @@ export function Frame() {
   return (
     <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
       style={def ? undefined : { "--sbw": mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
-      <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
+      <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
           {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}

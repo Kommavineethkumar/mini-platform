@@ -26,6 +26,8 @@ button { -webkit-tap-highlight-color: transparent; }
    to the finger's 44 (--isl-h) and stays centred. */
 .topband { --isl-h: max(30px, var(--hit)); position: absolute; left: var(--sbw); right: 0; top: 0; height: var(--band-h); display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-25) 0 var(--sp-15); z-index: 5; -webkit-app-region: drag; }
 .topband button, .topband .nodrag { -webkit-app-region: no-drag; }
+/* The agent mark keeps its own colour at rest; on the hover or open fill that colour falls under 3:1, so it takes the darker ink there. */
+.topband .ib:is(:hover, [data-active]) { --agent-mark: var(--agent-ink); }
 /* The sidebar button and the title: one group for Liquid Glass's leading capsule (frame/liquid.css), no box here. */
 .tb-lead { display: contents; }
 /* Only macOS draws traffic lights over the window (Windows and Linux keep their native title bar). */
@@ -132,6 +134,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .pane-switch button:hover { background: var(--hover); }
 .pane-switch button[aria-selected="true"] { background: var(--pane-switch-on, var(--raised)); color: var(--ink); box-shadow: var(--pill-shadow); }
 .pane-switch button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* A pane takes focus from the skip link and when what had focus is gone (frame/focusKeeper.ts). The page inside it would paint
+   over an outline, so the ring is a layer over the page (last in the pane, so above it). A press on empty ground in the pane shows no ring. */
+.pane:focus-visible { outline: none; }
+.pane:focus-visible::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--bw-strong) var(--focus-ring); pointer-events: none; }
 .pane { position: relative; background: var(--ground); border-radius: 11px; box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair3), 0 1px 3px color-mix(in srgb, var(--ink) 6%, transparent); }
 .phead { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; }
@@ -323,6 +329,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-3); }
 .lib-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-height: 124px; padding: var(--sp-35); cursor: default; }
 .lib-card.sel { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); }
+/* A press anywhere on the card opens its details (the name's button is stretched over it): the card answers the pointer there,
+   and not over Get or Update, which sit above and answer for themselves. */
+.lib-card:not(.sel):has(.lib-open:hover) { box-shadow: 0 0 0 var(--bw-md) var(--hair3), var(--card-shadow); }
 .lib-top { display: flex; align-items: center; gap: var(--sp-25); }
 .lib-name { flex: 1; min-width: 0; }
 .lib-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; font-size: var(--fs-title); font-weight: 650; letter-spacing: var(--track-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

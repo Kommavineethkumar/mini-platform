@@ -485,6 +485,14 @@ describe("menu rows under the pointer", () => {
   });
 });
 
+describe("one menu row lit at a time", () => {
+  it("every rule that lights the row under the pointer stands down while the keys lead (`data-keys` on the menu)", () => {
+    const selectors = [...code.matchAll(/([^{}]*\.mi:hover[^{]*)\{/g)].map((m) => m[1]!.split(",").filter((x) => /\.mi:hover/.test(x)));
+    expect(selectors.flat().length).toBeGreaterThanOrEqual(3);
+    for (const sel of selectors.flat()) expect(sel).toMatch(/\.mi:hover:not\(:disabled\):not\(\[data-keys\] \*\)/);
+  });
+});
+
 describe("shortcut chip on a filled button", () => {
   it("takes the button's own label colour, not muted ink on the accent fill", () => {
     expect(css).toMatch(/\.btn\.primary \.kbd, \.btn\.danger \.kbd\{color:inherit;/);

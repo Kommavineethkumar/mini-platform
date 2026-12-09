@@ -585,11 +585,16 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
  * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons, and
  * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do). `items` names
  * another role for those rows (`option`, for a list of choices). `first` picks what gets focus on mount; a list is
- * tried in order, the first selector that matches anything wins.
+ * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last.
  */
+/** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
+const escapeScopes: object[] = [];
+
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
   useEffect(() => {
     const el = ref.current;
+    const me = {};
+    if (o.onEscape) escapeScopes.push(me);
     const prev = document.activeElement as HTMLElement | null;
     const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
@@ -602,6 +607,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       if (!el) return;
       if (e.key === "Escape" && o.onEscape) {
         if (e.isComposing || e.keyCode === 229) return;
+        // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
+        if (escapeScopes[escapeScopes.length - 1] !== me) return;
         e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
@@ -638,6 +645,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      const at = escapeScopes.indexOf(me);
+      if (at >= 0) escapeScopes.splice(at, 1);
       if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -930,11 +939,26 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
   }, [ready]);
+  // One row is lit at a time (tokens.css, `.mi:hover`). A key press hands the lead to the keyboard: the row under a resting
+  // pointer stops being lit. The pointer takes it back only by moving (a menu that opens under a still pointer, or scrolls under
+  // it, has not been pointed at), and the row it moves over takes focus, so the next arrow key goes on from there. A filter field
+  // inside the menu keeps focus: the person is typing in it.
+  const at = useRef<{ x: number; y: number } | null>(null);
+  const keysLead = (e: KeyboardEvent) => { if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) ref.current?.setAttribute("data-keys", ""); };
+  const pointerLeads = (e: PointerEvent) => {
+    const was = at.current;
+    at.current = { x: e.clientX, y: e.clientY };
+    if (!was || (was.x === e.clientX && was.y === e.clientY)) return;
+    ref.current?.removeAttribute("data-keys");
+    const row = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(`[role="${role === "listbox" ? "option" : "menuitem"}"]:not(:disabled)`);
+    if (row && row !== document.activeElement && ref.current?.contains(row) && !isEditable(document.activeElement)) row.focus({ preventScroll: true });
+  };
   return (
     <>
       {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu" or "listbox" and both take a label; the check cannot read a role held in a variable */}
-      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}>
+      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
+        onKeyDown={keysLead} onPointerMove={pointerLeads}>
         {/* The rows scroll in a box of their own, so the fade that says "more below" masks the rows and not the menu's shadow. */}
         <div ref={rows} class="mini-menu-rows mini-scroll-fade">{children}</div>
       </div>

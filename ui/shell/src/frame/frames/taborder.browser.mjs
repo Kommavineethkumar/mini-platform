@@ -20,14 +20,8 @@ const WIDTHS = [1280, 390];
 const HEIGHT = 800;
 const MAX_STOPS = 160;
 
-const ALLOW = [
-  // Tint's first strip at 390 holds 440px of buttons in a 374px pane: the page's More and the pane's More actions end up past the
-  // window's right edge. Which part gives way (the nav, the field's 96px minimum, or the 66px kept for the sidebar button, which
-  // frames.browser.mjs pins) is a layout decision still open.
-  { pack: 'tint', width: 390, problem: 'cut off', name: /^More( actions)?$/, why: 'the strip is wider than the pane' },
-  // Matte's tray is the handle that moves the bar: only its left end shows from under the bar, by design, and the ring follows that end.
-  { pack: 'matte', problem: 'covered', name: /^Move the bar to the /, why: 'a handle that shows one end' },
-];
+/** @type {{ pack: string, width?: number, problem: string, name: RegExp, why: string }[]} */
+const ALLOW = [];
 
 /** Installs `window.__stop()`: what holds focus now and what is wrong with it. */
 const install = () => {

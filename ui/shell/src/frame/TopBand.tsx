@@ -296,7 +296,7 @@ export function TopBand() {
         <EdIcon name="layout" size={15} />
       </button>
       <TopbarControls focusMode={focusMode} others={others} relayIdle={relayIdle} />
-      <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
+      <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent-mark, var(--agent))" active={agentOpen} onClick={toggleAgentPanel} />
       </div>
       <IslandCard />
       <WindowCaption />

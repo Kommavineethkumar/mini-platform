@@ -11,7 +11,8 @@
   --lb-aw-a: light-dark(hsl(var(--h) 62% 55%), hsl(var(--h) 45% 40%));
   --lb-aw-b: light-dark(hsl(var(--h) 70% 90%), hsl(var(--h) 25% 24%));
 }
-.lib-grid .lib-open::after { border-radius: inherit; }
+/* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
+.lib-grid .lib-open::after { border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg); }
 /* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. */
 .lib-grid[role="list"] { --lb-card-min: 220px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */

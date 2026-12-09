@@ -15,6 +15,31 @@ export function returnFocus(el: HTMLElement | null): boolean {
   return document.activeElement === el;
 }
 
+/** A layer that takes focus for a while and hands it back: what has focus inside one is not where the person was working. */
+const PASSING = '[aria-modal="true"], .mini-menu, .palette, .toasts';
+let ground: HTMLElement | null = null;
+let held: HTMLElement | null = null;
+
+/** Note where focus went (the focus keeper reports every move), so the place the person was working is known later. */
+export function noteFocus(el: HTMLElement): void {
+  if (!el.closest(PASSING)) ground = el;
+}
+
+/**
+ * Remember where the person was working, before the shell is covered and made inert (which takes focus off it). By then
+ * focus may already be in the menu or palette that asked for the cover, so this is the last place outside such a layer.
+ */
+export function holdFocus(): void {
+  held = ground?.isConnected ? ground : null;
+}
+
+/** Put focus back where `holdFocus` found it. False when nothing was held or it is gone. */
+export function releaseFocus(): boolean {
+  const el = held;
+  held = null;
+  return returnFocus(el);
+}
+
 /**
  * Move focus into the view in front (its frame) once it is drawn, after a palette result opened it or a workspace
  * switch or recipe launch brought a new layout. Waits while a modal overlay is still on screen (the palette or dialog

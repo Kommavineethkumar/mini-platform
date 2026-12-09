@@ -39,15 +39,17 @@ it("makes every frame's chrome inert while Themes is open, and not the stage, fr
   expect(shell.querySelectorAll("[inert]").length).toBe(0);
 });
 
-it("leaves a frame's own closed drawer inert: at rest, and after Themes opens and closes", () => {
+it("leaves alone what a frame made inert itself: a closed drawer stays out of reach before, under and after the page", () => {
   const shell = root.querySelector<HTMLElement>(".shell")!;
-  // A frame keeps its closed drawer inert itself (Pencil's leaf, Tint's card on a narrow window).
-  const drawer = document.createElement("nav"); drawer.className = "x-drawer"; drawer.setAttribute("inert", ""); shell.appendChild(drawer);
-  act(() => { layout.value = withItems({ id: "n1", appId: "notes", viewId: "main", slot: "pane" }); });
+  const drawer = document.createElement("aside"); drawer.className = "x-drawer"; drawer.setAttribute("inert", ""); drawer.innerHTML = "<button>Account</button>"; shell.appendChild(drawer);
+  const rail = document.createElement("nav"); rail.className = "x-rail"; shell.appendChild(rail);
+  // Any change of layout runs the cover's rule; with no page over the shell it must take nothing away.
+  act(() => { layout.value = withItems({ id: "n1", appId: "core", viewId: "library", slot: "pane" }); });
   expect(drawer.hasAttribute("inert")).toBe(true);
   act(() => { layout.value = withItems(themes); });
   expect(drawer.hasAttribute("inert")).toBe(true);
+  expect(rail.hasAttribute("inert")).toBe(true);
   act(() => { layout.value = emptyLayout(); });
   expect(drawer.hasAttribute("inert")).toBe(true);
-  expect(shell.querySelectorAll("[data-covered]").length).toBe(0);
+  expect(rail.hasAttribute("inert")).toBe(false);
 });
