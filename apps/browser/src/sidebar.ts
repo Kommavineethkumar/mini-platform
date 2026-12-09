@@ -8,7 +8,7 @@ import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
-import { audible, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
+import { audible, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
@@ -19,6 +19,7 @@ import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./stat
 import { closeTab, copyText, duplicateTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
+import { placeSpots } from "./placeSpot";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
 export const WAKE_SCHEDULE = "snooze.wake";
@@ -175,7 +176,14 @@ async function perform(e: Effect): Promise<void> {
     case "pause": await pauseAgent(e.id); break;
     case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toast((err as Error).message)); break;
     case "resume": await resume(e.id); break;
-    case "home": await reopenOrNavigate(e.id, e.url); break;
+    case "home": {
+      // Pins as places: once the place's page has loaded, bring it back to where the person was (placeSpot.ts).
+      if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot);
+      await reopenOrNavigate(e.id, e.url);
+      break;
+    }
+    case "place": void placeSpots().restore(e.id, e.spot, (s) => evalIn(e.id, s), [0, 700]); break;
+    case "spot": await placeSpots().keepHere(e.id, (s) => evalIn(e.id, s), e.quiet); break;
     case "reopen": {
       await reopenTab(e.id, { engine: e.engine });
       mini.ui.toast(`Reopened in ${shortName(engineById(e.engine))}. Some sites may ask you to sign in again.`);

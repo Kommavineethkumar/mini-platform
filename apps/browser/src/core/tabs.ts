@@ -1,5 +1,5 @@
 // Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
-import { rehome, settleHomes } from "./place";
+import { forgetSpot, isSpot, keepSpot, markMoved, rehome, settleHomes, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 
 export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: null, rev: 0 });
@@ -15,7 +15,8 @@ const numOrNull = (v: unknown): v is number | null => v === null || num(v);
 const bool = (v: unknown): v is boolean => typeof v === "boolean";
 const isRun = (v: unknown): v is { id: string; name?: string } => isObj(v) && str(v.id) && (v.name === undefined || str(v.name));
 const isControl = (v: unknown): v is "agent" | "person" => v === "agent" || v === "person";
-const isHome = (v: unknown): v is { url: string; title: string } => isObj(v) && str(v.url) && !!v.url && str(v.title);
+const isHome = (v: unknown): v is NonNullable<Tab["home"]> =>
+  isObj(v) && str(v.url) && !!v.url && str(v.title) && (v.spot === undefined || isSpot(v.spot)) && (v.moved === undefined || v.moved === true);
 
 /** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
@@ -80,6 +81,9 @@ export type TabAction =
   | { type: "pin"; id: string; pinned: boolean }
   /** Pins as places: make the page a pinned tab is on its place. */
   | { type: "rehome"; id: string }
+  /** Pins as places: keep where the person is on the place's page (null forgets it), or say the page lost it. */
+  | { type: "placeSpot"; id: string; spot: Spot | null }
+  | { type: "placeMoved"; id: string; moved: boolean }
   | { type: "setGroup"; id: string; group: string | null }
   | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string }
   | { type: "renameGroup"; id: string; name: string }
@@ -167,6 +171,12 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (!t) return s;
       const moved = rehome(t);
       return moved === t ? s : bump(s, { tabs: s.tabs.map((x) => (x.id === a.id ? moved : x)) });
+    }
+    case "placeSpot": case "placeMoved": {
+      const t = s.tabs.find((x) => x.id === a.id);
+      if (!t) return s;
+      const next = a.type === "placeMoved" ? markMoved(t, a.moved) : a.spot ? keepSpot(t, a.spot) : forgetSpot(t);
+      return next === t ? s : bump(s, { tabs: s.tabs.map((x) => (x.id === a.id ? next : x)) });
     }
     case "setGroup": {
       if (a.group && !s.groups.some((g) => g.id === a.group)) return s;
