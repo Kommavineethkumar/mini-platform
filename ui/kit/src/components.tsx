@@ -5,6 +5,7 @@ import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ICONS, IconName } from "./icons";
 import { useOverlayHold, useOverlayReady } from "./overlay";
+import { useExit } from "./exit";
 import { popups, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
@@ -88,9 +89,11 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
 }
 
 export function Checkbox({ checked, onChange, label, sub, disabled }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean }) {
+  // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
+  const [touched, setTouched] = useState(false);
   return (
-    <label class="mini-check" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange?.((e.target as HTMLInputElement).checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+    <label class={`mini-check${touched ? " touched" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "var(--r-xs)", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
         {checked && <Icon name="check" size={11} />}
       </span>
@@ -285,11 +288,31 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   );
 }
 
-const AVATAR_COLORS = ["#5b6cf0", "#d9822b", "#2c9f6b", "#c2477d", "#2b8fbd", "#8a5cd6", "#6d7a86"];
+// Seven hues, each a shade its initials can be read on: whichever of white or near-black ink gives 4.5:1 or better.
+export const AVATAR_COLORS = ["#4a5ad8", "#d9822b", "#2c9f6b", "#c2477d", "#2b8fbd", "#8a5cd6", "#5d6a76"];
+const AVATAR_LIGHT_INK = "#ffffff";
+const AVATAR_DARK_INK = "#111216"; /* style-ok: ink on a fixed avatar fill, the same in every theme */
+function avatarLuminance(hex: string): number | undefined {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return undefined;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const v = Number.parseInt(m[1]!.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** The ink for initials on a fill: the one of white and near-black with the higher contrast. White when the fill isn't a #rrggbb colour. */
+export function avatarInk(fill: string): string {
+  const l = avatarLuminance(fill);
+  if (l === undefined) return AVATAR_LIGHT_INK;
+  const onLight = 1.05 / (l + 0.05);
+  const onDark = (l + 0.05) / (avatarLuminance(AVATAR_DARK_INK)! + 0.05);
+  return onLight >= onDark ? AVATAR_LIGHT_INK : AVATAR_DARK_INK;
+}
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
   const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
-  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: "#fff", fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
+  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length]!;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: avatarInk(c), fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
@@ -637,7 +660,9 @@ export function Ticks({ done, total, current, w = 12, h = 3, gap = 2 }: { done: 
 
 /** The dimmed backdrop behind a dialog. A press on it closes; keyboard users close with Escape, so screen readers skip it. */
 export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void }) {
-  return <div class="mini-scrim" aria-hidden="true" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div ref={ref} class="mini-scrim" aria-hidden="true" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
 }
 
 /**
@@ -653,6 +678,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   const subId = useFieldId("dlg");
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
   useOverlayHold("dialog");
+  useExit(ref);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
   const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: "mini-dialog", style: { width } };
   const inner = (
@@ -675,6 +701,29 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   );
 }
 
+/** Marks a scrolling body `data-more-top` / `data-more-bottom` while content is hidden past that edge, so the CSS can fade it (a scroll cue). */
+function useScrollCue(ref: RefObject<HTMLElement>) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Only content that is hidden counts: an edge that has scrolled past nothing but the body's own padding hides no text, so no fade.
+    const mark = () => {
+      const cs = getComputedStyle(el);
+      const padTop = parseFloat(cs.paddingTop) || 0;
+      const padBottom = parseFloat(cs.paddingBottom) || 0;
+      el.toggleAttribute("data-more-top", el.scrollTop > padTop + 1);
+      el.toggleAttribute("data-more-bottom", el.scrollHeight - el.clientHeight - el.scrollTop > padBottom + 1);
+    };
+    mark();
+    el.addEventListener("scroll", mark, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    ro?.observe(el);
+    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(mark);
+    mo?.observe(el, { childList: true, subtree: true });
+    return () => { el.removeEventListener("scroll", mark); ro?.disconnect(); mo?.disconnect(); };
+  }, []);
+}
+
 /**
  * A side sheet (a bottom sheet on a phone). Modal by default: `role="dialog"` with `aria-modal`, Tab stays inside,
  * Escape calls `onClose` and focus goes back to what had it before. `modal={false}` makes it a panel the person can
@@ -683,11 +732,16 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
 export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const subId = useFieldId("sheet");
+  const body = useRef<HTMLDivElement>(null);
+  useScrollCue(body);
+  const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
   useOverlayHold("sheet");
+  useExit(ref);
+  useExit(scrimRef);
   return (
     <>
-      {scrim && <div class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
+      {scrim && <div ref={scrimRef} class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
       <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} aria-label={label ?? (typeof title === "string" ? title : "Details")} aria-describedby={title && sub ? subId : undefined} class="mini-sheet" style={{ width }}>
         {title && (
           <div class="dh">
@@ -695,7 +749,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
             {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
           </div>
         )}
-        <div class="db">{children}</div>
+        <div class="db" ref={body}>{children}</div>
         {footer && <div class="df">{footer}</div>}
       </aside>
     </>
@@ -776,6 +830,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const byPress = useRef(false);
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold("menu");
+  useExit(ref);
   const ready = useOverlayReady();
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal } : { menu: true, restore: false, trap: modal });
   // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
@@ -858,7 +913,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     <>
       {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu" or "listbox" and both take a label; the check cannot read a role held in a variable */}
-      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width }}
+      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
         onKeyDown={keysLead} onPointerMove={pointerLeads}>{children}</div>
     </>
   );

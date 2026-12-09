@@ -735,7 +735,7 @@ export function Main() {
               <span style={{ display: "flex", color: "var(--muted)" }}><Icon name="search" size={14} /></span>
               <span class="t">Zoom</span>
               <IconButton icon="minus" label="Zoom out" onClick={() => tab && void setZoom(tab.id, zoomed - 0.1)} />
-              <button type="button" class="num" aria-label="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)} style={{ border: 0, background: "transparent", minWidth: 42, fontSize: "var(--fs-sm)" }}>{Math.round(zoomed * 100)}%</button>
+              <button type="button" class="num" aria-label="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)} style={{ border: 0, background: "transparent", minWidth: 42, minHeight: 24, fontSize: "var(--fs-sm)" }}>{Math.round(zoomed * 100)}%</button>
               <IconButton icon="plus" label="Zoom in" onClick={() => tab && void setZoom(tab.id, zoomed + 0.1)} />
             </div>
           )}

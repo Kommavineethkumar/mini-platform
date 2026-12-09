@@ -72,17 +72,18 @@ const click = async (name: string | RegExp) => {
   await settle();
 };
 const check = async (label: string) => {
-  const box = byLabel(label) as HTMLInputElement;
+  const box = (byLabel(label) ?? [...root.querySelectorAll("label")].find((l) => l.textContent?.replace(/\s+/g, " ").trim() === label)?.querySelector("input")) as HTMLInputElement;
   await act(async () => { box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true })); });
 };
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
   await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
 };
+const versionInput = () => root.querySelector(`#${[...root.querySelectorAll("label")].find((l) => l.textContent === "Version")!.htmlFor}`) as HTMLInputElement;
 const text = () => root.textContent ?? "";
 
 async function submitAs(store: WorkshopStore, version = "1.0.0", widen = false) {
   await show(store);
-  await type(root.querySelector("#ws-version") as HTMLInputElement, version);
+  await type(versionInput(), version);
   if (widen) await check("Also read tickets from another site");
   await click("Run on fixture data");
   await click("Submit for review");
@@ -121,7 +122,7 @@ describe("member: template → fixture → submit", () => {
   it("changing the version drops the old run, so only what ran can be submitted", async () => {
     await show(await open(memoryKv(), ASHA));
     await click("Run on fixture data");
-    await type(root.querySelector("#ws-version") as HTMLInputElement, "1.0.1");
+    await type(versionInput(), "1.0.1");
     expect(button("Submit for review")!.disabled).toBe(true);
     expect(byLabel("Fixture run")).toBeNull();
   });

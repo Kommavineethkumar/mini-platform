@@ -10,6 +10,7 @@ import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
 import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { isDesktop, occlude } from "../state/occlusion";
@@ -289,7 +290,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const hiddenNow = live.current.hidden;
             const visibleNow = !hiddenNow && document.visibilityState === "visible";
             const connectedNow = connection.value === "online";
-            const motionNow = getMotion();
+            const motionNow = appMotion(getMotion());
             const sidebarNow = sidebarShown.value;
             const audienceNow = audienceContext.value;
             const roomNow = roomFor(a.id);
@@ -317,7 +318,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             post(reg.ctx, { type: "visibility", visible: visibleNow });
             post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hiddenNow) });
             // A frame that loads after the setting or the layout changed still starts from the right values.
-            post(reg.ctx, { type: "motion", motion: motionNow });
+            post(reg.ctx, { type: "motion", motion: motionNow, ...(getMotion() === "off" ? { off: true } : {}) });
             post(reg.ctx, { type: "sidebar", visible: sidebarNow });
             post(reg.ctx, { type: "audience", audience: audienceNow });
             if (a.id === DASHBOARD_APP) { postToDashboard(); void postLibraryToDashboard(); }

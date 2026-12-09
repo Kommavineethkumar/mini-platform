@@ -50,7 +50,7 @@
 /* ───────────── the island ───────────── */
 :root[data-frame="island"] :is(.is-isle, .is-tag, .is-row h3) { line-height: var(--is-lh); letter-spacing: normal; }
 :root[data-frame="island"] .is-isle {
-  position: absolute; z-index: 6; left: 50%; bottom: calc(var(--is-gap) + var(--safe-bottom, 0px)); translate: -50% 0;
+  position: absolute; z-index: 7; left: 50%; bottom: calc(var(--is-gap) + var(--safe-bottom, 0px)); translate: -50% 0;
   display: flex; flex-direction: column; width: min(100% - 24px, 760px); border-radius: 28px; color: var(--ink);
   background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: var(--is-edge);
 }
@@ -163,7 +163,9 @@
   background: none; color: inherit; font: inherit; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); cursor: pointer;
 }
 :root[data-frame="island"] .is-hit span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-frame="island"] .is-pl[data-on] { background: var(--ink); color: var(--on-accent); }
+/* The current pill is the selection: the accent as a fill with the accent's own ink on it. Pearl's accent is its ink, so this is
+   the mock's dark pill; with an accent picked in Appearance the ink on it is that accent's, never --on-accent on --ink. */
+:root[data-frame="island"] .is-pl[data-on] { background: var(--accent-fill); color: var(--on-accent); }
 /* an app that is open on the other side */
 :root[data-frame="island"] .is-pl[data-st="open"] { box-shadow: inset 0 0 0 1.5px var(--faint); }
 :root[data-frame="island"] .is-pd { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px currentColor; opacity: .5; }
@@ -199,6 +201,8 @@
   flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: 18px; font-size: calc(13px * var(--text-scale, 1)); color: var(--muted);
 }
 :root[data-frame="island"] .is-key kbd { font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: var(--lh-flat); color: var(--faint); }
+/* On the key's own hover fill the faint grey sits at the 4.5:1 line in the dark theme; the shortcut takes the key's muted there. */
+:root[data-frame="island"] .is-key:hover kbd { color: inherit; }
 
 /* ───────────── a pane head: the tag, on its own row of the page gradient ───────────── */
 :root[data-frame="island"] .is-head { display: grid; place-items: center; height: 52px; min-width: 0; }
@@ -217,7 +221,15 @@
 
 /* ───────────── option glass off: the island and the tag on --raised with a hairline ───────────── */
 :root[data-frame="island"][data-fo-glass="false"] :is(.is-isle, .is-tag) {
-  background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
+  background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
+}
+/* Reduce transparency and Increase contrast (Appearance, or asked for by the system) turn glass solid everywhere else
+   (kit tokens.css); the island and the tag are this frame's glass, so they are drawn as with the option off. */
+:root[data-frame="island"]:is([data-transparency="reduced"], [data-contrast="more"]) :is(.is-isle, .is-tag) {
+  background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-frame="island"] :is(.is-isle, .is-tag) { background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
 }
 
 /* ───────────── a finger: every control in the island and the shelf is at least 44 by 44 ───────────── */
@@ -241,8 +253,11 @@
   content: ""; position: absolute; inset: 8px 0; z-index: -1; border-radius: var(--is-tag-r); background: var(--is-glass);
   -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: var(--is-edge);
 }
-:root[data-frame="island"][data-pointer="coarse"][data-fo-glass="false"] .is-tag::before {
+:root[data-frame="island"][data-pointer="coarse"]:is([data-fo-glass="false"], [data-transparency="reduced"], [data-contrast="more"]) .is-tag::before {
   background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-frame="island"][data-pointer="coarse"] .is-tag::before { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
 }
 
 /* ───────────── a narrow window: the well takes a row of its own, the pearl and the tools sit under it ───────────── */
@@ -288,7 +303,7 @@
 }
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own island, not the whole window. */
-:root[data-frame="island"] .is-isle { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+:root[data-frame="island"] .is-isle { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }
 /* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
    frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
 :root[data-frame="island"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
@@ -312,3 +327,11 @@
 :root[data-frame="island"] { --is-press: color-mix(in srgb, var(--ink) 14%, transparent); }
 :root[data-frame="island"] :is(.is-ib:not(:disabled), .is-add, .is-x):active::after { background: var(--is-press); }
 :root[data-frame="island"] :is(.is-pl, .is-me, .is-key):active { background: var(--is-press); }
+
+/* A hit box is square; the drawn shape (::after) is round, so the focus ring follows the shape, not the box. */
+:root[data-frame="island"] :is(.is-ib, .is-add, .is-x, .is-orb):focus-visible { border-radius: var(--r-round); outline-offset: -2px; }
+
+/* The shelf grows with what is open, and sits over the page: bound it so a long list scrolls inside the island and never reaches the top
+   of the window, where it would cover the pane's tag and the page's own header. */
+:root[data-frame="island"] .is-shelf { max-height: min(60 * var(--dvh), calc(100 * var(--dvh) - var(--is-h) - var(--is-gap) - 140px)); }
+:root[data-frame="island"] .is-isle[data-open] .is-rows { overflow-y: auto; overscroll-behavior: contain; }

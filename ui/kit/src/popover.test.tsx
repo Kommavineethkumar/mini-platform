@@ -45,6 +45,25 @@ describe("Popover in a DOM", () => {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: oldHeight });
     }
   });
+  it("grows from the point it was opened at, also when the window's edge pushed it aside", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    const oldWidth = window.innerWidth, oldHeight = window.innerHeight;
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 400 });
+      act(() => { render(<Popover x={40} y={30}><MenuItem>One</MenuItem></Popover>, root); });
+      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.transformOrigin).toBe("0px 0px");
+      act(() => { render(null, root); });
+      // Asked for at 450,380 and drawn at 292,292: it scales from where the press was, 158 px and 88 px inside it.
+      act(() => { render(<Popover x={450} y={380}><MenuItem>One</MenuItem></Popover>, root); });
+      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.transformOrigin).toBe("158px 88px");
+    } finally {
+      width.mockRestore(); height.mockRestore();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: oldWidth });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: oldHeight });
+    }
+  });
   it("positions upward menus using their measured height", () => {
     const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
     try {

@@ -1,6 +1,7 @@
 import { Inspector } from "./Inspector";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Toolbar, ToolbarButton } from "@mini/kit";
+import { useEdgeCue } from "./edgeCue";
+import { Field, Icon, Select, Toolbar, ToolbarButton } from "@mini/kit";
 import {
   applyVisual,
   block,
@@ -38,6 +39,7 @@ export function VisualStudio({
   const drag = useRef<string | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const panCleanup = useRef<() => void>(() => {});
+  useEdgeCue(viewport);
   useEffect(() => () => panCleanup.current(), []);
   // The list is read at once when the project changes. A rename is read once, after App's 400 ms save pause (a read waits for
   // queued saves and includes the renamed entry), instead of once per key.
@@ -112,32 +114,26 @@ export function VisualStudio({
   return (
     <section class="visual-studio" aria-label="Visual studio">
       <div class="studio-projects">
-        <select
-          aria-label="Project"
+        <Select
+          ariaLabel="Project"
+          width={220}
           value={draft.projectId ?? `legacy:${draft.blueprint}`}
-          onChange={(e) => void openProject(e.currentTarget.value)}
-        >
-          <option value={draft.projectId ?? `legacy:${draft.blueprint}`}>
-            {draft.name}
-          </option>
-          {projects
-            .filter(
-              (p) => p.id !== (draft.projectId ?? `legacy:${draft.blueprint}`),
-            )
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-        </select>
+          options={[
+            { value: draft.projectId ?? `legacy:${draft.blueprint}`, label: draft.name },
+            ...projects
+              .filter((p) => p.id !== (draft.projectId ?? `legacy:${draft.blueprint}`))
+              .map((p) => ({ value: p.id, label: p.name })),
+          ]}
+          onChange={(id) => void openProject(id)}
+        />
         <button class="btn" onClick={() => void newProject()}>
           New project
         </button>
-        <input
-          aria-label="Project name"
+        <Field
+          ariaLabel="Project name"
+          width={260}
           value={draft.name}
-          onInput={(e) => {
-            const name = e.currentTarget.value;
+          onInput={(name) => {
             set({
               ...draft,
               name,
@@ -191,15 +187,15 @@ export function VisualStudio({
           );
         }}
       >
-        <label for="visual-prompt">Describe it in plain English</label>
         <div>
-          <input
-            id="visual-prompt"
+          <Field
+            label="Describe it in plain English"
+            width="100%"
             value={prompt}
-            onInput={(e) => setPrompt(e.currentTarget.value)}
+            onInput={setPrompt}
             placeholder="A weekly team dashboard with goals and a check-in button"
           />
-          <button class="btn" disabled={!prompt.trim()}>
+          <button class="btn" type="submit" disabled={!prompt.trim()}>
             Use this idea
           </button>
         </div>
@@ -311,6 +307,9 @@ export function VisualStudio({
           <div
             class={`canvas-viewport${pan ? " panning" : ""}`}
             ref={viewport}
+            role="region"
+            aria-label="Canvas, scrolls sideways"
+            tabIndex={0}
             onPointerDown={(e) => {
               if (!pan || !viewport.current) return;
               panCleanup.current();

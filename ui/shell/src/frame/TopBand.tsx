@@ -220,12 +220,15 @@ export function TopBand() {
   useEffect(() => {
     const el = rightRef.current;
     if (!el) return;
-    const write = () => document.documentElement.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
+    const root = document.documentElement;
+    const write = () => root.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
     write();
-    if (typeof ResizeObserver === "undefined") return;
+    // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
+    const clear = () => root.style.removeProperty("--tb-right-w");
+    if (typeof ResizeObserver === "undefined") return clear;
     const ro = new ResizeObserver(write);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); clear(); };
   }, []);
   return (
     <>

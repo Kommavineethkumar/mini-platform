@@ -9,7 +9,7 @@
 // Loaded on first use (frame/Overlays.tsx `QuickStyleMount`).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useFocusScope, useOverlayReady, type MotionPref, type TextSize, Range } from "@mini/kit";
+import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useExit, useFocusScope, useOverlayReady, type MotionPref, type TextSize, Range } from "@mini/kit";
 import "./quickStyle.css";
 import { LayoutGlyph, SavedGlyph } from "./LayoutPicker";
 import { occlude } from "../state/occlusion";
@@ -234,6 +234,7 @@ export function QuickStylePanel() {
     };
   }, []);
   useFocusScope(ref, { onEscape: closeQuickStyle, trap: true, restore: false, first: '.qs-theme [aria-checked="true"]' });
+  useExit(ref); // closing leaves a fading copy (kit exit.ts, motion.css)
 
   const pref = motionPref.value;
   const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");
@@ -280,9 +281,9 @@ export function QuickStylePanel() {
               <Segmented<TextSize> label="Text size" value={textSizePref.value} onChange={setTextSize}
                 items={TEXT_SIZES.map((s) => ({ value: s.id, label: <><span aria-hidden="true" style={{ fontSize: textPx(A_PX[s.id]), fontWeight: "var(--fw-semibold)" }}>A</span><span class="sr-only">{s.label}</span></> }))} />
             </Row>
-            <Row label="Motion"><Segmented<MotionPref> label="Motion" value={pref} onChange={chooseMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} /></Row>
+            <Row label="Motion"><Segmented<MotionPref> label="Motion" value={pref} onChange={chooseMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} /></Row>
             <div class="qs-switches" role="group" aria-label="Switches">
-              <Switch label="Reduce motion" on={pref === "reduced"} onChange={(v) => chooseMotion(v ? "reduced" : "system")} />
+              <Switch label="Reduce motion" on={pref === "reduced" || pref === "off"} onChange={(v) => chooseMotion(v ? "reduced" : "system")} />
               <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={(v) => setTransparency(v ? "reduced" : "system")} hint="Menus, the palette and the sidebar turn solid" />
               <Switch label="Increase contrast" on={contrastPref.value === "more"} onChange={(v) => setContrast(v ? "more" : "system")} hint="Stronger borders and secondary text, solid surfaces" />
             </div>

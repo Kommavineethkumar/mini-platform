@@ -14,19 +14,11 @@
   display: grid;
   gap: var(--sp-15);
 }
-.studio-helper input {
-  flex: 1;
+.studio-helper > div {
+  align-items: flex-end;
 }
-.visual-studio input,
-.visual-studio select,
-.visual-studio textarea {
-  font: inherit;
-  background: var(--field);
-  color: var(--ink);
-  border: 1px solid var(--hair2);
-  border-radius: var(--r-md);
-  padding: var(--sp-2);
-  min-width: 0;
+.studio-helper > div > :first-child {
+  flex: 1;
 }
 .intent-start {
   display: grid;
@@ -74,6 +66,16 @@
 .studio-inspector textarea {
   min-height: 70px;
   resize: vertical;
+}
+.studio-inspector > .mini-check,
+.studio-inspector > div:not(.insp-field) {
+  margin-bottom: var(--sp-35);
+}
+.insp-field {
+  display: grid;
+  gap: var(--sp-15);
+  margin-bottom: var(--sp-35);
+  font-size: var(--fs-sm);
 }
 .studio-panes h3 {
   font-size: var(--fs-sm);
@@ -135,6 +137,11 @@
   background-image: radial-gradient(var(--hair2) 1px, transparent 1px);
   background-size: 16px 16px;
 }
+/* A canvas wider than its pane scrolls sideways; the end that hides more fades, as on the tool row, because overlay
+   scrollbars are invisible until used. */
+.canvas-viewport[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
+.canvas-viewport[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
+.canvas-viewport[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); }
 .canvas-viewport.panning {
   cursor: grab;
 }
@@ -189,11 +196,30 @@
   gap: var(--sp-1);
 }
 .selection-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1;
   border: 0;
   border-radius: var(--r-xs);
   background: var(--accent);
   color: var(--on-accent);
   cursor: pointer;
+}
+.selection-tools button:hover {
+  filter: brightness(1.1);
+}
+.selection-tools button:active {
+  filter: brightness(0.9);
+}
+.selection-tools button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 .flow-canvas {
   background: transparent;
@@ -245,14 +271,28 @@
   .studio-panes {
     grid-template-columns: 150px minmax(280px, 1fr);
   }
+  /* Under the canvas the inspector lays its fields in columns that fill the width; headings, notes and the remove button
+     take a full row, so none of them lands in a field column (a wrapping flex row put "Appearance" beside "Content"). */
   .studio-inspector {
     grid-column: 1/-1;
-    display: flex;
-    gap: var(--sp-4);
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: var(--sp-3) var(--sp-4);
+    align-content: start;
+    align-items: start;
   }
-  .studio-inspector label {
-    min-width: 170px;
+  .studio-inspector > * {
+    margin-bottom: 0;
+    min-width: 0;
+  }
+  .studio-inspector > h3,
+  .studio-inspector > h4,
+  .studio-inspector > p,
+  .studio-inspector > button {
+    grid-column: 1/-1;
+  }
+  .studio-inspector > button {
+    justify-self: start;
   }
   .intent-start {
     gap: var(--sp-15);

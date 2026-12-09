@@ -2,7 +2,7 @@
 // The engine pauses the page until each is answered (core/prompts.ts has the deadlines); every answer goes back through an op of
 // CONTRACT § 3.1.1. Nothing typed here is kept: the sign-in password lives in this component until it is sent.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, MenuItem } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, MenuItem } from "@mini/kit";
 import { originLabel, permissionPhrase, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt } from "../core/prompts";
 import { authHost } from "../core/url";
 import { grantFor, rememberAnswer, settlePrompt } from "../live";
@@ -33,7 +33,7 @@ export function PermissionBar({ prompt, extra, privateTab, profile, canRemember 
     <div class="prompt-bar" role="alertdialog" aria-label="Permission request">
       <span class="prompt-ic"><Icon name="shield" size={15} /></span>
       <span class="prompt-t"><b>{originLabel(prompt.origin)}</b> wants to {permissionPhrase(prompt.permission)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
-      {canRemember && <label class="prompt-rem"><input type="checkbox" checked={remember} onChange={(e) => setRemember((e.target as HTMLInputElement).checked)} />Remember for this site</label>}
+      {canRemember && <div class="prompt-rem"><Checkbox checked={remember} onChange={setRemember} label="Remember for this site" /></div>}
       <Button size="sm" onClick={() => void answer(false)}>Block</Button>
       <Button size="sm" kind="primary" onClick={() => void answer(true)}>Allow</Button>
     </div>

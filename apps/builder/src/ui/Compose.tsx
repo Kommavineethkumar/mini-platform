@@ -1,5 +1,5 @@
 import { useRef } from "preact/hooks";
-import { Banner, Button, Field, Icon, Pill, TextArea, Toggle } from "@mini/kit";
+import { Banner, Button, Field, Icon, Pill, Select, TextArea, Toggle } from "@mini/kit";
 import { BLUEPRINTS, blueprint } from "../core/blueprints";
 import { AUTO_GRANTED, CAPABILITY_IDS, COMMON, LEAST_PRIVILEGE, review, takesFolders, takesHosts, usedCapabilities } from "../core/capabilities";
 import { parseHosts, patchCapability, toggleCapability, toggleSurface } from "../core/edit";
@@ -114,13 +114,7 @@ export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
             {takesFolders(id) && (
               <div class="two">
                 <Field label="Folder" mono value={(c.roots ?? []).join(", ")} placeholder="${workspace}" onInput={(v) => set(patchCapability(draft, id, { roots: v.split(",").map((x) => x.trim()).filter(Boolean) }))} />
-                <label class="seg-l">
-                  <span class="lbl">Access</span>
-                  <select class="inp" value={c.mode ?? "r"} onChange={(e) => set(patchCapability(draft, id, { mode: (e.target as HTMLSelectElement).value as "r" | "rw" }))}>
-                    <option value="r">Read only</option>
-                    <option value="rw">Read and change</option>
-                  </select>
-                </label>
+                <Select label="Access" value={c.mode ?? "r"} options={[{ value: "r", label: "Read only" }, { value: "rw", label: "Read and change" }]} onChange={(mode) => set(patchCapability(draft, id, { mode }))} />
               </div>
             )}
             <p class="hint-row">

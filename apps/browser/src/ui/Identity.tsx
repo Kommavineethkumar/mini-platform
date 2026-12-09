@@ -3,7 +3,7 @@
 // site state is kept, lets the person pick (mouse or keyboard) the profile new tabs open in, add a profile for a Portal
 // project, and clear one project profile alone. The deep-link dialog asks when a link names a project with no profile here.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
+import { Button, Checkbox, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
 import { Popup } from "./common";
 import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity, type PickerState } from "../core/identity";
 import type { Tab } from "../core/types";
@@ -145,7 +145,7 @@ export function ClearProfileDialog({ profileKey, onClose }: { profileKey: string
     <Dialog title={`Clear ${l.label}?`} width={460} onClose={onClose}
       sub="Its tabs close, and its sign-ins, cookies, site data, remembered permissions and history are deleted. Your personal profile, the agent's and other projects are not touched."
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" disabled={busy} onClick={() => void go()}>Clear profile</Button></>}>
-      <label class="id-row"><input type="checkbox" checked={remove} onChange={(e) => setRemove((e.currentTarget as HTMLInputElement).checked)} /> Also remove the profile from this computer</label>
+      <div class="id-row"><Checkbox checked={remove} onChange={setRemove} label="Also remove the profile from this computer" /></div>
       {error && <p class="err" role="alert">{error}</p>}
     </Dialog>
   );

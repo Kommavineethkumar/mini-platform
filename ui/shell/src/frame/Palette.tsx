@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useExit, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -268,6 +268,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
   // by the time its effect runs, the field already has focus.
   useFocusScope(root, { onEscape: close, trap: true, autofocus: false, restore: false });
+  // Closing leaves a fading copy behind (kit exit.ts; motion.css says how far it travels). The palette itself is gone at once.
+  const scrim = useRef<HTMLDivElement>(null);
+  useExit(root);
+  useExit(scrim);
   // Native pages are drawn above the shell: swap them for pictures while the inline palette is open.
   useEffect(() => (standalone ? undefined : occlude("palette")), [standalone]);
   // openWorkspaceSearch(query) while the palette is already open: search that, in the "All" scope.
@@ -800,7 +804,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   return (
     <>
-      {!standalone && <div class="pal-scrim" aria-hidden="true" onClick={close} />}
+      {!standalone && <div ref={scrim} class="pal-scrim" aria-hidden="true" onClick={close} />}
       <div ref={root} class={`palette${standalone ? " standalone" : ""}${place ? " anchored" : ""}`} role="dialog" aria-modal="true" aria-label={place ? `Command bar for ${anchor}` : "Command palette"}
         data-bar-pane={place ? anchoredTo ?? undefined : undefined}
         style={place ? { left: `${place.centre}px`, width: `${place.width}px`, "--pal-top": `${place.top}px` } : undefined}>

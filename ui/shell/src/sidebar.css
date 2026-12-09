@@ -197,7 +197,7 @@
 .sb-pilerow:hover .sb-th { left: calc(var(--i) * 7px); }
 .sb-loose { display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--row, 28px)); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-15) 0 var(--sp-2); border-radius: var(--r-md); flex: none; color: var(--sb-label2); }
 /* The button fills the row (its hit area is the whole row height, never just the text line); a button centres its text vertically itself. */
-.sb-loose .t { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0; text-align: left; color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-loose .t { flex: 1; align-self: stretch; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-loose button.t:hover { color: var(--sb-label); }
 /* The count is a button as tall as its row (a 24px target at the least), with room about the words for its focus ring: the
    padding is taken back by the margin, so the words sit where they did. */

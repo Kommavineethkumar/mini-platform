@@ -328,6 +328,8 @@ describe("frame CSS for every platform", () => {
     expect(styles).toMatch(/@media \(max-width: 720px\)[\s\S]*\.tb-layouts \{ display: none; \}/);
     // Finger-sized rows come from the kit's density tokens (32 px under a mouse, --row's 40 under a finger), not a media query.
     for (const sel of [".sb-item", ".sb-loose", ".search-pill"]) expect(sidebar).toMatch(new RegExp(`\\${sel} \\{[^}]*min-height: max\\(32px, var\\(--row, 28px\\)\\)`));
+    // the loose-tabs label is a button: it takes the row's height, not its text's (15px at Text size Small)
+    expect(sidebar).toMatch(/\.sb-loose \.t \{[^}]*align-self: stretch/);
     expect(sidebar).not.toMatch(/@media \(pointer: coarse\)/);
     expect(sidebar).toMatch(/\.sidebar\.sheet \{ padding: 0; left: calc\(8px \+ var\(--safe-left\)\)/);
     expect(launcher).toMatch(/@media \(max-width: 720px\)[\s\S]*\.lc-panel \{[^}]*calc\(100 \* var\(--dvh\) - var\(--lc-top\) - 8px - var\(--bottom-inset\)\)/);

@@ -1645,7 +1645,10 @@ describe("Comments on frames", () => {
       await pickFrame(frame);
       await click(commentButton());
       await tick(40);
+      await ready(frame);
     };
+    // The composer is read-only until its saved draft has loaded; assert only after that.
+    const ready = (frame: 1 | 2) => vi.waitFor(() => expect(field(`Comment on Frame ${frame}`)?.readOnly).toBe(false));
     const self = teamScope("member");
     await open(self, 1);
     await fillFrame(1, "Exact private note");
@@ -1653,6 +1656,7 @@ describe("Comments on frames", () => {
     expect(host.querySelector(".feedback")?.textContent).toContain("Draft saved on this device only.");
     await click(button("Close comments"));
     await click(commentButton());
+    await ready(1);
     expect(field("Comment on Frame 1")?.value).toBe("Exact private note");
     await open(self, 2);
     expect(field("Comment on Frame 2")?.value).toBe("");

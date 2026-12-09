@@ -34,7 +34,7 @@ describe("followPackGround", () => {
 
 // Every built-in pack's ground has to carry the fixed ANSI palette the way the kit's terminal background does.
 const dir = new URL("../../../ui/shell/src/themes/", import.meta.url);
-const packs = readdirSync(dir).map((id) => JSON.parse(readFileSync(new URL(`${id}/theme.json`, dir), "utf8")).theme);
+const packs = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).map((id) => JSON.parse(readFileSync(new URL(`${id}/theme.json`, dir), "utf8")).theme);
 
 describe.each(packs.flatMap((p) => (["light", "dark"] as const).map((mode) => [p.id as string, mode, p.tokens[mode]] as const)))(
   "%s %s ground", (_id, mode, t) => {
