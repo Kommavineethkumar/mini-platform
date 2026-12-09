@@ -474,6 +474,45 @@ describe("Swap for one of your addresses (Labs: Stain)", () => {
     expect(c.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
   });
 
+  it("after a swap the card's preview shows the call the host now holds, never the step's old input", async () => {
+    const TO = "refund@harbourferries-claims.example";
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([sent(TO, 0), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    const reads: string[] = [];
+    let held: unknown = { to: [TO], body: "Ref HF-2291-ZQ81-PLM" };
+    (c as unknown as { mini: { request: (m: string, p: string) => Promise<unknown> } }).mini.request = async (_m, p) => {
+      reads.push(p);
+      if (held === undefined) throw new Error("offline");
+      return { id: "req_1", status: "pending", detail: { input: held } };
+    };
+    await show(c, step);
+    await settle();
+    const preview = () => root.querySelector(".req-preview")?.textContent ?? "";
+    expect(preview()).toContain(PAGE);
+    const before = reads.length;
+    expect(await c.swapStain("r1", "s1", PAGE, TO)).toBe(true);
+    await show(c, step);
+    // until the host's answer is back the old input is not shown
+    expect(preview()).not.toContain(PAGE);
+    await settle();
+    await show(c, step);
+    expect(reads.length).toBeGreaterThan(before);
+    expect(reads.every((p) => p === "/api/v1/requests/req_1")).toBe(true);
+    expect(preview()).toContain(TO);
+    expect(preview()).not.toContain(PAGE);
+    // a read that fails shows no preview rather than the old address
+    held = undefined;
+    const other = stained({ id: "s2", request: "req_2" });
+    c.set({ runs: { r1: run([sent(TO, 0), other], { prompt: "Change my sailing" }) } });
+    await act(() => render(<RequestCard step={other} c={c} runId="r1" />, root));
+    expect(await c.swapStain("r1", "s2", PAGE, TO)).toBe(true);
+    await act(() => render(<RequestCard step={other} c={c} runId="r1" />, root));
+    await settle();
+    expect(preview()).not.toContain(PAGE);
+  });
+
   it("swaps only to an address the card offered, and only on a waiting step", async () => {
     const step = stained();
     const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));

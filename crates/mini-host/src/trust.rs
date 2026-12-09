@@ -612,6 +612,11 @@ pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<O
     Ok(Some(line))
 }
 
+/// One at a time for the two calls that read a waiting request, change it and write it back whole ([`vouch_on_request`],
+/// [`swap_on_request`]): the Agent sends both from one card, and the later write of two that read the same record would
+/// put the card's words or its input back as they were.
+static REQUEST_REWRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// `actions.invoke/vouched` `{ request, vouched?: { count, of } | null, washed?: { count, of } | null }`: Mini's Agent says
 /// how many of a pending stained request's marked values the person vouched for, and washed, on its own card (null for
 /// none, after Undo; a count left out stays). Only the app whose agent made the
@@ -619,6 +624,7 @@ pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<O
 /// never do. The person's Allow once on it then leaves the vouch record ([`vouched`]).
 pub fn vouch_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResult<Value> {
     let id = args["request"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| MiniError::invalid("request is required").with_detail(json!({ "reason": "bad_request" })))?;
+    let _one = REQUEST_REWRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
     // The request's own agent: the call was made by this app, as an agent running a task (its `app_id` is the action's app).
     if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
@@ -730,6 +736,11 @@ pub fn swap_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRes
         Ok(v.to_string())
     };
     let (from, to) = (address("from")?, address("to")?);
+    // Swap is part of the Stain lab: with the lab off the operation is not there, as an unknown one is not.
+    if !crate::stain_origins::lab_on(state) {
+        return Err(MiniError::not_found("actions.invoke has no operation swap."));
+    }
+    let _one = REQUEST_REWRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
     if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
         return Err(MiniError::forbidden("Only the agent that made a request can change it."));
