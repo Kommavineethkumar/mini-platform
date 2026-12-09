@@ -50,6 +50,7 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   const [feedback, setFeedback] = useState("");
   const [sent, setSent] = useState("");
   const decided = useRef(false);
+  const composingFeedback = useRef(false);
   const steps = plan.steps ?? [];
   const done = steps.filter((s) => s.status === "done").length;
   const current = steps.findIndex((s) => s.status === "in_progress");
@@ -62,9 +63,9 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
     setSent(mode === "full" ? "Approved. Running the plan without asking at each step…" : "Approved. Running the plan…");
     onApprovePlan(mode);
   };
-  const revise = () => {
-    const t = feedback.trim();
-    if (!canAct || !t || busy || decided.current || !onRevisePlan) return;
+  const revise = (value: string) => {
+    const t = value.trim();
+    if (!canAct || !t || busy || decided.current || composingFeedback.current || !onRevisePlan) return;
     decided.current = true;
     setSent("Sent back for changes.");
     setRevising(false);
@@ -128,11 +129,23 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
         </div>
       )}
       {canAct && revising && onRevisePlan && (
-        <form class="plan-revise" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }} onSubmit={(e) => { e.preventDefault(); revise(); }}>
-          <input class="inp" style={{ flex: 1, minWidth: 0 }} aria-label="What should change in the plan" placeholder="What should change?" value={feedback} maxLength={2000} disabled={busy}
+        <form class="plan-revise" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }} onSubmit={(e) => {
+          e.preventDefault();
+          revise(String(new FormData(e.currentTarget).get("feedback") ?? ""));
+        }}>
+          <input class="inp" style={{ flex: 1, minWidth: 0 }} name="feedback" aria-label="What should change in the plan" placeholder="What should change?" value={feedback} maxLength={2000} disabled={busy}
             ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
             onInput={(e) => setFeedback(e.currentTarget.value)}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setRevising(false); } }} />
+            onCompositionStart={() => { composingFeedback.current = true; }}
+            onCompositionEnd={() => { composingFeedback.current = false; }}
+            onKeyDown={(e) => {
+              if (composingFeedback.current || e.isComposing || e.keyCode === 229) {
+                if (e.key === "Escape") e.stopPropagation();
+                return;
+              }
+              if (e.key === "Enter" && e.repeat) e.preventDefault();
+              if (e.key === "Escape") { e.stopPropagation(); setRevising(false); }
+            }} />
           <Button type="submit" size="sm" kind="primary" disabled={busy || !feedback.trim()}>Send feedback</Button>
         </form>
       )}
