@@ -240,11 +240,16 @@
   content: ""; position: absolute; z-index: -1; /* style-ok: behind the button's own content, inside its isolated stack */ left: 0; top: 0; width: 120px; height: 64px; border-radius: 32px; background: var(--x-tray); box-shadow: var(--mt-tray-shadow); pointer-events: none;
 }
 :root[data-frame="sheet"] .mt-tray:active { cursor: grabbing; }
+/* The mock's tray has no hover, but a grip that looks the same under the pointer does not say it can be dragged: the pill takes a step toward
+   the ink and the dots take the muted ink; pressed is one step more. */
+:root[data-frame="sheet"] .mt-tray:hover::before { background: color-mix(in srgb, var(--x-tray) 90%, var(--ink)); }
+:root[data-frame="sheet"] .mt-tray:active::before { background: color-mix(in srgb, var(--x-tray) 80%, var(--ink)); }
+:root[data-frame="sheet"] .mt-tray:hover .mt-dots { --mt-dot: var(--muted); }
 :root[data-frame="sheet"] .mt-tray:focus-visible { outline: none; }
 :root[data-frame="sheet"] .mt-tray:focus-visible::before { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
 /* The dot grip: two columns of three. */
 :root[data-frame="sheet"] .mt-dots {
-  display: block; width: 20px; height: 30px; background: radial-gradient(circle, var(--x-grip) 0 2.3px, transparent 2.9px) 0 0 / 10px 10px;
+  display: block; width: 20px; height: 30px; background: radial-gradient(circle, var(--mt-dot, var(--x-grip)) 0 2.3px, transparent 2.9px) 0 0 / 10px 10px;
 }
 :root[data-frame="sheet"] .mt-body {
   position: relative; display: flex; align-items: center; height: 64px; padding: 0 var(--sp-2); border-radius: 32px; background: var(--mt-bar-bg); box-shadow: var(--mt-bar-shadow);

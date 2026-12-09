@@ -36,3 +36,12 @@ describe.each(["light", "dark"] as const)("matte lit key states, %s", (mode) => 
     expect(share(block, "--mt-lit-press")).toBeLessThan(share(block, "--mt-lit-hover") - 0.05);
   });
 });
+
+// The bar's tray is drawn by ::before, so its hover and press must restyle that (the state check read "no hover" when they restyled the button).
+describe("matte tray states", () => {
+  it("the pill takes a hover and a darker press, and the dots follow", () => {
+    expect(css).toMatch(/\.mt-tray:hover::before\s*\{\s*background:/);
+    expect(css).toMatch(/\.mt-tray:active::before\s*\{\s*background:/);
+    expect(css).toMatch(/\.mt-tray:hover \.mt-dots\s*\{\s*--mt-dot:/);
+  });
+});
