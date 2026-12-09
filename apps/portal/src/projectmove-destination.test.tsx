@@ -23,7 +23,7 @@ it("imports only into the current workspace with the complete current identity m
   }, payload: {} };
   const get = <T extends HTMLElement>(selector: string) => {
     const result = document.querySelector<T>(selector);
-    if (!result) throw new Error("Missing fixture control: " + selector);
+    if (!result) throw new Error(`Missing fixture control: ${selector}`);
     return result;
   };
   const change = (el: HTMLSelectElement, value: string) => {
