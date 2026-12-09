@@ -23,7 +23,7 @@ it("imports only into the current workspace with the complete current identity m
   }, payload: {} };
   const get = <T extends HTMLElement>(selector: string) => {
     const result = document.querySelector<T>(selector);
-    if (!result) throw new Error("Missing fixture control: " + selector);
+    if (!result) throw new Error(`Missing fixture control: ${selector}`);
     return result;
   };
   const change = (el: HTMLSelectElement, value: string) => {
@@ -42,7 +42,7 @@ it("imports only into the current workspace with the complete current identity m
     const [destination, a, b] = fields();
     await act(() => change(a, "-"));
     await act(() => change(b, "-"));
-    const submit = [...document.querySelectorAll("button")].find(el => el.textContent === "Import")!;
+    const submit = [...document.querySelectorAll("button")].find(el => el.textContent === "Import") as HTMLButtonElement;
     expect(submit.disabled).toBe(false);
     await act(() => {
       change(destination, "second");
