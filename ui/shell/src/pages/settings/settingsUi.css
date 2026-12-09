@@ -12,6 +12,9 @@
 .set-row .ti { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
 .set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
+/* Drawn 18px; the press area reaches 24px. */
+.set-help-btn { position: relative; }
+.set-help-btn::before { content: ""; position: absolute; inset: -3px; border-radius: inherit; }
 .set-help-btn:hover, .set-help-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
 .set-help { margin: -4px 0 var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
 /* A setting found by search: the row lights up with the accent for a moment, then settles. Only the lit row is rounded: a
