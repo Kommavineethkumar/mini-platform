@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal, labPair } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal, labPair, labReceipt } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "receipt";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -155,6 +155,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts dissolve at midnight unless you keep them.",
     where: "Sidebar menu: Journal layout",
     switch: { kind: "core", key: "labs.journal" },
+  },  {
+    id: "receipt",
+    name: "The data receipt",
+    sentence: "A plain receipt of what Mini keeps on this device today, each line with how many, where, for how long and a Forget button.",
+    where: "Settings › Privacy and data, and the palette: \"Show today's data receipt\"",
+    switch: { kind: "core", key: "labs.receipt" },
+    defaultOn: true,
   },
   // Not from the hub's ranking: a design post's gesture (drag onto the tab in front to split, tap to go back to one pane).
   {
@@ -186,9 +193,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal, labPair };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labHyper, labCairn, labJournal, labPair, labReceipt };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, receipt: labReceipt };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
