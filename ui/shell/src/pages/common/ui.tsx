@@ -416,7 +416,11 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
       : { label: "Try again", icon: "refresh", onClick: onRetry });
     // Where trying again cannot help, the one action is the fix Mini can make (unless the caller said its own ③).
     const made = !f.retryHelps && !todo && f.fix && f.fix.id !== "retry" ? fixAction(f.fix) : undefined;
-    const action = made ? { label: made.label, icon: f.fix?.id === "reload" ? "refresh" : "right", onClick: made.run } : retry;
+    // A refusal Mini knows and has no fix for (no permission, something this Mini cannot do) gets no button at all:
+    // Try again beside "ask whoever manages this Mini" would promise what cannot happen. Toasts already do the same.
+    // Locked, declined and unusable input are different: there, trying again is right once the person has acted.
+    const noFix = !made && !todo && (f.kind === "forbidden" || f.kind === "unsupported" || f.kind === "grant");
+    const action = made ? { label: made.label, icon: f.fix?.id === "reload" ? "refresh" : "right", onClick: made.run } : noFix ? undefined : retry;
     // A failure the catalogue does not know keeps the caller's words, when they are plain enough to lead.
     const happened = f.known || !plainEnough(error) ? f.happened : error;
     return (
@@ -427,7 +431,7 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
             tone={f.kind === "rule" || f.kind === "forbidden" || f.kind === "grant" || f.kind === "locked" ? "blocked" : f.kind === "rate" || limit !== undefined ? "warn" : "error"}
             happened={happened}
             safe={retryIn ? <>{safe ?? f.safe ?? note?.safe} {retryIn}</> : safe ? (note?.retries ? <>{safe} {note.also}</> : safe) : f.safe}
-            todo={todo ?? f.todo ?? (onRetry ? "Try again." : undefined)}
+            todo={todo ?? f.todo ?? (onRetry && !noFix ? "Try again." : undefined)}
             action={action}
             details={details ?? f.details}
             attrs={{ "data-kind": f.kind, ...(made ? { "data-kind-fix": f.fix!.id } : {}), ...(note ? { "data-failure": note.kind } : {}) }}
