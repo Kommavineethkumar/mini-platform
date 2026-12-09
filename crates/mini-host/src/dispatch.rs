@@ -1671,7 +1671,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     // a web page is stained even when the caller declared nothing. A declared stain gains the sites the host found (at most
     // 8 in all) and is never taken away.
     if def.side_effect == SideEffect::External {
-        let found = crate::stain_origins::found(state, &actor, task, &req.input);
+        // A link followed exactly as the page wrote it (a navigation) and text going back to its own site are no stain,
+        // as the Agent's own check has it (`stainFlag` in apps/agent/src/core/stain.ts).
+        let site = site_for_action(&def, &req.input);
+        let found = crate::stain_origins::found(state, &actor, task, &req.input, def.id.starts_with("browser.navigate."), site.as_deref());
         if !found.is_empty() {
             match stain.as_mut() {
                 Some(st) => {

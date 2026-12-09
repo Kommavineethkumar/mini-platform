@@ -1679,6 +1679,7 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
             migrate::set_recorded(state, id, left)
         })?;
         state.store.kv_delete("core:app-settings", id)?;
+        crate::stain_origins::settings_changed(state, id);
         crate::sidebar::purge_app(state, id)?;
     }
     if app.source != "dev" {
@@ -2019,6 +2020,7 @@ pub fn put_app_settings(state: &HostState, app: &InstalledApp, patch: &Value) ->
         }
     }
     state.store.kv_set("core:app-settings", &app.id, &stored)?;
+    crate::stain_origins::settings_changed(state, &app.id);
     let current = app_settings(state, app)?;
     state.emit(Event::new("app.settings", json!({ "appId": app.id, "settings": current })).for_app(&app.id));
     Ok(current)
