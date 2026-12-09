@@ -71,8 +71,11 @@ export const memberFor = (kind: CrewKind): CrewMember => (kind === "research" ? 
 
 /** Who should take a task, from its words (the hub's rule): research words, money words, else a draft. */
 export function kindOf(text: string): CrewKind {
-  if (/research|compare|find|check|train|flight|look|search|which|list/i.test(text)) return "research";
-  if (/budget|sheet|cost|total|reconcile|sum|spend|invoice|figures?/i.test(text)) return "budget";
+  // Things that can only be looked up are research. Money words come next, ahead of the plain verbs: "Check the figures in
+  // the budget" is Tally's (the lab's own sentence says she checks figures), "Check which venues are free" is Wren's.
+  if (/research|compare|train|flight|search/i.test(text)) return "research";
+  if (/budget|sheet|cost|total|reconcile|\bsums?\b|spend|invoice|figures?/i.test(text)) return "budget";
+  if (/find|check|look|which|list/i.test(text)) return "research";
   return "draft";
 }
 
