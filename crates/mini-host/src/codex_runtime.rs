@@ -7,6 +7,7 @@ use crate::acp_turn::{
     activity, clip, delta, done, reject_request, remember_tool, send, usage, Asker, Heard, Output,
     Permission, PermissionAsk, ACTIVITY_LABEL_CHARS, ACTIVITY_TEXT_CHARS, PLAN_ENTRIES,
 };
+use crate::agent_failure::{self, reason};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 use tokio::process::ChildStdin;
@@ -190,6 +191,50 @@ async fn answer(
     .await
 }
 
+/// The request that stops `turn` of `thread`. Codex then ends the turn as `interrupted`.
+pub(crate) fn interrupt(thread: &str, turn: &str) -> Value {
+    json!({"id":"interrupt","method":"turn/interrupt","params":{"threadId":thread,"turnId":turn}})
+}
+
+/// The id of the turn that request `prompt` started, when `frame` is where Codex gives it: its
+/// answer to the request, or its notice that the turn began.
+pub(crate) fn started(frame: &Value, prompt: u64) -> Option<String> {
+    let turn = if frame["method"] == "turn/started" {
+        &frame["params"]["turn"]
+    } else if frame["id"] == prompt && frame.get("method").is_none() {
+        &frame["result"]["turn"]
+    } else {
+        return None;
+    };
+    turn["id"].as_str().map(str::to_owned)
+}
+
+/// Why Codex says a turn failed. `error` is the turn's own, which names the kind of failure in
+/// `codexErrorInfo`: a word, or an object keyed by that word when the kind carries details.
+fn failure(error: &Value) -> &'static str {
+    let info = &error["codexErrorInfo"];
+    let kind = info
+        .as_str()
+        .or_else(|| info.as_object()?.keys().next().map(String::as_str));
+    let said = || reason(error["message"].as_str().unwrap_or_default());
+    match kind {
+        Some("unauthorized") => agent_failure::SIGNED_OUT,
+        Some("usageLimitExceeded") => agent_failure::LIMITED,
+        Some("contextWindowExceeded") => agent_failure::TOO_LONG,
+        // Codex gave up retrying, and only its message says whether a limit was why.
+        Some(
+            "serverOverloaded"
+            | "httpConnectionFailed"
+            | "responseStreamConnectionFailed"
+            | "responseStreamDisconnected"
+            | "responseTooManyFailedAttempts",
+        ) => said().unwrap_or(agent_failure::UNREACHABLE),
+        _ => said().unwrap_or(
+            "The Codex turn failed or was interrupted. Check the account and try again.",
+        ),
+    }
+}
+
 /// Handles one frame of the turn that request `prompt` started. `Some` is the finished turn.
 /// `counted` is what Codex had counted when the turn began.
 pub(crate) async fn frame(
@@ -202,7 +247,8 @@ pub(crate) async fn frame(
     heard: &mut Heard,
 ) -> Result<Option<Value>, &'static str> {
     if frame["id"] == prompt && frame.get("error").is_some() {
-        return Err("Codex rejected the prompt. Check sign-in and model access.");
+        return Err(reason(frame["error"]["message"].as_str().unwrap_or_default())
+            .unwrap_or("Codex rejected the prompt. Check sign-in and model access."));
     }
     let params = &frame["params"];
     match frame["method"].as_str() {
@@ -227,9 +273,7 @@ pub(crate) async fn frame(
         Some("thread/tokenUsage/updated") => heard.tokens = params["tokenUsage"]["total"].clone(),
         Some("turn/completed") => {
             if params["turn"]["status"] != "completed" {
-                return Err(
-                    "The Codex turn failed or was interrupted. Check the account and try again.",
-                );
+                return Err(failure(&params["turn"]["error"]));
             }
             if heard.tokens.is_null() {
                 return Ok(Some(done("end_turn", Value::Null)));
@@ -251,6 +295,30 @@ pub(crate) async fn frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_turn_gives_the_reason_codex_names() {
+        let told = |info: Value, message: &str| {
+            failure(&json!({"codexErrorInfo":info,"message":message}))
+        };
+        assert_eq!(told(json!("unauthorized"), ""), agent_failure::SIGNED_OUT);
+        assert_eq!(told(json!("usageLimitExceeded"), ""), agent_failure::LIMITED);
+        assert_eq!(told(json!("contextWindowExceeded"), ""), agent_failure::TOO_LONG);
+        // A kind that carries details arrives as an object keyed by its name.
+        assert_eq!(
+            told(json!({"httpConnectionFailed":{"httpStatusCode":502}}), "bad gateway"),
+            agent_failure::UNREACHABLE
+        );
+        // Retries that ran out on a limit are a limit, which the message alone says.
+        assert_eq!(
+            told(json!({"responseTooManyFailedAttempts":{"httpStatusCode":429}}), "429 Too Many Requests"),
+            agent_failure::LIMITED
+        );
+        assert_eq!(
+            failure(&Value::Null),
+            "The Codex turn failed or was interrupted. Check the account and try again."
+        );
+    }
 
     #[test]
     fn a_kept_thread_reports_only_what_this_turn_spent() {
