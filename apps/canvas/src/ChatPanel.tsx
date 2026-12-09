@@ -127,7 +127,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   };
   const editable = loaded && !busy;
   const useSavedDraft = () => {
-    if (!live.current || !editable || writing.current || !chat.canWrite || !availableDraft || draft.length) return;
+    if (!live.current || !editable || writing.current || !chat.canWrite || !availableDraft || currentDraft.current.text.length) return;
     editDraft(availableDraft.text, availableDraft.picked);
     setQuery(null);
     setRestored(true);
