@@ -1394,3 +1394,48 @@ change to that spec, previewed on the same value the Tools surface already previ
   (publish, route), frame/Panes.tsx and frame/sayland.css (glow); Labs entry in state/labs.ts, labSignals.ts, settings search.
   Tests: apps/remote/test/sayland.test.ts, capture.test.tsx, ui.test.tsx; ui/shell/src/state/sayland.test.ts,
   saylandStore.ui.test.ts, remoteSync.test.ts, labs.ui.test.ts.
+
+## Pocket Mini: one-thumb ⌘K (`mobile.html#pocket-mini`, Labs `pocket`, Remote's own `labsPocket`, off by default)
+
+CRITIQUE row 2/2/4 ("iOS AssistiveTouch, Material speed-dial FAB, Samsung Edge Panel"). The hub says to try it first inside the
+Companion's own command bar, so it lives in Remote's phone view (apps/remote, `Mobile.tsx`), above or inside its command strip.
+
+- Switch: Settings › Labs › Pocket Mini, which is Remote's own manifest setting `labsPocket` (`{kind:"app"}`, new `REMOTE_APP`
+  constant in ui/shell/src/state/labs.ts), off by default. Remote reads it live: inside Mini from `mini.on("settings")`, on a paired
+  phone from Remote's own entry in the snapshot (`readSettings` in src/ui/state.ts).
+- Where: the phone remote (a paired phone, or Remote at phone width inside Mini). One ⌘K button sits under the thumb, floating just
+  above the command strip on the thumb's side. Pressing it fans out, on an arc the thumb already sweeps, up to three commands and
+  then "Search <app>", always the last stop. The search stop opens a bottom sheet listing every command the bar offers for that app
+  with a search field that takes the keyboard (Enter runs the first match).
+- Which commands (src/pocket.ts `pocketCommands`): only the ones the Touch Bar already offers for the app Remote follows, in this
+  order: the person's pins for that app, the app's shown top-bar actions, one-tap actions, actions that need input, then the app's
+  hidden top-bar actions. A top-bar action that runs the same action with the same input as an earlier row is left out. Every
+  press goes through the bar's own `launch`, so a form opens first where input is needed and a destructive, external or
+  "confirm" action asks once first, exactly as on the bar; the feedback keys (`tb:<id>`, `act:<id>`) are the bar's, so the
+  spinner and check are shared. No new actions, nothing new sent, nothing new for the Agent.
+- The fan follows the pane: it reads `ctl.target.app`, which already follows the desktop's active app, then its focused view (the
+  top view of a stack, the focused pane of a split), or the app the person pinned Remote to. If that app changes while the fan or
+  the sheet is open, they close (rather than change under the thumb) and a screen-reader line says so.
+- Hands and dock: two small toggles at the top of the open fan. "Left hand" mirrors the arc and moves the button to the left;
+  "Dock to bar" puts the button inside the command strip at the thumb's end, so it covers nothing. Both are kept on this device
+  only (`localStorage` `mini.remote.pocket`), like the strip-mode choice.
+- Back: while the fan or its sheet is open, one history entry stands for it, so the browser's or the system's back closes it first
+  (on Android, the system back; on iOS, the browser's own back). Closing it another way takes that entry off. No edge swipes.
+- Keyboard and screen reader: the button names the app ("Commands for Notes") and carries `aria-expanded`/`aria-controls`; the
+  fan is a named group (a `fieldset`) of buttons with roving focus, landing on the first stop; each stop has a description of what
+  pressing it does ("Runs at once", "Asks once before it runs", "Asks for details first", "Every command for Notes, 2 more").
+  Arrow keys move round the arc the way it bends (Up and Right towards search for a right thumb, mirrored for a left one), wrap
+  at the ends, Home and End jump; Escape closes and returns focus to the button. Reduced motion drops the fan's animation.
+- Defaults taken: three commands plus search (four stops, as in the hub); arc radius 168 px from 168° to 100°; a right thumb,
+  floating, until the person changes it.
+- Not built: the shell at phone widths. "The bar knows the pane" computes the pane's own commands inside `Palette.tsx` and runs
+  them through that component's own state (its input forms, the risky-action second press, verb rows), so a fan in the shell
+  would need that run path lifted out of the palette first; it was not reusable cleanly as it stands, so no core lab was added.
+  Also not built: live-run controls (Pause/Stop) on the fan (they stay on the strip), ranking by what the person actually used,
+  and a native host (Companion app) placement above the home indicator and Android three-button navigation. Not looked at on a
+  real phone or in a running Mini.
+- Code: apps/remote/src/pocket.ts (commands, fan, arc points, arrow keys, search match, prefs), src/ui/Pocket.tsx (`Pocket`,
+  `PocketSheet`, `usePocketPrefs`, `useBackCloses`), src/ui/Mobile.tsx (placement in the strip), the `.pocket*` rules in
+  src/styles.css, src/ui/state.ts (`labsPocket`), manifest.json; ui/shell/src/state/labs.ts, pages/settings/search.ts.
+  Tests: apps/remote/test/pocket.test.ts, test/pocket.ui.test.tsx, test/model.test.ts (manifest settings),
+  ui/shell/src/state/labs.ui.test.ts.
