@@ -251,7 +251,12 @@ export type Effect =
   /** Save (or with null remove) the site rule for the tab's address. */
   | { kind: "siteRule"; id: string; engine: string | null };
 
-export interface Plan { actions: TabAction[]; effects: Effect[] }
+export interface Plan {
+  actions: TabAction[];
+  effects: Effect[];
+  /** What the command answers besides `ok` (a stack from kin answers its new group's id and the tabs it holds). */
+  result?: { groupId: string; ids: string[] };
+}
 
 const str = (v: unknown, what: string, max = 200): string => {
   if (typeof v !== "string" || !v || v.length > max) throw new CommandError("invalid_input", `${what} must be a text of 1 to ${max} characters.`);
@@ -301,10 +306,54 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
       return { actions: [act], effects: [] };
     }
     case "sidebar.action":
-      return planAction(s, findTab(s, str(a.id, "id")), str(a.action, "action", 120), env);
+      return planAction(s, findTab(s, str(a.id, "id")), str(a.action, "action", 120), env, a);
     default:
       throw new CommandError("not_found", `Unknown command ${name}.`);
   }
+}
+
+// ---------------------------------------------------------------- Kin: a stack from a pulled thread (labs.kin, ROOMS-SPEC 3.8)
+
+/** `sidebar.action {id, action: "kin:stack", with: [tab ids]}`: put the tab and those tabs in a new group, on the person's press. */
+export const KIN_STACK_ACTION = "kin:stack";
+/** `sidebar.action {id, action: "kin:unstack:<groupId>", expect: [tab ids]}`: Undo of the above, only while it still holds exactly those tabs. */
+export const KIN_UNSTACK_ACTION = "kin:unstack:";
+/** The tab the press was on and at most this many more (spec 3.8: up to 3 back and 12 on). */
+export const MAX_KIN_STACK = 15;
+
+/**
+ * A tab a stack from kin may take: open, not private, not pinned (a group would unpin it), in no group (the person's own
+ * grouping is never undone) and not driven by an agent.
+ */
+const stackable = (t: Tab) => !t.private && !t.pinned && !t.group && !(t.agent && t.control !== "person");
+
+function idList(v: unknown, what: string): string[] {
+  if (!Array.isArray(v) || v.length > MAX_KIN_STACK) throw new CommandError("invalid_input", `${what} must be a list of at most ${MAX_KIN_STACK} tab ids.`);
+  return [...new Set(v.map((x) => str(x, what)))];
+}
+
+/**
+ * The new group is named after the tab the stack starts from ("Ring buffers thread"); the shell sends ids only. A tab that
+ * closed, went private, was pinned or grouped since the shell looked is left out; fewer than two left is refused.
+ */
+function kinStackPlan(s: TabsState, t: Tab, withIds: unknown, env: PlanEnv): Plan {
+  const rest = idList(withIds, "with").filter((id) => id !== t.id);
+  const tabs = [t, ...rest.flatMap((id) => s.tabs.filter((x) => x.id === id))].filter(stackable);
+  if (!tabs.some((x) => x.id === t.id) || tabs.length < 2) throw new CommandError("conflict", "There are not two tabs left to stack: pinned, private and grouped tabs stay where they are.");
+  const groupId = env.uid("g");
+  const actions: TabAction[] = [{ type: "createGroup", id: groupId, name: `${cut(pageTitle(t), 40)} thread`, tabId: t.id }];
+  for (const x of tabs.slice(1)) actions.push({ type: "setGroup", id: x.id, group: groupId });
+  return { actions, effects: [], result: { groupId, ids: tabs.map((x) => x.id) } };
+}
+
+/** Undo a stack from kin: the group goes and its tabs are loose again, only while it holds exactly the tabs it was made with. */
+function kinUnstackPlan(s: TabsState, groupId: string, expect: unknown): Plan {
+  const want = new Set(idList(expect, "expect"));
+  const held = s.tabs.filter((x) => x.group === groupId).map((x) => x.id);
+  if (!s.groups.some((g) => g.id === groupId) || held.length !== want.size || held.some((id) => !want.has(id))) {
+    throw new CommandError("conflict", "The stack changed since, so it was left as it is.");
+  }
+  return { actions: [{ type: "removeGroup", id: groupId }], effects: [] };
 }
 
 function snoozePlan(t: Tab, until: number, env: PlanEnv): Plan {
@@ -312,8 +361,10 @@ function snoozePlan(t: Tab, until: number, env: PlanEnv): Plan {
   return { actions: [{ type: "snooze", id: t.id, until, now: env.now }], effects: [{ kind: "snoozed", id: t.id, until }] };
 }
 
-export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): Plan {
+export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, args: Record<string, unknown> = {}): Plan {
   const one = (x: TabAction): Plan => ({ actions: [x], effects: [] });
+  if (action === KIN_STACK_ACTION) return kinStackPlan(s, t, args.with, env);
+  if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
   if (action.startsWith("snooze:")) {
     const p = action.slice(7);
     if (!isPreset(p)) throw new CommandError("invalid_input", `Unknown snooze time ${p}.`);

@@ -12,6 +12,8 @@ import { TaskMarks } from "./AskMarks";
 import { CutMark } from "./CutMark";
 import { LensRing } from "./EngineLens";
 import type { LensView } from "../lens";
+import { barChipText, barChipTitle, opensAtChange, rowMayCarry, type BarChange } from "../core/lookAgainBar";
+import { barChangeFor, lookUpBarChanges, resetBarChanges, tabChangeFor } from "../lookAgainBar";
 
 export interface OmniApi { focus(): void }
 
@@ -34,7 +36,8 @@ function useThrottled<T>(value: T, ms: number): T {
 export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
   tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
   /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
-  onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void; onSite(el: HTMLElement): void;
+  /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
+  onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -77,6 +80,10 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
   useOcclusion(open, "omnibox");
   useEffect(() => { setSel(0); moved.current = false; }, [rows.length, text]);
+  // Labs, Look again: each page row shown gets one local read of what Mini kept for it (never a request to the site).
+  useEffect(() => { if (focused) resetBarChanges(); }, [focused]);
+  useEffect(() => { lookUpBarChanges(rows.filter((r) => r.kind !== "tab" && r.kind !== "search" && rowMayCarry(r.kind)).map((r) => r.url), tab); }, [rows, tab?.id, tab?.profile, tab?.private, tab?.agent]);
+  const changeOf = (r: Suggestion | undefined): BarChange | undefined => !r || !rowMayCarry(r.kind) ? undefined : r.kind === "tab" ? tabChangeFor(r.tabId, tab) : barChangeFor(r.url, tab);
   // Focus swaps the short display text for the full address. A select() made inside the focus handler runs against the old, shorter
   // value and collapses to the caret once the new one renders, so typing would append to the URL. Select again after that render.
   const selectAfterFocus = useRef(false);
@@ -113,9 +120,10 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
     el.blur();
     const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
     if (!c) return;
+    const at = opensAtChange(changeOf(r), mods);
     if (c.kind === "ask") onAsk(raw);
-    else if (c.kind === "switch") onSwitch(c.tabId);
-    else if (c.beside) onBeside(c.url); else onGo(c.url);
+    else if (c.kind === "switch") { if (at) onSwitch(c.tabId, true); else onSwitch(c.tabId); }
+    else if (c.beside) onBeside(c.url); else if (at) onGo(c.url, true); else onGo(c.url);
   };
 
   const onKey = (e: KeyboardEvent) => {
@@ -169,13 +177,14 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
       </div>
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
-          {rows.map((r, i) => (
+          {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
             <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
               lead={r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
-              meta={r.label} />
-          ))}
-          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> go</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
+              meta={r.label}
+              trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
+          ); })}
+          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> {changeOf(rows[sel]) ? "open at the change" : "go"}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
         </div>
       )}
     </div>
