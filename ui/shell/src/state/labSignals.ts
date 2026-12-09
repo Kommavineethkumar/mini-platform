@@ -32,3 +32,5 @@ export const labBackdrop = signal(false);
 export const labA11yPreview = signal(false);
 
 export const labSeasons = signal(false);
+
+export const labGlance = signal(false);
