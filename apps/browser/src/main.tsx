@@ -18,6 +18,7 @@ import { loadProfiles } from "./profiles";
 import { watchSeams } from "./seams";
 import { startXrayHold } from "./xrayHold";
 import { startAskArm } from "./askArm";
+import { startHighlightsLive } from "./highlightsLive";
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
@@ -63,6 +64,7 @@ async function start() {
     startSiteLayout();
     startXrayHold();
     startAskArm();
+    startHighlightsLive();
   } catch (e) {
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
   }

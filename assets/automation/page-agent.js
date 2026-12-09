@@ -67,6 +67,17 @@
                                it (its own closed layer, ignores the pointer, follows it, gone after 65 s, with the
                                document, or by clear); `key` names the outline.
                              {clear: true, key?}  removes that outline (or any, with no key).
+  marks(args)               Gathered highlights on the live page (Labs): the person's own marks, drawn by Mini.
+                             {set: [{key, text, color}]}  -> {ok, found: boolean[]}. Replaces every mark. Each text
+                               (at most 4000 characters, 60 entries) is found in the top document, its open shadow
+                               roots and its same-origin frames (three deep), with whitespace and case set aside; one
+                               over 120 characters is also found by its first and last 40. color is yellow, blue,
+                               pink or green. Drawn in their own closed layer that ignores the pointer, kept in place
+                               on scroll, resize and layout changes; the page's DOM and its CSS highlights are not
+                               touched, so the page cannot read what was marked. Gone with the document or by clear.
+                             {focus: key}  -> {ok, found}  scrolls that mark's first passage into view and makes it
+                               glow for a moment.
+                             {clear: true}  -> {ok}  removes every mark.
   watch(leaseMs, event)     -> {ok, armed}  while a wait is pending: a MutationObserver (only while armed) that
  *                                dispatches the DOM event `event` (a host secret) at most every 50 ms, coalesced;
  *                                disarms after `leaseMs` (max 120000), by watch(0), or with the document.
@@ -1530,7 +1541,7 @@
     for (var i = 0; i < path.length; i++) {
       var n = path[i];
       if (!isEl(n)) continue;
-      if (n === overlayHost() || (askState.ring && n === askState.ring.host)) return null;
+      if (n === overlayHost() || (askState.ring && n === askState.ring.host) || (marksState && n === marksState.host)) return null;
       if (safe(() => n.matches(ASK_CONTROL), false)) return n;
     }
     return isEl(path[0]) ? path[0] : null;
@@ -1693,6 +1704,223 @@
     }
   }
 
+  // ------------------------------------------------------------------------------------ marks
+  // Gathered highlights on the live page: the person's own marks, found as text and drawn as boxes in a closed layer from
+  // this isolated world. Nothing is added to the page's DOM but the one host, and nothing goes into CSS.highlights, which
+  // the page could read back.
+  var MARKS_MAX = 60;
+  var MARK_TEXT_MAX = 4000;
+  var MARK_KEY_MAX = 80;
+  var MARK_RECTS_MAX = 600;
+  var MARK_LONG = 120;
+  var MARK_EDGE = 40;
+  var MARK_GLOW_MS = 1600;
+  var MARK_COLORS = { yellow: 'rgba(255,212,0,.42)', blue: 'rgba(64,156,255,.36)', pink: 'rgba(255,92,170,.34)', green: 'rgba(52,199,89,.36)' };
+  var MARK_SKIP = { script: 1, style: 1, noscript: 1, template: 1, textarea: 1, select: 1, option: 1 };
+  var marksState = null;
+  /** Where marks can be found: the document, each open shadow root and each same-origin frame (to XRAY_DEPTH), with the frames above. */
+  function markRoots(root, frames, depth, out) {
+    out.push({ root: root, frames: frames });
+    var all = safe(() => root.querySelectorAll('*'), []);
+    for (var i = 0; i < all.length && out.length < 200; i++) {
+      var n = all[i];
+      if (n.shadowRoot) markRoots(n.shadowRoot, frames, depth, out);
+      var t = tagOf(n);
+      if ((t === 'iframe' || t === 'frame') && depth < XRAY_DEPTH) {
+        var d = frameDoc(n);
+        if (d && d.documentElement) markRoots(d, frames.concat([n]), depth + 1, out);
+      }
+    }
+    return out;
+  }
+  /** One root's text, whitespace folded and lower-cased, with where each character came from. */
+  function markIndex(root) {
+    var doc = root.ownerDocument || root;
+    var nodes = [];
+    var text = '';
+    var map = [];
+    var walker = safe(() => doc.createTreeWalker(root, 4), null);
+    if (!walker) return { text: text, map: map, nodes: nodes };
+    var space = true;
+    for (var n = walker.nextNode(); n && text.length < 2000000; n = walker.nextNode()) {
+      var p = n.parentNode;
+      if (p && p.nodeType === 1 && MARK_SKIP[tagOf(p)]) continue;
+      var data = n.data || '';
+      var ni = nodes.length;
+      nodes.push(n);
+      for (var i = 0; i < data.length; i++) {
+        var c = data[i];
+        if (/\s/.test(c)) {
+          if (!space) { text += ' '; map.push(ni, i); space = true; }
+          continue;
+        }
+        var lc = c.toLowerCase();
+        text += lc.length === 1 ? lc : c;
+        map.push(ni, i);
+        space = false;
+      }
+    }
+    return { text: text, map: map, nodes: nodes };
+  }
+  function markNeedle(s) { return String(s).replace(/\s+/g, ' ').trim().split('').map((c) => { var l = c.toLowerCase(); return l.length === 1 ? l : c; }).join(''); }
+  function markRange(ix, doc, a, b) {
+    var r = safe(() => doc.createRange(), null);
+    if (!r) return null;
+    try {
+      r.setStart(ix.nodes[ix.map[2 * a]], ix.map[2 * a + 1]);
+      r.setEnd(ix.nodes[ix.map[2 * (b - 1)]], ix.map[2 * (b - 1) + 1] + 1);
+    } catch (_e) { return null; }
+    return r;
+  }
+  function markFind(roots, needle) {
+    for (var i = 0; i < roots.length; i++) {
+      var ix = roots[i].ix;
+      var at = ix.text.indexOf(needle);
+      var end = at + needle.length;
+      if (at < 0 && needle.length > MARK_LONG) {
+        var h = ix.text.indexOf(needle.slice(0, MARK_EDGE));
+        if (h >= 0) {
+          var tail = needle.slice(-MARK_EDGE);
+          var t = ix.text.indexOf(tail, h + MARK_EDGE);
+          if (t >= 0 && t + MARK_EDGE - h <= needle.length * 1.5) { at = h; end = t + MARK_EDGE; }
+        }
+      }
+      if (at < 0) continue;
+      var r = markRange(ix, roots[i].doc, at, end);
+      if (r) return { range: r, frames: roots[i].frames };
+    }
+    return null;
+  }
+  /** The offset and clip of a range's frames in the top viewport, or null when a frame has gone. */
+  function markPlace(frames) {
+    var ox = 0, oy = 0, c = null;
+    for (var i = 0; i < frames.length; i++) {
+      var f = frames[i];
+      if (!f.isConnected) return null;
+      var fr = f.getBoundingClientRect();
+      var fx = ox + fr.left + (f.clientLeft || 0), fy = oy + fr.top + (f.clientTop || 0);
+      var b = { l: fx, t: fy, r: fx + (f.clientWidth || fr.width), b: fy + (f.clientHeight || fr.height) };
+      c = c ? { l: Math.max(b.l, c.l), t: Math.max(b.t, c.t), r: Math.min(b.r, c.r), b: Math.min(b.b, c.b) } : b;
+      ox = fx; oy = fy;
+    }
+    return { ox: ox, oy: oy, clip: c };
+  }
+  function drawMarks() {
+    var s = marksState;
+    if (!s) return;
+    s.raf = 0;
+    if (!s.host.isConnected && document.documentElement) document.documentElement.appendChild(s.host);
+    while (s.layer.firstChild) s.layer.removeChild(s.layer.firstChild);
+    var vw = globalThis.innerWidth || 0, vh = globalThis.innerHeight || 0;
+    var n = 0;
+    var glowing = s.glow && Date.now() < s.glow.until ? s.glow.key : null;
+    for (var i = 0; i < s.marks.length && n < MARK_RECTS_MAX; i++) {
+      var m = s.marks[i];
+      if (!m.hit) continue;
+      var pl = markPlace(m.hit.frames);
+      if (!pl) continue;
+      var rects = safe(() => m.hit.range.getClientRects(), []);
+      for (var j = 0; j < rects.length && n < MARK_RECTS_MAX; j++) {
+        var r = rects[j];
+        if (r.width < 1 || r.height < 1) continue;
+        var l = pl.ox + r.left, t = pl.oy + r.top, rr = l + r.width, bb = t + r.height;
+        if (pl.clip) { l = Math.max(l, pl.clip.l); t = Math.max(t, pl.clip.t); rr = Math.min(rr, pl.clip.r); bb = Math.min(bb, pl.clip.b); }
+        if (rr - l < 1 || bb - t < 1 || bb <= 0 || rr <= 0 || t >= vh || l >= vw) continue;
+        var box = document.createElement('div');
+        box.className = glowing === m.key ? 'mk glow' : 'mk';
+        box.style.cssText = `left:${l}px;top:${t}px;width:${rr - l}px;height:${bb - t}px;background:${MARK_COLORS[m.color]}`;
+        s.layer.appendChild(box);
+        n++;
+      }
+    }
+  }
+  function scheduleMarks() {
+    var s = marksState;
+    if (!s || s.raf) return;
+    var raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
+    s.raf = raf(drawMarks);
+  }
+  function marksClear() {
+    var s = marksState;
+    if (!s) return;
+    marksState = null;
+    clearInterval(s.tick);
+    globalThis.removeEventListener('scroll', scheduleMarks, true);
+    globalThis.removeEventListener('resize', scheduleMarks, true);
+    for (var i = 0; i < s.wins.length; i++) safe(() => s.wins[i].removeEventListener('scroll', scheduleMarks, true));
+    safe(() => s.host.remove());
+  }
+  function marksLayer() {
+    var host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483646;';
+    var shadow = host.attachShadow({ mode: 'closed' });
+    var style = document.createElement('style');
+    style.textContent = '.mk{position:fixed;box-sizing:border-box;border-radius:2px;mix-blend-mode:multiply;pointer-events:none}' +
+      '.mk.glow{box-shadow:0 0 0 3px rgba(255,170,0,.55);animation:mkg .8s ease-in-out 2 alternate}' +
+      '@keyframes mkg{to{box-shadow:0 0 0 6px rgba(255,170,0,.15)}}' +
+      '@media (prefers-reduced-motion:reduce){.mk.glow{animation:none}}';
+    var layer = document.createElement('div');
+    shadow.appendChild(style);
+    shadow.appendChild(layer);
+    return { host: host, layer: layer };
+  }
+  function marks(args) {
+    try {
+      args = args && typeof args === 'object' ? args : {};
+      if (args.clear === true) { marksClear(); return { ok: true }; }
+      if (typeof args.focus === 'string') {
+        var s = marksState;
+        var m = s ? s.marks.find((x) => x.key === args.focus.slice(0, MARK_KEY_MAX) && x.hit) : null;
+        if (!m) return { ok: true, found: false };
+        var el = m.hit.range.startContainer;
+        el = el && el.nodeType === 1 ? el : el?.parentElement;
+        for (var fi = m.hit.frames.length - 1; fi >= 0; fi--) safe(() => m.hit.frames[fi].scrollIntoView({ block: 'center' }));
+        if (el) safe(() => el.scrollIntoView({ block: 'center' }));
+        s.glow = { key: m.key, until: Date.now() + MARK_GLOW_MS };
+        setTimeout(scheduleMarks, MARK_GLOW_MS + 20);
+        drawMarks();
+        return { ok: true, found: true };
+      }
+      if (!Array.isArray(args.set)) return fail('bad_args', 'marks needs set, focus or clear.');
+      var list = [];
+      for (var i = 0; i < args.set.length && list.length < MARKS_MAX; i++) {
+        var e = args.set[i];
+        if (!e || typeof e !== 'object' || typeof e.text !== 'string') return fail('bad_args', 'Each mark needs text.');
+        var color = MARK_COLORS[e.color] ? e.color : 'yellow';
+        list.push({ key: typeof e.key === 'string' ? e.key.slice(0, MARK_KEY_MAX) : '', text: e.text.slice(0, MARK_TEXT_MAX), color: color, hit: null });
+      }
+      var prev = marksState;
+      marksClear();
+      if (!list.length) return { ok: true, found: [] };
+      var roots = markRoots(document, [], 0, []).map((r) => ({ frames: r.frames, doc: r.root.ownerDocument || r.root, ix: markIndex(r.root) }));
+      var found = [];
+      for (var k = 0; k < list.length; k++) {
+        var needle = markNeedle(list[k].text);
+        list[k].hit = needle.length >= 2 ? markFind(roots, needle) : null;
+        found.push(!!list[k].hit);
+      }
+      if (found.some(Boolean)) {
+        var lay = marksLayer();
+        var st = { host: lay.host, layer: lay.layer, marks: list, raf: 0, tick: 0, wins: [], glow: prev ? prev.glow : null };
+        marksState = st;
+        document.documentElement.appendChild(st.host);
+        globalThis.addEventListener('scroll', scheduleMarks, true);
+        globalThis.addEventListener('resize', scheduleMarks, true);
+        for (var w = 0; w < roots.length; w++) {
+          var dv = roots[w].frames.length ? safe(() => roots[w].doc.defaultView, null) : null;
+          if (dv && st.wins.indexOf(dv) < 0) { st.wins.push(dv); safe(() => dv.addEventListener('scroll', scheduleMarks, true)); }
+        }
+        // Layout can move text without a scroll (images loading, a menu opening): look again about once a second.
+        st.tick = setInterval(scheduleMarks, 1000);
+        drawMarks();
+      }
+      return { ok: true, found: found };
+    } catch (e) {
+      return fail('internal', String(e?.message || e));
+    }
+  }
+
   // ------------------------------------------------------------------------------------ watch
   // The change signal of a pending wait: a MutationObserver that exists only while armed. Its notice is a DOM event
   // whose name is a per-launch secret the host passes in; page-hooks.js (page world) forwards it over the
@@ -1715,11 +1943,11 @@
   }
   // Records of the agent's own overlay (its host element; its closed shadow root is not observed at all).
   function ownRecord(r) {
-    var host = overlayHost();
-    if (!host) return false;
-    if (r.target === host) return true;
+    var hosts = [overlayHost(), askState.ring && askState.ring.host, marksState && marksState.host].filter(Boolean);
+    if (!hosts.length) return false;
+    if (hosts.indexOf(r.target) >= 0) return true;
     var moved = Array.prototype.slice.call(r.addedNodes || []).concat(Array.prototype.slice.call(r.removedNodes || []));
-    return moved.length > 0 && moved.every((n) => n === host);
+    return moved.length > 0 && moved.every((n) => hosts.indexOf(n) >= 0);
   }
   function notify(s) {
     s.timer = 0;
@@ -1775,6 +2003,7 @@
     scriptInput: scriptInput,
     overlay: overlay,
     anchor: anchor,
+    marks: marks,
     watch: watch,
     metrics: metrics
   };
