@@ -16,6 +16,9 @@ import { clearSeams, recordSeam, seamLog, seamTotal } from "../state/seamsSessio
 import { dividerSeams, SEAM_QUIET_MS } from "../state/seamDivider";
 import { seamPairs } from "../state/seams";
 
+/** The value, or a failed test: in place of a non-null assertion. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 const B = "dev.mini.browser", N = "dev.mini.notes";
 const shown = [{ id: "a", appId: B }, { id: "n", appId: N }];
 let root: HTMLElement;
@@ -29,10 +32,10 @@ afterEach(() => { act(() => render(null, root)); root.remove(); clearSeams(); re
 
 const draw = () => {
   const [d] = dividerSeams(seamPairs(seamLog.value), shown, shown);
-  act(() => render(h(SeamMark, { seam: d!, leftName: "Browser", rightName: "Notes", style: {}, shown }), root));
+  act(() => render(h(SeamMark, { seam: must(d, "divider seam"), leftName: "Browser", rightName: "Notes", style: {}, shown }), root));
 };
-const badge = () => root.querySelector<HTMLButtonElement>(".seam-badge")!;
-const ledger = () => root.querySelector<HTMLElement>(".seam-ledger")!;
+const badge = () => must(root.querySelector<HTMLButtonElement>(".seam-badge"), ".seam-badge");
+const ledger = () => must(root.querySelector<HTMLElement>(".seam-ledger"), ".seam-ledger");
 const gos = () => [...root.querySelectorAll<HTMLButtonElement>(".lg-go")];
 
 describe("the ledger's rows", () => {
@@ -42,12 +45,12 @@ describe("the ledger's rows", () => {
     recordSeam({ from: { app: N, item: "n" }, to: { app: B, item: "a" }, kind: "paste", content: "text", place: { noteId: "n_1" } }, now - 1000);
     draw();
     act(() => badge().focus());
-    expect([...root.querySelectorAll(".lg-what")].map((e) => e.textContent!.split(",")[0])).toEqual(["Text pasted from Notes", "Link dropped from Browser"]);
-    act(() => gos()[0]!.click());
+    expect([...root.querySelectorAll(".lg-what")].map((e) => must(e.textContent, ".lg-what text").split(",")[0])).toEqual(["Text pasted from Notes", "Link dropped from Browser"]);
+    act(() => must(gos()[0], "first .lg-go").click());
     expect(store.focusView).toHaveBeenCalledWith("n");
     expect(store.deliverParams).toHaveBeenCalledWith("n", { noteId: "n_1" });
     act(() => badge().focus());
-    act(() => gos()[1]!.click());
+    act(() => must(gos()[1], "second .lg-go").click());
     expect(store.focusView).toHaveBeenLastCalledWith("a");
     expect(store.deliverParams).toHaveBeenCalledTimes(1); // no place, nothing handed to the app
   });
@@ -64,16 +67,16 @@ describe("the ledger's rows", () => {
     for (let i = 0; i < 6; i++) recordSeam({ from: { app: B, item: "a" }, to: { app: N, item: "n" }, kind: "drop", content: "file" }, Date.now() - 6000 + i * 1000);
     draw();
     expect(gos()).toHaveLength(4);
-    expect(root.querySelector(".lg-more")!.textContent).toBe("2 earlier crossings");
+    expect(must(root.querySelector(".lg-more"), ".lg-more").textContent).toBe("2 earlier crossings");
   });
 
   it("Escape from a row closes the ledger and puts the keyboard back on the count", () => {
     recordSeam({ from: { app: B, item: "a" }, to: { app: N, item: "n" }, kind: "drop", content: "link" });
     draw();
     act(() => badge().focus());
-    act(() => gos()[0]!.focus());
+    act(() => must(gos()[0], "first .lg-go").focus());
     expect(ledger().hidden).toBe(false); // moving into the ledger keeps it open
-    act(() => { gos()[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    act(() => { must(gos()[0], "first .lg-go").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(ledger().hidden).toBe(true);
     expect(document.activeElement).toBe(badge());
   });
@@ -84,9 +87,9 @@ describe("the ledger's foot", () => {
     recordSeam({ from: { app: B, item: "a" }, to: { app: N, item: "n" }, kind: "drop", content: "link" });
     recordSeam({ from: { app: B, item: "a" }, to: { app: N, item: "n" }, kind: "drop", content: "link" });
     draw();
-    expect(root.querySelector(".lg-total")!.textContent).toBe("2 crossings between panes in this window this session");
+    expect(must(root.querySelector(".lg-total"), ".lg-total").textContent).toBe("2 crossings between panes in this window this session");
     act(() => badge().focus());
-    act(() => root.querySelector<HTMLButtonElement>(".lg-clear")!.click());
+    act(() => must(root.querySelector<HTMLButtonElement>(".lg-clear"), ".lg-clear").click());
     expect(seamLog.value).toEqual([]);
     expect(seamTotal.value).toBe(0);
   });
@@ -102,7 +105,7 @@ describe("a quiet seam", () => {
     vi.useFakeTimers();
     recordSeam({ from: { app: B, item: "a" }, to: { app: N, item: "n" }, kind: "drop", content: "link" });
     draw();
-    const mark = root.querySelector(".seam-mark")!;
+    const mark = must(root.querySelector(".seam-mark"), ".seam-mark");
     expect(mark.hasAttribute("data-quiet")).toBe(false);
     act(() => { vi.advanceTimersByTime(SEAM_QUIET_MS + 100); });
     expect(mark.hasAttribute("data-quiet")).toBe(true);

@@ -8,6 +8,9 @@ import { runTurn } from "../src/core/loop";
 import { MemoryKv } from "../src/core/store";
 import { FakePlatform, done, opts, text } from "./fake";
 
+/** The value, or a failed test: in place of a non-null assertion. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 const DAY = 86_400_000;
 const T0 = 1_700_000_000_000;
 const person: Who = { author: "person" };
@@ -127,7 +130,7 @@ describe("the customs note never carries the other Room's words", () => {
       const before = await seen(false);
       const after = await seen(true);
       expect(after.stop).toMatchObject({ room: "rm_birch001", roomName: "Client Birch" });
-      const allowed = raw(`Customs: ${customsNote(after.stop!)}`);
+      const allowed = raw(`Customs: ${customsNote(must(after.stop, "customs stop"))}`);
       const fresh = [...raw(after.sent)].filter((w) => !raw(before.sent).has(w));
       expect(fresh.filter((w) => !allowed.has(w))).toEqual([]);
       // No content word of Birch's notes reaches the model, the step or the chip, unless the question, Atlas, the Room's
@@ -135,7 +138,7 @@ describe("the customs note never carries the other Room's words", () => {
       const own = raw([row.ask, ...(row.atlas ?? []).map(textOf), ...(row.shared ?? []).map(textOf), "Client Birch", before.sent].join(" "));
       const birchOnly = [...raw((row.birch ?? []).map(textOf).join(" "))].filter((w) => !own.has(w) && contentSet(w).size > 0);
       expect(birchOnly.length).toBeGreaterThan(0);
-      const chip = raw(customsChipText(after.stop!));
+      const chip = raw(customsChipText(must(after.stop, "customs stop")));
       for (const w of birchOnly) {
         expect(raw(after.sent).has(w), `"${w}" reached the model`).toBe(false);
         expect(raw(after.steps).has(w), `"${w}" is on a step`).toBe(false);

@@ -31,7 +31,8 @@ export interface DividerSeam {
 export function resolveEnd(end: SeamEnd, shown: readonly ShownPane[]): string | null {
   if (end.item) return shown.find((p) => p.id === end.item && p.appId === end.app)?.id ?? null;
   const same = shown.filter((p) => p.appId === end.app);
-  return same.length === 1 ? same[0]!.id : null;
+  const only = same[0];
+  return same.length === 1 && only ? only.id : null;
 }
 
 const add = <K extends string>(into: Partial<Record<K, number>>, from: Partial<Record<K, number>>) => {
@@ -112,7 +113,8 @@ export interface LedgerRow {
 export function ledgerRows(log: readonly Seam[], d: Pick<DividerSeam, "left" | "right">, shown: readonly ShownPane[], max = LEDGER_ROWS): { rows: LedgerRow[]; more: number } {
   const all: LedgerRow[] = [];
   for (let i = log.length - 1; i >= 0; i--) {
-    const s = log[i]!;
+    const s = log[i];
+    if (!s) continue;
     const f = resolveEnd(s.from, shown), t = resolveEnd(s.to, shown);
     if (!f || !t || f === t) continue;
     const side = f === d.left && t === d.right ? "left" : f === d.right && t === d.left ? "right" : null;

@@ -9,6 +9,9 @@ import { isPointPartId, parsePointPartDef } from "@mini/types/pointParts";
 import { AGENT_POINT_PARTS, watchPointParts } from "../src/pointParts";
 import { readSettings } from "../src/core/settings";
 
+/** The value, or a failed test: in place of a non-null assertion. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 const src = join(__dirname, "..", "src");
 const ui = (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx")).map((f) => readFileSync(join(src, f), "utf8")).join("\n");
 const manifest = JSON.parse(readFileSync(join(__dirname, "..", "manifest.json"), "utf8")) as { settings?: { key: string }[] };
@@ -37,10 +40,11 @@ describe("the Agent's part map", () => {
     };
     const base = readSettings({});
     for (const def of Object.values(AGENT_POINT_PARTS)) {
-      const change = changes[def.row!];
-      expect(change, def.row).toBeDefined();
-      const [value, field] = change!;
-      expect(field(readSettings({ [def.row!]: value })), def.row).not.toEqual(field(base));
+      const row = must(def.row, "part row");
+      const change = changes[row];
+      expect(change, row).toBeDefined();
+      const [value, field] = must(change, `change for ${row}`);
+      expect(field(readSettings({ [row]: value })), row).not.toEqual(field(base));
     }
   });
 

@@ -20,6 +20,9 @@ import { COPY_CALL_ROWS, SHORTCUTS, findShortcuts } from "./Overlays";
 import { PALETTE_COMMANDS } from "./commands";
 import { DEFAULT_KEYS, HYPER_DEFAULTS, canonical, type Os } from "../state/shortcutsModel";
 
+/** The value, or a failed test: in place of a non-null assertion. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 const NOTES = "dev.mini.notes";
 const SCHEMA = { type: "object", properties: { title: { type: "string" }, pinned: { type: "boolean" }, size: { type: "integer" } }, required: ["title", "size"] };
 const HOST_ACTIONS = [
@@ -36,7 +39,7 @@ vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 let root: HTMLElement;
 let writeText: ReturnType<typeof vi.fn>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const input = () => root.querySelector<HTMLInputElement>(".pal-head input")!;
+const input = () => must(root.querySelector<HTMLInputElement>(".pal-head input"), ".pal-head input");
 const lines = () => [...root.querySelectorAll(".pal-call")].map((s) => s.textContent);
 const alt = async (down: boolean) => { act(() => { window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key: "Alt", altKey: down, bubbles: true })); }); await flush(); };
 /** Make the page report a platform (the palette reads it each render through the kit's platformKind). */
@@ -68,12 +71,12 @@ afterEach(() => {
 describe("copy as call: switch off", () => {
   it("holding ⌥ shows nothing and ⌥C copies nothing", async () => {
     act(() => render(h(Palette, {}), root)); await flush();
-    const before = root.querySelector(".pal-list")!.innerHTML;
+    const before = must(root.querySelector(".pal-list"), ".pal-list").innerHTML;
     await alt(true);
     expect(lines()).toEqual([]);
     expect(root.querySelector(".pal-call-copy")).toBeNull();
-    expect(root.querySelector(".pal-list")!.innerHTML).toBe(before);
-    expect(root.querySelector(".pal-foot")!.textContent).not.toContain("calls");
+    expect(must(root.querySelector(".pal-list"), ".pal-list").innerHTML).toBe(before);
+    expect(must(root.querySelector(".pal-foot"), ".pal-foot").textContent).not.toContain("calls");
     act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "ç", code: "KeyC", altKey: true, bubbles: true })); });
     await flush();
     expect(writeText).not.toHaveBeenCalled();
@@ -86,13 +89,13 @@ describe("copy as call: switch on, holding Option on a Mac", () => {
   it("⌥ shows each action row's line in its description; releasing it hides them", async () => {
     act(() => render(h(Palette, {}), root)); await flush();
     expect(lines()).toEqual([]);
-    expect(root.querySelector(".pal-foot")!.textContent).toContain("hold for calls");
+    expect(must(root.querySelector(".pal-foot"), ".pal-foot").textContent).toContain("hold for calls");
     await alt(true);
     expect(lines()).toEqual([`mini call notes.create.v2 '{"title":"<title>","size":<size>}'`, "mini call notes.list.v1"]);
-    const row = root.querySelector<HTMLElement>(".pal-item.with-call")!;
-    const desc = row.getAttribute("aria-describedby")!;
+    const row = must(root.querySelector<HTMLElement>(".pal-item.with-call"), ".pal-item.with-call");
+    const desc = must(row.getAttribute("aria-describedby"), "aria-describedby");
     expect(document.getElementById(desc)?.textContent).toBe(lines()[0]);
-    expect(root.querySelector(".pal-foot")!.textContent).toContain("copy call");
+    expect(must(root.querySelector(".pal-foot"), ".pal-foot").textContent).toContain("copy call");
     await alt(false);
     expect(lines()).toEqual([]);
     expect(root.querySelector(".pal-call-copy")).toBeNull();
@@ -102,12 +105,12 @@ describe("copy as call: switch on, holding Option on a Mac", () => {
   it("Copy copies the line, and ⌥C copies the selected row's; typed values never go in", async () => {
     act(() => render(h(Palette, {}), root)); await flush();
     // Something typed in the selected action's form is not part of the line.
-    const field = root.querySelector<HTMLInputElement>("#pf_title")!;
+    const field = must(root.querySelector<HTMLInputElement>("#pf_title"), "#pf_title");
     act(() => { field.value = "My secret plans"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await alt(true);
     const copies = [...root.querySelectorAll<HTMLButtonElement>(".pal-call-copy")];
     expect(copies).toHaveLength(2);
-    act(() => { copies[1]!.click(); }); await flush();
+    act(() => { must(copies[1], "second .pal-call-copy").click(); }); await flush();
     expect(writeText).toHaveBeenLastCalledWith("mini call notes.list.v1");
     act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true })); }); await flush();
     act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "ç", code: "KeyC", altKey: true, bubbles: true })); }); await flush();
@@ -150,17 +153,17 @@ describe("copy as call: Show calls, no held key", () => {
   it("on Linux a held Alt shows nothing; Show calls does, until pressed again", async () => {
     setPlatform("Linux x86_64");
     act(() => render(h(Palette, {}), root)); await flush();
-    const foot = () => root.querySelector(".pal-foot")!.textContent!;
+    const foot = () => must(must(root.querySelector(".pal-foot"), ".pal-foot").textContent, ".pal-foot text");
     expect(foot()).not.toContain("⌥");
     expect(foot()).not.toContain("hold for calls");
     expect(foot()).toContain("Ctrl+Shift+.");
     await alt(true);
     expect(lines()).toEqual([]);
     await alt(false);
-    expect(toggleBtn()!.getAttribute("aria-pressed")).toBe("false");
-    expect(toggleBtn()!.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+.");
-    act(() => { toggleBtn()!.click(); }); await flush();
-    expect(toggleBtn()!.getAttribute("aria-pressed")).toBe("true");
+    expect(must(toggleBtn(), ".pal-call-toggle").getAttribute("aria-pressed")).toBe("false");
+    expect(must(toggleBtn(), ".pal-call-toggle").getAttribute("aria-keyshortcuts")).toBe("Control+Shift+.");
+    act(() => { must(toggleBtn(), ".pal-call-toggle").click(); }); await flush();
+    expect(must(toggleBtn(), ".pal-call-toggle").getAttribute("aria-pressed")).toBe("true");
     expect(lines()).toEqual([`mini call notes.create.v2 '{"title":"<title>","size":<size>}'`, "mini call notes.list.v1"]);
     expect(foot()).toContain("Ctrl+C");
     expect(foot()).toContain("hide calls");
@@ -168,7 +171,7 @@ describe("copy as call: Show calls, no held key", () => {
     // Typing keeps them shown (they stay for the session, not for one query).
     await type("list");
     expect(lines()).toEqual(["mini call notes.list.v1"]);
-    act(() => { toggleBtn()!.click(); }); await flush();
+    act(() => { must(toggleBtn(), ".pal-call-toggle").click(); }); await flush();
     expect(lines()).toEqual([]);
   });
 
@@ -178,7 +181,7 @@ describe("copy as call: Show calls, no held key", () => {
     act(() => render(h(Palette, {}), root)); await flush();
     await chord(input(), showCallsKey(false));
     expect(lines().length).toBe(2);
-    await chord(root.querySelector<HTMLInputElement>("#pf_title")!, showCallsKey(false));
+    await chord(must(root.querySelector<HTMLInputElement>("#pf_title"), "#pf_title"), showCallsKey(false));
     expect(lines()).toEqual([]);
     // ⇧⌘ on Windows is the Windows key, not the chord.
     await chord(input(), showCallsKey(true));
@@ -210,18 +213,18 @@ describe("copy as call: Show calls, no held key", () => {
     expect(lines().length).toBe(2);
     await alt(true); await alt(false);
     expect(lines().length).toBe(2);
-    expect(root.querySelector(".pal-foot")!.textContent).toContain("⌥C");
+    expect(must(root.querySelector(".pal-foot"), ".pal-foot").textContent).toContain("⌥C");
   });
 
   it("stays on for that palette session only", async () => {
     setPlatform("Linux x86_64");
     act(() => render(h(Palette, {}), root)); await flush();
-    act(() => { toggleBtn()!.click(); }); await flush();
+    act(() => { must(toggleBtn(), ".pal-call-toggle").click(); }); await flush();
     expect(lines().length).toBe(2);
     act(() => render(null, root)); await flush();
     act(() => render(h(Palette, {}), root)); await flush();
     expect(lines()).toEqual([]);
-    expect(toggleBtn()!.getAttribute("aria-pressed")).toBe("false");
+    expect(must(toggleBtn(), ".pal-call-toggle").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("with the switch off there is no toggle and the chord does nothing", async () => {
@@ -288,8 +291,8 @@ describe("callToggle: no clash with listed shortcuts", () => {
     }
   });
   it("the ⌘/ sheet lists it under Palette only while the switch is on", () => {
-    const palette = (groups: ReturnType<typeof findShortcuts>) => groups.find(([g]) => g === "Palette")![1].map(([n]) => n);
-    expect(palette(findShortcuts(""))).not.toContain(COPY_CALL_ROWS[0]![0]);
+    const palette = (groups: ReturnType<typeof findShortcuts>) => must(groups.find(([g]) => g === "Palette"), "Palette group")[1].map(([n]) => n);
+    expect(palette(findShortcuts(""))).not.toContain(must(COPY_CALL_ROWS[0], "first copy-call row")[0]);
     expect(palette(findShortcuts("", COPY_CALL_ROWS))).toContain("Show or hide call lines (Copy as call)");
     expect(findShortcuts("call lines", COPY_CALL_ROWS).map(([g]) => g)).toEqual(["Palette"]);
     expect(findShortcuts("").length).toBe(SHORTCUTS.length);

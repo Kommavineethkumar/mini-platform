@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseSeamLifted } from "@mini/types/seam";
 import { installSeamLift, kindOfTransfer, makeSeam, takesText, watchClipboardWrites, SEAM_CROSSED_INTERVAL_MS } from "../src/seam";
 
+/** The value, or a failed test: in place of a non-null assertion. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 type Fake = { types: string[]; files?: { type: string }[]; items?: { kind: string; type: string }[]; data?: Record<string, string> };
 const dt = (f: Fake) => ({ types: f.types, files: f.files ?? [], items: f.items ?? [], getData: (t: string) => f.data?.[t] ?? "" }) as unknown as DataTransfer;
 
@@ -60,7 +63,7 @@ describe("mini.seam.watch", () => {
     stop = makeSeam((p) => sent.push(p), () => t, () => document).watch();
   });
   afterEach(() => { stop(); vi.useRealTimers(); });
-  const el = (id: string) => document.getElementById(id)!;
+  const el = (id: string) => must(document.getElementById(id), `#${id}`);
   const next = () => { vi.runAllTimers(); t += SEAM_CROSSED_INTERVAL_MS; };
 
   it("reports text pasted into a field, kinds only", () => {
@@ -118,7 +121,7 @@ describe("drops the SDK reports by itself (drags between panes)", () => {
     stop = seam.watchDrops(document);
   });
   afterEach(() => { stop(); vi.useRealTimers(); });
-  const el = (id: string) => document.getElementById(id)!;
+  const el = (id: string) => must(document.getElementById(id), `#${id}`);
   const next = () => { vi.runAllTimers(); t += SEAM_CROSSED_INTERVAL_MS; };
 
   it("reports a drop the app takes, by kind only, with no watch called", () => {
@@ -213,14 +216,14 @@ describe("seam.lifted, sent by every frame", () => {
   it("a copy with nothing selected says nothing, unless the app wrote its own data", () => {
     (document.activeElement as HTMLElement | null)?.blur();
     document.getSelection()?.removeAllRanges();
-    dispatch("copy", document.getElementById("p")!);
+    dispatch("copy", must(document.getElementById("p"), "#p"));
     expect(posts).toEqual([]);
-    dispatch("copy", document.getElementById("p")!, true);
+    dispatch("copy", must(document.getElementById("p"), "#p"), true);
     expect(posts).toEqual([{ type: "seam.lifted", payload: { via: "copy" } }]);
   });
 
   it("a drag that starts says drag, its end says so, and a cancelled one says nothing", () => {
-    const d = document.getElementById("drag")!;
+    const d = must(document.getElementById("drag"), "#drag");
     dispatch("dragstart", d, true);
     expect(posts).toEqual([]);
     dispatch("dragend", d); // no drag of this frame's is under way
@@ -249,7 +252,7 @@ describe("seam.lifted, sent by every frame", () => {
 
   it("stops when told to", () => {
     stop();
-    dispatch("dragstart", document.getElementById("drag")!);
+    dispatch("dragstart", must(document.getElementById("drag"), "#drag"));
     expect(posts).toEqual([]);
   });
 });
@@ -270,10 +273,10 @@ describe("through a ready mini", () => {
     document.body.innerHTML = '<textarea id="ta">copy me</textarea><div id="drag" draggable="true"></div>';
     const { mini, shell } = await readyMini(() => ({ json: {} }), { document });
     const stop = mini.seam.watch();
-    document.getElementById("drag")!.dispatchEvent(new Event("dragstart", { bubbles: true, cancelable: true }));
+    must(document.getElementById("drag"), "#drag").dispatchEvent(new Event("dragstart", { bubbles: true, cancelable: true }));
     const e = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(e, "clipboardData", { value: dt({ types: ["text/plain"], data: { "text/plain": "words" } }) });
-    document.getElementById("ta")!.dispatchEvent(e);
+    must(document.getElementById("ta"), "#ta").dispatchEvent(e);
     await tick(20);
     const seams = shell.fromApp.filter((m) => typeof m?.type === "string" && m.type.startsWith("seam."));
     expect(seams.map(({ type, via, kind, ended }) => ({ type, via, kind, ended }))).toEqual([
@@ -288,7 +291,7 @@ describe("through a ready mini", () => {
     const { readyMini, tick } = await import("./harness");
     document.body.innerHTML = '<div id="zone"></div>';
     const { shell } = await readyMini(() => ({ json: {} }), { document });
-    const zone = document.getElementById("zone")!;
+    const zone = must(document.getElementById("zone"), "#zone");
     zone.addEventListener("drop", (x) => x.preventDefault(), { once: true });
     const e = new Event("drop", { bubbles: true, cancelable: true });
     Object.defineProperty(e, "dataTransfer", { value: dt({ types: ["text/uri-list", "text/plain"], data: { "text/plain": "https://a.invalid/secret" } }) });
@@ -314,7 +317,7 @@ describe("where a lift came from (round fifteen)", () => {
     let id: string | null = "n_1";
     s.place(() => (id ? { noteId: id } : null));
     stop = installSeamLift({ post: (type, payload) => posts.push({ type, payload }) }, document, () => s.placeNow());
-    const d = document.getElementById("drag")!;
+    const d = must(document.getElementById("drag"), "#drag");
     const copy = new Event("copy", { bubbles: true, cancelable: true });
     d.addEventListener("copy", (e) => e.preventDefault(), { once: true });
     d.dispatchEvent(copy);
