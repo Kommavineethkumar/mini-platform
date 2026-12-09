@@ -1,8 +1,9 @@
 name: ci
 
 # The quick checks for every pull request and every merge to main, on one Linux runner: case-safe paths, TypeScript
-# types, lint (Biome and clippy ratchet, style), the JavaScript tests and the Rust tests. These are the steps of
-# `tools/gate.sh --fast`, run one by one so each shows its own result. Every check runs even after another fails.
+# types, lint (Biome and clippy ratchet, style), the JavaScript tests and the Rust tests, as `tools/gate.sh --fast`
+# runs them, plus the tests of the repository's own tools (`pnpm test:tools`). They run one by one so each shows its
+# own result, and every check runs even after another fails.
 #
 # The full build on macOS, Linux and Windows, the macOS merge gate with end-to-end scripts and the Portal drills are
 # in build.yml, started by hand: they cost hours of runner time per run.
@@ -73,6 +74,11 @@ jobs:
       - name: Lint style
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: pnpm lint:style
+
+      # The repository's own tools: the lint ratchet, style lint, gate script, Chrome lookup and screenshot runner.
+      - name: Tool tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm test:tools
 
       # One package at a time: each vitest run already uses every core, and several at once on a 4-core runner push the
       # heavier UI tests (thousands of marks, fresh module graphs) past their timeouts.
