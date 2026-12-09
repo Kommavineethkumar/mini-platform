@@ -1,0 +1,14 @@
+/* The next thing (Labs): the one suggestion an empty pane shows (frame/NextThingCard.tsx). Dashed, like Mise en place's
+   card, because it is Mini's guess and nothing changes until you press. */
+.next-thing { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: min(360px, 100%); padding: var(--sp-35) var(--sp-4);
+  border: 1px dashed var(--hair3); border-radius: var(--r-xl); background: var(--raised); color: var(--ink); text-align: center;
+  animation: next-thing-in var(--dur-enter) var(--ease) both; }
+.next-thing-label { margin: 0; font-size: var(--fs-meta); color: var(--muted); letter-spacing: 0.02em; }
+.next-thing-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; overflow-wrap: anywhere; }
+.next-thing-because { margin: 0; font-size: var(--fs-body); color: var(--ink2); line-height: 1.4; overflow-wrap: anywhere; }
+.next-thing-opens { margin: 0; font-size: var(--fs-meta); color: var(--muted); line-height: 1.4; }
+.next-thing-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
+@keyframes next-thing-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .next-thing { animation: none; } }
+:root[data-motion="reduced"] .next-thing { animation: none; }
+@media (forced-colors: active) { .next-thing { border-color: CanvasText; } }

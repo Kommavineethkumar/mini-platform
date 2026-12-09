@@ -44,6 +44,27 @@ shell test suite.
   queue and Agent activity as sources, opening at a position inside a pane (ROOMS-SPEC G2), and the Dashboard as a surface.
 - Code: ui/shell/src/state/mise.ts, miseStore.ts, frame/MiseCard.tsx, frame/miseCommands.ts.
 
+## The next thing (`start.html#next`, CRITIQUE row "start | The next thing")
+- Switch: Settings › Labs › The next thing (`labs.nextthing`), off by default. Built as its own lab although the hub marks it
+  superseded by Mise en place; when Mise en place has a desk to offer, its card stands alone, so the page never shows two.
+- The first empty pane (the shell's start page) shows one dashed card, never a list: the single next thing, a because line
+  and what the press opens ("Nothing is sent or run."). The palette has the same one row ("The next thing: …") and Not now.
+- Local signals only, no network and no model; each source is read only while its own lab is on. Strongest first: a
+  Schedule event in the next 30 minutes (or up to 10 minutes late; private events never) opens its room, or Schedule beside
+  Notes searched for the title; a Cairn stone left in an editing pane in the last 12 hours (kept: 7 days) is picked up; a
+  room you keep opening near this hour (Mise en place's habit rule); an arrangement you keep having near this hour, from
+  Tape's moments and Journal's entries, put out again; the tab Gravity says you keep coming back to (weight 3 or more,
+  left 30 minutes or more; never pinned or private). Mise en place's "Never for this" rules hold here too.
+- The press opens or arranges through the shell's own paths, one undo each: entering the room, `replaceLayout` (toast with
+  Undo), Cairn's reopen, Tape's put back, Journal's reopen, or activating the sidebar tab. Done is not offered again for
+  that moment. Not now hides it for the moment, counts against it (each recent one lowers it; three in 14 days and it is not
+  offered until they age out) and starts a 10-minute quiet in which only a meeting can appear; the toast has Undo. Answers
+  stay in localStorage (`mini.nextThing.v1`). Nothing is offered while locked or presenting.
+- Missing: the Dashboard app as a surface (it is an app page, not the shell's empty pane), review queue, agent runs and
+  recents as sources (the old hub mock had them), number keys from the start page, and a Settings row to forget answers.
+- Code: ui/shell/src/state/nextThing.ts, nextThingStore.ts, frame/NextThingCard.tsx, frame/nextThing.css,
+  frame/nextThingCommands.ts; tests nextThing.test.ts and frame/nextThing.ui.test.ts.
+
 ## Rewind the desk, and Tape with the time ribbon as its folded form (`shell.html#rewind-desk`, `sidebar.html#tape`)
 - Switch: Settings › Labs › Tape (`labs.tape`), off by default. Its own record, not Half-remembered's: Tape keeps each
   pane's address and has its own retention and redaction rule (PRODUCT.md, "Stored history raises privacy cost").
