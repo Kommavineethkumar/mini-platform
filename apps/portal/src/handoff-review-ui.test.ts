@@ -74,8 +74,9 @@ it("shows the decision and shared evidence, and accepts the reviewed version exa
   const accept = button("Accept handoff");
   await act(async () => {
     const [choice, step] = root.querySelectorAll("select");
-    choice!.value = "Casual"; choice!.dispatchEvent(new Event("change", { bubbles: true }));
-    step!.value = "next"; step!.dispatchEvent(new Event("change", { bubbles: true }));
+    if (!choice || !step) throw new Error("missing handoff selects");
+    choice.value = "Casual"; choice.dispatchEvent(new Event("change", { bubbles: true }));
+    step.value = "next"; step.dispatchEvent(new Event("change", { bubbles: true }));
     accept?.click(); accept?.click();
   });
   await waitText("No Agent run was started");

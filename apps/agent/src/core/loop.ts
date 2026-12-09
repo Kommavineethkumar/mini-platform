@@ -1312,7 +1312,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
   const wakeConversationId = conv.id;
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv!.goal }), ...(wakeTools ? wakeToolSpecs() : [])].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   const goalId = !isSub ? input.resume?.resume?.goalState?.id ?? conv.goal?.id : undefined;
   let goalAccountedAt = sessionStartedAt;
