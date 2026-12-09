@@ -26,6 +26,7 @@ export function AppSettings(props: {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [reviewedInstall, setReviewedInstall] = useState<string | null>(null);
   const uninstalling = useRef(false);
+  const [uninstallNeedsCheck, setUninstallNeedsCheck] = useState(false);
   const [purge, setPurge] = useState(false);
   const save = useAction();
   const toggle = useAction();
@@ -35,8 +36,9 @@ export function AppSettings(props: {
 
   const a = app.data;
   const active = props.tree?.active;
-  const installKey = a?.id === props.appId && !a.required
-    ? JSON.stringify([a.id, scopeParam(a.scope), a.version, a.source, a.sha256, a.installedAt, active?.account, active?.org, active?.workspace, active?.project])
+  const removalReview = a?.uninstallReview;
+  const installKey = a?.id === props.appId && !a.required && !app.error && removalReview?.keep && removalReview.purge
+    ? JSON.stringify([a.id, scopeParam(a.scope), removalReview.keep, removalReview.purge, active?.account, active?.org, active?.workspace, active?.project])
     : null;
   const liveInstall = useRef(installKey);
   liveInstall.current = installKey;
@@ -72,15 +74,16 @@ export function AppSettings(props: {
   };
 
   const doUninstall = async () => {
-    if (!reviewedInstall || reviewedInstall !== liveInstall.current || uninstalling.current) return;
+    const proof = purge ? removalReview?.purge : removalReview?.keep;
+    if (!proof || !reviewedInstall || reviewedInstall !== liveInstall.current || uninstalling.current || uninstallNeedsCheck) return;
     uninstalling.current = true;
     try {
-      const ok = await uninstall.run(() => api.uninstall(a.id, scopeParam(a.scope), purge));
-      if (ok !== undefined && liveInstall.current === reviewedInstall) {
-        setReviewedInstall(null);
-        props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept for 30 days.`);
-        props.onGone();
-      }
+      const ok = await uninstall.run(() => api.uninstallReviewed(a.id, scopeParam(a.scope), proof, purge));
+      if (liveInstall.current !== reviewedInstall) return;
+      if (ok === undefined) { setUninstallNeedsCheck(true); return; }
+      setReviewedInstall(null);
+      props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept for 30 days.`);
+      props.onGone();
     } finally { uninstalling.current = false; }
   };
 
@@ -97,11 +100,12 @@ export function AppSettings(props: {
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
-          {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || uninstall.busy} onClick={() => {
+          {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
             if (!installKey || uninstalling.current) return;
-            setPurge(false); uninstall.setError(undefined); setReviewedInstall(installKey);
+            setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
           }}>Uninstall</Button>}
         </div>
+        {!a.required && !app.loading && !installKey && <div class="muted">This Host did not provide a removal review. Refresh app settings or update Mini before uninstalling.</div>}
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
 
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
@@ -181,12 +185,16 @@ export function AppSettings(props: {
       </Body>
 
       {reviewedInstall && reviewedInstall === installKey && (
-        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} error={uninstall.error}
+        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
           onConfirm={doUninstall} onClose={() => { if (!uninstalling.current) setReviewedInstall(null); }}>
-          <fieldset disabled={uninstall.busy} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
+          <fieldset disabled={uninstall.busy || uninstallNeedsCheck} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
             <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
             <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
           </fieldset>
+          {uninstallNeedsCheck && <Button size="sm" onClick={() => {
+            setReviewedInstall(null);
+            void app.reload();
+          }}>Check installation</Button>}
         </ConfirmDialog>
       )}
     </Page>
