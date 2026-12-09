@@ -143,6 +143,11 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
           </div>
         ))}
       </dl>
+      {card.agentId && (
+        <p class="pt-agent-id" data-outside={card.agentId.outside ? "" : undefined} title={card.agentId.agent}>
+          <span class="sr-only">Agent ID: </span>{card.agentId.text}
+        </p>
+      )}
       {card.blocked && <Note icon="lock" tone="warn">{card.blocked}</Note>}
       {card.note && <Note icon="warn" tone="warn">{card.note}</Note>}
 

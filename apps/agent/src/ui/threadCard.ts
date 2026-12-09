@@ -18,11 +18,20 @@ export interface ThreadCard {
   what: ThreadCell;
   where: ThreadCell;
   undo: ThreadCell & { state: CardUndoState };
+  /**
+   * Agent IDs (Labs): who an MCP tool call signs in to its server as, from the host's `card.agentId`. Information only: the
+   * thread never decides, and this changes nothing it offers. `text` is the host's sentence ("Signs in to tickets with its own
+   * agent ID (agent/dev.mini.agent)"), `agent` the identity, `outside` an agent outside the server's workspace fence.
+   */
+  agentId?: ThreadAgentId;
 }
+export interface ThreadAgentId { text: string; agent: string; outside?: true }
 
 /** The longest a cell's headline is shown (TRUST-SPEC 5.5 rule 2; the host already cuts it there). */
 const CELL_MAX = 40;
 const TITLE_MAX = 60;
+/** The longest the Agent ID sentence is shown: the host's words fit well inside it. */
+const AGENT_ID_MAX = 160;
 const RISKS: readonly CardRisk[] = ["low", "medium", "high"];
 const UNDO_STATES: readonly CardUndoState[] = ["undoable", "partly", "no", "readonly"];
 const RISK_CLASSES: readonly RiskClass[] = ["read", "write_local", "write_external", "send_publish", "destructive", "credential"];
@@ -50,6 +59,17 @@ function cellOf(v: unknown): ThreadCell | undefined {
   return { text: v.source === "agent" ? `${text} (as the agent says)` : text };
 }
 
+/**
+ * The card's Agent ID, or none: dropped unless text, server and agent are strings, as the shell's `hostCard` does, and shown
+ * only as words (never a secret).
+ */
+export function agentIdOf(v: unknown): ThreadAgentId | undefined {
+  if (!isRec(v) || typeof v.text !== "string" || typeof v.server !== "string" || typeof v.agent !== "string") return undefined;
+  const text = shown(v.text, AGENT_ID_MAX), agent = shown(v.agent, CELL_MAX);
+  if (!text || !agent) return undefined;
+  return { text, agent, ...(v.outside === true ? { outside: true as const } : {}) };
+}
+
 function kindOf(kind: unknown, undo: CardUndoState): ThreadKind {
   if (kind === "send" || kind === "pay" || kind === "delete") return kind;
   return undo === "readonly" ? "read" : "change";
@@ -71,10 +91,12 @@ export function threadCardOf(request: unknown): ThreadCard | undefined {
   // The request's own risk is the floor: the card never shows less (TRUST-SPEC 5.2).
   const floor = isRec(request) && RISKS.includes(request.risk as CardRisk) ? (request.risk as CardRisk) : "low";
   const risk = RISKS[Math.max(RISKS.indexOf(c.risk as CardRisk), RISKS.indexOf(floor))];
+  const agentId = agentIdOf(c.agentId);
   return {
     title: shown(c.title, TITLE_MAX) || what.text, risk, kind: kindOf(c.kind, state), what, where,
     undo: { text: u.unknown === true ? "Can't be undone" : undoCell.text, state },
     ...(RISK_CLASSES.includes(c.riskClass as RiskClass) ? { riskClass: c.riskClass as RiskClass } : {}),
+    ...(agentId ? { agentId } : {}),
   };
 }
 

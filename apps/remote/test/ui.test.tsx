@@ -683,6 +683,25 @@ describe("phone remote over a relay pairing link", () => {
       expect(host.textContent).toContain("ada@studio.example");
     });
 
+    it("shows the Agent ID quietly under the cells, read-only, with the same buttons (Labs)", async () => {
+      const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+      await phoneWith(snapshot({ requests: [{ ...sendReq, card: { ...sendReq.card, agentId: { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" } } }] }));
+      const line = host.querySelector(".m-body .req .req-agent-id");
+      expect(line?.textContent).toBe(`Agent ID: ${SIGNS_IN}`);
+      expect(line?.getAttribute("title")).toBe("agent/dev.mini.agent");
+      expect(line?.querySelector("button")).toBeNull();
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+    });
+
+    it("hides the Agent ID with the other details when details are off (Labs)", async () => {
+      const remote = { ...REMOTE_APP, settingsValues: { ...REMOTE_APP.settingsValues, requestDetails: false } };
+      const base = snapshot({ requests: [{ ...sendReq, card: { ...sendReq.card, agentId: { text: "Signs in to tickets with its own agent ID (agent/dev.mini.agent)", server: "tickets", agent: "agent/dev.mini.agent" } } }] });
+      await phoneWith({ ...base, apps: base.apps.map((a) => (a.id === "dev.mini.remote" ? remote : a)) });
+      expect(host.querySelector(".m-body .req-agent-id")).toBeNull();
+      expect(host.textContent).not.toContain("agent/dev.mini.agent");
+      expect(cardButtons()).toEqual(["Review"]);
+    });
+
     it("offers only Don't allow on a blocked card", async () => {
       await phoneWith(snapshot({ requests: [{ ...sendReq, card: { ...sendReq.card, blocked: "Mini won't let anything spend without a stated amount." } }] }));
       expect(cardButtons()).toEqual(["Don't allow"]);

@@ -17,7 +17,14 @@ export interface PhoneForm {
   offers: PhoneOffer[];
   /** A line under the cells: why only Don't allow is left, or the host's note. */
   note?: string;
+  /**
+   * Agent IDs (Labs): the host's sentence on who an MCP tool call signs in as ("Signs in to tickets with its own agent ID
+   * (agent/dev.mini.agent)"), the agent, and `outside` for an agent outside the server's workspace fence. Information only:
+   * it never changes the offers. Never on the lock form.
+   */
+  agentId?: PhoneAgentId;
 }
+export interface PhoneAgentId { text: string; agent: string; outside?: true }
 
 /** What the lock screen says when details are off. */
 export const LOCK_TITLE = "Something needs you in Mini";
@@ -35,6 +42,16 @@ function cell(label: PhoneCell["label"], c: RemoteCardCell | undefined, fallback
   return { label, text: text || fallback, fromAgent: c?.source === "agent", unknown };
 }
 
+const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** The card's Agent ID, or none: dropped unless text, server and agent are strings (as the shell's `hostCard` does). */
+export function agentIdOf(v: unknown): PhoneAgentId | undefined {
+  if (!isRec(v) || typeof v.text !== "string" || typeof v.server !== "string" || typeof v.agent !== "string") return undefined;
+  const text = v.text.replace(/\s+/g, " ").trim().slice(0, 200), agent = v.agent.trim().slice(0, 80);
+  if (!text || !agent) return undefined;
+  return { text, agent, ...(v.outside === true ? { outside: true as const } : {}) };
+}
+
 /**
  * The phone's form of a pending action request. `details: false` is the lock screen with details off. A request without a
  * host card still gets four cells: its summary as What, and the rest not known (Undo as can't be undone).
@@ -49,10 +66,12 @@ export function phoneForm(req: RemotePendingRequest, opts: { details?: boolean }
     cell("Cost", card?.cost, NOT_KNOWN),
     cell("Undo", card?.undo, CANT_UNDO),
   ];
+  const agent = agentIdOf(card?.agentId);
+  const agentId = agent ? { agentId: agent } : {};
   const blocked = typeof card?.blocked === "string" && card.blocked.trim() ? card.blocked.trim() : undefined;
-  if (blocked) return { form: "stacked", title, cells, offers: ["deny"], note: blocked };
+  if (blocked) return { form: "stacked", title, cells, offers: ["deny"], note: blocked, ...agentId };
   const note = typeof card?.note === "string" && card.note.trim() ? card.note.trim() : undefined;
-  return { form: "stacked", title, cells, offers: ["deny", "once"], ...(note ? { note } : {}) };
+  return { form: "stacked", title, cells, offers: ["deny", "once"], ...(note ? { note } : {}), ...agentId };
 }
 
 /** Decisions a phone may send: Allow once, Don't allow and an answer to a question. Never a task or lasting yes. */

@@ -174,7 +174,14 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
         expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
         attrs={{ "data-card": card ? "host" : "step" }}
         decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel="Review"
-        note="Mini asked you in Requests and the island. You allow or deny it in the review."
+        note={<>
+          {card?.agentId && (
+            <span class="req-agent-id" data-outside={card.agentId.outside ? "" : undefined} title={card.agentId.agent}>
+              <span class="sr-only">Agent ID: </span>{card.agentId.text}
+            </span>
+          )}
+          Mini asked you in Requests and the island. You allow or deny it in the review.
+        </>}
         actions={canSteer && !said ? <>
           <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steering)}>Deny & steer…</Button>
           {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
