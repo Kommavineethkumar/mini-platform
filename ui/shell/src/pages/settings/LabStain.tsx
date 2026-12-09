@@ -7,10 +7,13 @@ import { useLoad } from "../common/hooks";
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** How long the median vouch took, in words. */
+/**
+ * How long the median vouch took, in words. Whole seconds, never rounded up: the host warns under two seconds, so 1.9
+ * seconds must not read as "2 seconds" beside that warning.
+ */
 export function vouchSpeedWords(ms: number): string {
   if (ms < 1000) return "under a second";
-  return plural(Math.round(ms / 1000), "second", "seconds");
+  return plural(Math.floor(ms / 1000), "second", "seconds");
 }
 
 /** The lines shown under the Stain lab for these counts: the summary, then the warning when it reads as theatre. */
