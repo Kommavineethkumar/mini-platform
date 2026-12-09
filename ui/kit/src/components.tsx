@@ -53,8 +53,8 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
 /** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected. */
 export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string }) {
   return (
-    <button type="button" class="ib" aria-label={label} title={title ?? label} onClick={onClick as any} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
-      style={{ background: active ? "var(--sel)" : undefined, color: color ?? "var(--muted)", opacity: disabled ? 0.4 : undefined }}>
+    <button type="button" class="ib mini-ib" aria-label={label} title={title ?? label} onClick={onClick as any} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      style={color ? { color } : undefined}>
       <Icon name={icon} size={size} />
     </button>
   );
