@@ -48,6 +48,7 @@ import { MiseCard } from "./MiseCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
 import { LentBand } from "./PassingPaper";
+import { LentScroll } from "./LentScroll";
 import { lockedPanes } from "../state/paneLocks";
 import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
@@ -284,6 +285,8 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && <PaneHeader item={item} onPointerDown={onDown} />}
       <LentBand item={item} />
       <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body" inert={lockedPanes.value.has(item.id) || undefined}><ViewBody item={item} /></div>
+      {/* Passing paper: a pane lent view only still scrolls, and only scrolls (frame/LentScroll.tsx). */}
+      <LentScroll item={item} />
       {/* Focus dims the world (labs.focusdim): the scrim over the pane's own chrome; its frame wears its own (frame/focusDim.css). */}
       {dimmed && <div class="fd-scrim" aria-hidden="true" />}
     </section>

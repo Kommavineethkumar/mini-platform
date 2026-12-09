@@ -35,6 +35,7 @@ import { installSelection } from "./selection";
 import { installGlideKeys, installShellKeys } from "./shellKeys";
 import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
+import { scrollView, VIEW_SCROLL } from "./viewScroll";
 
 export interface MiniEventMap {
   theme: Theme;
@@ -578,6 +579,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     // Share one startup deadline across misses so a frame fallback never waits per action.
     if (m.id && !handlers.has(name) && handlerStartup) await handlerStartup;
     const h = handlers.get(name);
+    if (!h && name === VIEW_SCROLL) {
+      // Passing paper's view-only lend: the SDK scrolls by itself, for every app (./viewScroll.ts).
+      if (m.id) b.reply(m.id, "commandResult", { output: scrollView(getEnv().document, m.args) });
+      return;
+    }
     if (!h) {
       if (m.id) b.reply(m.id, "commandResult", { error: { code: "not_found", message: `This view does not handle "${name}".` } satisfies MiniError });
       return;
