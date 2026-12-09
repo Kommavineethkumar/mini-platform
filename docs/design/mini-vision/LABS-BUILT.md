@@ -488,7 +488,8 @@ Six more steps, built in parallel. Pointing, Gravity's places and Pre-mended rid
 - With the lab on, the Browser's Site information shows "Other sites this page reached": sites grouped by registrable domain, the page's own site left out, the five busiest first with Show all, and a line when the engine may have missed some requests.
 - "Show on the page" in that list outlines, on the page itself, each visible frame, image or video that loads from another site, labelled with its host (engine `overlay` `xray`, drawn in the page agent's closed layer); pressed again, or closing Site information, takes them away. An agent run that clears its own overlay clears these too.
 - Hold to see: with the lab on, holding Option (Alt) alone on any page shows the same outlines until the key is let go (engine `overlay` `xrayHold`, armed by the Browser on each load, `xrayHold.ts`). A quick tap or a shortcut shows nothing, and the page sees no difference. Checked in a real Linux window with a real key hold (`examples/hands_window.rs`).
-- Not built: blocking (BRW-20), outlines inside frames, per-frame breakdown, anything kept after the page closes.
+- Inside frames: the outlines also reach into the page's open shadow roots and its same-origin frames (three deep), so a picture or an ad slot that a same-origin frame loads from elsewhere is outlined too, clipped to that frame's box, and the outlines follow that frame's own scrolling. A cross-origin frame is outlined as one box, as before; what it loads stays out of reach. Checked in a real Linux window (`examples/hands_window.rs`: a picture inside a same-origin frame is outlined, and one that runs past the frame's edge is cut off there), and the check fails without the change.
+- Not built: blocking (BRW-20), per-frame breakdown, anything kept after the page closes.
 
 ## Round eleven
 
