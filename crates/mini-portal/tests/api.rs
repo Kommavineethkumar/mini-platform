@@ -904,6 +904,56 @@ fn template_creation_receipt_survives_restart_without_recreating() {
 }
 
 #[test]
+fn closing_absent_template_creation_fences_late_posts_and_leaves_saved_templates() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let w = world(&p);
+    let (other, other_id) = p.join(&w.op, &w.org, "close-other@acme.test", "admin", &[]);
+    let actor = p.ok(p.get("/me", &w.op))["user"]["id"].clone();
+    let list = format!("/orgs/{}/templates", w.org);
+    let absent = format!("{list}/operations/template-operation-absent");
+    let saved = format!("{list}/operations/template-operation-saved");
+    let close = format!("{absent}/close");
+    let close_body = json!({ "expectedActorId": actor, "expectedOrgId": w.org });
+    let body = json!({
+        "expectedActorId": actor, "expectedOrgId": w.org, "scopeKind": "workspace", "scopeId": w.eng,
+        "name": "Fixture defaults", "items": []
+    });
+    let saved_receipt = p.ok(p.post(&saved, &w.op, body.clone()));
+    assert_eq!(saved_receipt["state"], "recorded");
+    assert_eq!(p.ok(p.post(&format!("{saved}/close"), &w.op, close_body.clone())), saved_receipt);
+    assert_eq!(p.post(&close, &other, close_body.clone()).0, 403);
+    assert_eq!(p.ok(p.get(&absent, &w.op))["state"], "not_recorded");
+    let response = p.agent.post(&format!("{}{close}", p.base))
+        .header("Authorization", &format!("Bearer {}", w.op)).send_json(&close_body).unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    drop(response);
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let closed = p.ok(p.get(&absent, &w.op));
+    assert_eq!(closed["state"], "closed");
+    assert!(closed.get("templateId").is_none());
+    assert_eq!(p.ok(p.get(&absent, &other))["state"], "not_recorded");
+    assert_eq!(p.ok(p.post(&close, &w.op, close_body)), closed);
+    assert_eq!(p.ok(p.post(&absent, &w.op, body.clone())), closed);
+    assert_eq!(p.ok(p.get(&saved, &w.op)), saved_receipt);
+    let mut other_body = body.clone();
+    other_body["expectedActorId"] = json!(other_id);
+    let other_receipt = p.ok(p.post(&absent, &other, other_body));
+    assert_eq!(other_receipt["state"], "recorded", "another actor's own creation is independent");
+    let fresh = format!("{list}/operations/template-operation-fresh");
+    let fresh_receipt = p.ok(p.post(&fresh, &w.op, body));
+    assert_eq!(fresh_receipt["state"], "recorded");
+    assert_ne!(fresh_receipt["templateId"], saved_receipt["templateId"]);
+    let all = p.ok(p.get(&list, &other));
+    let names = all["templates"].as_array().unwrap();
+    assert_eq!(names.iter().filter(|t| t["name"] == "Fixture defaults").count(), 3);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().iter().filter(|a| a["action"] == "template.create").count(), 4);
+}
+
+#[test]
 fn reviewed_template_mutations_reject_stale_administrators() {
     let p = start();
     let w = world(&p);
