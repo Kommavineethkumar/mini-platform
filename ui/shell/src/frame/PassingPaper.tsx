@@ -3,7 +3,7 @@
 // nothing is sent, the record stays on this device, and both surfaces say so. With the lab off none of this draws. The dialog
 // wears the Share layout dialog's look (frame/shareLayout.css) and finds people the same way (state/sharedLayouts.ts `findPeople`).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, MenuItem, MenuSep, Segmented, Toggle, useOverlayHold } from "@mini/kit";
+import { Banner, MenuItem, MenuSep, Segmented, Toggle, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import "./passingPaper.css";
@@ -131,23 +131,23 @@ function PassDialog() {
             <div class="sl-h">Ends</div>
             <div class="sl-people" role="radiogroup" aria-label="When the lend ends">
               {([["never", "When I end it"], ["hour", "In one hour"], ["today", "At the end of today"]] as const).map(([v, l]) => (
-                <label key={v} class="sl-opt"><input type="radio" name="pp-ends" checked={ends === v} onChange={() => setEnds(v)} />{l}</label>
+                <Radio key={v} name="pp-ends" checked={ends === v} onChange={() => setEnds(v)} label={l} />
               ))}
             </div>
           </>
         )}
         {mode === "give" && (
-          <label class="sl-opt"><input type="checkbox" checked={keepCopy} onChange={() => setKeepCopy(!keepCopy)} />Keep a copy for me</label>
+          <Checkbox checked={keepCopy} onChange={() => setKeepCopy(!keepCopy)} label="Keep a copy for me" />
         )}
 
         <div class="sl-h">Pass to</div>
         <input class="lp-input" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
         <div class="sl-people" role="radiogroup" aria-label="People">
           {people.map((p) => (
-            <label key={p.userId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === p.userId} onChange={() => setWho(p)} />{p.name}</label>
+            <Radio key={p.userId} name="pp-who" checked={who?.userId === p.userId} onChange={() => setWho(p)} label={p.name} />
           ))}
           {offerName && (
-            <label class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === LOCAL_PREFIX + typed} onChange={() => setWho({ userId: LOCAL_PREFIX + typed, name: typed })} />{typed}<small>just a name, for this preview</small></label>
+            <Radio name="pp-who" checked={who?.userId === LOCAL_PREFIX + typed} onChange={() => setWho({ userId: LOCAL_PREFIX + typed, name: typed })} label={typed} sub="just a name, for this preview" />
           )}
           {!people.length && !offerName && <div class="lp-empty">No one found. Type a name to try it out.</div>}
         </div>

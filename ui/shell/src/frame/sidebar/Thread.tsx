@@ -82,7 +82,7 @@ function LensControl({ appId }: { appId: string | null }) {
           // biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radiogroup of styled buttons, per the ARIA radio group pattern
           <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={l.hint}
             aria-label={on && auto ? `${l.label}, chosen for this app` : undefined} onClick={() => pick(l.id)}>
-            {l.label}
+            <span class="th-lbl">{l.label}</span>
             {on && auto && <i class="th-auto" aria-hidden="true" />}
           </button>
         );

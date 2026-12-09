@@ -47,7 +47,7 @@ import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
-import { sidebarResizing } from "../state/store";
+import { sidebarResizing, layout as layoutState } from "../state/store";
 import { arrange } from "./Panes";
 import { SkinExit } from "./SkinExit";
 import { MagnetOverlay } from "./MagnetOverlay";
@@ -284,6 +284,15 @@ export function Frame() {
     if (!desktop || !traffic) return;
     pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, shellAppActions.value);
   }, [f?.id, f?.appId, apps.value]);
+  // A full-window core page (Themes) stands over the whole shell: what it hides must not stay reachable by Tab or a screen reader.
+  useEffect(() => effect(() => {
+    const over = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
+    const root = shell.current;
+    if (!root) return;
+    const covered = root.querySelectorAll<HTMLElement>(":scope > .skip, :scope > .sidebar, :scope > .topband, :scope > .sb-edge, :scope > .sb-scrim, :scope > .main > .resume-strip, :scope > .main > .banddock, :scope > .main .phead");
+    for (const el of covered) el.toggleAttribute("inert", over);
+    root.classList.toggle("is-covered", over);
+  }), []);
   // Keep document.title reactive in a signal effect so tab title / terminal cwd updates never re-render <Frame>.
   useEffect(() => effect(() => {
     const cur = focused.value;

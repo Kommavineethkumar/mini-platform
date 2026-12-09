@@ -19,7 +19,7 @@ import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
-import { useFittingPlaceholder, useScrollCue } from "./paletteFit";
+import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
@@ -244,6 +244,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const scopesRef = useRef<HTMLDivElement>(null);
   const placeholder = useFittingPlaceholder(input, PLACEHOLDERS);
   useScrollCue(scopesRef, 'button[aria-selected="true"]', scope);
+  const listRef = useRef<HTMLDivElement>(null);
+  useVScrollCue(listRef);
   const firstField = useRef<HTMLElement | null>(null);
 
   const session = paletteSession.value;
@@ -833,7 +835,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <Button type="submit" size="sm">Save snippet</Button>
         </form>}
         <div class="pal-body">
-          <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
+          <div class="pal-list" id="pal-list" ref={listRef} role="listbox" aria-label="Results">
             {groups.map((g) => (
               <div key={g.key ?? g.kind} role="group" aria-label={g.title} data-group={g.key}>
                 <div class="pal-sec" aria-hidden="true">{g.title}</div>
