@@ -2089,6 +2089,17 @@ CASES.tint = async (page, width) => {
     const closed = await page.evaluate(() => ({ expanded: document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'), focus: document.activeElement === document.querySelector('[data-tint-side-btn]'), inert: document.querySelector('.shell .tint-side').hasAttribute('inert') }));
     if (closed.expanded !== 'false' || !closed.inert) problems.push('Escape did not close the card');
     if (!closed.focus) problems.push('focus did not return to the sidebar button after Escape');
+    // Tint: the palette opened from the card's search row hands focus back to the sidebar button on Escape (the row is inert once the card shuts).
+    await btn.click();
+    await twoFrames(page);
+    await page.locator('.shell .tint-search').click();
+    await page.waitForSelector('[role="listbox"][aria-label="Results"], [role="dialog"][aria-label*="alette" i]', { timeout: 3000 }).catch(() => {});
+    await page.keyboard.press('Escape');
+    await twoFrames(page);
+    const afterPalette = await page.evaluate(() => document.activeElement?.hasAttribute('data-tint-side-btn') === true);
+    if (!afterPalette) problems.push('focus did not return to the sidebar button after the palette opened from the card closed with Escape');
+    const cardLeft = await page.evaluate(() => document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'));
+    if (cardLeft === 'true') { await page.keyboard.press('Escape'); await twoFrames(page); } // the card is still open under the palette's scrim: close it for the checks that follow
     // A press that starts and is cancelled on the edge zone does not open the card.
     const edge = await page.evaluate(() => { const e = document.querySelector('.shell .tint-edge'); if (!e) return false; for (const type of ['pointerdown', 'pointercancel']) e.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 9 })); return true; });
     await twoFrames(page);
