@@ -6,7 +6,7 @@ import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVEN
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { InputsForm, initialValues } from "./Detail";
-import { AppTiles, DayPicker, RunResult } from "./parts";
+import { AppTiles, DayPicker, EventTrigger, RunResult } from "./parts";
 
 type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
 
@@ -138,10 +138,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       )}
       <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
       <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
-      <label>Event trigger (optional)
-        <input class="inp" list="routine-events" value={trigger} onInput={(e) => setTrigger((e.target as HTMLInputElement).value)} placeholder="Choose or enter an event" />
-        <datalist id="routine-events"><option value="teamboard.task.assigned" /><option value="teamboard.task.moved" /><option value="notes.updated" /><option value="portal.bot.published" /></datalist>
-      </label>
+      <EventTrigger value={trigger} onChange={setTrigger} />
       {trigger && <Field label="Cooldown (seconds)" value={cooldown} onInput={setCooldown} type="number" />}
  <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this run and try again after the session ends (never past the next scheduled run). Run now always runs." />
       <div class="rc-group">
