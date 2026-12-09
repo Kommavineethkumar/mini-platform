@@ -66,7 +66,6 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
   const input = useRef<HTMLInputElement>(null);
   const currentScope = useRef<SearchScope>("web");
   const chooseScope = (next: SearchScope) => { currentScope.current = next; setScope(next); };
-  const pills = useRef<HTMLDivElement>(null);
   const label = SEARCH_SCOPES.find((x) => x.value === scope)!.label;
   const submit = (e: Event) => {
     e.preventDefault();
@@ -81,7 +80,7 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
     const choice = SEARCH_SCOPES[n];
     if (!choice) return;
     chooseScope(choice.value);
-    requestAnimationFrame(() => pills.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
+    (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus();
   };
   return (
     <div class="start-search-wrap">
@@ -93,7 +92,7 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
         {text.trim() && <span class="start-kbd" aria-hidden="true">↵</span>}
         <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={!text.trim()}><Icon name="right" size={14} /></button>
       </form>
-      <div ref={pills} role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
+      <div role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
         {SEARCH_SCOPES.map((x) => (
           <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope" onClick={() => chooseScope(x.value)}>{x.label}</button>
         ))}

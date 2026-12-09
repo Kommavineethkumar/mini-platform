@@ -21,7 +21,10 @@ export function SnippetPicker(props: {
   const editAdding = (patch: Partial<Snippet>) => {
     if (draft.current) setAdding({ ...draft.current, ...patch });
   };
-  const [filling, setFilling] = useState<{ s: Snippet; values: Record<string, string> } | null>(null);
+  type Fill = { s: Snippet; values: Record<string, string> };
+  const [filling, paintFilling] = useState<Fill | null>(null);
+  const currentFill = useRef<Fill | null>(null);
+  const setFilling = (next: Fill | null) => { currentFill.current = next; paintFilling(next); };
   const input = useRef<HTMLInputElement>(null);
   const results = useMemo(() => searchSnippets(props.snippets, q), [props.snippets, q]);
   useLayoutEffect(() => { if (!adding && !filling) input.current?.focus(); }, [adding, filling]);
@@ -51,12 +54,21 @@ export function SnippetPicker(props: {
   return (
     <div class="histpick snippick" role="dialog" aria-label="Snippets" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
       {filling ? (
-        <form class="snipform" onSubmit={(e) => { e.preventDefault(); const f = filling; setFilling(null); props.onPick(expandSnippet(f.s.text, f.values), f.s.run); }}>
+        <form class="snipform" onSubmit={(e) => {
+          e.preventDefault();
+          const current = currentFill.current;
+          if (!current || props.ended) return;
+          setFilling(null);
+          props.onPick(expandSnippet(current.s.text, current.values), current.s.run);
+        }}>
           <div class="histn">Fill in “{filling.s.name}”</div>
           {Object.keys(filling.values).map((n, k) => (
             <label key={n} class="snipfield"><span>{n}</span>
               <input class="inp" autoFocus={k === 0} value={filling.values[n]} spellcheck={false}
-                onInput={(e) => setFilling({ ...filling, values: { ...filling.values, [n]: (e.target as HTMLInputElement).value } })} /></label>
+                onInput={(e) => {
+                  const current = currentFill.current;
+                  if (current) setFilling({ ...current, values: { ...current.values, [n]: e.currentTarget.value } });
+                }} /></label>
           ))}
           <pre class="pastepre">{expandSnippet(filling.s.text, filling.values)}</pre>
           <div class="snipacts"><Button size="sm" onClick={() => setFilling(null)}>Back</Button><Button size="sm" kind="primary" type="submit">{filling.s.run ? "Run" : "Insert"}</Button></div>
