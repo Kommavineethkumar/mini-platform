@@ -81,3 +81,6 @@ export const labFocusDim = signal(false);
 
 /** Lanes (labs.lanes): the room you are in shown as named lanes you drag its items between. */
 export const labLanes = signal(false);
+
+/** The desk at this hour (labs.deskhour): the start page as a quiet desk in the light of the hour, the next thing on it. */
+export const labDeskHour = signal(false);

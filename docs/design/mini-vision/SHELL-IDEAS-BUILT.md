@@ -924,3 +924,35 @@ sentence and keeps every number one press away.
 - Code: ui/shell/src/state/lanes.ts (model), state/lanesStore.ts (actions), frame/sidebar/Lanes.tsx and lanes.css,
   frame/lanesCommands.ts; `Room.lanes` and its parse in state/rooms.ts; the toggle in frame/sidebar/Rooms.tsx. Tests:
   state/lanes.test.ts, frame/sidebar/lanes.ui.test.ts.
+
+## The desk at this hour (`start.html#desk`; CRITIQUE row 3/1/4: macOS dynamic wallpaper, Momentum new-tab, iOS StandBy)
+- Switch: Settings › Labs › The desk at this hour (`labs.deskhour`), off by default. Built as CRITIQUE's consolidation asks: a
+  skin of The next thing, not a second suggestion engine. With the switch off the start page is exactly as before.
+- The first empty pane (the shell's start page) becomes a quiet desk: a wall with a window, a lamp and a wooden desk along the
+  bottom, all drawn with the theme's tokens, inline SVG and CSS (no pictures, nothing loaded). Only the sky has its own colours
+  (two style-ok literals for the night sky, dark in every theme). The start page's own content (season card, Mise en place's
+  card, "Open something here" and the app buttons) stays on the wall on a quiet plate, so nothing that was there is lost.
+- The light follows this device's clock only (`nextClock`, read each minute while the window can be seen): morning light
+  (5:00), afternoon (12:00), the evening lamp with dusk (17:00), night with the moon and stars (21:00). The sun crosses the
+  window from 6:00 to 20:00 and the beam from the window leans with it; the caption says the phase and the time.
+- The things on the desk are real, at most one of each, left to right: the one next thing as a note (`theNextThing`, with its
+  press and Not now; its plain card does not show as well), today's next Schedule event as a card (a private event is "A private
+  event", never its title; not shown again when the note already is that meeting), the stone kept most lately with Cairn (with
+  Cairn on; not shown again when the note picks it up), the season on now as a calendar (with Seasons on), and the pane the
+  Ambient rim lights most as the laptop (with the rim on; waiting on you, then listening, then working). Each is one button
+  with a full spoken name; one press opens or goes: The next thing's own press, Schedule opened in this pane, Cairn's reopen,
+  the Seasons page, or focus to the lit pane. Nothing runs on its own, and nothing with a title shows while Mini is locked or
+  you are presenting (the scene stays, empty).
+- With the switch on, The next thing is worked out even if its own switch is off (`nextThingWanted` in nextThingStore.ts):
+  the desk is its skin. Its palette row still follows only its own switch. When Mise en place has a desk to offer, the note
+  steps aside as the card does.
+- Reduced motion: the light does not drift; the scene carries a still light per phase (`--dh-sx`, `--dh-sy`) and CSS uses it,
+  with no transitions and no hover lift. Increased contrast (system or `data-contrast="more"`): a flat room without beam, glow
+  or dusk, solid ink edges on every object. Forced colours: no scene, plain bordered buttons.
+- Missing: the hub mock's other objects (sticky notes for due tasks, the mug for a break, the plant for the Agent); the
+  laptop is the rim's pane, not a Dashboard; dragging the hour (the hub's demo slider) is not offered, since the hour comes from
+  the clock; not yet looked at in a running Mini (only in happy-dom), so the scene's proportions in a narrow third-of-a-window
+  pane need a look.
+- Code: ui/shell/src/state/deskHour.ts (model), deskHourStore.ts, frame/DeskHour.tsx, frame/deskHour.css; the empty pane in
+  frame/Panes.tsx (`EmptySlot`); `nextThingWanted` in state/nextThingStore.ts. Tests: state/deskHour.test.ts,
+  frame/deskHour.ui.test.ts.

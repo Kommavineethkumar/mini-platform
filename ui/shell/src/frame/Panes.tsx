@@ -31,6 +31,7 @@ import { skinTarget } from "../state/stageModeModel";
 import { appSlotsOf } from "../state/launcherArrange";
 import { occlude } from "../state/occlusion";
 import { labSeams } from "../state/labs";
+import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
 import { dividerSeams } from "../state/seamDivider";
 import { SeamMark } from "./SeamMark";
@@ -41,6 +42,7 @@ import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
+import { DeskHour } from "./DeskHour";
 import { MiseCard } from "./MiseCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
@@ -292,11 +294,13 @@ function EmptySlot({ index, style, mise }: { index: number; style: Record<string
   const apps = launchable.value.slice(0, 8);
   // Always this column of the split, never the full page; an app already open in another column gets a second pane here.
   const open = (appId: string) => openView({ appId, slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId) });
-  return (
-    <div class="slot-empty" data-slot={index} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+  // The desk at this hour (labs.deskhour) draws the first empty pane as a desk; the next thing then sits on it as a note.
+  const desk = !!mise && deskHourOn.value;
+  const body = (
+    <>
       {mise && <SeasonCard />}
       {mise && <MiseCard />}
-      {mise && <NextThingCard />}
+      {mise && !desk && <NextThingCard />}
       <Icon name="lay1" size={20} />
       <div>Open something here</div>
       <div class="apps">
@@ -307,6 +311,11 @@ function EmptySlot({ index, style, mise }: { index: number; style: Record<string
         ))}
         <Button size="sm" kind="ghost" onClick={() => openCore("library")}><Icon name="grid" size={13} />Library</Button>
       </div>
+    </>
+  );
+  return (
+    <div class={desk ? "slot-empty desk-hour" : "slot-empty"} data-slot={index} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+      {desk ? <DeskHour column={index}>{body}</DeskHour> : body}
     </div>
   );
 }
