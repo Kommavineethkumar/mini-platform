@@ -51,3 +51,6 @@ export const labRim = signal(false);
 
 /** Rehearsal: the getting-started list that shows each step done on your screen first (labs.rehearse). */
 export const labRehearse = signal(false);
+
+/** Kind failures (labs.kind): errors in plain sentences, with the one fix Mini can make itself. */
+export const labKind = signal(false);

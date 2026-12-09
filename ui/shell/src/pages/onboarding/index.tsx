@@ -372,7 +372,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: (ids: string[]) => void }) {
         <Button onClick={() => { c.onPick([]); c.next(); }}>Skip</Button>
         <Button kind="primary" onClick={c.next}>{chosen.length ? `Continue with ${chosen.length}` : "Continue"}</Button>
       </>}>
-      {cat.error && !cat.data ? <ErrorState error={cat.error} onRetry={cat.reload} title="Mini cannot load the catalog" />
+      {cat.error && !cat.data ? <ErrorState error={cat.error} cause={cat.cause} onRetry={cat.reload} title="Mini cannot load the catalog" />
         : cat.loading && !cat.data ? <Loading rows={4} />
         : entries.length === 0 ? <Empty icon="grid" title="No built-in apps found" sub="This Mini has no local catalog. You can still install apps from the Library later." />
         : (
@@ -478,7 +478,7 @@ export function BrowserEngine(c: Ctx) {
         <Button onClick={c.next} disabled={act.busy}>Skip</Button>
         <Button kind="primary" onClick={() => void go()} disabled={act.busy || (list.loading && !list.data)}>{act.busy ? "Working..." : pickLabel(chosen?.engine, current)}</Button>
       </>}>
-      {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot list the engines" />
+      {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list the engines" />
         : list.loading && !list.data ? <Loading rows={3} />
         : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
         : (

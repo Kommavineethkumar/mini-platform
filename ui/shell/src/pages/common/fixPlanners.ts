@@ -340,17 +340,27 @@ const DISK_FULL = /no space left on device|os error 28\b|not enough space on the
 
 const RETRY_LINE = "Mini will try again when it reconnects.";
 
+/** Which of the no-fix failures an error's words name: a full disk, Mini's own host gone, or the network. Shared with Kind
+ *  failures (kindFailures.ts), so both read a failure the same way. */
+export function classifyMessage(message: string): "storage" | "host" | "net" | undefined {
+  if (DISK_FULL.test(message)) return "storage";
+  if (HOST_DOWN.test(message)) return "host";
+  if (NET_DOWN.test(message)) return "net";
+  return undefined;
+}
+
 /**
  * Words for a failure no planner can fix, from the error's own words. `canRetry`: the card has a retry, which reloads what
  * failed to load (every ErrorState retry is a reload), so a failed read lost nothing and ErrorState will run it again.
  */
 export function failureNote(message: string, o: { canRetry: boolean }): FailureNote | undefined {
-  if (DISK_FULL.test(message)) {
+  const k = classifyMessage(message);
+  if (k === "storage") {
     // A full disk can fail a write anywhere, so nothing is promised about what was kept.
     return { kind: "storage", todo: o.canRetry ? "Free some space on this computer, then try again." : "Free some space on this computer.", retries: false };
   }
-  const host = HOST_DOWN.test(message);
-  if (!host && !NET_DOWN.test(message)) return undefined;
+  if (!k) return undefined;
+  const host = k === "host";
   const check = host ? "Check that Mini is still running." : "Check your internet connection.";
   if (!o.canRetry) return { kind: "link", todo: check, retries: false };
   return { kind: "link", safe: `Nothing was lost. ${RETRY_LINE}`, also: RETRY_LINE, todo: `${check} This tries again by itself, or press Try again.`, retries: true };

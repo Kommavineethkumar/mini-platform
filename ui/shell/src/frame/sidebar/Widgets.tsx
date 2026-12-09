@@ -6,7 +6,7 @@ import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, widgetThemeAttrs } fr
 import { normalizeWidgetStyle, widgetPreset, type WidgetStyleMode } from "@mini/types";
 import type { WidgetData, WidgetItem, WidgetState } from "@mini/types";
 import { api, explain } from "../../api/client";
-import { openCore, toast } from "../../state/store";
+import { openCore, failToast, toast } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
 import {
   appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, removeFromSidebar, resizeInSidebar, resumeWidget, sidebarFull, sidebarWidgets, styleInSidebar, unwatchWidgets, watchWidgets, widgetNow, widgetStates,
@@ -25,7 +25,7 @@ export async function runWidgetButton(appId: string, action: NonNullable<WidgetI
     if (r.status === "denied") toast(r.error.message, { icon: "warn" });
     else if (r.status === "pending") toast("Waiting for your approval in Requests.");
     else refresh();
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
 }
 
 function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
@@ -144,7 +144,7 @@ export function SidebarWidgets() {
     if (!g || !e.dataTransfer?.types.includes(WIDGET_DRAG_TYPE)) return;
     e.preventDefault();
     if (judge() !== "ok") { toast(full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.` : `${g.title} is not available in the sidebar.`); return; }
-    placeWidget({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" }).then(toast, (err) => toast(explain(err), { icon: "warn" }));
+    placeWidget({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" }).then(toast, (err) => failToast(err));
   };
   return (
     <div class="sb-widgets" role="region" aria-label="Widgets" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>

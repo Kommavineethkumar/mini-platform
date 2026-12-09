@@ -7,12 +7,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { framesOf, post } from "./bridge";
 import { groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, toast, apps, winH, winW } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, failToast, toast, apps, winH, winW } from "../state/store";
 import { CORE } from "../state/layout";
 import { labBar, labCopyCall, labReel } from "../state/labs";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
@@ -177,7 +177,7 @@ async function runAction(a: ActionInfo, input: Record<string, unknown>) {
     } else {
       toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
     }
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
 }
 
 function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field; value: string | boolean; error?: string; onChange: (v: string | boolean) => void; onEnter: () => void; inputRef?: (el: HTMLElement | null) => void }) {
@@ -639,7 +639,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (fetched === null) {
       const slim = a;
       try { a = (await (fullList.current ?? api.actions())).find((x) => x.appId === slim.appId && x.id === slim.id); }
-      catch (e) { if (mounted.current) toast(explain(e), { icon: "warn" }); return; }
+      catch (e) { if (mounted.current) failToast(e); return; }
       if (!mounted.current) return;
       if (!a) { toast("No app provides that action.", { icon: "warn" }); return; }
     }
@@ -672,7 +672,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** A slim row (no input schema) was picked before the host's full list arrived: wait for that list, then run its full row. */
   const runOnceFull = async (a: ActionInfo, opts: { fromList?: boolean }) => {
     let full: ActionInfo[];
-    try { full = await (fullList.current ?? api.actions()); } catch (e) { if (mounted.current) toast(explain(e), { icon: "warn" }); return; }
+    try { full = await (fullList.current ?? api.actions()); } catch (e) { if (mounted.current) failToast(e); return; }
     if (!mounted.current) return;
     const row = full.find((x) => x.appId === a.appId && x.id === a.id);
     if (!row) { toast("No app provides that action.", { icon: "warn" }); return; }

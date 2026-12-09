@@ -58,7 +58,7 @@ export function Models(props: PageProps) {
           help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
           control={<Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
-          {providers.error && !providers.data ? <ErrorState error={providers.error} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
+          {providers.error && !providers.data ? <ErrorState error={providers.error} cause={providers.cause} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
             : providers.loading && !providers.data ? <Loading rows={3} />
             : (
               <Table<ModelProvider> rows={providers.data ?? []}
@@ -192,7 +192,7 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
   return <SettingGroup id="detected" title="Detected on this Mac" sub="Coding agents you're signed in to, and API keys in your environment. Nothing is copied into the vault.">
     <Setting id="detected-rescan" title="Look again" sub={view?.locked ? "Mini is locked. Unlock it to use detected agents." : "Finds newly installed or signed-in agents."}
       control={<Button size="sm" icon="refresh" disabled={action.busy || view?.locked} onClick={async () => apply(await action.run(api.rescanDetected))}>Rescan</Button>} />
-    {detected.error && !view ? <ErrorState error={detected.error} onRetry={detected.reload} title="Mini cannot look for agents" />
+    {detected.error && !view ? <ErrorState error={detected.error} cause={detected.cause} onRetry={detected.reload} title="Mini cannot look for agents" />
       : detected.loading && !view ? <Loading rows={2} />
       : !view?.agents.length && !view?.envProviders.length ? <p class="muted" style={{ margin: "var(--sp-1) 0 var(--sp-3)" }}>No coding agents or API keys found.</p>
       : <>

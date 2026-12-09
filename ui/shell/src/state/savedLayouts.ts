@@ -18,10 +18,10 @@ import { cleanBase, cleanDashboardPart, cleanShellPart, type DashboardPart, type
 import {
   CORE, DEFAULT_DOCK, MIN_DOCK, columnSlots, columns, dockOf, emptyLayout, setMode as lSetMode, sidePanelOf, weights as colWeights, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { noteRestore } from "./restoreFocus";
 import { appliedSummary } from "./resumeModel";
-import { appById, hooks, itemTitle, layout, maxPanes, newItemId, refreshContexts, replaceLayout, slotsOf, switchContext, toast, writeWorkspaceLayout } from "./store";
+import { appById, hooks, itemTitle, layout, maxPanes, newItemId, refreshContexts, replaceLayout, slotsOf, switchContext, failToast, toast, writeWorkspaceLayout } from "./store";
 
 // ------------------------------------------------------------------ arrangement presets
 export type ArrangementId = "solo" | "split-even" | "split-focus-left" | "split-focus-right" | "triple-even" | "triple-center" | "main-dock" | "split-dock";
@@ -537,7 +537,7 @@ export async function launchRecipe(id: string, input: RecipeInput, confirm: (pla
     toast(`Workspace “${w.name}” opened from “${s.name}”.${left}`, { icon: plan.skipped.length ? "warn" : "check" });
     return { ok: true, workspace: w.id, plan };
   } catch (e) {
-    toast(explain(e), { icon: "warn" });
+    failToast(e);
     return { ok: false, plan };
   }
 }

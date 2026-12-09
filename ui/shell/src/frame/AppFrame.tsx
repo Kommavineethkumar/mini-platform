@@ -9,7 +9,7 @@ import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { recordAppCrossing } from "../state/seamsCrossed";
@@ -338,7 +338,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const appId = msg.app;
             void tokenR.then((initial) => {
               if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params: msg.params, ...routing });
-            }).catch((e) => toast(explain(e), { icon: "warn" }));
+            }).catch((e) => failToast(e));
           }
           break;
         }

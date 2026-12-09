@@ -19,7 +19,7 @@ export function Agents(props: PageProps) {
       <SettingGroup id="connected-agents" title="Connected">
         <Setting id="agent-requests" title="Requests" sub="Each new agent asks you once." control={<Button size="sm" onClick={() => props.navigate("requests")}>Open requests</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
-          {agents.error && !agents.data ? <ErrorState error={agents.error} onRetry={agents.reload} title="Mini cannot load connected agents" />
+          {agents.error && !agents.data ? <ErrorState error={agents.error} cause={agents.cause} onRetry={agents.reload} title="Mini cannot load connected agents" />
             : agents.loading && !agents.data ? <Loading rows={2} />
             : (
               <Table<ExternalAgent> rows={agents.data ?? []}

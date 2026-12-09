@@ -20,7 +20,7 @@ import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
-import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
+import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
 import { protection } from "../state/lock";
 import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
@@ -136,7 +136,7 @@ export const COMMANDS: Record<string, () => void> = {
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeThisWindow(),
   lockMini: () => {
-    void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => toast(explain(e), { icon: "warn" }));
+    void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e));
   },
   openShortcuts: () => { shortcutsOpen.value = true; },
   openSettings: () => openCore("settings"),
@@ -408,6 +408,6 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
       } else {
         toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
       }
-    }).catch((e) => toast(explain(e), { icon: "warn" }));
+    }).catch((e) => failToast(e));
   }
 }

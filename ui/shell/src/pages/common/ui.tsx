@@ -3,9 +3,10 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { labPremended } from "../../state/labSignals";
+import { labKind, labPremended } from "../../state/labSignals";
 import { humanError } from "./errors";
 import { failureNote, reconnectDelay, type StagedFix } from "./fixPlanners";
+import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
 /** Root of a page: fills the pane, positions sheets. */
@@ -125,9 +126,15 @@ function useRetryUntilBack(retry: (() => unknown) | undefined): { busy: boolean;
  *  card says what changed and offers Undo. With no fix, a host or network it cannot reach or a full disk gets the words of
  *  `failureNote` where the caller gave none, and for the first the card tries `onRetry` again by itself until it works (so
  *  `onRetry` must be a reload of what failed to load, as it is for every caller). With the lab off the markup is exactly
- *  the old state; `safe`, `todo`, `details` and `fix` are not drawn, and nothing is retried. */
-export function ErrorState({ error, onRetry, title = "Mini cannot load this", safe, todo, details, fix }: {
+ *  the old state; `safe`, `todo`, `details` and `fix` are not drawn, and nothing is retried.
+ *  With Kind failures on (labs.kind), the same card, and its words come from the shared catalogue (kindFailures.ts) read
+ *  from `cause` (the error itself) or else from `error`: ① says what happened in plain words, the code and the system's
+ *  words go behind Details, ② and ③ fill in where the caller gave none, and when trying again cannot help the one action is
+ *  the fix Mini can make (reload the window, open the Settings row that decides). A staged fix still comes first. */
+export function ErrorState({ error, cause, onRetry, title = "Mini cannot load this", safe, todo, details, fix }: {
   error: string;
+  /** The error itself, when the caller has it (`useLoad`'s `cause`), so Kind failures can read its code. */
+  cause?: unknown;
   onRetry?: () => void;
   title?: string;
   /** What this failure did not change or lose. Pass it only where that is true for the call site (a failed read changes nothing). */
@@ -141,9 +148,37 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this", sa
 }) {
   // Pre-mended: a host or network it cannot reach, or a full disk, gets true words from `failureNote` (no fix exists); for the
   // first, this card tries again by itself, which is what lets it say so. Only with the lab on.
-  const note = labPremended.value && !fix ? failureNote(error, { canRetry: !!onRetry }) : undefined;
+  const kind = labKind.value;
+  const note = (labPremended.value || kind) && !fix ? failureNote(error, { canRetry: !!onRetry }) : undefined;
   const auto = useRetryUntilBack(note?.retries ? onRetry : undefined);
-  if (labPremended.value) {
+  if (kind && !fix) {
+    const f = kindFailure(cause ?? error, { canRetry: !!onRetry, autoRetry: !!note?.retries });
+    const retry = onRetry && (note?.retries
+      ? { label: auto.busy ? "Trying again…" : "Try again", icon: "refresh", onClick: auto.now, disabled: auto.busy }
+      : { label: "Try again", icon: "refresh", onClick: onRetry });
+    // Where trying again cannot help, the one action is the fix Mini can make (unless the caller said its own ③).
+    const made = !f.retryHelps && !todo && f.fix && f.fix.id !== "retry" ? fixAction(f.fix) : undefined;
+    const action = made ? { label: made.label, icon: f.fix?.id === "reload" ? "refresh" : "right", onClick: made.run } : retry;
+    // A failure the catalogue does not know keeps the caller's words, when they are plain enough to lead.
+    const happened = f.known || !plainEnough(error) ? f.happened : error;
+    return (
+      <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+        <div style={{ width: "100%", maxWidth: 520 }}>
+          <ErrorCard
+            title={title}
+            tone={f.kind === "rule" || f.kind === "forbidden" || f.kind === "grant" || f.kind === "locked" ? "blocked" : "error"}
+            happened={happened}
+            safe={safe ? (note?.retries ? <>{safe} {note.also}</> : safe) : f.safe}
+            todo={todo ?? f.todo ?? (onRetry ? "Try again." : undefined)}
+            action={action}
+            details={details ?? f.details}
+            attrs={{ "data-kind": f.kind, ...(made ? { "data-kind-fix": f.fix!.id } : {}), ...(note ? { "data-failure": note.kind } : {}) }}
+          />
+        </div>
+      </div>
+    );
+  }
+  if (labPremended.value || kind) {
     const ran = fix && (fix.phase === "applied" || fix.phase === "undoing");
     const busy = fix && (fix.phase === "applying" || fix.phase === "undoing");
     const failed = fix?.error && <span class="mini-fix-failed"> It did not work: {fix.error}</span>;

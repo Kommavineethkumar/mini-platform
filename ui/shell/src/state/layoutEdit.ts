@@ -18,8 +18,8 @@ import {
   type RegionOverride, type Scope,
 } from "@mini/types/layoutEdit";
 import { moveAction, setActionShown, topbarSettingKey } from "@mini/types/topbar";
-import { api, explain } from "../api/client";
-import { activeWorkspaceId, appById, boot, confirmDlg, eventTaps, layout, readSetting, toast } from "./store";
+import { api } from "../api/client";
+import { activeWorkspaceId, appById, boot, confirmDlg, eventTaps, layout, readSetting, failToast, toast } from "./store";
 import { BROWSER_APP, isSiteKey } from "./layoutEditSites";
 import { occlude } from "./occlusion";
 import { storedSettings } from "./topbarActions";
@@ -502,7 +502,7 @@ export function topbarEdit(appId: string, actionId: string, op: { shown: boolean
 
 // ------------------------------------------------------------------ save and revert
 async function persist(values: Record<string, unknown>): Promise<boolean> {
-  try { await api.saveCoreSettings(values); return true; } catch (e) { toast(explain(e), { icon: "warn" }); return false; }
+  try { await api.saveCoreSettings(values); return true; } catch (e) { failToast(e); return false; }
 }
 
 /** Save "My layout" for these workspaces (and the session's top-bar choices), then leave edit mode. */
