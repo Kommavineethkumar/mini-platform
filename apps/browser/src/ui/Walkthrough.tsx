@@ -1035,12 +1035,19 @@ function TeammateBar({ s }: { s: TeammateSession }) {
     setSaving(true);
     const current = () => following(follower) && sameWalkthroughBinding(binding) &&
       follower.state().access === "invited" && !follower.state().ended;
-    try {
+    const activeStart = () => {
       const meta = s.room.get("meta");
-      if (!meta || meta.pending || meta.by !== s.invite.presenter || walkthroughProblem("meta", meta.value) !== null
-          || (meta.value as WalkthroughMeta).ended !== undefined) throw new Error("The walkthrough could not be verified.");
-      await walkthroughResumeStore(mini.kv, binding).remember(s.invite, (meta.value as WalkthroughMeta).started, current);
-      if (current()) mini.ui.toast("Walkthrough remembered in this project.");
+      if (!meta || meta.pending || meta.seq <= 0 || meta.by !== s.invite.presenter ||
+          walkthroughProblem("meta", meta.value) !== null) return undefined;
+      const value = meta.value as WalkthroughMeta;
+      return value.ended === undefined ? value.started : undefined;
+    };
+    try {
+      const started = activeStart();
+      if (started === undefined) throw new Error("The walkthrough could not be verified.");
+      const canSave = () => current() && activeStart() === started;
+      await walkthroughResumeStore(mini.kv, binding).remember(s.invite, started, canSave);
+      if (canSave()) mini.ui.toast("Walkthrough remembered in this project.");
     } catch {
       if (current()) mini.ui.toast("Mini could not remember this walkthrough.");
     } finally {
