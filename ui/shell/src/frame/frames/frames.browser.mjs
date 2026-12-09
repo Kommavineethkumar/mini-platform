@@ -994,6 +994,17 @@ CASES.poster = async (page, width) => {
     });
     if (slack !== null && slack > 2) problems.push(`Poster narrow band has ${slack}px of empty space under the name at ${width}px`);
   }
+  // ── Poster: an empty pane slot wears the band's height and an ink band with its tag, so it reads as a pane waiting for an app.
+  const emptyBand = await page.evaluate(() => {
+    const panes = document.querySelector('.panes');
+    if (!panes || panes.getClientRects().length === 0) return null;
+    const slot = document.createElement('div'); slot.className = 'slot-empty'; slot.setAttribute('data-lab-clone', ''); panes.append(slot);
+    const cs = getComputedStyle(slot, '::before'); const band = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--po-band'));
+    const out = { height: parseFloat(cs.height), band, content: cs.content, bg: cs.backgroundColor, text: cs.color };
+    slot.remove();
+    return out;
+  });
+  if (emptyBand && (emptyBand.content === 'none' || Math.abs(emptyBand.height - emptyBand.band) > 1)) problems.push(`Poster empty pane slot has no band (::before ${emptyBand.height}px, content ${emptyBand.content}, band is ${emptyBand.band}px)`);
   // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
   if (width >= 900) {
     const vp = page.viewportSize();
