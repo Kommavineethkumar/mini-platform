@@ -324,6 +324,7 @@ CASES.ruler = async (page, width) => {
   if (cur === null) problems.push('no current row on the ruler');
   else if (!near(cur, 3, 0.1)) problems.push(`the current row's mark is ${cur}px tall, not 3`);
 
+  problems.push(...await spineClosedFoot(page, width)); // Spine: the closed rail, before it opens
   // Open it: the pointer over it with a mouse, the disclosure button under a finger.
   if (coarse) await page.locator('.ruler-cover').tap();
   else await page.mouse.move(RULER.closed / 2, 300);
@@ -465,6 +466,19 @@ async function spineRunBelowButtons(page, width) {
   if (!r) return ['run: no .ruler-run'];
   if (!(r.th > 0)) return [`run: --traffic-h is not set (${r.th})`];
   return r.top >= r.th ? [] : [`run: the scrolling list starts at ${r.top}px, inside the window buttons (${r.th}px high)`];
+}
+/** Spine: the closed rail's account button is the rail wide (not as wide as its hidden name), and a list that scrolls fades its last row. */
+async function spineClosedFoot(page, width) {
+  const r = await page.evaluate(() => {
+    const me = document.querySelector('.ruler-me'), nav = document.querySelector('.ruler');
+    const run = document.querySelector('.ruler-run');
+    return { open: nav?.hasAttribute('data-open'), me: me?.getBoundingClientRect().width, rail: nav?.getBoundingClientRect().width,
+      scrolls: run ? run.scrollHeight > run.clientHeight + 1 : false, more: run?.hasAttribute('data-more') };
+  });
+  const out = [];
+  if (!r.open && r.me > r.rail + 0.5) out.push(`foot: the closed account button is ${r.me}px wide on a ${r.rail}px rail`);
+  if (r.scrolls && !r.more) out.push('run: the list scrolls but shows no fade (no data-more)');
+  return out;
 }
 /** Spine: the text keys (Search, Layout) keep room round the word inside their box, so the focus ring is not a box clipped to the text. */
 async function spineKeyRoom(page, width) {
