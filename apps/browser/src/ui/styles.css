@@ -31,7 +31,7 @@ body { overflow: hidden; background: var(--ground); }
 .br-chip.private { color: var(--private); }
 .br-chip-g { width: 6px; height: 6px; border-radius: var(--r-round); flex: none; }
 .br-chip .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.br-chip .x { opacity: 0; width: 18px; height: 18px; border-radius: var(--r-xs); border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }
+.br-chip .x { opacity: 0; width: 24px; height: 24px; flex: none; border-radius: var(--r-xs); border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }
 .br-chip:hover .x, .br-chip[aria-selected="true"] .x, .br-chip:focus-within .x { opacity: 1; }
 .br-chip .x:hover { background: var(--fill2); color: var(--ink); }
 
