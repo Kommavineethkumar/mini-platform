@@ -42,6 +42,23 @@ describe("parseToolbarState", () => {
     const s = parseToolbarState({ ...ok, canBack: undefined, canForward: undefined })!;
     expect(s.canBack && s.canForward).toBe(true);
   });
+  it("keeps what Reload is on this page (Look again): its own id, a label, a tooltip and the dot", () => {
+    const s = parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "Look again", title: "Look again (⌘R)", dot: true, evil: 1 } })!;
+    expect(s.reload).toEqual({ id: "lookAgain", label: "Look again", title: "Look again (⌘R)", dot: true });
+    expect(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "Look again", dot: "yes" } })!.reload).toEqual({ id: "lookAgain", label: "Look again" });
+  });
+  it("an old app sends no reload, so the band keeps plain Reload; a malformed one is dropped, never guessed", () => {
+    expect("reload" in parseToolbarState(ok)!).toBe(false);
+    for (const reload of [null, "lookAgain", { label: "No id" }, { id: "look again", label: "Bad id" }, { id: "lookAgain" }, { id: "lookAgain", label: "  " }])
+      expect(parseToolbarState({ ...ok, reload })!.reload, JSON.stringify(reload)).toBeUndefined();
+  });
+  it("Reload can't be turned into one of the band's own presses", () => {
+    for (const id of ["back", "forward", "reload", "stop"]) expect(parseToolbarState({ ...ok, reload: { id, label: "Look again" } })!.reload, id).toBeUndefined();
+  });
+  it("caps the label and tooltip", () => {
+    const s = parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "l".repeat(900), title: "t".repeat(900) } })!;
+    expect([s.reload!.label.length, s.reload!.title!.length]).toEqual([TOOLBAR_LIMITS.text, TOOLBAR_LIMITS.text]);
+  });
 });
 
 describe("parseSuggestions", () => {
