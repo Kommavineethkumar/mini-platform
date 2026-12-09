@@ -23,12 +23,13 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
   const [folder, setFolder] = useState<string>(NO_FOLDER);
   const folderMissing = folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder);
   const saving = useRef(false);
+  const composing = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const close = () => { if (!saving.current) props.onClose(); };
+  const close = () => { if (!saving.current && !composing.current) props.onClose(); };
   const save = async () => {
     const { name, folder } = draft.current;
-    if (saving.current || (folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder))) return;
+    if (saving.current || composing.current || (folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder))) return;
     saving.current = true;
     setBusy(true);
     setError("");
@@ -46,7 +47,9 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
   return (
     <Dialog title="Add bookmark" width={360} onClose={close}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
-      <Field label="Name" value={name} onInput={(next) => { draft.current.name = next; setName(next); }} onEnter={save} disabled={busy} autoFocus />
+      <div onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
+        <Field label="Name" value={name} onInput={(next) => { draft.current.name = next; setName(next); }} onEnter={save} disabled={busy} autoFocus />
+      </div>
       <Select label="Folder" value={folder} onChange={(next) => { draft.current.folder = next; setFolder(next); setError(""); }} disabled={busy}
         options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
       {error && <ErrorNote error={error} />}
