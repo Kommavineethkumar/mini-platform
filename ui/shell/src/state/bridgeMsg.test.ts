@@ -64,6 +64,8 @@ describe("bridge message validation", () => {
   });
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });
+    expect(ok({ mini: 1, type: "toast", text: "Couldn't copy", tone: "error" })).toEqual({ type: "toast", text: "Couldn't copy", tone: "error" });
+    expect(ok({ mini: 1, type: "toast", text: "Saved", tone: "loud" })).toEqual({ type: "toast", text: "Saved" });
     expect(ok({ mini: 1, type: "toast", text: "" })).toBeNull();
     expect(ok({ mini: 1, type: "toast", text: "x", action: 1 })).toBeNull();
   });

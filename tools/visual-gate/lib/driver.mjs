@@ -73,6 +73,16 @@ export async function escapeAll(page, n = 2) {
   await parkMouse(page);
 }
 
+/** The names the frames give the control that opens the narrow sidebar card, tried in turn. */
+export const SIDEBAR_OPENERS = [["Show sidebar", true], ["Sidebar", true], ["Open the list of everything", false], ["Open the ruler", false], ["Open the lists", false]];
+
+/** Whether a control is inside the window and reachable: has a box, overlaps the viewport, and is not inert. */
+export async function onScreen(loc) {
+  // `evaluate` waits for the element; a control that is not there at all is simply not on screen (no 30 s wait).
+  if (!(await loc.count().catch(() => 0))) return false;
+  return loc.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight && !e.closest("[inert]"); }, undefined, { timeout: 2000 }).catch(() => false);
+}
+
 /** Run one manifest step. Returns a short note. */
 export async function step(page, s, ctx) {
   if (s.route) { const ok = await dispatch(page, { kind: "route", route: s.route }); if (!ok) throw new Error(`route ${s.route} not dispatched`); await page.waitForTimeout(s.wait ?? 700); return `route ${s.route}`; }
@@ -93,6 +103,23 @@ export async function step(page, s, ctx) {
     await page.waitForTimeout(s.wait ?? 900); return lab;
   }
   if (s.arrange) { if (!(await command(page, `arrange.${s.arrange}`))) throw new Error(`n/a: arrange.${s.arrange} not available here`); await page.waitForTimeout(s.wait ?? 900); return `arrange ${s.arrange}`; }
+  if (s.openSidebar) {
+    // The narrow sidebar is a closed card, off the window's edge: its controls are drawn but unreachable (and inert) until it is
+    // opened. Press the shell's "Show sidebar" when the control this step is for is not on screen; do nothing where it already is
+    // (a wide window, a frame whose rail is always there) or where the frame has no such button, and let the click step say n/a.
+    const target = byName(page, s.openSidebar, { exact: !!s.exact });
+    if (await onScreen(target)) return `${s.openSidebar} is on screen`;
+    // The control that opens it is named by the frame (Classic "Show sidebar", Tint "Sidebar", Pencil's list, Spine's ruler, ...).
+    for (const [name, exactName] of SIDEBAR_OPENERS) {
+      const show = byName(page, name, { exact: exactName });
+      if (!(await show.isVisible().catch(() => false)) || !(await onScreen(show))) continue;
+      try { await safeClick(show); } catch { continue; }
+      await page.waitForTimeout(s.wait ?? 700);
+      if (await onScreen(target)) return `opened the sidebar card (${name})`;
+      await escapeAll(page, 1);
+    }
+    return `no sidebar button opened it; ${s.openSidebar} stays off screen`;
+  }
   if (s.click && s.optional && !(await byName(page, s.click, { exact: !!s.exact }).isVisible().catch(() => false))) throw new Error(`n/a: no "${s.click}" control in this frame`);
   if (s.click) { const loc = byName(page, s.click, { exact: !!s.exact, scope: s.scope }); await safeClick(loc); await page.waitForTimeout(s.wait ?? 600); return `click ${s.click}`; }
   if (s.clickText) { const loc = (s.scope ? page.locator(s.scope) : page).getByText(s.clickText, { exact: !!s.exact }).locator("visible=true").first(); if (s.scope && await page.locator(s.scope).count() && !(await loc.count())) throw new Error(`n/a: ${s.scope} has no "${s.clickText}" here`); await safeClick(loc); await page.waitForTimeout(s.wait ?? 600); return `clickText ${s.clickText}`; }

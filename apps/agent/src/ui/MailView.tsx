@@ -6,7 +6,7 @@ import { BotFaceOf } from "./BotFace";
 import { useEffect, useState } from "preact/hooks";
 import { MAIL_OFF_TEXT, mailRecordLine, parseMailAllow, type BotMailRecord } from "../core/mail";
 import type { Controller, UiState } from "./controller";
-import { toast } from "./common";
+import { toast, toastError } from "./common";
 import { copyText } from "./copy";
 
 /** A bot's mail address with a copy button, or why it has none here; and who besides its owner it takes mail from. */
@@ -15,7 +15,7 @@ export function BotMailAddress({ c, botId, title, allow = [] }: { c: Controller;
   // Copied shows for a moment and goes back to rest; a copy that did not happen says so instead of looking like one.
   const copy = async (address: string) => {
     const ok = await copyText(address);
-    if (!ok) toast(c, "Could not copy the address. Select it and copy it yourself.");
+    if (!ok) toastError(c, "Could not copy the address. Select it and copy it yourself.");
     return ok;
   };
   const saved = allow.join("\n");

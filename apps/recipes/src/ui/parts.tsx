@@ -167,9 +167,9 @@ export function RunResult({ run }: { run: RunRecord }) {
 
 function copyText(text: string) {
   const done = () => mini.ui.toast("Prompt copied");
-  if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, () => mini.ui.toast("Could not copy")); return; }
+  if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, () => mini.ui.toastError("Could not copy")); return; }
   const ta = document.createElement("textarea");
   ta.value = text; document.body.append(ta); ta.select();
   const ok = document.execCommand("copy"); ta.remove();
-  mini.ui.toast(ok ? "Prompt copied" : "Could not copy");
+  ok ? mini.ui.toast("Prompt copied") : mini.ui.toastError("Could not copy");
 }

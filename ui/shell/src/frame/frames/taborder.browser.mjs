@@ -81,6 +81,32 @@ async function walk(page) {
   return stops;
 }
 
+/**
+ * Shift+Tab from the last stop of a forward walk must visit the same stops back to the first, in reverse: a control that is
+ * only there while its row is hovered or focused (a sidebar row's Snooze and Close) is reached by Tab (the row has focus) and
+ * was skipped by Shift+Tab (the row did not) when it was display: none. Returns what differs, as strings.
+ */
+async function reverseDiffers(page, forward) {
+  const keys = forward.filter((s) => !s.body && !s.frame).map((s) => s.key);
+  if (keys.length < 3) return [];
+  const names = new Map(forward.filter((s) => !s.body).map((s) => [s.key, `${s.name} (${s.what})`]));
+  await page.evaluate((k) => document.querySelector(`[data-stop="${k}"]`)?.focus(), keys[keys.length - 1]);
+  const back = [];
+  for (let i = 0; i < keys.length + 8; i++) {
+    await page.keyboard.press('Shift+Tab');
+    await page.waitForTimeout(100);
+    const k = await page.evaluate(() => { const e = document.activeElement; return e && e.dataset ? e.dataset.stop || '' : ''; });
+    if (k === keys[0]) { back.push(k); break; }
+    back.push(k);
+  }
+  const want = keys.slice(0, -1).reverse();
+  const got = back.filter((k) => k && !forward.find((s) => s.key === k && s.frame));
+  const out = [];
+  for (const k of want) if (!got.includes(k)) out.push(`Shift+Tab skipped "${names.get(k)}"`);
+  for (let i = 1; i < got.length; i++) if (want.includes(got[i]) && want.indexOf(got[i]) < want.indexOf(got[i - 1]) && want.includes(got[i - 1])) out.push(`Shift+Tab visited "${names.get(got[i])}" out of order`);
+  return out;
+}
+
 /** The problems of a walk, as `{ problem, name, what, at }`. A `<body>` stop is the browser's own chrome between the last stop and the first. */
 function problemsOf(stops) {
   const out = [];
@@ -101,6 +127,7 @@ async function unit(pack, width) {
     const stops = await walk(page);
     const real = problemsOf(stops).filter((p) => !allowed(pack, width, p.problem, p.name));
     const count = stops.filter((s) => !s.body).length;
+    for (const d of await reverseDiffers(page, stops)) real.push({ problem: d, name: '', what: '', at: '' });
     if (count < 5) real.push({ problem: 'the walk found too few stops', name: String(count), what: '', at: '' });
     if (real.length) {
       for (const p of real) failures.push(`${where}: ${p.problem}: "${p.name}" ${p.what} ${p.at}`);

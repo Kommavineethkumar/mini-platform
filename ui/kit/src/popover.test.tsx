@@ -28,6 +28,60 @@ function Host({ open, onClose, label = "Menu" }: { open: boolean; onClose: () =>
 }
 
 describe("Popover in a DOM", () => {
+  describe("under macOS's window buttons", () => {
+    const size = (w: number, h: number) => {
+      const ow = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(w);
+      const oh = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return Math.min(h, Number.parseFloat(this.style.maxHeight || "99999")); });
+      return () => { ow.mockRestore(); oh.mockRestore(); };
+    };
+    const win = (w: number, h: number) => { Object.defineProperty(window, "innerWidth", { configurable: true, value: w }); Object.defineProperty(window, "innerHeight", { configurable: true, value: h }); };
+    const old = [window.innerWidth, window.innerHeight];
+    afterEach(() => { document.documentElement.removeAttribute("data-traffic-room"); win(old[0], old[1]); });
+
+    it("a menu nearly as tall as the window starts below the 80x40 corner and scrolls in what is left", () => {
+      document.documentElement.setAttribute("data-traffic-room", "");
+      win(700, 800);
+      const restore = size(240, 780);
+      try {
+        act(() => { render(<Popover x={56} y={8}><MenuItem>One</MenuItem></Popover>, root); });
+        const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+        expect(Number.parseFloat(menu.style.top)).toBeGreaterThanOrEqual(40);
+        expect(menu.style.top).toBe("48px");
+        expect(menu.style.maxHeight).toBe("744px");
+      } finally { restore(); }
+    });
+    it("keeps the margin when the buttons are not shown, and when the menu is clear of the corner", () => {
+      win(700, 800);
+      const restore = size(240, 780);
+      try {
+        act(() => { render(<Popover x={56} y={8}><MenuItem>One</MenuItem></Popover>, root); });
+        let menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+        expect([menu.style.top, menu.style.maxHeight]).toEqual(["8px", ""]);
+        act(() => { render(null, root); });
+        document.documentElement.setAttribute("data-traffic-room", "");
+        act(() => { render(<Popover x={300} y={8}><MenuItem>One</MenuItem></Popover>, root); });
+        menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+        expect([menu.style.top, menu.style.maxHeight]).toEqual(["8px", ""]);
+      } finally { restore(); }
+    });
+    it("dialogs and bottom sheets keep their top edge below the corner through --traffic-clear", () => {
+      const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8");
+      expect(css).toMatch(/:root\[data-traffic-room\] \{ --traffic-clear: calc\(var\(--traffic-h, 40px\) \+ 8px\)/);
+      expect(css).toMatch(/\.mini-dialog \{ --dlg-top: max\(calc\(12 \* var\(--dvh\)\), var\(--traffic-clear\)\)/);
+      expect(css).toMatch(/\.mini-dialog \{ --dlg-top: max\([^;]*var\(--traffic-clear\)\);/);
+      expect(css).toMatch(/\.mini-sheet \{[^}]*max-height: calc\(100% - max\(var\(--safe-top\), var\(--traffic-clear\)\) - 24px\)/);
+    });
+    it("a short menu opened in the corner is moved below it too", () => {
+      document.documentElement.setAttribute("data-traffic-room", "");
+      win(700, 800);
+      const restore = size(200, 100);
+      try {
+        act(() => { render(<Popover x={20} y={10}><MenuItem>One</MenuItem></Popover>, root); });
+        const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+        expect([menu.style.top, menu.style.maxHeight]).toEqual(["48px", ""]);
+      } finally { restore(); }
+    });
+  });
   it("aligns using untransformed dimensions and stays in bounds when resized", () => {
     const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
     const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);

@@ -17,6 +17,7 @@ export * from "./exit";
 export * from "./bump";
 export * from "./platform";
 export * from "./popup";
+export * from "./trafficZone";
 export * from "./tactile";
 export * from "./keys";
 export * from "./grid";

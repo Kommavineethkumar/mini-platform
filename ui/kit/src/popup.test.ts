@@ -339,6 +339,73 @@ describe("popup manager: focus returns to the opener", () => {
     expect(s.trigger.focused).toBe(1);
   });
 
+  it("a menu a command opened with focus on the page itself gives focus back to where the person last was", () => {
+    const s = setup();
+    s.fire("focusin", {}, s.trigger); // the person tabbed here, then the focus was dropped (a click on empty page)
+    s.doc.activeElement = s.body;
+    const a = s.open("layouts");
+    a.item.focus();
+    s.trigger.focused = 0;
+    a.release();
+    expect(s.trigger.focused).toBe(1);
+  });
+
+  it("a menu opened from an item of another menu gives focus back to what opened the first, not to the last control pressed", () => {
+    const s = setup();
+    const stale = new Node_("a control pressed long ago", s.page);
+    s.fire("pointerdown", {}, stale);
+    s.trigger.focus(); // the person opened the first menu with the keyboard
+    const first = s.open("frame menu");
+    first.item.focus();
+    const second = s.open("layouts"); // its "Arrange and saved layouts…" item
+    second.item.focus();
+    s.trigger.focused = 0; stale.focused = 0;
+    second.release();
+    expect(s.trigger.focused).toBe(1);
+    expect(stale.focused).toBe(0);
+  });
+
+  it("a menu a command opened from a panel that is gone gives focus back to where the person was, once told", () => {
+    const s = setup();
+    const palette = new Node_("palette", s.page);
+    const field = new Node_("palette field", palette);
+    field.focus(); // the command ran with the palette's own field focused: that is what the menu recorded
+    const a = s.open();
+    a.item.focus();
+    palette.isConnected = false; // the palette closed
+    field.isConnected = false;
+    s.m.adoptTrigger(s.trigger, (t) => palette.contains(t));
+    s.trigger.focused = 0;
+    a.release();
+    expect(s.trigger.focused).toBe(1);
+    expect(doc.activeElement).toBe(s.trigger);
+  });
+
+  it("without being told, a menu that recorded a field that is gone leaves focus nowhere (the bug this fixes)", () => {
+    const s = setup();
+    const field = new Node_("palette field");
+    field.focus();
+    const a = s.open();
+    a.item.focus();
+    field.isConnected = false;
+    s.trigger.focused = 0;
+    a.release();
+    expect(s.trigger.focused).toBe(0);
+  });
+
+  it("a trigger that is still there and not stale is kept", () => {
+    const s = setup();
+    s.trigger.focus();
+    const a = s.open();
+    const other = new Node_("other", s.page);
+    a.item.focus();
+    s.m.adoptTrigger(other, () => false);
+    s.trigger.focused = 0;
+    a.release();
+    expect(s.trigger.focused).toBe(1);
+    expect(other.focused).toBe(0);
+  });
+
   it("to the pressed button when the browser did not focus it (WebKit buttons)", () => {
     const s = setup();
     s.fire("pointerdown", {}, s.trigger); // pressed, but document.activeElement stays <body>

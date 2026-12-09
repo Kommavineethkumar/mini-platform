@@ -67,7 +67,7 @@ export function LibraryPage(props: PageProps) {
   const update = (e: RichEntry) => {
     if (catalog.error) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
-    if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again."); return; }
+    if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again.", undefined, "error"); return; }
     setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, updating: cur,
       updateOffer: { version: e.version, expectedSource: e.source, expectedSha256: e.sha256 } });
   };

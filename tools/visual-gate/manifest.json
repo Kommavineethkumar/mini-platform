@@ -96,8 +96,8 @@
     { "id": "settings-liquid-glass", "tier": "full", "steps": [{ "route": "settings/liquid-glass", "wait": 900 }] },
     { "id": "settings-app-looks", "tier": "full", "steps": [{ "route": "settings/app-looks", "wait": 900 }] },
 
-    { "id": "dialog-all-apps", "tier": "full", "steps": [{ "click": "All apps", "wait": 800, "optional": true }] },
-    { "id": "dialog-inbox", "tier": "full", "steps": [{ "click": "Inbox", "exact": true, "wait": 800, "optional": true }] },
+    { "id": "dialog-all-apps", "tier": "full", "steps": [{ "openSidebar": "All apps" }, { "click": "All apps", "wait": 800, "optional": true }] },
+    { "id": "dialog-inbox", "tier": "full", "steps": [{ "openSidebar": "Inbox", "exact": true }, { "click": "Inbox", "exact": true, "wait": 800, "optional": true }] },
     { "id": "dialog-activity", "tier": "full", "steps": [{ "click": "Mini is idle", "wait": 800, "optional": true }] },
     { "id": "dialog-shortcuts", "tier": "full", "steps": [{ "command": "openShortcuts", "wait": 800 }] },
     { "id": "dialog-quick-style", "tier": "core", "steps": [{ "command": "quickStyle.toggle", "wait": 800 }] },

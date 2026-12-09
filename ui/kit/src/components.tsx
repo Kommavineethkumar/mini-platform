@@ -9,6 +9,7 @@ import { useExit } from "./exit";
 import { popups, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
+import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
@@ -89,12 +90,12 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
   );
 }
 
-export function Checkbox({ checked, onChange, label, sub, disabled }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean }) {
+export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void }) {
   // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
   const [touched, setTouched] = useState(false);
   return (
     <label class={`mini-check${touched ? " touched" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+      <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "var(--r-xs)", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
         {checked && <Icon name="check" size={11} />}
       </span>
@@ -916,12 +917,17 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     const vv = window.visualViewport;
     const align = () => {
       // Layout dimensions are unaffected by the menu's entrance animation.
+      el.style.maxHeight = "";
       const w = el.offsetWidth, h = el.offsetHeight;
       // The visible bottom: above an on-screen keyboard, which shrinks only the visual viewport on phones and tablets.
       const bottom = vv && vv.height > 0 ? Math.min(window.innerHeight, vv.offsetTop + vv.height) : window.innerHeight;
       const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
       const y0 = up ? y - h : y;
-      const top = Math.max(8, Math.min(y0, bottom - h - 8));
+      // A menu whose box reaches into the corner under macOS's window buttons starts below it and scrolls its rows in the
+      // height that is left (tokens.css .mini-menu-rows); the cap is dropped again when the menu is clear of the corner.
+      const minTop = minTopBelowTraffic(left, w);
+      const top = Math.max(minTop, Math.min(y0, bottom - h - 8));
+      if (minTop > 8 && top + h > bottom - 8) el.style.maxHeight = `${Math.max(0, bottom - 8 - top)}px`;
       setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
     };
     align();

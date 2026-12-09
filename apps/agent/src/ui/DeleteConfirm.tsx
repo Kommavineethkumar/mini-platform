@@ -5,7 +5,7 @@ import { Button, Checkbox } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { readSettings } from "../core/settings";
 import type { ConversationSummary } from "../core/types";
-import { toast } from "./common";
+import { toast, toastError } from "./common";
 import type { Controller, DeletePreview } from "./controller";
 
 const NOTHING: DeletePreview = { learned: [], removable: [], kept: [] };
@@ -69,7 +69,7 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
       if (bits.length) toast(c, `${w.done}: ${bits.join(", ")}.`);
       else if (cv.bot) toast(c, `${w.done}.`);
     } catch (e) {
-      toast(c, `${w.failed}: ${e instanceof Error ? e.message : String(e)}. Retry deletion if cleanup started.`);
+      toastError(c, `${w.failed}: ${e instanceof Error ? e.message : String(e)}. Retry deletion if cleanup started.`);
     }
   };
   const { learned, removable, kept } = preview ?? NOTHING;

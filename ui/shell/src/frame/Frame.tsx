@@ -97,6 +97,8 @@ effect(() => {
   if (value === null) root.style.removeProperty("--sidebar-transparency");
   else root.style.setProperty("--sidebar-transparency", `${value}%`);
 });
+// The kit places menus, dialogs and sheets outside the shell's tree: it learns from <html> that the window buttons are shown.
+effect(() => { document.documentElement.toggleAttribute("data-traffic-room", trafficRoom()); });
 // The window's glass and traffic lights follow the shell's theme (macOS appearance).
 effect(() => postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value }));
 // Liquid Glass: settings and `data-glass` rects to the native layer; its `supported` answer enables the Look switch.

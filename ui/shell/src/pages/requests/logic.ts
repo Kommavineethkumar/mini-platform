@@ -263,3 +263,8 @@ export function routeRequestId(params: Record<string, unknown> | undefined): str
   }
   return undefined;
 }
+
+/** The number in the Requests heading's badge: the count as it is, zero included ("0", never "00"), as the other counts read. */
+export function pendingCountLabel(n: number): string {
+  return String(Math.max(0, Math.trunc(n) || 0));
+}

@@ -34,7 +34,7 @@ export type AppMessage =
   | { type: "setTitle"; title: string; subtitle?: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean }
-  | { type: "toast"; text: string; action?: string }
+  | { type: "toast"; text: string; action?: string; tone?: "error" }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
   | { type: "shell.key"; combo: ShellKey }
@@ -270,7 +270,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const text = str(d.text, LIMITS.text);
       const action = optStr(d.action, 60);
       if (!text || action === null) return null;
-      return { type: "toast", text, action };
+      return { type: "toast", text, action, ...(d.tone === "error" ? { tone: "error" as const } : {}) };
     }
     case "contextMenu": {
       if (!Array.isArray(d.items) || d.items.length > LIMITS.items) return null;

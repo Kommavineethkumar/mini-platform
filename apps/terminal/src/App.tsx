@@ -191,7 +191,7 @@ export function App() {
     onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => setMenu({ x, y }),
     onAskAgent: () => askAgent(),
-    onCopied: (ok) => mini.ui.toast(ok ? "Copied" : "Could not copy"),
+    onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
     onExit: (code, id) => {
       void refresh();
       const alert = endedAlert(sessionsRef.current.find((s) => s.id === id), code, Date.now(), lookingRef.current);
@@ -212,7 +212,7 @@ export function App() {
       const target = live.current.get(id);
       return () => Boolean(target) && live.current.get(id) === target && activeRef.current === id && lookingRef.current && pasteScope.current === epoch;
     },
-    onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); },
+    onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); },
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
     onCommand: (line) => { history.add(line); saveHistory(); },
@@ -428,15 +428,15 @@ export function App() {
     const text = s?.term.getSelection() ?? "";
     if (!text.trim()) { mini.ui.toast("Select some terminal output first"); return; }
     const title = sessionsRef.current.find((x) => x.id === id)?.title ?? "terminal";
-    void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch((e) => mini.ui.toast(explain(e)));
+    void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
   }, []);
 
   const openFileLink = (l: FileLink, cwd: string) => {
     const path = resolvePath(l.path, cwd);
     const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
     void mini.intents.send({ intent: "open.file", data: { path, ...(page ? { page } : {}) } })
-      .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); })
-      .catch((e) => mini.ui.toast(explain(e)));
+      .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); })
+      .catch((e) => mini.ui.toastError(explain(e)));
   };
 
   // ---- find in output (xterm search addon, lazy-loaded on Cmd+F)
@@ -545,7 +545,7 @@ export function App() {
     if (!text.trim()) {
       try { text = (await mini.pty.snapshot(id)).text; }
       catch {
-        if (current()) mini.ui.toast("Could not read terminal output. Try exporting again.");
+        if (current()) mini.ui.toastError("Could not read terminal output. Try exporting again.");
         return;
       }
     }
@@ -555,7 +555,7 @@ export function App() {
     if (download(name, body)) mini.ui.toast(`Saved ${name}`);
     else {
       const copied = await copyToClipboard(body);
-      if (current()) mini.ui.toast(copied ? "Downloads are blocked here: copied the output instead" : "Could not export the output");
+      if (current()) copied ? mini.ui.toast("Downloads are blocked here: copied the output instead") : mini.ui.toastError("Could not export the output");
     }
   };
   const commitRename = async () => {
@@ -568,7 +568,7 @@ export function App() {
     const ids = panes(t.layout);
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
-      try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toast(explain(e)); }
+      try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
       setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
       void refresh();
     } else setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name } : x)));
@@ -844,7 +844,7 @@ export function App() {
   useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
   useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.forEach((s) => { if (s.shown) s.safeFit(); })); }, [compact, activeId]);
 
-  const doCopy = async () => { setMenu(null); const t = selectionRef.current || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) mini.ui.toast((await copyToClipboard(t)) ? "Copied" : "Could not copy"); };
+  const doCopy = async () => { setMenu(null); const t = selectionRef.current || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) (await copyToClipboard(t)) ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"); };
   const doPaste = async () => {
     setMenu(null);
     const target = activeLive();

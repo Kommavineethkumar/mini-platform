@@ -13,6 +13,7 @@ const cap = vi.fn(async (..._a: any[]): Promise<any> => ({}));
 const vaultList = vi.fn(async (..._a: any[]): Promise<any[]> => []);
 const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); });
 const toast = vi.fn();
+const toastError = vi.fn();
 
 vi.mock("../webview", () => ({ wv }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
@@ -20,7 +21,7 @@ vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true,
   mini: {
     kv: { get: async (k: string) => store.get(k), set: kvSet, delete: async () => {}, list: async () => [] },
-    ui: { toast }, cap, vault: { list: vaultList }, on: () => () => {}, handle: () => {},
+    ui: { toast, toastError }, cap, vault: { list: vaultList }, on: () => () => {}, handle: () => {},
   },
 }));
 
@@ -30,7 +31,7 @@ const Live = await import("../live");
 let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  Object.values(wv).forEach((f) => f.mockClear()); cap.mockReset().mockResolvedValue({}); vaultList.mockReset().mockResolvedValue([]); kvSet.mockClear(); toast.mockClear(); store.clear();
+  Object.values(wv).forEach((f) => f.mockClear()); cap.mockReset().mockResolvedValue({}); vaultList.mockReset().mockResolvedValue([]); kvSet.mockClear(); toast.mockClear(); toastError.mockClear(); store.clear();
   Live.prompts.value = []; Live.sitePerms.value = {};
 });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
@@ -73,7 +74,8 @@ describe("permission", () => {
     wv.answerPermission.mockRejectedValueOnce(new Error("The question expired."));
     await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
     await click("Allow");
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining("The page didn't get your answer."));
+    expect(toastError).toHaveBeenCalledWith(expect.stringContaining("The page didn't get your answer."));
+    expect(toast).not.toHaveBeenCalled();
   });
 });
 

@@ -134,9 +134,11 @@
 .sb-gly { color: var(--sb-label3); display: flex; flex: none; }
 .sb-gly.acc { color: var(--sb-accent); }
 .sb-dot { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--sb-accent); flex: none; }
-.sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: none; gap: 0; }
-/* Shown for the pointer and for keyboard focus only: after a press on the row they would stay up until focus moved on. */
-.sb-item:hover .sb-hov, .sb-item:has(:focus-visible) .sb-hov { display: flex; }
+/* Drawn only for the pointer and for keyboard focus (after a press on the row they would stay up until focus moved on), but always
+   there: display: none made them unfocusable while the row was not focused, so Shift+Tab from the next row skipped Snooze and Close,
+   and Tab itself lost them for the instant between leaving the row's button and arriving. Unseen, they take no press. */
+.sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: flex; gap: 0; opacity: 0; pointer-events: none; }
+.sb-item:hover .sb-hov, .sb-item:has(:focus-visible) .sb-hov { opacity: 1; pointer-events: auto; }
 .sb-item:has(.sb-hov > button):hover .sb-right, .sb-item:has(.sb-hov > button):has(:focus-visible) .sb-right { visibility: hidden; }
 .sb-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
 .sb-x:hover { background: var(--sb-fill2); color: var(--sb-label); }

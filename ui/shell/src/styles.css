@@ -118,7 +118,11 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ---------------------------------------------------------------- panes */
 .main { position: absolute; left: var(--sbw); right: 0; top: var(--band-h); bottom: 0; }
 .shell.nosb .main { left: 0; }
-.panes { position: absolute; inset: 0; display: grid; }
+/* The panes stay in the DOM in id order (a swap or move changes only their grid placement, so no node is moved: a moved node would
+   restart the settle animation, drop focus and reset scroll). Where the engine supports it, Tab and the reading order follow the
+   grid as drawn instead: left to right, the dock last, the resize grips between the panes they divide. WebKit does not have
+   `reading-flow` yet, so there Tab follows id order (docs: tab order between panes). */
+.panes { position: absolute; inset: 0; display: grid; reading-flow: grid-rows; }
 /* One pane of several (Panes.tsx, columnsFit): the switcher takes a strip at the stage's top and the grid starts under it.
    Frames may skin it: --pane-switch-h (strip height), --pane-switch-bg, --pane-switch-on (selected tab), --pane-switch-r. */
 /* Never shorter than a target plus its padding: 44px tabs under a finger, whatever height a frame asks for. */
