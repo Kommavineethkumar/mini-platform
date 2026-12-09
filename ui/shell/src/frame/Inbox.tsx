@@ -4,7 +4,7 @@
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Banner, Button, Icon, Popover } from "@mini/kit";
+import { Avatar, Banner, Button, Empty, Icon, Popover, StatePanel, useScrollEdges } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, presenceLabel } from "../state/inboxLogic";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
 import { contexts } from "../state/store";
@@ -69,6 +69,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const groups = group(contexts.value, items, Date.now());
   const rows = flatten(groups);
   const list = useRef<HTMLDivElement>(null);
+  // The rows scroll under a fixed header; rows past the panel's edge fade (kit .mini-scroll-fade) instead of being cut.
+  const body = useRef<HTMLDivElement>(null);
+  useScrollEdges(body, rows.length);
 
   const rowEls = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-inbox-row]") ?? [])];
   /**
@@ -117,43 +120,42 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
 
   return (
     <div class="inbox" role="dialog" aria-label="Inbox" onKeyDown={onKeyDown} ref={list}>
-      <header class="inbox-head"><strong>Inbox</strong>{team && <span class="muted">{team.orgName}</span>}</header>
-      {!team ? (
-        <div class="inbox-note">
-          <p>You are not connected to a team. Connect an account to see mentions, assignments and requests from your teammates here.</p>
-          <Button kind="primary" onClick={connectToTeam}>Connect to a team</Button>
-        </div>
-      ) : inboxError.value && !rows.length ? (
-        <div class="inbox-note" role="alert">
-          <p>{inboxError.value}</p>
-          <Button onClick={() => { void refreshInbox(); }}>Try again</Button>
-        </div>
-      ) : !rows.length ? (
-        <div class="inbox-note"><p>{inboxLoading.value ? "Loading your inbox…" : "Nothing yet. Mentions, assignments and requests for you will show up here."}</p></div>
-      ) : (
-        <>
-          {inboxError.value && <Banner layout="bleed" tone="warn" role="alert" action={<Button size="sm" onClick={() => { void refreshInbox(); }}>Try again</Button>}>{inboxError.value}</Banner>}
-          {groups.map((g) => (
-            <section key={g.id} aria-label={g.label}>
-              <h3 class="inbox-group">{g.label}</h3>
-              <ul class="inbox-list" role="list">
-                {g.items.map((v) => (
-                  <li key={v.id} class={`inbox-row${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={v.unread ? "Enter M" : "Enter"}>
-                    <div class="inbox-text">
-                      <div class="inbox-line"><strong>{v.who}</strong> {v.what} <span class="inbox-title">{v.title}</span></div>
-                      <div class="inbox-meta">{v.where} · {v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
-                    </div>
-                    <div class="inbox-actions">
-                      <Button size="sm" onClick={() => openInboxItem(v.item.key)}>{v.openLabel}</Button>
-                      {v.unread && <Button size="sm" kind="ghost" onClick={() => triage(v.item.key)}>Mark read</Button>}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </>
-      )}
+      <header class="inbox-head"><strong>Inbox</strong>{team && <span class="muted inbox-org" title={team.orgName}>{team.orgName}</span>}</header>
+      <div class="inbox-body mini-scroll-fade" ref={body}>
+        {!team ? (
+          <Empty icon="org" title="Not connected to a team" sub="Connect an account to see mentions, assignments and requests from your teammates here."
+            action={<Button kind="primary" onClick={connectToTeam}>Connect to a team</Button>} />
+        ) : inboxLoading.value && !rows.length ? (
+          <StatePanel kind="loading" title="Loading your inbox" rows={3} />
+        ) : inboxError.value && !rows.length ? (
+          <StatePanel kind="error" title="Mini cannot load your inbox" message={inboxError.value} action={{ label: "Try again", onClick: () => { void refreshInbox(); } }} />
+        ) : !rows.length ? (
+          <Empty icon="bell" title="Nothing yet" sub="Mentions, assignments and requests for you will show up here." />
+        ) : (
+          <>
+            {inboxError.value && <Banner layout="bleed" tone="warn" role="alert" action={<Button size="sm" onClick={() => { void refreshInbox(); }}>Try again</Button>}>{inboxError.value}</Banner>}
+            {groups.map((g) => (
+              <section key={g.id} aria-label={g.label}>
+                <h3 class="inbox-group">{g.label}</h3>
+                <ul class="inbox-list" role="list">
+                  {g.items.map((v) => (
+                    <li key={v.id} class={`inbox-row${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={v.unread ? "Enter M" : "Enter"}>
+                      <div class="inbox-text">
+                        <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}><strong>{v.who}</strong> {v.what} <span class="inbox-title">{v.title}</span></div>
+                        <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.where} · {v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
+                      </div>
+                      <div class="inbox-actions">
+                        <Button size="sm" onClick={() => openInboxItem(v.item.key)}>{v.openLabel}</Button>
+                        {v.unread && <Button size="sm" kind="ghost" onClick={() => triage(v.item.key)}>Mark read</Button>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </>
+        )}
+      </div>
     </div>
   );
 }
