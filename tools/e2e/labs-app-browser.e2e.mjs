@@ -71,7 +71,7 @@ const call = async (method, path, body, token = t.host.shellToken) => {
   try { return JSON.parse(x); } catch { return x; }
 };
 const saved = async () => (await call("GET", `/api/v1/apps/${BROWSER}/settings`));
-const valueOf = (all, k) => all?.[k] ?? all?.settings?.[k] ?? all?.values?.[k];
+const settingOf = (all, k) => all?.[k] ?? all?.settings?.[k] ?? all?.values?.[k];
 
 // The shell's own Settings > Labs page. Before the Browser is installed it is looked at in a window of its own; after
 // that the one window holding the Browser is used, as a person would, because a second shell window mounts the Browser
@@ -99,7 +99,7 @@ try {
       assert.equal(await labSwitch(k).getAttribute("aria-checked"), "false", `${k} reads off`);
       assert.equal(await labSwitch(k).isDisabled(), true, `${k} cannot be turned on`);
       const row = shellPage.locator(`[data-setting="lab-${ROWS[k]}"]`);
-      assert.match(await row.innerText(), /Needs Browser, which is not installed/, `${k} says why`);
+      assert.match(await row.textContent(), /Needs Browser, which is not installed/, `${k} says why`);
     }
   });
 
@@ -153,7 +153,7 @@ try {
     await toLabs();
     await labSwitch("labsLens").click();
     await until("the switch reads on", async () => (await labSwitch("labsLens").getAttribute("aria-checked")) === "true");
-    assert.equal(valueOf(await saved(), "labsLens"), true, "the Browser's own setting was written");
+    assert.equal(settingOf(await saved(), "labsLens"), true, "the Browser's own setting was written");
     await toBrowser();
     await until("the lens mark shows in the open Browser", async () => (await tid("band-lens").count()) === 1);
     assert.match(await tid("band-pill").getAttribute("class"), /lens-chromium/);
@@ -161,12 +161,12 @@ try {
     await tid("band-lens").click();
     const panel = frame.locator('[data-testid="lens-panel"]');
     await panel.waitFor({ timeout: 5000 });
-    assert.match(await panel.innerText(), /Chromium/);
+    assert.match(await panel.textContent(), /Chromium/);
     await shot("lens");
     await toLabs();
     await labSwitch("labsLens").click();
     await until("the switch reads off", async () => (await labSwitch("labsLens").getAttribute("aria-checked")) === "false");
-    assert.equal(valueOf(await saved(), "labsLens"), false);
+    assert.equal(settingOf(await saved(), "labsLens"), false);
     await toBrowser();
     await until("the mark and its panel go", async () => (await tid("band-lens").count()) === 0 && (await panel.count()) === 0);
     assert.doesNotMatch(await tid("band-pill").getAttribute("class"), /lens-/);
@@ -204,7 +204,7 @@ try {
     await frame.locator(".hl-bar .hl-dot").first().click(); await frame.waitForTimeout(1200);
     assert.equal(await frame.locator(".reader mark.hl").count(), 1, "the passage is marked");
     assert.equal(await frame.locator(".reader.gathered").count(), 1);
-    assert.match(await frame.locator("body").innerText(), /Paragraph 2\./);
+    assert.match(await frame.locator("body").textContent(), /Paragraph 2\./);
     await shot("gathered");
     await set("labsGathered", false);
     assert.equal(await frame.locator(".reader mark.hl").count(), 0, "no marks with the switch off");
@@ -228,11 +228,11 @@ try {
 
   await check("readerzoom: Short asks the model once and shows its shorter text; off, the article is whole and the control is gone", async () => {
     await set("labsZoom", true);
-    const words = async () => (await frame.locator(".reader").first().innerText()).split(/\s+/).length;
+    const words = async () => (await frame.locator(".reader").first().textContent()).split(/\s+/).length;
     const full = await words();
     const before = modelCalls.length;
     await frame.locator(".zoom-control").getByText("Short", { exact: true }).first().click();
-    await until("the shorter text", async () => (await frame.locator(".reader").first().innerText()).includes(SHORT), 15000);
+    await until("the shorter text", async () => (await frame.locator(".reader").first().textContent()).includes(SHORT), 15000);
     assert.equal(modelCalls.length, before + 1, "the model was asked once");
     assert.ok((await words()) < full / 2, "the article got shorter");
     assert.match(JSON.stringify(modelCalls.at(-1).messages), /Paragraph 1\./);
@@ -269,13 +269,13 @@ try {
     await go(`${site}/geo`);
     const forTask = frame.getByRole("button", { name: "Allow for this task" });
     await forTask.waitFor({ timeout: 8000 });
-    assert.match(await frame.locator("body").innerText(), /localhost wants to know your location/);
+    assert.match(await frame.locator("body").textContent(), /localhost wants to know your location/);
     await shot("askwhere");
     await frame.getByRole("button", { name: "Don't allow" }).first().click(); await frame.waitForTimeout(1500);
     assert.equal(await forTask.count(), 0, "answered, the card goes");
     await set("labsAskWhere", false);
     await go(`${site}/geo`);
-    await until("the plain prompt", async () => /wants to know your location/.test(await frame.locator("body").innerText()));
+    await until("the plain prompt", async () => /wants to know your location/.test(await frame.locator("body").textContent()));
     assert.equal(await forTask.count(), 0, "no for-this-task choice with the switch off");
     await frame.getByRole("button", { name: /Don.t allow|Deny|Block/ }).first().click({ timeout: 3000 }).catch(() => {});
   });
@@ -285,7 +285,7 @@ try {
     await go(`${site}/report.txt`);
     const strip = frame.locator(".dl-land");
     await strip.waitFor({ timeout: 10000 });
-    assert.match(await strip.innerText(), /report\.txt/);
+    assert.match(await strip.textContent(), /report\.txt/);
     assert.equal(await frame.getByRole("button", { name: "Copy the location of report.txt" }).count(), 1);
     await shot("downloads");
     await set("labsDownloads", false);
@@ -312,7 +312,7 @@ try {
     assert.ok((await layer.locator(".hands-trail").count()) >= 1, "a trail of where it just pointed");
     await shot("hands");
     await layer.locator(".hands-grab").click();
-    await until("the tab says the agent is paused", async () => /The agent is paused/.test(await frame.locator("body").innerText()));
+    await until("the tab says the agent is paused", async () => /The agent is paused/.test(await frame.locator("body").textContent()));
     assert.equal(await layer.locator(".hands-hint").count(), 1, "a short line says what the press did");
     const refused = await act("browser.click.v1", { tabId, ref: refOf("Paragraph 1") });
     assert.equal(refused.error?.code, "conflict", "the paused agent cannot act");
