@@ -1081,6 +1081,32 @@ CASES['wall resume strip'] = async (page) => {
   return problems;
 };
 
+// Many apps in the narrow rail (one 44px column): the apps scroll in their own box below the window buttons, and the lists and the
+// footer (account, Inbox, palette) stay inside the window. They used to push the footer 400px past the bottom edge.
+CASES['wall many apps rail'] = async (page, width) => {
+  const problems = [];
+  if (width > 860) return problems;
+  await openLab(page, { pack: 'shapes', mac: true });
+  await page.evaluate(() => {
+    const { store } = window.__lab, base = store.apps.value[0];
+    const more = Array.from({ length: 16 }, (_, i) => ({ ...base, id: `dev.mini.extra${i}`, manifest: { ...base.manifest, id: `dev.mini.extra${i}`, name: `Extra ${i}` } }));
+    store.apps.value = [...store.apps.value, ...more];
+  });
+  await twoFrames(page);
+  const r = await page.evaluate(() => {
+    const nav = document.querySelector('nav.wall'), box = nav.querySelector('.wall-apps'), foot = nav.querySelector('.wall-foot'), run = nav.querySelector('.wall-run');
+    const first = box.querySelector('.wall-app').getBoundingClientRect();
+    return { navScroll: nav.scrollHeight - nav.clientHeight, footBottom: foot.getBoundingClientRect().bottom, vh: window.innerHeight, boxScrolls: box.scrollHeight > box.clientHeight, runTop: run.getBoundingClientRect().top, boxBottom: box.getBoundingClientRect().bottom, firstTop: first.top };
+  });
+  if (r.navScroll > 0) problems.push(`the wall overflows by ${r.navScroll}px with many apps`);
+  if (r.footBottom > r.vh + 0.5) problems.push(`the footer ends at ${r.footBottom}px, below the window's ${r.vh}px`);
+  if (!r.boxScrolls) problems.push('the apps do not scroll in their own box');
+  if (r.firstTop < 40) problems.push(`the first app starts at ${r.firstTop}px, inside the window buttons' 40px`);
+  if (r.runTop < r.boxBottom - 0.5) problems.push('the lists start above the foot of the apps box');
+  await openLab(page, { pack: 'shapes' });
+  return problems;
+};
+
 // Poster: a flat field column in the focused app's colour (clamp(240px, 21vw, 340px), so 268.8px at 1280) with the stage flush
 // beside it, a six-block dock, numbered rows with the current one inverted, a 72px band per pane in its app's colour (56px
 // narrow), a 10px seam of ink and no rounded corner anywhere. At the narrow width the field is a strip whose lists open from a

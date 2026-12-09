@@ -299,3 +299,23 @@
 :root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) > .panes { top: var(--resume-h, 36px); }
 :root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) > .panes[data-switch] { top: calc(var(--resume-h, 36px) + var(--ps-h) + var(--sp-1)); }
 :root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) > .pane-switch { top: var(--resume-h, 36px); }
+/* Widgets (kit widgets.css) draw their accent text, rings and count chips in a fixed orange (#e4501c light, #ff6a33 dark) unless
+   the pack gives --wgl-/--wgd-accent: that orange is 3.5:1 on Shapes's pale widget fill, under the 4.5:1 text needs. Use the
+   pack's own accent and the colour that reads on it. */
+:root[data-frame="wall"] { --wgl-accent: var(--accent); --wgd-accent: var(--accent); --wgl-on-accent: var(--on-accent); --wgd-on-accent: var(--on-accent); }
+/* More apps than the wall has room for (a one-column rail at 44px a cell passes an 800px window at seventeen): the list scrolls in
+   its own box, below the window buttons, with the lists and the footer keeping a place of their own. It used to overflow, pushing
+   the lists and the footer (account, Inbox, palette) out of the window where nothing could reach them. The 4px of padding keeps a
+   focused cell's ring inside the box; the box shrinks no further than two cells and the lists keep two rows. */
+:root[data-frame="wall"] .wall-apps {
+  flex: 0 1 auto; min-height: calc(var(--wall-row, 36px) * 2); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  padding-block: 4px; margin-top: -4px;
+}
+:root[data-frame="wall"] .wall-apps::-webkit-scrollbar { display: none; }
+:root[data-frame="wall"] .wall-apps[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row, 36px)), transparent);
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row, 36px)), transparent);
+}
+:root[data-frame="wall"] .wall-run { min-height: calc(var(--wall-row, 36px) * 2); }
+/* In the rail the box must not reach into the window buttons' room (80x40): it starts at the 40px, and its cells 4px inside it. */
+@media (max-width: 860px) { :root[data-frame="wall"] .wall-apps { margin-top: 0; } }
