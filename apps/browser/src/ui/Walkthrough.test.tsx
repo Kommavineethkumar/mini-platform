@@ -710,6 +710,24 @@ describe("presenter", () => {
     expect(toast).toHaveBeenCalledWith("Invite code copied");
   });
 
+  it("keeps a guest refusal separate from page sharing and clears it on a successful retry", async () => {
+    presenter.waitingList = [guest];
+    await start();
+    let decline!: (error: Error) => void;
+    const firstInvite = new Promise<void>((_, reject) => { decline = reject; });
+    vi.mocked(presenter.invite).mockReturnValueOnce(firstInvite);
+    await act(async () => { press("Invite Ben"); press("Share this page"); });
+    await flush();
+    expect(root.textContent).toContain("Shared docs.example.");
+    await act(async () => { decline(new Error("Portal refused this invitation")); });
+    expect(root.textContent).toContain("Portal refused this invitation");
+    expect(root.textContent).toContain("Shared docs.example.");
+    await act(async () => { press("Invite Ben"); });
+    expect(presenter.invite).toHaveBeenCalledTimes(2);
+    expect(root.textContent).not.toContain("Portal refused this invitation");
+    expect(root.textContent).toContain("Shared docs.example.");
+  });
+
   it.each([true, false])("drops stale walkthrough invite copy feedback after switching project (%s)", async copied => {
     await start();
     let finish!: (ok: boolean) => void;
