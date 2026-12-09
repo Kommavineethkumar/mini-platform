@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/frame/browserBand.css', 'ui/shell/src/styles.css'].map((p) => readFile(p, 'utf8')))).join('\n');
+const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/frame/browserBand.css', 'ui/shell/src/frame/sidebar/thread.css', 'ui/shell/src/styles.css'].map((p) => readFile(p, 'utf8')))).join('\n');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 try {
   const page = await browser.newPage({ viewport: { width: 600, height: 300 } });
@@ -64,6 +64,16 @@ try {
   await page.mouse.down(); await page.mouse.up();
   assert.equal(await page.evaluate(() => window.__d), 1, 'a press 10px left of the grip centre should reach the grip');
   console.log(`ok   panes: the ${Math.round(m2.track)}px grip takes a ${m2.wide}px press area at rest and while hovered; a press in the strip reaches it`);
+
+  // The sidebar's split map: a pane given a sliver of the weight still draws a cell a finger can hit.
+  {
+    const pg = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    await pg.setContent(`<style>${css}</style><div style="width:216px"><div class="th-map" role="toolbar" style="grid-template-columns:1fr 1fr 12fr"><button class="th-cell"><span class="t">Notes</span></button><button class="th-cell"><span class="t">Files</span></button><button class="th-cell"><span class="t">Browser</span></button></div></div>`);
+    const ws = await pg.$$eval('.th-cell', (els) => els.map((e) => e.getBoundingClientRect().width));
+    assert.ok(ws.every((w) => w >= 23.99), `a split-map cell is ${Math.min(...ws).toFixed(1)}px wide (< 24)`);
+    await pg.close();
+    console.log('ok   sidebar: every cell of the split map is at least 24px wide, even with a sliver of the weight');
+  }
 } finally {
   await browser.close();
 }
