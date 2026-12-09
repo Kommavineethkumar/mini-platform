@@ -10,7 +10,7 @@ import { broughtWords } from "../core/memory/customs";
 import { heldReason, scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { plural, type Controller, type UiState } from "./controller";
-import { StainKept } from "./StainKept";
+import { StainKept } from "./StainKeptCard";
 import { StainSent } from "./StainSent";
 import { Notebook } from "./Notebook";
 
