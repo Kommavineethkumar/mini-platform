@@ -264,6 +264,12 @@ impl PageLogs {
         self.sites.result(self.network_complete)
     }
 
+    /// The hosts of the current document and of the other origins it reached (X-ray's "Stored about you").
+    pub fn site_hosts(&self) -> (Option<String>, Vec<String>) {
+        let r = self.sites.result(self.network_complete);
+        (r["top"].as_str().map(str::to_string), self.sites.hosts())
+    }
+
     /// `console` result: `{entries:[{seq, level, text, source?, line?, ts}], next}`.
     pub fn console_result(&self, since: Option<u64>, levels: &[String], limit: usize) -> Value {
         let (rows, next) = self.console.read(since, limit, |e| levels.is_empty() || levels.contains(&e.level));

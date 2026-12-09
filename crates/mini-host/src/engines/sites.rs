@@ -97,6 +97,101 @@ impl SiteCounts {
     }
 }
 
+/// The host of an origin `scheme://host[:port]`, without the port (an IPv6 literal keeps its brackets).
+pub fn host_of_origin(origin: &str) -> Option<&str> {
+    let rest = origin.split_once("://")?.1;
+    let host = if rest.starts_with('[') {
+        &rest[..=rest.find(']')?]
+    } else {
+        match rest.rsplit_once(':') {
+            Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => h,
+            _ => rest,
+        }
+    };
+    (!host.is_empty()).then_some(host)
+}
+
+impl SiteCounts {
+    /// The hosts of this document: its own first, then those of the other origins it reached, each once.
+    pub fn hosts(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for o in self.top.iter().chain(self.rows.iter().map(|r| &r.origin)) {
+            if let Some(h) = host_of_origin(o) {
+                if !out.iter().any(|x| x == h) {
+                    out.push(h.to_string());
+                }
+            }
+        }
+        out
+    }
+}
+
+/// When a CDP cookie ends, in ms since the epoch (`expires` is in seconds); `None` for a session cookie.
+pub fn cdp_expires_ms(c: &Value) -> Option<i64> {
+    if c["session"] == json!(true) {
+        return None;
+    }
+    c["expires"].as_f64().filter(|e| *e > 0.0).map(|e| (e * 1000.0) as i64)
+}
+
+/// Cookie domains listed by [`cookie_summary`]; further ones only add to `otherDomains`.
+pub const MAX_COOKIE_DOMAINS: usize = 60;
+const DAY_MS: i64 = 86_400_000;
+
+/// Whether a cookie for `domain` (a leading dot dropped, any case) is one `host` gets: the same host or a parent of it.
+pub fn domain_matches(host: &str, domain: &str) -> bool {
+    let d = domain.trim_start_matches('.').to_ascii_lowercase();
+    let h = host.to_ascii_lowercase();
+    !d.is_empty() && (h == d || (h.len() > d.len() && h.ends_with(&d) && h.as_bytes()[h.len() - d.len() - 1] == b'.'))
+}
+
+#[derive(Default)]
+struct Kept {
+    count: u64,
+    session: u64,
+    longest: i64,
+}
+
+/// X-ray's "Stored about you": the cookies this device keeps for a page's hosts (`hosts`, the page's own first), as
+/// counts per cookie domain and how long the longest of them lasts. Each cookie is `(domain, expires)`, `expires` in ms
+/// since the epoch and `None` for one that ends with the session; expired ones are left out. Never a name or a value.
+/// `{count, session, longestDays, domains:[{domain, count, session, longestDays, own}], otherDomains}`, the page's own
+/// domains first, then most cookies first. `own`: the page's own host gets these cookies.
+pub fn cookie_summary(cookies: impl IntoIterator<Item = (String, Option<i64>)>, hosts: &[String], now_ms: i64) -> Value {
+    let mut by: Vec<(String, Kept)> = Vec::new();
+    for (domain, expires) in cookies {
+        if expires.is_some_and(|e| e <= now_ms) || !hosts.iter().any(|h| domain_matches(h, &domain)) {
+            continue;
+        }
+        let d = domain.trim_start_matches('.').to_ascii_lowercase();
+        let i = match by.iter().position(|(x, _)| *x == d) {
+            Some(i) => i,
+            None => {
+                by.push((d, Kept::default()));
+                by.len() - 1
+            }
+        };
+        let k = &mut by[i].1;
+        k.count += 1;
+        match expires {
+            None => k.session += 1,
+            Some(e) => k.longest = k.longest.max(e - now_ms),
+        }
+    }
+    let days = |ms: i64| if ms > 0 { (ms + DAY_MS - 1) / DAY_MS } else { 0 };
+    let own = |d: &str| hosts.first().is_some_and(|h| domain_matches(h, d));
+    by.sort_by(|a, b| own(&b.0).cmp(&own(&a.0)).then_with(|| b.1.count.cmp(&a.1.count)).then_with(|| a.0.cmp(&b.0)));
+    let (count, session, longest) = by.iter().fold((0, 0, 0), |(c, s, l), (_, k)| (c + k.count, s + k.session, l.max(k.longest)));
+    let other = by.len().saturating_sub(MAX_COOKIE_DOMAINS);
+    json!({
+        "count": count,
+        "session": session,
+        "longestDays": days(longest),
+        "domains": by.iter().take(MAX_COOKIE_DOMAINS).map(|(d, k)| json!({ "domain": d, "count": k.count, "session": k.session, "longestDays": days(k.longest), "own": own(d) })).collect::<Vec<_>>(),
+        "otherDomains": other,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,5 +255,56 @@ mod tests {
         let v = s.result(true);
         assert_eq!(v["top"], Value::Null);
         assert_eq!(v["origins"][0]["origin"], "https://a.test");
+    }
+
+    #[test]
+    fn hosts_are_the_page_s_own_first_then_each_other_origin_once() {
+        let mut s = SiteCounts::default();
+        s.start("https://news.test/a", 1);
+        s.note("https://px.ads.test:8443/p", "image", false);
+        s.note("http://px.ads.test/q", "image", false);
+        s.note("https://[::1]:9000/x", "fetch", false);
+        assert_eq!(s.hosts(), vec!["news.test", "px.ads.test", "[::1]"]);
+        assert_eq!(SiteCounts::default().hosts(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_cookie_domain_matches_its_own_host_and_hosts_under_it_only() {
+        assert!(domain_matches("news.test", ".news.test"));
+        assert!(domain_matches("www.News.test", "news.test"));
+        assert!(!domain_matches("badnews.test", "news.test"));
+        assert!(!domain_matches("news.test", "www.news.test"));
+        assert!(!domain_matches("news.test", "."));
+    }
+
+    #[test]
+    fn stored_cookies_are_counted_per_domain_with_lifetimes_and_never_named() {
+        let now = 1_000 * DAY_MS;
+        let hosts = vec!["www.news.test".to_string(), "px.ads.test".to_string()];
+        let c = |d: &str, e: Option<i64>| (d.to_string(), e);
+        let v = cookie_summary(
+            [
+                c(".news.test", Some(now + 400 * DAY_MS)),
+                c("www.news.test", None),
+                c(".ads.test", Some(now + DAY_MS / 2)),
+                c(".ads.test", Some(now - 1)),
+                c("other.test", Some(now + DAY_MS)),
+            ],
+            &hosts,
+            now,
+        );
+        assert_eq!(v["count"], 3, "expired and unrelated cookies are left out");
+        assert_eq!(v["session"], 1);
+        assert_eq!(v["longestDays"], 400);
+        assert_eq!(v["domains"][0], json!({"domain": "news.test", "count": 1, "session": 0, "longestDays": 400, "own": true}));
+        assert_eq!(v["domains"][1]["domain"], "www.news.test");
+        assert_eq!(v["domains"][2], json!({"domain": "ads.test", "count": 1, "session": 0, "longestDays": 1, "own": false}));
+        assert_eq!(v["otherDomains"], 0);
+        assert!(!v.to_string().contains("value"), "no names or values");
+        assert_eq!(cdp_expires_ms(&json!({"expires": 1700000000.5, "session": false})), Some(1_700_000_000_500));
+        assert_eq!(cdp_expires_ms(&json!({"expires": -1, "session": true})), None);
+        let none = cookie_summary(Vec::new(), &hosts, now);
+        assert_eq!(none["count"], 0);
+        assert_eq!(none["longestDays"], 0);
     }
 }

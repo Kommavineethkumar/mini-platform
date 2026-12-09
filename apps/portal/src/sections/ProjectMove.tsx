@@ -79,15 +79,20 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
 /** Choose a bundle, map every person, import, then show the receipt. */
 export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { org: string; workspaces: { id: string; name: string }[]; onClose: () => void; onImported?: () => void }) {
   const people = useResource(() => api.members(org), [org]);
-  const [workspaceId, setWorkspaceId] = useState(workspaces[0]?.id ?? "");
+  const [options, showOptions] = useState({ workspaceId: workspaces[0]?.id ?? "", name: "", choice: {} as IdentityChoice });
+  const currentOptions = useRef(options);
+  const editOptions = (edit: (previous: typeof options) => typeof options) => {
+    const next = edit(currentOptions.current);
+    currentOptions.current = next;
+    showOptions(next);
+  };
+  const { workspaceId, name, choice } = options;
   const [picked, setPicked] = useState<{ bundle: MoveBundle; read: number } | null>(null);
   const bundle = picked?.bundle;
   const [fileErr, setFileErr] = useState("");
   const [reading, setReading] = useState(false);
   const [fileName, setFileName] = useState("");
   const fileRead = useRef(0);
-  const [choice, setChoice] = useState<IdentityChoice>({});
-  const [name, setName] = useState("");
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [busy, wrap] = useBusy();
   const importing = useRef(false);
@@ -103,7 +108,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
       if (read !== fileRead.current) return;
       const r = parseBundle(text);
       if ("error" in r) { setFileErr(r.error); return; }
-      setPicked({ bundle:r.bundle, read }); setChoice(initialChoice(r.bundle.manifest.identities));
+      setPicked({ bundle:r.bundle, read }); editOptions(prev => ({ ...prev, choice: initialChoice(r.bundle.manifest.identities) }));
     } catch {
       if (read === fileRead.current) setFileErr("Could not read the selected project file. Choose it again or select another file.");
     } finally {
@@ -118,14 +123,21 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
   const deciders = mustBeMapped(ids, choice);
   const map = identityMap(ids, choice);
   const shared = sharedTargets(choice);
-  const close = () => { if (!importing.current) onClose(); };
+  const close = () => {
+    if (importing.current) return;
+    fileRead.current++;
+    onClose();
+  };
   const submit = async () => {
-    if (importing.current || reading || picked?.read !== fileRead.current || !map || !bundle || !workspaceId) return;
+    if (importing.current || reading || !picked || picked.read !== fileRead.current) return;
+    const selected = currentOptions.current;
+    const reviewedMap = identityMap(picked.bundle.manifest.identities, selected.choice);
+    if (!reviewedMap || !selected.workspaceId) return;
     importing.current = true;
     try {
       await wrap(() => run(
         { done: (r: ImportReceipt) => r.alreadyImported ? "Already imported; nothing new was created." : `Imported ${r.project.name}` },
-        async () => { const r = await api.importProject(workspaceId, { bundle, identityMap: map, name: name.trim() || undefined }); setReceipt(r); return r; },
+        async () => { const r = await api.importProject(selected.workspaceId, { bundle: picked.bundle, identityMap: reviewedMap, name: selected.name.trim() || undefined }); setReceipt(r); return r; },
         onImported,
       ));
     } finally { importing.current = false; }
@@ -148,13 +160,13 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
         {bundle && (
           <>
             <Section title={`From: ${bundle.manifest.source.projectName}`} sub={countsText(bundle.manifest.counts)}>{null}</Section>
-            <Select label="Into workspace" disabled={busy} value={workspaceId} options={workspaces.map((w) => ({ value: w.id, label: w.name }))} onChange={value => { if (!importing.current) setWorkspaceId(value); }} />
-            <Field label="Name here (optional)" disabled={busy} value={name} onInput={value => { if (!importing.current) setName(value); }} placeholder={bundle.manifest.source.projectName} />
+            <Select label="Into workspace" disabled={busy} value={workspaceId} options={workspaces.map((w) => ({ value: w.id, label: w.name }))} onChange={value => { if (!importing.current) editOptions(prev => ({ ...prev, workspaceId: value })); }} />
+            <Field label="Name here (optional)" disabled={busy} value={name} onInput={value => { if (!importing.current) editOptions(prev => ({ ...prev, name: value })); }} placeholder={bundle.manifest.source.projectName} />
             <Section title="Who is who here" sub="Source access never carries over. Leave someone behind and their assignments are reported, not applied.">
               {ids.map((i) => (
                 <Select key={i.sourceUserId} label={`${i.name} (${usedAsText(i.usedAs)})`} disabled={busy} value={choice[i.sourceUserId] === undefined ? "" : choice[i.sourceUserId] ?? "-"}
                   options={[{ value: "", label: "Choose…" }, { value: "-", label: "Leave behind" }, ...opts]}
-                  onChange={(v) => { if (!importing.current) setChoice({ ...choice, [i.sourceUserId]: v === "" ? undefined : v === "-" ? null : v }); }} />
+                  onChange={(v) => { if (!importing.current) editOptions(prev => ({ ...prev, choice: { ...prev.choice, [i.sourceUserId]: v === "" ? undefined : v === "-" ? null : v } })); }} />
               ))}
               {open.length > 0 && <Note>Decide for {open.map((i) => i.name).join(", ")} to continue.</Note>}
               {deciders.length > 0 && <Note icon="warn">{deciders.map((i) => i.name).join(", ")} owned, wrote, decided or reviewed a decision record. Map each one to someone here; a decision record keeps who made it.</Note>}

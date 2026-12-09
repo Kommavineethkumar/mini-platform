@@ -318,7 +318,7 @@ test('frames lists iframes; unreachable ones are cross-origin', () => {
 
 test('the agent installs once and exposes only the documented API', () => {
   const p0 = page('<p>x</p>'); const { w, api } = p0;
-  assert.deepEqual(Object.keys(p0.raw).sort(), ['anchor', 'focus', 'marks', 'fill', 'frames', 'metrics', 'overlay', 'resolve', 'rect', 'scriptInput', 'scrollIntoView', 'select', 'setChecked', 'snapshot', 'version', 'watch'].sort());
+  assert.deepEqual(Object.keys(p0.raw).sort(), ['anchor', 'focus', 'marks', 'fill', 'frames', 'metrics', 'overlay', 'resolve', 'rect', 'scriptInput', 'scrollIntoView', 'select', 'setChecked', 'snapshot', 'stored', 'version', 'watch'].sort());
   const before = api.snapshot({}).documentId;
   w.eval(SRC); // prefixing it to every call must be harmless
   assert.equal(w.__miniAutomation.snapshot({}).documentId, before);
@@ -650,4 +650,16 @@ test('anchor: the outline is renewed while its request waits, and a yes turns it
   assert.equal(api.anchor({ clear: true }).cleared, 1);
   assert.equal(layers().length, 0);
   w.happyDOM.abort();
+});
+
+test('stored counts local and session storage keys and their size, never what they hold', () => {
+  const { w, api } = page('<p>Hi</p>');
+  w.localStorage.setItem('uid', 'abc123');
+  w.localStorage.setItem('seen', '1');
+  w.sessionStorage.setItem('cart', 'x');
+  const r = api.stored();
+  assert.deepEqual(r, { ok: true, local: { keys: 2, bytes: (3 + 6 + 4 + 1) * 2 }, session: { keys: 1, bytes: (4 + 1) * 2 } });
+  assert.ok(!JSON.stringify(r).includes('abc123') && !JSON.stringify(r).includes('uid'));
+  const empty = page('<p>Hi</p>', 'https://empty.test/').api.stored();
+  assert.deepEqual(empty.local, { keys: 0, bytes: 0 });
 });

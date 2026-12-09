@@ -6,6 +6,8 @@ import { Button, ErrorNote, Field, Pill, Select } from "@mini/kit";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
 
+import type { RunResult } from "./projectcheck-service";
+
 interface When { rule: string; next: string | null }
 interface Listed { check: ProjectCheck; when: When; runs: CheckRun[]; seen: Record<string, { count: number; names: string[] | null }> }
 interface Preview { check: ProjectCheck; gathered: GatheredInputs; digest: Digest; audience: Member[]; scopeHash: string; when: When; definitions: Record<string, string> }
@@ -19,6 +21,24 @@ const STATUS: Record<CheckRun["status"], [string, "ok" | "warn" | "danger" | und
 const PAUSED: Record<string, string> = { owner: "Paused by you", owner_access_lost: "Paused: you lost access to the project", scope_widened: "Paused: new people would read it" };
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 const call = <T,>(action: string, input: unknown) => mini.call(action, input) as Promise<T>;
+
+function runMessage(result: RunResult | undefined): string {
+  if (result?.unknown) return "This check no longer exists.";
+  if (result?.duplicate) return "This week already has a run. No new run was started.";
+  const run = result?.run;
+  switch (run?.status) {
+    case "published": if (run.publication?.updateId) return "Published to the project."; break;
+    case "awaiting_approval": return "Digest ready. Waiting for approval before publishing.";
+    case "held_scope": return "Not published: the audience changed and needs approval.";
+    case "blocked_access": return "Not published: project access was lost.";
+    case "publishing": return "Publication is not confirmed yet.";
+    case "failed": return "The check failed. See the run for details.";
+    case "running": return "The check is still running.";
+    case "missed": return "The scheduled window passed without a run.";
+    case "skipped_paused": return "The check was skipped while paused.";
+  }
+  return "Could not confirm the check outcome.";
+}
 
 function Items({ label, items }: { label: string; items: { id: string; title: string; detail: string }[] }) {
   return <div class="stack"><h4>{label} <span class="muted">({items.length})</span></h4>{items.length ? <ul>{items.map(i => <li key={i.id}>{i.title} <span class="muted">· {i.detail}</span></li>)}</ul> : <p class="muted">None.</p>}</div>;
@@ -76,7 +96,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <p class="muted">Owner: {c.owner.name}. Publishes to the project's updates for {c.scope.audience.length} members ({c.scope.audience.map(m => m.name).join(", ")}). {c.approval ? "" : "The first digest waits for your approval."}</p>
       <div class="actions">
         <Button disabled={busy} onClick={() => void run(() => call("checkin.check.pause.v1", { checkId: c.id, paused: c.status === "active" }), c.status === "active" ? "Check paused." : "Check resumed.")}>{c.status === "active" ? "Pause" : "Resume"}</Button>
-        <Button disabled={busy} onClick={() => void run(async () => { const r = await call<{ duplicate?: boolean }>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" }); return r?.duplicate ? "This week has already run; nothing was run again." : "Ran this week's check."; })}>Run this week now</Button>
+        <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" })))}>Run this week now</Button>
         <Button disabled={busy} onClick={() => void run(() => call("checkin.check.remove.v1", { checkId: c.id }), "Check removed.")}>Remove</Button>
       </div>
       <h3>Runs</h3>{!runs.length && <p class="muted">No runs yet.</p>}
@@ -103,7 +123,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
             return "Could not confirm publication for this run.";
           })}>Approve and publish</Button>
         </div> : null}
-        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(() => call("checkin.check.run.v1", { checkId: c.id, trigger: "retry" }), "Retried.")}>Retry</Button> : null}
+        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry" })))}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
       </details>; })}
     </article>)}
