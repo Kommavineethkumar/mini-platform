@@ -6,7 +6,7 @@
 :root {
   --under: #131415; --sheet: #1e1f21; --raised: #2c2e30; --well: #17181a; --tray: #111213;
   --ink: #f3f3f1; --ink-2: #a6a8ab; --ink-3: #8a8c90;
-  --lit: #0a93f5; --on-lit: #fff;
+  --lit: #0a93f5; --on-lit: #fff; /* departure: the app pins dark lit to #087acb (white on #0a93f5 is 3.2:1); this mock keeps the original */
   --dash: rgba(255, 255, 255, .24); --hover: rgba(255, 255, 255, .06); --grip: #7d7f83;
   --bar-bg: linear-gradient(180deg, #323436, #2a2c2e);
   --bar-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px rgba(255, 255, 255, .035), 0 0 0 1px rgba(0, 0, 0, .45), 0 14px 28px -10px rgba(0, 0, 0, .6), 0 34px 60px -24px rgba(0, 0, 0, .6);
