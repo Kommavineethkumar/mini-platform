@@ -592,3 +592,36 @@ as before (tested against the old text and markup, with Pre-mended on and off).
 - Code: apps/capital/src/sentences.ts (pure rules and templates), src/PlainSentences.tsx, PatternsView.tsx (`data-ref` rows and
   the lit row), App.tsx (setting followed live), the `.cw-*` rules in src/styles.css, manifest `settings`. Tests:
   test/sentences.test.ts, test/ui.sentences.test.tsx.
+
+## The day as a river (apps hub, Labs `river`, Schedule's own `labsRiver`, off by default)
+
+CRITIQUE row 3/3/4 ("Sunsama, Morgen, Fantastical timeline, Reclaim. River is a skin."): the river alone adds nothing, so
+this build puts the value in words and in one safe write.
+
+- Where: Schedule gets a fourth view, River, beside Week, Day and Agenda, only while the lab is on (followed live from
+  Schedule's settings; turning it off drops back to Day). It shows one day, with the usual previous/next day and Today.
+- The river: one vertical channel, 8 AM to 6 PM widened to whole hours for early or late events and for now. Events are
+  stones (the kind's colour, side by side where they overlap, a lock on Only me ones); they open the usual event dialog and
+  are never dragged, resized or deleted from the river. Free time is open water, each stretch labelled in plain words from
+  what is still ahead: "45 minutes free before Design review", "2 hours free after Standup", "10 hours free, nothing
+  planned". Where events overlap, the banks pull in and it says "1:1 and Design review overlap for 30 minutes". "Now" is a
+  marker that drifts down (a short transition) as the 30-second clock moves. The free list and the overlaps are repeated as
+  text beside the river, so a pane or a screen reader gets the same answer.
+- Planning: the side lists open Team board tasks with a due date (the tasks Schedule already reads for "Tasks due"): due
+  that day, then overdue, then due within a week. Drag one into open water, or pick it and press "Plan here" in a stretch
+  (the keyboard path). It becomes an hour (or up to the next stone) starting on the quarter hour of the drop, never before
+  now, as an ordinary `build` event with nobody else on it and a note saying the River planned it. It is written only
+  where it stays on this device: the Only me room, or the schedule itself when it is a local workspace; with neither, the
+  River says so and plans nothing. "Undo" removes that block, only if it is still the version that was written.
+- Safety: no invite, notice or mail; no accepting or declining; no change to any existing event; nothing new leaves the
+  device (the Team board read is Schedule's existing overlay read).
+- Motion: the decorative flow in the water stops under prefers-reduced-motion, Mini's reduced motion setting and in a
+  hidden frame; the drift of now is a transition only where motion is welcome.
+- Not built: check-ins as buoys and the horizontal layout of the hub sketch; the "next two islands" compact form for a
+  narrow pane (the pane layout stacks the list above the river instead); a week of rivers; Focus and Capital times in the
+  river (they stay in Day/Week); choosing a block length other than an hour; touch long-press drag (pick + Plan here works
+  on touch). Not looked at in a running Mini (happy-dom tests only).
+- Code: apps/schedule/src/river.ts (window, open water, narrows, words, `planSpan`, `taskBlock`, `planTarget`,
+  `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
+  `.river-*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
+  apps/schedule/test/river.test.ts, river.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
