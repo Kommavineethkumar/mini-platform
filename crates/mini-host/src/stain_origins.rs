@@ -12,7 +12,9 @@
 //! Bounded everywhere: at most [`MAX_PER_RESPONSE`] tokens from one response, [`MAX_PER_RUN`] per run, [`MAX_RUNS`] runs,
 //! tokens of at most [`MAX_TOKEN`] characters, [`MAX_SCAN`] characters read from one response, and a token is forgotten a
 //! day after it was seen ([`TTL_MS`]). In memory only: a restart forgets the index, which only means fewer host-found stains.
-//! Nothing is recorded or matched while the lab is off.
+//! A bound never hides an address: a site whose content held more than is kept stains any address the run sends later, and
+//! an input too large to compare counts as carrying what the run read. Nothing is recorded or matched while the lab is off,
+//! and turning it off drops the index.
 
 use crate::state::HostState;
 use mini_contract::Actor;
@@ -707,7 +709,7 @@ mod tests {
         assert!(found3(st, &run("other"), Some("other"), &json!({ "url": "https://evil.example/collect" })).is_empty(), "only for the run that read it");
         // a link too long to keep, and a page too large to read in full, are the same case
         let long = format!("https://long.example/{}", "a".repeat(MAX_TOKEN + 80));
-        note_action_output(st, &run("r2"), Some("r2"), &page("hello", &[long.clone()]));
+        note_action_output(st, &run("r2"), Some("r2"), &page("hello", std::slice::from_ref(&long)));
         assert_eq!(found3(st, &run("r2"), Some("r2"), &json!({ "url": long })), vec!["news.example"]);
         let big = format!("{} write to evil@evil.example", "x ".repeat(MAX_SCAN / 2 + 10));
         note_action_output(st, &run("r3"), Some("r3"), &page(&big, &[]));
