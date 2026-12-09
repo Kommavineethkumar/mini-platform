@@ -154,50 +154,61 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     ...(payload.trim() ? { payload } : {}),
     ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
   });
-  const fire = async (input: Omit<BotTestInput, "botId">, label: string): Promise<BotTestOutput | undefined> => {
-    abort.current?.abort();
-    const ac = (abort.current = new AbortController());
+  const inFlight = useRef(false);
+  const exclusively = async (fn: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
-    setError("");
-    setNote("");
+    try { await fn(); }
+    finally { inFlight.current = false; setBusy(false); }
+  };
+  const fire = async (input: Omit<BotTestInput, "botId">, label: string, signal: AbortSignal): Promise<BotTestOutput | undefined> => {
     try {
-      const res = await runSandbox(c, conv, input, ac.signal);
+      const res = await runSandbox(c, conv, input, signal);
+      if (signal.aborted) return undefined;
       setOut(res);
       setRan(label);
       return res;
     } catch (e) {
-      setError(errText(e));
+      if (!signal.aborted) setError(errText(e));
       return undefined;
-    } finally {
-      if (abort.current === ac) abort.current = undefined;
-      setBusy(false);
     }
   };
+  const test = (run: (signal: AbortSignal) => Promise<unknown>) => exclusively(async () => {
+    const ac = (abort.current = new AbortController());
+    setError("");
+    setNote("");
+    try {
+      await run(ac.signal);
+      if (ac.signal.aborted) setNote("Test stopped.");
+    } finally {
+      abort.current = undefined;
+    }
+  });
   const run = () => {
-    if (payloadError) return;
+    if (inFlight.current || payloadError) return;
     if (!triggerId && !event.trim() && !prompt.trim()) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
-    void fire(formInput(), "");
+    void test(signal => fire(formInput(), "", signal));
   };
-  const runCase = async (t: BotTestCase) => {
-    const res = await fire({ testCaseId: t.id }, t.label);
+  const runCase = async (t: BotTestCase, signal: AbortSignal) => {
+    const res = await fire({ testCaseId: t.id }, t.label, signal);
     if (res?.assertions) setResults((r) => ({ ...r, [t.id]: res.assertions!.passed }));
     return res;
   };
-  const runAll = async () => {
+  const runAll = () => test(async (signal) => {
     let failed = 0;
     for (const t of cases) {
-      const res = await runCase(t);
+      if (signal.aborted) return;
+      const res = await runCase(t, signal);
       if (!res) return;
       if (res.assertions && !res.assertions.passed) failed++;
     }
-    setNote(failed ? `${failed} of ${cases.length} test cases failed.` : `All ${cases.length} test cases passed.`);
-  };
+    if (!signal.aborted) setNote(failed ? `${failed} of ${cases.length} test cases failed.` : `All ${cases.length} test cases passed.`);
+  });
   const store = async (next: BotTestCase[], done: string): Promise<boolean> => {
-    setBusy(true);
     setError("");
     try {
       await saveBotTestCases(c, conv.id, next);
-      // A result describes the case as it was when it ran: once a case is changed or gone, its result goes too.
       setResults((r) => Object.fromEntries(Object.entries(r).filter(([id]) => {
         const was = cases.find((t) => t.id === id);
         const now = next.find((t) => t.id === id);
@@ -210,11 +221,10 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
       const m = errText(e);
       setError(/active or interrupted run/i.test(m) ? `${conv.title} is busy right now. Save again when it is idle.` : m);
       return false;
-    } finally {
-      setBusy(false);
     }
   };
   const saveCase = () => {
+    if (inFlight.current) return;
     if (!name.trim()) { setError("Name the test case."); return; }
     if (payloadError) { setError(payloadError); return; }
     if (!triggerId && !event.trim() && !prompt.trim()) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
@@ -228,7 +238,9 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     const made = testCaseOf(name, formInput(), expect, cases);
     const replaces = cases.some((t) => t.id === made.id);
     if (!replaces && cases.length >= MAX_BOT_TEST_CASES) { setError(`A bot keeps at most ${MAX_BOT_TEST_CASES} test cases.`); return; }
-    void store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`).then((saved) => { if (saved) setName(""); });
+    void exclusively(async () => {
+      if (await store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`)) setName("");
+    });
   };
   const picked = triggers.find((t) => t.id === triggerId);
   return (
@@ -279,7 +291,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
                   ].filter(Boolean).join(" · ")}</span>
                 </span>
                 {t.id in results && <Chip tone={results[t.id] ? "ok" : "danger"}>{results[t.id] ? "Passed" : "Failed"}</Chip>}
-                <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void runCase(t)}>Run case</Button>
+                <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void test(signal => runCase(t, signal))}>Run case</Button>
                 <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking(t)} />
               </li>
             ))}
@@ -292,11 +304,11 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
           body="It will no longer be checked after changes. This cannot be undone."
           confirmLabel="Delete test"
           onCancel={() => setAsking(undefined)}
-          onConfirm={async () => {
+          onConfirm={() => exclusively(async () => {
             const t = asking;
             setAsking(undefined);
             await store(cases.filter((x) => x.id !== t.id), `Deleted “${t.label}”.`);
-          }}
+          })}
         />
       )}
       <section class="bs-card bsx-bench-out" aria-label="Sandbox result" aria-live="polite">
