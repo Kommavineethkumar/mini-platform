@@ -38,3 +38,4 @@ export const labGlance = signal(false);
 
 export const labGlide = signal(false);
 export const labAgentIds = signal(false);
+export const labReel = signal(false);
