@@ -25,6 +25,11 @@
   --frame-left: var(--leaf-w); --frame-top: 0px;
   --frame-seam: var(--hair, var(--line)); --frame-seam-held: var(--sys-accent); --frame-seam-inset: 0px;
 }
+/* The page is flat: panes and empty slots (styles.css .slot-empty) are square and ringless on the ground, and the seam's line divides
+   them, as the mock draws it, rather than the Classic look's rounded cards. Set on .shell, which styles.css and liquid.css set these
+   on (the doubled attribute outweighs both). */
+:root[data-frame="leaf"][data-frame] .shell { --pane-r: 0px; --slot-r: 0px; --slot-ring-w: 0px; }
+:root[data-frame="leaf"] .panes > .slot-empty { background: var(--ground); }
 /* At the narrow width the leaf folds into the strip and the stage starts after it. The 44px strip is narrower than macOS's
    window buttons (--traffic-w), so under them the stage also starts below the buttons (--traffic-h). */
 @media (max-width: 720px) {

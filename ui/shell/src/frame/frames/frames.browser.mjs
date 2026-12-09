@@ -597,6 +597,21 @@ CASES.leaf = async (page, width) => {
       if (fade.fits.fade !== null && masked(fade.fits) && fade.fits.fade !== 'end') problems.push(`a list that fits fades: ${JSON.stringify(fade.fits)}`);
     }
   }
+  // ── Pencil ── The page is flat: the panes' group and its empty slots have square corners and no ring (the Classic look's rounded cards
+  // would show as a rounded box around an empty stage), and an empty slot is the page's ground.
+  {
+    const flat = await page.evaluate(() => {
+      const root = getComputedStyle(document.querySelector('.shell')); const out = [];
+      for (const v of ['--pane-r', '--slot-r', '--slot-ring-w']) if (parseFloat(root.getPropertyValue(v)) !== 0) out.push(`${v} is ${root.getPropertyValue(v).trim() || 'unset'}, not 0`);
+      const panes = document.querySelector('.panes'); if (panes && parseFloat(getComputedStyle(panes).borderTopLeftRadius) > 0) out.push(`the panes' group has ${getComputedStyle(panes).borderTopLeftRadius} corners`);
+      const probe = document.createElement('div'); probe.className = 'slot-empty'; probe.style.cssText = 'position:absolute;visibility:hidden;width:10px;height:10px';
+      (panes ?? document.body).appendChild(probe); const cs = getComputedStyle(probe);
+      if (parseFloat(cs.borderTopLeftRadius) > 0) out.push(`an empty slot has ${cs.borderTopLeftRadius} corners`);
+      if (cs.boxShadow !== 'none' && !/0px 0px 0px 0px/.test(cs.boxShadow.split(/,(?![^(]*\))/)[0] ?? '')) { const ring = cs.boxShadow.split(/,(?![^(]*\))/).some((part) => /inset/.test(part) && !/ 0px 0px 0px 0px/.test(part) && /\d/.test(part.replace(/rgba?\([^)]*\)/g, '').replace(/ 0px/g, ''))); if (ring) out.push(`an empty slot has a ring: ${cs.boxShadow.slice(0, 80)}`); }
+      probe.remove(); return out;
+    });
+    for (const f of flat) problems.push(f);
+  }
   const cover = await boxOf(page, '.leaf-cover');
   if (narrow) {
     if (!cover || !near(cover.width, 44) || !near(cover.height, 44)) problems.push(`the strip button is ${cover ? `${cover.width}x${cover.height}` : 'missing'}, not 44x44`);
