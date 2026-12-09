@@ -236,3 +236,79 @@ describe("the expiring banner (spec 6.11)", () => {
     expect(root.querySelector(".tl-banner")).toBeNull();
   });
 });
+
+describe("guests (TRUST-HOST.md Part 5)", () => {
+  const connection = (o: Partial<HostTrustLine> = {}): HostTrustLine => line({
+    id: "agent:ag_1", ref: { store: "agent", id: "ag_1" }, source: "guest", who: { kind: "external", name: "Claude Code", id: "ag_1" }, kind: "connect",
+    action: "connect", where: "*", whereLabel: "Mini", scope: { kind: "everywhere", label: "Lists apps only until you allow each pane" }, risk: "medium",
+    expiresAt: null, endsWith: "disconnect", revocable: "now", status: "active", via: "mcp", ...o,
+  });
+  const pane = (o: Partial<HostTrustLine> = {}): HostTrustLine => line({
+    id: "rule:p1", ref: { store: "rule", id: "p1" }, source: "guest", who: { kind: "external", name: "Claude Code", id: "ag_1" }, kind: "guest",
+    action: "notes.*", where: "*", whereLabel: "Anywhere", scope: { kind: "workspace", id: "ws_1", label: "Home" }, risk: "low",
+    expiresAt: Date.now() + 80 * DAY, endsWith: "time", status: "active", via: "mcp", constraints: { agent: "ag_1" },
+    session: { id: "mcp_s1", startedAt: Date.now() - 5 * 60_000 }, ...o,
+  });
+  const rowOf = (sentence: string) => [...root.querySelectorAll<HTMLElement>("li.tl-row")].find((r) => r.querySelector(".tl-sentence")?.textContent === sentence)!;
+  const buttonsIn = (el: ParentNode, t: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === t);
+
+  it("shows a connection as a line that lasts until it is disconnected, with Disconnect in place of Strike", async () => {
+    lines = [connection()];
+    await mount();
+    const row = rowOf("Let Claude Code connect as a guest");
+    const chips = [...row.querySelectorAll(".tl-chip")].map((c) => c.textContent);
+    expect(chips).toContain("Until you disconnect it");
+    expect(chips).toContain("via MCP");
+    expect(row.querySelector(".tl-chip.end")?.classList.contains("active")).toBe(true);
+    expect(root.querySelector(".tl-banner")).toBeNull(); // no end date is not a missing end here
+    expect(buttonsIn(row, "Strike")).toEqual([]);
+    await openMenu();
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim())).toEqual(["Details"]);
+    act(() => { buttonsIn(row, "Disconnect")[0]!.click(); });
+    expect(document.body.textContent).toContain("Disconnect Claude Code?");
+    expect(document.body.textContent).toContain("its yeses for panes are struck");
+    expect(revokeAgent).not.toHaveBeenCalled();
+    await act(async () => { buttonsIn(document, "Disconnect").at(-1)!.click(); await Promise.resolve(); });
+    await flush();
+    expect(revokeAgent).toHaveBeenCalledWith("ag_1");
+  });
+
+  it("has no Restore for a struck connection: the agent asks to connect again", async () => {
+    lines = [connection({ status: "revoked", revokedAt: Date.now() - 60_000 })];
+    await mount();
+    const row = rowOf("Let Claude Code connect as a guest");
+    expect(buttonsIn(row, "Restore")).toEqual([]);
+    expect(row.textContent).toContain("It will ask to connect again.");
+  });
+
+  it("strikes a pane scope like any line, offers Disconnect from its menu, and shows the agent, MCP and the session in its details", async () => {
+    const revoke = vi.fn(async () => ({ line: {} }) as never);
+    vi.spyOn(api, "revokeTrust").mockImplementation(revoke as never);
+    lines = [pane()];
+    await mount();
+    const row = rowOf("Let Claude Code edit in Notes");
+    expect([...row.querySelectorAll(".tl-chip")].map((c) => c.textContent)).toContain("via MCP");
+    await openMenu();
+    expect(menuItem("Disconnect Claude Code")).toBeTruthy();
+    act(() => { menuItem("Details")!.click(); });
+    const details = row.querySelector(".tl-details")!.textContent!;
+    expect(details).toContain("Claude Code (ag_1)");
+    expect(details).toContain("Over MCP");
+    expect(details).toContain("mcp_s1, started 5 min ago");
+    await act(async () => { buttonsIn(row, "Strike")[0]!.click(); await Promise.resolve(); });
+    await flush();
+    expect(revoke).toHaveBeenCalledWith("rule:p1");
+    expect(revokeAgent).not.toHaveBeenCalled(); // the session goes on: the next call asks
+    expect(said()).toBe("Struck: Let Claude Code edit in Notes. It will ask next time.");
+  });
+
+  it("names a task yes given in an MCP session by its session", async () => {
+    lines = [pane({ id: "req:q9", ref: { store: "request", id: "q9" }, source: "task", kind: "guest", action: "notes.create.v1", scope: { kind: "task", id: "mcp_s1", label: "This MCP session" },
+      endsWith: "task", expiresAt: Date.now() + 3_600_000, session: { id: "mcp_s1", startedAt: Date.now() - 60_000, endsAt: Date.now() + 3_600_000 } })];
+    await mount();
+    const row = root.querySelector<HTMLElement>("li.tl-row")!;
+    const chips = [...row.querySelectorAll(".tl-chip")].map((c) => c.textContent);
+    expect(chips).toContain("This MCP session");
+    expect(chips).toContain("Ends with the MCP session");
+  });
+});

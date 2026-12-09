@@ -157,6 +157,25 @@ export interface RemotePendingRequest {
   prompt?: string;
   choices?: { id: string; label: string; description?: string }[];
   allowText?: boolean;
+  /** The host's approval card for an action (`detail.card`), cells only: no preview on a phone (TRUST-SPEC.md 5.11). */
+  card?: RemoteRequestCard;
+}
+
+/** One of the four cells as the host states it. `state` is the Undo cell's (`undoable`, `partly`, `no`, `readonly`). */
+export interface RemoteCardCell { text?: string; source?: "mini" | "agent"; unknown?: boolean | null; state?: string | null }
+
+export interface RemoteRequestCard {
+  title?: string;
+  risk?: "low" | "medium" | "high";
+  kind?: string;
+  what?: RemoteCardCell;
+  where?: RemoteCardCell;
+  cost?: RemoteCardCell;
+  undo?: RemoteCardCell;
+  /** Set when only Don't allow is left (pay with no stated amount): why. */
+  blocked?: string | null;
+  flags?: string[] | null;
+  note?: string | null;
 }
 
 export interface RemoteSessionInfo {
@@ -255,11 +274,9 @@ export interface RemoteSnapshot {
 
 // ------------------------------------------------------------------ Commands
 
+/** What Remote may decide: Allow once, Don't allow, or an answer. Never a task or lasting yes (TRUST-SPEC.md safety rule 7). */
 export type RemoteRequestDecision =
   | "allow_once"
-  | "allow_task"
-  | "allow_task_site"
-  | "allow_always"
   | "answer"
   | "deny";
 

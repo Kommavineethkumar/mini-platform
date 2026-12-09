@@ -19,7 +19,7 @@ describe("decisions", () => {
   it("offers the four decisions for actions, in order", () => {
     expect(decisionsFor("action").map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task", "allow_always"]);
     expect(decisionsFor("credential")[1]!.label).toBe("Fill once");
-    expect(decisionsFor("agent_connect").map((d) => d.decision)).toEqual(["deny", "allow_always"]);
+    expect(decisionsFor("agent_connect").map((d) => [d.decision, d.label])).toEqual([["deny", "Don't connect"], ["allow_once", "Connect"]]);
   });
   it("builds limits only from what was chosen", () => {
     expect(buildLimits({ for: "default", where: "default" })).toBeUndefined();

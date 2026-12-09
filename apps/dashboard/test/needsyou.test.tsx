@@ -25,15 +25,15 @@ function host(over: Partial<HostApi> = {}): HostApi {
 const kv = { async get() { return null; }, async set() {} };
 const buttons = () => [...root.querySelectorAll("button")].map((b) => b.textContent?.trim());
 
-function draw(store: Store) {
-  render(<StoreCtx.Provider value={store}><BuiltinView inst={{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }} id="needs-you" state={{ status: "ok", data: { ok: true, requests: [request] } }} /></StoreCtx.Provider>, root);
+function draw(store: Store, requests: unknown[] = [request]) {
+  render(<StoreCtx.Provider value={store}><BuiltinView inst={{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }} id="needs-you" state={{ status: "ok", data: { ok: true, requests } }} /></StoreCtx.Provider>, root);
 }
 
 describe("Needs you follows the inline approvals choice", () => {
-  it("Approve and Deny by default", async () => {
+  it("Allow once and Don't allow by default at low risk", async () => {
     const s = new Store({ host: host(), kv }); await s.load();
     draw(s);
-    expect(buttons()).toEqual(expect.arrayContaining(["Approve", "Deny"]));
+    expect(buttons()).toEqual(expect.arrayContaining(["Don't allow", "Allow once"]));
     expect(buttons()).not.toContain("Review");
     s.dispose();
   });
@@ -43,7 +43,7 @@ describe("Needs you follows the inline approvals choice", () => {
     const s = new Store({ host: h, kv, settings: { inlineApprovals: true } }); await s.load();
     draw(s);
     expect(buttons()).toContain("Review");
-    expect(buttons()).not.toContain("Approve");
+    expect(buttons()).not.toContain("Allow once");
     expect(root.textContent).toContain("Your organization asks you to decide requests in Requests");
     [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Review")!.click();
     expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "requests", params: { request: "r1", decision: undefined } }));
@@ -55,6 +55,31 @@ describe("Needs you follows the inline approvals choice", () => {
     draw(s);
     expect(buttons()).toContain("Review");
     expect(root.textContent).toContain("You chose to decide requests in Requests");
+    s.dispose();
+  });
+});
+
+describe("Needs you shows a title only, so no yes at medium or high risk (TRUST-SPEC.md 5.11)", () => {
+  it.each(["medium", "high"] as const)("at %s risk offers Don't allow and Open, and no Allow once", async (risk) => {
+    const h = host();
+    const s = new Store({ host: h, kv }); await s.load();
+    draw(s, [{ ...request, risk }]);
+    expect(buttons()).toEqual(expect.arrayContaining(["Don't allow", "Open"]));
+    expect(buttons()).not.toContain("Allow once");
+    expect(buttons().some((b) => /allow for|always/i.test(b ?? ""))).toBe(false);
+    [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Open")!.click();
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: undefined } }));
+    s.dispose();
+  });
+
+  it("the a key only opens a medium or high request; d still sends Don't allow", async () => {
+    const h = host();
+    const s = new Store({ host: h, kv }); await s.load();
+    await act(() => draw(s, [{ ...request, risk: "high" }]));
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true })); });
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: undefined } }));
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true })); });
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: "deny" } }));
     s.dispose();
   });
 });

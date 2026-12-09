@@ -274,7 +274,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   // Decisions the host refused (TRUST-HOST.md "Decide", Part 2): each narrows the card to what is left, the latest is said on it.
   const [refused, setRefused] = useState<DecideRefusal[]>([]);
   const base = useMemo(() => cardFor(r), [r]);
-  const place = placeOf(r);
+  // A guest's Always is a pane scope (TRUST-HOST.md Part 5): the pane is its place, and it binds to no folder or site.
+  const place = placeOf(r) ?? base.guest?.pane;
   const card = useMemo(() => refused.reduce(narrowForRefusal, { ...base, offers: base.offers.filter((o) => o.id !== "always" || !!place) }), [base, place, refused]);
   const armed = useClickGuard(card);
   const key = cardKey(card);
@@ -318,7 +319,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       </>}>
       <ApprovalCardBody card={card} refusal={refused.at(-1)?.text}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
-          onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, true, parent))} /> : null} />
+          onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
         <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>

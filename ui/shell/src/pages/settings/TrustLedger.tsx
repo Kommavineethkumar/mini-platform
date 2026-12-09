@@ -22,7 +22,7 @@ import { ConfirmDialog, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import {
   EXACT_KINDS, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, detailRows, disconnectTarget, emptyLineForm, endLabel, endText, endTone,
-  expiredWhileStruck, exportCsv, exportJson, exportName, groupLines, hasLiveTwin, hostLedgerLines, isHarnessLine, isLegacyLine, keepBody, keptMessage, ledgerLines,
+  expiredWhileStruck, exportCsv, exportJson, exportName, groupLines, hasLiveTwin, hostLedgerLines, isConnectionLine, isHarnessLine, isLegacyLine, keepBody, keptMessage, ledgerLines,
   leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk, mismatchSentence, parseStruck, proposalFor, renewDays, renewForm, renewRuleBody, renewWay, restoreBody,
   restoreRefusal, sameLine, showsNoEnd, struckMessage, summary, typedBack, viewLines, wasShortened,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
@@ -191,7 +191,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
     // A struck line that ended shows Renew as its button, so the menu doesn't offer it twice.
     if (wayOf(l) && !expiredWhileStruck(l, now)) items.push({ text: "Renew", icon: "refresh", run: () => startRenew(l) });
     const target = disconnectTarget(l);
-    if (target) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => setDisconnecting(target) });
+    // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice.
+    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => setDisconnecting(target) });
     items.push({ text: details.has(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id) });
     return items;
   };
@@ -268,6 +269,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
                       <div class="tl-chips">
                         <span class="tl-chip">{SOURCE_WORD[l.source]}</span>
                         {isHarnessLine(l) && <span class="tl-chip">{l.scope?.label || "This conversation"}</span>}
+                        {l.session && <span class="tl-chip" title={l.session.id}>{l.scope?.label || "This MCP session"}</span>}
+                        {l.via === "mcp" && <span class="tl-chip">via MCP</span>}
                         <span class="tl-chip">{l.whereLabel}</span>
                         <span class="tl-chip">Given {new Date(l.givenAt).toLocaleDateString([], { day: "numeric", month: "short" })}</span>
                         <span class={`tl-chip end ${endTone(l)}`}>{endText(l, now)}</span>
@@ -284,6 +287,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
                           l.status === "revoked" ? <span class="muted tl-gone">It will ask again.</span>
                             : ending === l.id ? <EndChoices busy={act.busy} onPick={(when) => void strike(l, when)} onCancel={() => setEnding(undefined)} />
                             : l.decision === "allow" ? <Button size="sm" disabled={act.busy} onClick={() => setEnding(l.id)}>Strike</Button>
+                            : null)
+                        // A guest's connection (TRUST-HOST.md Part 5): its strike is Disconnect, asked once, and it can't be restored.
+                        : isConnectionLine(l) && l.fromHost ? (
+                          l.status === "revoked" ? <span class="muted tl-gone">It will ask to connect again.</span>
+                            : disconnectTarget(l) ? <Button size="sm" disabled={act.busy} onClick={() => setDisconnecting(disconnectTarget(l))}>Disconnect</Button>
                             : null)
                         : l.revocable !== "now" ? null
                         : confirmRenew === l.id ? (
@@ -319,7 +327,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
       <div class="muted" style={{ fontSize: textPx(12) }}>A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this Mac"}.</div>
       <ErrorNote error={act.error ?? (trust.data === undefined ? trust.error : undefined)} />
       {disconnecting && (
-        <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once." confirm="Disconnect" danger busy={act.busy} error={act.error}
+        <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once, and its yeses for panes are struck." confirm="Disconnect" danger busy={act.busy} error={act.error}
           onClose={() => setDisconnecting(undefined)} onConfirm={() => void disconnect(disconnecting)}>
           <div style={{ fontSize: "var(--fs-body)" }}>It can connect again, but it has to ask you first.</div>
         </ConfirmDialog>

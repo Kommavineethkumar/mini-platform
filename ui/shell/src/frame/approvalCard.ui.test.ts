@@ -250,3 +250,70 @@ describe("a decision the host refuses (TRUST-HOST.md Decide, Part 2)", () => {
     expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Always for this…"]);
   });
 });
+
+describe("a guest (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)", () => {
+  const guest = { kind: "external" as const, agentId: "ag_1", name: "Claude Code" };
+  const cell = (text: string, sub?: string) => ({ text, ...(sub ? { sub } : {}), source: "mini" });
+  const guestReq = (): ApprovalRequest => req({
+    actor: guest, via: "mcp", task: "mcp_s1", action: "notes.create.v1", summary: "Create a note", risk: "low",
+    detail: { appName: "Notes", claim: "Filing the meeting notes", sessionStartedAt: Date.now() - 12 * 60_000, card: {
+      v: 1, kind: "guest", risk: "low", title: "Let Claude Code edit in Notes",
+      because: { text: 'Claude Code says: "Filing the meeting notes"', by: "agent" },
+      who: { kind: "external", name: "Claude Code" }, via: "mcp",
+      what: cell("Let Claude Code edit in Notes", "Create a note"), where: cell("Notes"), cost: cell("Free"),
+      undo: { ...cell("Closes when the task ends", "Revoke any time"), state: "undoable" },
+      offers: [
+        { id: "deny", decision: "deny", label: "Don't allow" },
+        { id: "once", decision: "allow_once", label: "Allow once" },
+        { id: "task", decision: "allow_task", label: "Allow for this task", primary: true },
+        { id: "always", decision: "allow_always", label: "Always for this…", defaultExpiryMs: 90 * 86_400_000, maxExpiryMs: 90 * 86_400_000 },
+      ],
+      flags: [], routedTo: "user", expiresAt: Date.now() + 300_000,
+      guest: { agentId: "ag_1", pane: "Notes", pattern: "notes.*", verb: "edit", session: "mcp_s1", sessionStartedAt: Date.now() - 12 * 60_000 },
+    } },
+  });
+
+  it("wears the violet Guest badge, says who is waiting and quotes what the agent says, as the agent's words", () => {
+    open(guestReq());
+    expect(document.querySelector(".approval-card")?.classList.contains("guest")).toBe(true);
+    expect(document.querySelector(".ac-who.external")?.textContent).toBe("Guest · Claude Code · via MCP");
+    expect(document.querySelector(".ac-because.by-agent")?.textContent).toBe('Claude Code says: "Filing the meeting notes"');
+    const waiting = document.querySelector(".ac-waiting")!;
+    expect(waiting.textContent).toContain("Claude Code is waiting");
+    expect(waiting.textContent).toContain("5:00 left");
+    expect(waiting.textContent).toContain("MCP session · 12 min");
+    wait(61_000);
+    expect(waiting.textContent).toContain("3:59 left");
+  });
+
+  it("makes Always the pane scope: one sentence for the pane, no place to pick, nothing bound to a place", async () => {
+    open(guestReq());
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow for this task", "Always for this…"]);
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    expect(document.querySelector(".ac-sentence")?.textContent).toMatch(/^Let Claude Code edit in Notes, until .* \(90 days\)\.$/);
+    expect(document.querySelector('[role="radiogroup"][aria-label="Where"]')).toBeNull();
+    act(() => { button("7 days")!.click(); });
+    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 7 * 86_400_000 });
+  });
+
+  it("shows no Guest badge or waiting line for Mini's own agent", () => {
+    open(req());
+    expect(document.querySelector(".ac-who.external")).toBeNull();
+    expect(document.querySelector(".ac-waiting")).toBeNull();
+    expect(document.querySelector(".approval-card")?.classList.contains("guest")).toBe(false);
+  });
+
+  it("asks to connect with Connect and Don't connect only, and says what a guest can do", async () => {
+    open(req({ kind: "agent_connect", actor: guest, action: undefined, task: undefined, summary: "Claude Code wants to connect to Mini", detail: { agentId: "ag_1", name: "Claude Code" } }));
+    expect(offerLabels()).toEqual(["Don't connect", "Connect"]);
+    const dl = document.querySelector(".approval-card dl")!.textContent;
+    expect(dl).toContain("Connect Claude Code as a guest");
+    expect(dl).toContain("Mini · lists apps only until you allow each pane");
+    expect(dl).toContain("Revoke any time");
+    wait(520);
+    await act(async () => { button("Connect")!.click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenCalledWith("req_a", "allow_once", undefined);
+  });
+});

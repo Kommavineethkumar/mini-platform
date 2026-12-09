@@ -306,7 +306,9 @@ fn set_aside_by_ceiling(capped: bool, r: &Rule) -> bool {
 /// `matching_rule` over only the rules `keep` accepts. A rule that is left out here never beats the others, so the next
 /// best rule decides (not nothing).
 fn matching_rule_among<'a>(rules: &'a [Rule], actor_kinds: &[&str], id: &str, target: Option<&str>, ctx: &Context, keep: impl Fn(&Rule) -> bool) -> Option<&'a Rule> {
-    matching_rule_for(rules, actor_kinds, id, target, &[], ctx, keep)
+    // A line for one external agent (a guest's pane scope) needs the caller to be that agent; these callers do not say who
+    // calls, so it never counts here (it only tightens).
+    matching_rule_for(rules, actor_kinds, id, target, &[], ctx, |r| crate::guest::rule_agent(r).is_none() && keep(r))
 }
 
 /// `matching_rule_among`, where a call with no "where" of its own but with recipients matches a rule bound to a place when
@@ -468,10 +470,14 @@ pub fn evaluate_call(
             let capped = ctx.org.is_some()
                 && side != SideEffect::None
                 && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
-            let held = |r: &Rule| r.decision != RuleDecision::Allow || constraints_hold(r, facts);
-            let rule = matching_rule_for(&rules, &[kind, "any"], id, target, &facts.recipients, ctx, |r| !set_aside_by_ceiling(capped, r) && held(r));
-            // A capped line that matched but does not hold (amount above the cap, another currency, no stated amount).
-            let cap_missed = matching_rule_for(&rules, &[kind, "any"], id, target, &facts.recipients, ctx, |r| !set_aside_by_ceiling(capped, r) && !held(r)).is_some();
+            // Guests (TRUST-HOST.md Part 5): a line for one external agent counts only for that agent, and a pane scope holds
+            // only for a call it may cover (never a destructive or higher-risk one, never send, pay, delete, share or install).
+            let fits = |r: &Rule| !set_aside_by_ceiling(capped, r) && crate::guest::agent_fits(r, actor);
+            let held = |r: &Rule| r.decision != RuleDecision::Allow || (constraints_hold(r, facts) && crate::guest::pane_covers(r, id, side));
+            let rule = matching_rule_for(&rules, &[kind, "any"], id, target, &facts.recipients, ctx, |r| fits(r) && held(r));
+            // A capped line that matched but does not hold (amount above the cap, another currency, no stated amount), or a pane
+            // scope that does not cover this call.
+            let cap_missed = matching_rule_for(&rules, &[kind, "any"], id, target, &facts.recipients, ctx, |r| fits(r) && !held(r)).is_some();
             if let Some(r) = rule {
                 return Ok(match r.decision {
                     RuleDecision::Allow if cap_missed => (Verdict::Ask, None),
@@ -513,8 +519,10 @@ pub(crate) fn asking_line(state: &HostState, actor: &Actor, id: &str, side: Side
     }
     let rules = live_rules(state).ok()?;
     let capped = ctx.org.is_some() && side != SideEffect::None && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
-    let held = |r: &Rule| r.decision != RuleDecision::Allow || constraints_hold(r, facts);
-    let r = matching_rule_for(&rules, &[actor.kind_str(), "any"], id, target, &facts.recipients, ctx, |r| !set_aside_by_ceiling(capped, r) && held(r))?;
+    let held = |r: &Rule| r.decision != RuleDecision::Allow || (constraints_hold(r, facts) && crate::guest::pane_covers(r, id, side));
+    let r = matching_rule_for(&rules, &[actor.kind_str(), "any"], id, target, &facts.recipients, ctx, |r| {
+        !set_aside_by_ceiling(capped, r) && crate::guest::agent_fits(r, actor) && held(r)
+    })?;
     (r.decision == RuleDecision::Ask && r.source == "local" && matches!(r.actor_kind.as_str(), "agent" | "external")).then(|| r.clone())
 }
 
@@ -798,15 +806,30 @@ pub fn decide_full(state: &HostState, id: &str, decision: Decision, limits: Opti
 }
 
 /// Surfaces outside the main window where the person can decide a request. Kept with the request as `detail.decidedVia`, so the
-/// record shows where it was decided. Absent means the main window.
-pub const DECIDE_SURFACES: &[&str] = &["menubar", "island"];
+/// record shows where it was decided. Absent means the main window. None of them can make a task or lasting yes (spec 5.11,
+/// safety rule 7), and the Dashboard, which shows only a title, cannot allow at medium or high risk: see [`check_surface`].
+pub const DECIDE_SURFACES: &[&str] = &["menubar", "island", "phone", "lock", "dashboard"];
+
+/// What a decision from `via` (one of [`DECIDE_SURFACES`]) may be: Allow once, Don't allow or an answer, never a yes for a task
+/// or a lasting one, because these surfaces cannot show the four cells whole or are not the Mac's main window (safety rule 7).
+/// The Dashboard shows only the title and the risk, so it may allow only at low risk.
+fn check_surface(r: &ApprovalRequest, decision: Decision, via: &str) -> MiniResult<()> {
+    if matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere | Decision::AllowAlways) {
+        return Err(trust_refusal("From here this can be allowed once or not at all. A longer yes is made in Mini's main window.", "once_only_here"));
+    }
+    let risk = crate::card::of(r).map_or(r.risk, |c| c.risk.max(r.risk));
+    if via == "dashboard" && decision == Decision::AllowOnce && risk > Risk::Low {
+        return Err(trust_refusal("Open this in Mini to see what it does before you allow it.", "needs_full_card"));
+    }
+    Ok(())
+}
 
 /// `decide_full`, also recording which surface the person decided on (one of `DECIDE_SURFACES`).
 #[allow(clippy::too_many_arguments)]
 pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str, via: Option<&str>) -> MiniResult<ApprovalRequest> {
     if let Some(v) = via {
         if !DECIDE_SURFACES.contains(&v) {
-            return Err(MiniError::invalid("`via` is menubar or island.").with_detail(json!({ "reason": "unknown_surface" })));
+            return Err(MiniError::invalid("`via` is menubar, island, phone, lock or dashboard.").with_detail(json!({ "reason": "unknown_surface" })));
         }
     }
     let mut r = get_request(state, id)?;
@@ -823,6 +846,9 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
     }
     if !is_question && decision == Decision::Answer {
         return Err(MiniError::invalid("Only a question can be answered.").with_detail(json!({ "reason": "not_a_question" })));
+    }
+    if let Some(v) = via {
+        check_surface(&r, decision, v)?;
     }
     if decision == Decision::AllowTaskSite {
         let site = r.detail["where"].as_str().filter(|s| !s.is_empty());
@@ -892,20 +918,23 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
                     })
                 });
                 if let (Some(pattern), true) = (pattern, r.actor.is_agentic()) {
+                    // A guest's Always is a pane scope (TRUST-HOST.md Part 5): "Let {agent} edit in {pane}" covers the pane's
+                    // actions for that one agent, in the project or workspace the call came from, no riskier than this call.
+                    let pane = crate::guest::pane_scope_for(&r, lasting.kind);
                     let rule = Rule {
                         id: new_id("rule"),
                         actor_kind: r.actor.kind_str().into(),
-                        action_pattern: pattern,
+                        action_pattern: pane.as_ref().map_or(pattern, |(p, _, _)| p.clone()),
                         r#where: lasting.place.clone(),
                         decision: RuleDecision::Allow,
-                        scope: None,
+                        scope: pane.as_ref().and_then(|(_, scope, _)| scope.clone()),
                         source: "local".into(),
                         created_at: now,
                         expires_at: Some(now + lasting.ms),
                         created_from: Some(RuleOrigin { request_id: Some(r.id.clone()), via: via.map(String::from) }),
                         kind: Some(lasting.kind),
-                        risk: None,
-                        constraints: None,
+                        risk: pane.as_ref().map(|_| lasting.risk),
+                        constraints: pane.map(|(_, _, agent)| mini_contract::RuleConstraints { amount_max: None, agent: Some(agent) }),
                     };
                     state.store.rule_insert(&rule)?;
                     trust::created(state, &format!("rule:{}", rule.id), &rule.action_pattern, &r);
@@ -965,6 +994,8 @@ struct Lasting {
     ms: i64,
     place: String,
     kind: ActionKind,
+    /// The risk the yes was given at (a guest's pane scope covers nothing riskier).
+    risk: Risk,
 }
 
 fn trust_refusal(message: &str, reason: &str) -> MiniError {
@@ -1007,6 +1038,14 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
         return Ok(None);
     }
     let kind = trust_model::kind_of(r);
+    // A guest's connection (TRUST-HOST.md Part 5): Connect (`allow_once`; an older shell's `allow_always` means the same and
+    // makes nothing lasting) or Don't connect. No yes for a task: nothing lasts beyond the connection itself.
+    if r.kind == RequestKind::AgentConnect {
+        if !matches!(decision, Decision::AllowOnce | Decision::AllowAlways) {
+            return Err(trust_refusal("A connection is made once: Connect or Don't connect.", "connect_once"));
+        }
+        return Ok(None);
+    }
     let risk = trust_model::effective_risk(r, kind);
     let limit = |k: &str| limits.map(|l| &l[k]).filter(|v| !v.is_null());
     let task_yes = matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere);
@@ -1054,7 +1093,7 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
         (None, Some(w)) if limit("where").and_then(Value::as_str) == Some("site") => w.to_string(),
         _ => "*".to_string(),
     };
-    Ok(Some(Lasting { ms, place, kind }))
+    Ok(Some(Lasting { ms, place, kind, risk: crate::card::of(r).map_or(risk, |c| c.risk.max(risk)) }))
 }
 
 fn decision_label(d: Decision) -> &'static str {
@@ -1340,7 +1379,11 @@ pub fn claim_task(state: &HostState, actor: &Actor, task: &str) {
         return;
     }
     if let Some(owner) = task_owner(actor) {
-        state.task_owners.lock().unwrap().entry(task.to_string()).or_insert(owner);
+        let mine = state.task_owners.lock().unwrap().entry(task.to_string()).or_insert(owner.clone()) == &owner;
+        // A guest's MCP session: its timer starts with the first call the host sees in it (TRUST-HOST.md Part 5).
+        if mine {
+            crate::guest::note_session(state, actor, task);
+        }
     }
 }
 
@@ -1744,6 +1787,16 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 if let Some(st) = &stain {
                     detail["stain"] = json!(st);
+                }
+                // Guests (TRUST-HOST.md Part 5): what the agent says the call is for, quoted on the card as its words, and
+                // when its MCP session started.
+                if matches!(actor, Actor::External { .. }) {
+                    if let Some(c) = req.claim.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                        detail["claim"] = json!(c.chars().take(300).collect::<String>());
+                    }
+                    if let Some(at) = task.and_then(|t| crate::guest::session_started(state, t)) {
+                        detail["sessionStartedAt"] = json!(at);
+                    }
                 }
                 // Earned leash: the request remembers the ask line that raised it, and that line's level. At level 2 the
                 // card offers only the bound task yes and Don't allow (6.12).
