@@ -2,8 +2,8 @@
 // are grouped by day with the time on the right and a dotted line joining them; links show as small cards; the rail's Lists
 // (#tags with counts) filter the stream. Off unless the Agent's `labsStream` setting is on (Settings › Labs).
 //
-// Seam for companions (part 2, not built here): `StreamView` takes `renderReplies(entry)`, drawn under each entry in its
-// `.st-replies` slot, and `railExtra`, drawn in the rail under Lists. Nothing is passed today, so both stay empty.
+// Seams for companions (Companions.tsx): `StreamView` takes `renderReplies(entry)`, drawn under each entry in its `.st-replies`
+// slot, `railExtra`, drawn in the rail under Lists, and `onPosted`, told about each entry the composer posts.
 import { Button, Icon, Skeleton, modKey, modPressed, useFieldId } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
@@ -24,6 +24,8 @@ export interface StreamViewProps {
   renderReplies?: (entry: StreamEntry) => ComponentChildren;
   /** Part 2 seam: more of the rail under Lists (the companions). */
   railExtra?: ComponentChildren;
+  /** Told after the composer posted: the new entry, or null when Notes did not return it. */
+  onPosted?: (entry: StreamEntry | null) => void;
   /** Test hook: the clock for day headings. */
   now?: () => number;
 }
@@ -94,7 +96,7 @@ function useStream(mini: StreamViewMini) {
   return { entries, capped, state, refresh, add };
 }
 
-function Stream({ mini, renderReplies, railExtra, now }: StreamViewProps) {
+function Stream({ mini, renderReplies, railExtra, onPosted, now }: StreamViewProps) {
   const { entries, capped, state, refresh, add } = useStream(mini);
   const [list, setList] = useState<string | null>(null);
   const counts = useMemo(() => tagCounts(entries), [entries]);
@@ -119,6 +121,7 @@ function Stream({ mini, renderReplies, railExtra, now }: StreamViewProps) {
     pinned.current = true;
     if (e) add(e);
     else void refresh(true);
+    onPosted?.(e);
   };
 
   return (

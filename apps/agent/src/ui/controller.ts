@@ -953,9 +953,12 @@ export class Controller {
       if (cmd.name === "palette.ask") this.applyLaunch(parseLaunch({ prefill: args.text, source: "palette" }));
       else if (cmd.name === "view.params") {
         const id = (args.params as { conversationId?: unknown } | undefined)?.conversationId;
+        // Stream's Manage: that bot's Bot Studio, over its chat
+        const studio = (args.params as { studio?: unknown } | undefined)?.studio === true;
         const launch = parseLaunch(args.params);
         if (typeof id === "string" && id) {
           void this.open(id).catch(() => false).then((shown) => {
+            if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
             if (shown && this.state.conv?.id === id) this.applyLaunch(launch);
