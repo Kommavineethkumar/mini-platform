@@ -38,6 +38,7 @@ import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } f
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
+import { cleanRoom, roomFields } from "../core/memory/rooms";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
@@ -440,7 +441,8 @@ export class Controller {
       rememberTasks: cfg.rememberTasks,
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
-      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org },
+      // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
+      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom() },
       origin: "ui" as const,
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: this.state.interactionMode,
@@ -454,6 +456,15 @@ export class Controller {
     // follow-ups included (Prompt 42).
     const prepared = conv ? this.playbookRuns.get(conv.id) : undefined;
     return prepared ? playbookRunOptions(prepared, base, this.state.actions) : base;
+  }
+
+  /** The Room the shell says this window is in (Customs, labs), as run context fields; none outside a Room or with the lab off. */
+  private customsRoom(): { room?: string; roomName?: string } {
+    try {
+      return roomFields(cleanRoom((this.mini as { room?: unknown }).room));
+    } catch {
+      return {}; // an older SDK, or outside the shell
+    }
   }
 
   private makeSession(conversationId?: string): AgentSession {

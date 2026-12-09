@@ -5,6 +5,7 @@
 // pass taken back as a whole.
 import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { roomWords } from "../core/memory/rooms";
 import { scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { plural, type Controller, type UiState } from "./controller";
@@ -78,6 +79,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
         <div class="mem-chips">
           <Pill>{it.digest ? (it.digest.period === "week" ? "Weekly digest" : "Daily digest") : typeWords(it.type)}</Pill>
           <Pill icon={it.scope === "person" ? "user" : it.scope === "project" ? "folder" : "note"}>{scopeWords(it.scope)}</Pill>
+          {it.room && <Pill kind="neutral" icon="grid">{roomWords(it)}</Pill>}
           {it.pinned && <Pill icon="pin">Pinned</Pill>}
           {it.author === "dream" && <Pill kind="neutral">Tidied</Pill>}
           {it.status === "dormant" && <Pill kind="neutral" icon="clock">Faded</Pill>}
