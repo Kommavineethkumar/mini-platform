@@ -97,6 +97,34 @@ for (const engine of engines) {
   }
   await browser.close();
 }
+// manifest: the sidebar card is opened before the steps that need it
+{
+  const { step, onScreen } = await import("./lib/driver.mjs");
+  const manifest = JSON.parse(fs.readFileSync(path.join(HERE, "manifest.json"), "utf8"));
+  const cell = (id) => manifest.surfaces.find((c) => c.id === id);
+  for (const [id, name] of [["dialog-all-apps", "All apps"], ["dialog-inbox", "Inbox"]]) {
+    const c = cell(id);
+    ok(c && c.steps[0].openSidebar === name && c.steps[1].click === name, `the ${id} cell opens the narrow sidebar card before it clicks ${name}`);
+  }
+  const html = (narrow) => `<style>#side{position:fixed;top:0;left:${narrow ? "-300px" : "0"};width:260px;height:100%}#side.open{left:0}</style>
+    <button aria-label="Show sidebar" onclick="document.getElementById('side').className='open'">toggle</button>
+    <div id="side" ${narrow ? "inert" : ""}><button aria-label="All apps" onclick="window.__hit=(window.__hit||0)+1">all</button></div>
+    <script>document.querySelector('[aria-label="Show sidebar"]').addEventListener('click',()=>document.getElementById('side').removeAttribute('inert'))</script>`;
+  for (const engine of engines) {
+    const browser = await launchBrowser(engine);
+    for (const narrow of [true, false]) {
+      const page = await (await browser.newContext({ viewport: { width: 400, height: 500 } })).newPage();
+      await page.setContent(html(narrow));
+      const before = await onScreen(page.locator('[aria-label="All apps"]'));
+      let failed = null;
+      try { await step(page, { openSidebar: "All apps", exact: true }, {}); await step(page, { click: "All apps", exact: true, optional: true, wait: 50 }, {}); } catch (e) { failed = e.message; }
+      const hit = await page.evaluate(() => window.__hit || 0);
+      ok(before === !narrow && !failed && hit === 1, `[${engine}] a ${narrow ? "closed narrow card" : "wide, always-open sidebar"}: All apps is pressed once${failed ? ` (${failed})` : ""}`);
+      await page.context().close();
+    }
+    await browser.close();
+  }
+}
 // 9: leakage on recorded data
 {
   const classicTokens = { "--ground": "rgb(242, 242, 247)", "--ink": "rgb(29, 29, 31)" };
