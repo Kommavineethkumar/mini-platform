@@ -118,6 +118,26 @@ export function installAssetRecovery(deps: RecoveryDeps = browserDeps()): void {
   };
   if (document.readyState === "complete") void checkSheets();
   else window.addEventListener("load", () => void checkSheets(), { once: true });
+  // Chrome styles must survive the window being inactive: every stylesheet link the page has is remembered, and on the
+  // window coming back (focus, visible again) or the colour scheme changing, a link that was removed is put back, one
+  // that was disabled is enabled, and one that failed is retried.
+  const seen = new Map<string, HTMLLinkElement>();
+  const remember = () => document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]').forEach((l) => { const h = l.getAttribute("href"); if (h) seen.set(h, l); });
+  remember();
+  // Lazy chunks add their links later: take each one in as it arrives, so it is known when it goes missing.
+  new MutationObserver((records) => { for (const r of records) r.addedNodes.forEach((n) => { if (n instanceof HTMLLinkElement && n.rel === "stylesheet") { const h = n.getAttribute("href"); if (h) seen.set(h, n); } }); }).observe(document.head, { childList: true });
+  const restore = () => {
+    remember();
+    for (const [href, link] of seen) {
+      if (!link.isConnected) { if (!document.querySelector(`link[rel="stylesheet"][href="${CSS.escape(href)}"]`)) document.head.appendChild(link); }
+      else if (link.disabled) link.disabled = false;
+    }
+    void checkSheets();
+  };
+  window.addEventListener("focus", restore);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") restore(); });
+  try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", restore); } catch { /* no matchMedia */ }
+  new MutationObserver(() => restore()).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 }
 
 /** For tests. */
