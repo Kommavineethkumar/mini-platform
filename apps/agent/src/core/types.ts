@@ -511,6 +511,8 @@ export interface Conversation {
   /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
   branches?: BranchInfo[];
   activeBranchId?: string;
+  /** Replay (labs): the last "Rewind to here", kept with the chat so "Undo rewind" still works after a reload. */
+  replayUndo?: ReplayUndoRecord;
   /** Context that stays in front of the model across compactions. */
   pinnedContext?: PinnedContextItem[];
   /** Allow / ask / deny rules that apply to this chat or bot. */
@@ -794,6 +796,29 @@ export interface RunCheckpoint {
 }
 
 /** A branch of a chat: its own thread and model history from the item it forked at. Nothing is deleted to make one. */
+/**
+ * Replay (labs): what "Undo rewind" needs to take a chat's last rewind back. Kept on the chat itself; dropped when Undo
+ * runs, when a branch it names is dropped, and when the person dismisses the note that it can no longer be undone.
+ */
+export interface ReplayUndoRecord {
+  /** The person's message the chat was rewound to just before. */
+  itemId: string;
+  /** The branch the rewind made (the chat's state right after it) and the one it set aside. */
+  branchId: string;
+  parentBranchId: string;
+  /** The chat kept no branch list before the rewind: Undo leaves it without one again. */
+  hadBranches: boolean;
+  /** Items in the chat right after the rewind: a message sent since grows it, and Undo is gone. */
+  itemCount: number;
+  /** The runs set aside; their checkpoints hold the copies Undo writes back. */
+  runIds: string[];
+  /** The files the rewind actually put back; absent until it has. */
+  changed?: string[];
+  /** How the toast names the message. */
+  text: string;
+  at: number;
+}
+
 export interface BranchInfo {
   id: string;
   label: string;

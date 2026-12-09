@@ -18,6 +18,7 @@ import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
 import { crossingLabel, customsChipText } from "../core/memory/customs";
 import { CustomsNote } from "./CustomsNote";
+import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStepEntry";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
@@ -426,7 +427,10 @@ export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact
   const [open, setOpen] = useState(false);
   const family = stepFamily(step);
   const fanout = step.virtualKind === "fanout" || !!step.children?.length;
-  const hasDetail = !compact && (step.input !== undefined || step.output !== undefined || !!step.error || !!step.diff || !!step.outputRef);
+  const detail = !compact && (step.input !== undefined || step.output !== undefined || !!step.error || !!step.diff || !!step.outputRef);
+  // Replay (labs): a step of a run in the open chat opens to "See the world here" and "Rewind to here".
+  const replayAt = useReplayStep(compact ? undefined : c, step);
+  const hasDetail = detail || !!replayAt;
   const asking = step.virtual === "ask";
   const title = step.status === "waiting" ? (asking ? `Asking you: ${step.title}` : `Wants to: ${step.title}`) : step.title;
   const sub = step.subRunId ? c?.state.runs[step.subRunId] : undefined;
@@ -457,10 +461,13 @@ export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact
       {!compact && step.customs && <CustomsStopRow step={step} c={c} />}
       {open && (
         <div class="step-detail">
+          {replayAt && c && <ReplayStepActions c={c} at={replayAt} />}
+          {detail && <>
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {step.error && <div style={{ color: "var(--danger-ink)", fontSize: 12.5 }}>{step.error}</div>}
           {family === "edit" ? <EditView step={step} c={c} /> : family === "command" ? <TerminalView step={step} /> : family === "read" ? <ReadView step={step} /> : family === "mcp" ? <McpView step={step} /> : <GenericView step={step} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} />
+          </>}
         </div>
       )}
       {!open && !compact && step.status === "ok" && isImage(step.output) && <div class="step-detail"><ResultView value={step.output} /></div>}
@@ -524,7 +531,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
         </div>
       )}
       {open
-        ? <StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} />
+        ? <ReplayRunContext.Provider value={run.id}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></ReplayRunContext.Provider>
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
