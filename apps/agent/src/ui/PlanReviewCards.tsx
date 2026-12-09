@@ -2,7 +2,7 @@
 // (findings by severity, each with a way to ask for the fix). The callbacks are optional: without them the cards only show.
 import { Button, Icon, Pill, StepsBar } from "@mini/kit";
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { Mode, PlanArtifact, PlanStep, ReviewFinding, ReviewReport } from "../core/types";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -49,6 +49,7 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   const [revising, setRevising] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [sent, setSent] = useState("");
+  const decided = useRef(false);
   const steps = plan.steps ?? [];
   const done = steps.filter((s) => s.status === "done").length;
   const current = steps.findIndex((s) => s.status === "in_progress");
@@ -56,13 +57,15 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   const risks = (plan.risks ?? []).filter(Boolean);
   const canAct = plan.status === "draft" && !sent && (!!onApprovePlan || !!onRevisePlan);
   const approve = (mode?: Mode) => {
-    if (busy || !onApprovePlan) return;
+    if (!canAct || busy || decided.current || !onApprovePlan) return;
+    decided.current = true;
     setSent(mode === "full" ? "Approved. Running the plan without asking at each step…" : "Approved. Running the plan…");
     onApprovePlan(mode);
   };
   const revise = () => {
     const t = feedback.trim();
-    if (!t || busy || !onRevisePlan) return;
+    if (!canAct || !t || busy || decided.current || !onRevisePlan) return;
+    decided.current = true;
     setSent("Sent back for changes.");
     setRevising(false);
     onRevisePlan(t);
