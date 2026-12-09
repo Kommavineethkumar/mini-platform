@@ -18,7 +18,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Pre-mended | Core setting `labs.premended` | Error messages across Mini | **On** |
 | Look again | Browser app setting `labsLookAgain` | Browser: a chip by the address bar and the diff; History: "Forget what Mini saw" | Off: keeps page text on the device; sign-in detection is a guess |
 | Half-remembered | Core setting `labs.recall` | Palette: "Layouts I had"; Privacy: "Forget layout history" | Off: keeps a record of what you had open |
-| Living seams | Core setting `labs.seams` | The divider between two panes; Settings › Labs: "Seams this session" | Off: app crossings not yet seen in a running Mini |
+| Living seams | Core setting `labs.seams` | The divider between two panes; Settings › Labs: "Seams this session" | Off: a copy and paste between two app panes is seen marked in a running Mini; drags are not yet |
 | Gravity | Core setting `labs.gravity` | Sidebar Tabs lens: "Sort tabs" | **On** |
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
