@@ -531,3 +531,34 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   (`lensOn`, `lensView`, `turnLens`, `rememberSite`), ui/EngineLens.tsx (`LensRing`, `LensPanel`), Omnibox.tsx, Main.tsx (`lens`
   menu), the `.lens-*` rules in ui/styles.css; Labs entry in ui/shell/src/state/labs.ts. Tests: engines/lens.test.ts,
   ui/EngineLens.test.tsx, ui/Omnibox.lens.test.tsx, settings.lens.test.ts.
+
+## Co-pilot terminal (`browse.html#copilot-terminal`; CRITIQUE row: Warp AI, Amazon Q (Fig) ghost text, fish autosuggest, Copilot CLI)
+- Switch: Terminal app setting `labsCopilot` (Settings › Labs › Co-pilot terminal), off by default. It lives entirely in the
+  Terminal app; no new store, permission or host change. Labs entry `copilot` in ui/shell/src/state/labs.ts (`TERMINAL_APP`).
+- What it does: as you type at a prompt, a grey ghost after the cursor completes the line, first from your own command history
+  in Terminal (newest first; the same filtered list as the history picker, so secret-looking lines are never in it, and it is
+  kept only in memory unless "Remember command history" is on, in Terminal's own storage on this device), then from a built-in
+  catalogue of 76 common commands, each with a plain explanation (git, ls/cd, npm/pnpm, cargo, docker, ...). → fills the ghost in as typed keys; it is
+  never a newline, so Enter is always the person's, and → without a ghost is the shell's own key. Under the cursor row (above it
+  on the last row) one plain line says what the command will do ("From your history: Shows which files changed ...").
+- Risk: a heuristic per command, quote-aware, through `sudo`/`env`/`X=1` prefixes and across `&&`, `;` and pipes. Danger: rm -r/-rf,
+  force push, `git reset --hard`, `git clean -f`, `git checkout -- .`, `git branch -D`, dd `of=`, mkfs/wipefs/diskutil erase, a
+  redirect onto /dev/sd*, chmod 777, `find -delete`, curl/wget piped into a shell, the fork bomb, docker prune, kubectl delete,
+  terraform destroy, DROP/TRUNCATE in psql/mysql, rsync --delete, PowerShell Remove-Item -Recurse -Force. Caution: plain rm,
+  `--force-with-lease`, kill -9, shutdown, npm/cargo publish, scp/rsync to another host (names the host). Danger turns the line
+  red with "Check this before Enter:" and marks the risky part inside the line (wavy underline in the ghost, a red rule under
+  the cells of what was already typed); caution is amber. The words say what to check, never that a line is safe.
+- Where it stays quiet: unless the screen row really ends with what was typed (so it waits for the echo, and an echo-off
+  prompt shows nothing), after any edit Terminal cannot follow (Tab completion, arrows, Ctrl+R), at a "Password:"-style prompt,
+  in full-screen programs (alternate screen), while scrolled back, while reconnecting, in a hidden pane, when the cells the
+  ghost would cover are not empty (fish's own autosuggestion or a right prompt wins), or when the ghost would not fit the row.
+- Nothing is sent anywhere: no network and no model; it reads the screen and the keys already typed, and only → sends text.
+- Not built: the hub's agent-proposed multi-line plans (accept line by line with Tab, "Run accepted"); suggestions in the
+  Editor's terminal pane and in agent tasks; feeding a selection via Ask Agent into the next suggestion; per-shell PowerShell
+  rules beyond a few; a setting to remap accept; word-by-word accept. Terminal has no private-session idea, so there is no
+  private case to hide history from (history stays on this device either way). Not yet looked at in a running Mini (happy-dom
+  tests run the real xterm and pane; the browser suites in test/*.browser.cjs were not run).
+- Code: apps/terminal/src/copilot.ts (catalogue, tokenizer, `riskOf`, `explain`, `suggest`, `copilotView`), copilotOverlay.ts
+  (drawing; text only, never markup), live.ts (`refreshCopilot`, → in `input`), linetrack.ts (`current`), settings.ts and
+  manifest.json (`labsCopilot`), App.tsx (`copilotHistory` hook), the `.copilot` rules in styles.css. Tests:
+  apps/terminal/test/copilot.test.ts, copilot.ui.test.ts; ui/shell/src/state/labs.ui.test.ts.
