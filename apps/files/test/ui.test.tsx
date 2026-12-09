@@ -503,7 +503,7 @@ describe("Files chrome in and out of Mini's shell", () => {
     expect(bar).toBeTruthy();
     expect(host.querySelector(".location")).toBeNull();
     expect(bar.querySelector('nav[aria-label="Breadcrumbs"]')).toBeTruthy();
-    expect(bar.querySelector('[aria-label="Workspace folder"]')).toBeTruthy();
+    expect(bar.querySelector(".root-switch button")).toBeTruthy();
     expect(bar.querySelector('[aria-label="Open checkpoints"]')).toBeTruthy();
     expect(bar.textContent).toContain("1 items");
   });
