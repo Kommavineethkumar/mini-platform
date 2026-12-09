@@ -795,6 +795,30 @@ async function inkRules(page, box, ink, ground) {
     return rules;
   }, { shot, box, ink, ground });
 }
+/** A focused control's outline (width + offset) must fit inside every scrolling/clipping ancestor: returns the px cut off. */
+async function focusRingCut(page, selector) {
+  return page.evaluate((sel) => {
+    const out = [];
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.getClientRects().length === 0) continue;
+      el.focus({ preventScroll: false });
+      if (document.activeElement !== el) continue;
+      const cs = getComputedStyle(el);
+      const ring = (parseFloat(cs.outlineWidth) || 0) + Math.max(0, parseFloat(cs.outlineOffset) || 0);
+      const r = el.getBoundingClientRect();
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const o = getComputedStyle(a);
+        if (!/(hidden|auto|scroll|clip)/.test(o.overflowX + o.overflowY)) continue;
+        const b = a.getBoundingClientRect();
+        const cut = Math.max(0, b.left - (r.left - ring), r.right + ring - b.right, b.top - (r.top - ring), r.bottom + ring - b.bottom);
+        if (cut > 0.5) { out.push(`${(el.getAttribute('aria-label') || el.title || el.className).toString().slice(0, 24)} ring cut ${cut.toFixed(1)}px by ${a.className.toString().slice(0, 20)}`); break; }
+      }
+      el.blur();
+    }
+    return out;
+  }, selector);
+}
+
 CASES.poster = async (page, width) => {
   const problems = [];
   const narrow = width <= 720;
@@ -941,6 +965,24 @@ CASES.poster = async (page, width) => {
     await page.keyboard.press('Escape');
     await pal.waitFor({ state: 'detached', timeout: 3000 }).catch(() => problems.push('Escape did not close the palette'));
   } catch { problems.push(`"Search everything" opened no palette at ${width}px`); }
+  // The Tabs list never shows half a row: with rows hidden below, the last visible row ends on a row edge (the "More" block takes the rest).
+  const half = await page.evaluate(() => {
+    const run = document.querySelector('.po-run');
+    if (!run || run.getClientRects().length === 0) return null;
+    // The lab's lists are short: rows are cloned in until the list overflows, as it does with the real catalogue, and the frame is told (its scroll listener marks the list).
+    const proto = run.querySelector('.po-pick');
+    for (let i = 0; proto && i < 14; i++) { const c = proto.parentElement.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.closest('.po-grp, ul, div')?.parentElement === run ? run.append(c) : proto.parentElement.parentElement.append(c); }
+    run.dispatchEvent(new Event('scroll'));
+    const box = run.getBoundingClientRect();
+    const more = run.hasAttribute('data-more') ? parseFloat(getComputedStyle(run, '::after').height) || 0 : 0;
+    const limit = box.bottom - more;
+    const cut = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top < limit - 1 && b.bottom > limit + 1 && b.bottom > box.top; });
+    const shown = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= limit + 1; }).length;
+    return { cut: cut.length, shown, more: run.hasAttribute('data-more'), h: Math.round(box.height) };
+  });
+  if (half?.cut) problems.push(`${half.cut} Tabs row(s) cut through by the More block or the list's end at ${width}px`);
+  await page.evaluate(() => { document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()); document.querySelector('.po-run')?.dispatchEvent(new Event('scroll')); });
+  if (half?.more && half.shown === 0) problems.push(`Tabs shows no full row, only More, at ${width}px (list ${half.h}px tall)`);
   return problems;
 };
 
@@ -1571,6 +1613,28 @@ CASES.sheet = async (page, width) => {
   if (!bar) return [...problems, 'no bar'];
   problems.push(...barProblems(bar, narrow));
   problems.push(...(await sheetFit(page)));
+  // Every key and row in the app list shows its whole focus ring (no ancestor clips it), and the restored-session strip follows the sheet's corners.
+  // The lab holds few apps, so twelve more keys are cloned in to make the list scroll, as it does with the real catalogue; the first and last must show their whole ring.
+  await page.evaluate(() => {
+    const list = document.querySelector('.mt-apps');
+    const proto = list?.querySelector('.mt-key');
+    if (!list || !proto) return;
+    for (let i = 0; i < 12; i++) { const c = proto.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.parentElement.append(c); }
+  });
+  problems.push(...(await focusRingCut(page, '.mt-apps .mt-key, .mt-apps .mt-row, .mt-apps button')).map((m) => `focus ${m}`));
+  await page.evaluate(() => document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()));
+  const strip = await page.evaluate(() => {
+    // Raise the restored-session strip as the shell does (a has-resume stage with a strip in it) when the lab has none.
+    const main = document.querySelector('.shell .main');
+    let made = null;
+    if (main && !main.querySelector('.resume-strip')) { made = document.createElement('div'); made.className = 'resume-strip'; main.classList.add('has-resume'); main.append(made); }
+    const r = document.querySelector('.resume-strip');
+    if (!r) return null;
+    setTimeout(() => { made?.remove(); main?.classList.remove('has-resume'); }, 0);
+    const cs = getComputedStyle(r);
+    return { tl: parseFloat(cs.borderTopLeftRadius), tr: parseFloat(cs.borderTopRightRadius), want: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--frame-radius')) || 0 };
+  });
+  if (strip && (strip.tl < strip.want - 0.5 || strip.tr < strip.want - 0.5)) problems.push(`the restored-session strip's top corners (${strip.tl}/${strip.tr}px) are squarer than the sheet's ${strip.want}px`);
   // Below the mock's breakpoint the bar shows no address pill: the hosted field is hidden (it is reachable at the sheet's wider widths).
   if (narrow) {
     const shown = await page.evaluate(() => [...document.querySelectorAll('.mt-bar .mt-field, .mt-bar .mt-well')].filter((el) => el.getClientRects().length > 0).length);
