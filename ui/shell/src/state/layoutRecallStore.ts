@@ -6,9 +6,9 @@
 import { effect, signal } from "@preact/signals";
 import { api } from "../api/client";
 import { coreLabsFrom, labRecall } from "./labs";
-import type { ShellLayout } from "./layout";
+import type { ShellLayout, ViewItem } from "./layout";
 import {
-  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
+  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, RECALL_TITLES_KEY, captureRecall, stripRecallTitles, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
   recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallWhere,
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
@@ -16,7 +16,7 @@ import { thingLabel } from "./recallBeside";
 import { recallSubset, viewsOf } from "./recallMatch";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
-import { activeWorkspaceId, appById, contexts, focusView, isRuntimeWindow, itemTitle, layout, maxPanes, openView, recordLayout, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, contexts, focusView, isRuntimeWindow, itemTitle, layout, maxPanes, openView, recordLayout, replaceLayout, titles, toast, undoLayout } from "./store";
 import { orderedWorkspaces } from "./workspaceStepModel";
 
 function read(): RecallRecord {
@@ -37,7 +37,8 @@ function ensureLoaded(now: number) {
   if (loaded) return;
   loaded = true;
   const r = read();
-  const p = pruneRecall(r, now);
+  // Titles left in storage while "Keep titles too" is off (turned off in another window, or a hand-edited store) are dropped.
+  const p = pruneRecall(keepRecallTitles() ? r : stripRecallTitles(r), now);
   layoutRecall.value = p;
   if (p !== r) write(p);
 }
@@ -66,8 +67,46 @@ function where(): RecallWhere {
 let seq = 0;
 const newId = (now: number) => `rc_${now.toString(36)}${(++seq).toString(36)}`;
 function capture(l: ShellLayout, now: number): RecallEntry | null {
-  return captureRecall(l, { maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id: newId(now) });
+  // Only the title the app itself reported for the view (never a page's text), and only with "Keep titles too" on.
+  const title = keepRecallTitles() ? (i: ViewItem) => titles.peek()[i.id]?.title : undefined;
+  return captureRecall(l, { maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id: newId(now), ...(title ? { title } : {}) });
 }
+
+// ------------------------------------------------------------------ "Keep titles too" (Settings › Privacy)
+
+/**
+ * Whether the layout record also keeps the title each view showed, so "the Atlas notes" can be found by its name. A choice
+ * on this device, off until the person turns it on; it changes nothing while the lab is off.
+ */
+export const recallTitlesOn = signal(false);
+let titlesRead = false;
+export function keepRecallTitles(): boolean {
+  if (!titlesRead) {
+    titlesRead = true;
+    try { recallTitlesOn.value = localStorage.getItem(RECALL_TITLES_KEY) === "1"; } catch { recallTitlesOn.value = false; }
+  }
+  return recallTitlesOn.peek();
+}
+/**
+ * The person's press on "Keep titles too". On: titles are kept from the next layout that stands. Off: no more are kept
+ * and every title already in the record on this device is taken out now (the apps, places and times stay).
+ */
+export function setKeepRecallTitles(on: boolean, now = Date.now()): void {
+  titlesRead = true;
+  recallTitlesOn.value = on;
+  if (!PREVIEW) {
+    try { if (on) localStorage.setItem(RECALL_TITLES_KEY, "1"); else localStorage.removeItem(RECALL_TITLES_KEY); } catch { /* kept for this session */ }
+  }
+  if (on) return;
+  // Read the stored record even with the lab off, so turning this off always leaves no title behind.
+  const r = loaded ? layoutRecall.peek() : pruneRecall(read(), now);
+  const bare = stripRecallTitles(r);
+  if (bare === r) return;
+  if (loaded) commit(bare); else write(bare);
+}
+
+/** How many kept layouts hold at least one title, for the Privacy page. */
+export const titledLayouts = (r: RecallRecord): number => r.entries.filter((e) => e.panes.some((p) => p.title) || !!e.dock?.title).length;
 
 /**
  * How many layouts are kept on this device, for the data receipt (state/receiptSources.ts). Read even with the lab off: the
@@ -207,13 +246,15 @@ export function wireLayoutRecall(): () => void {
   const onStorage = (e: StorageEvent) => {
     // A key of null is the whole storage cleared (or forgotten) in another window: everything is re-read from scratch.
     const all = e.key === null;
+    // "Keep titles too" changed in another window: read again when next needed.
+    if (all || e.key === RECALL_TITLES_KEY) titlesRead = false;
     if (!labRecall.peek()) {
       // Lab off: read nothing now; whatever this window held is dropped so it is read afresh if the lab is turned back on.
       if (loaded && (all || e.key === RECALL_KEY)) { loaded = false; layoutRecall.value = emptyRecall; }
       if (notItLoaded && (all || e.key === NOT_IT_KEY)) { notItLoaded = false; recallNotIt.value = {}; }
       return;
     }
-    if ((all || e.key === RECALL_KEY) && loaded) layoutRecall.value = read();
+    if ((all || e.key === RECALL_KEY) && loaded) layoutRecall.value = keepRecallTitles() ? read() : stripRecallTitles(read());
     // "Not it" said in the floating palette (a window of its own on the same device) ranks lower here too.
     if ((all || e.key === NOT_IT_KEY) && notItLoaded) { notItLoaded = false; ensureNotIt(); }
   };
@@ -249,11 +290,14 @@ export async function refreshRecallForFloating(now = Date.now()): Promise<void> 
   if (mine !== refreshSeq) return;
   loaded = false;
   notItLoaded = false;
+  titlesRead = false;
   if (labRecall.peek()) { ensureLoaded(now); ensureNotIt(); }
 }
 
 /** Tests: forget what this module holds in memory (not localStorage). */
 export function __resetRecallForTests(): void {
+  titlesRead = false;
+  recallTitlesOn.value = false;
   dispose?.();
   stop();
   standing = null;

@@ -8,7 +8,7 @@
 // Pure: the palette rows (frame/recallCommands.ts) call it.
 import type { RecallEntry, RecallRecord, RecallView } from "./layoutRecall";
 import {
-  FILLER, FUZZY_MIN, bestFacet, clueWords, describeWhen, paramFacets, readSureness, readTime, timeFit, viewFacets, viewsOf, type Facet,
+  FILLER, FUZZY_MIN, bestFacet, clueWords, describeWhen, paramFacets, readSureness, readTime, timeFit, titlePhrase, viewFacets, viewsOf, type Facet,
 } from "./recallMatch";
 
 type AppName = (appId: string, recorded: string) => string;
@@ -88,10 +88,10 @@ export const WANT_WORDS: Record<BesideSide, string> = { beside: "beside", left: 
 export function viewPlace(v: RecallView): string | undefined {
   return paramFacets(v, 0).find((f) => !/^an? /.test(f.phrase))?.phrase;
 }
-/** How a result names the thing: "Reader, report.pdf", or the app alone when it kept no site or file. */
+/** How a result names the thing: "Notes, “Atlas notes”" (a kept title), "Reader, report.pdf", or the app alone. */
 export function thingLabel(v: RecallView, appName: AppName = keepName): string {
   const name = appName(v.appId, v.app) || v.app || v.appId;
-  const place = viewPlace(v);
+  const place = v.title ? titlePhrase(v.title) : viewPlace(v);
   return place ? `${name}, ${place}` : name;
 }
 

@@ -21,6 +21,7 @@ import { voiceAvailable } from "./voice/start";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, OWN_GROUP_KEY, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, barAnswers, forgetBarAnswer, recordBarAnswer, type BarAnswer } from "./palette/barAnswers";
+import { UNDO_GROUP_KEY, UNDO_PREFIX, barUndo, barUndoAsk, forgetBarUndo, isUndoKey, recordBarUndo, undoAction, undoItem, undoOfItem, type BarUndo } from "./palette/barUndo";
 import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
@@ -105,6 +106,8 @@ const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1",
 const NO_ANSWERS: BarAnswer[] = [];
 // Recent answers switched off (or the bar it rides on): what was kept goes with it, so turning it on again starts empty.
 effect(() => { if (!(labBar.value && labBarAnswers.value)) forgetBarAnswer(); });
+// The bar switched off: its one undo goes with it.
+effect(() => { if (!labBar.value) forgetBarUndo(); });
 /** A DOM id for a result (ids may hold URLs). */
 export const optionId = (id: string) => `pal-${id.replace(/[^\w:.-]/g, "_")}`;
 
@@ -215,10 +218,13 @@ export function readBarSelection(focusedId: string | null | undefined): BarSelec
   return null;
 }
 
-async function runAction(a: ActionInfo, input: Record<string, unknown>) {
+/** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. */
+async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string } = {}) {
   try {
     const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
     const r = await api.invoke({ action: a.id, input });
+    // An undo the person pressed is used up once it ran or waits for approval: it is never offered twice.
+    if (opts.undoId && (r.status === "ok" || r.status === "pending")) forgetBarUndo(opts.undoId);
     recordAction(a.appId, a.id); // AK10: a count on this device, nothing else
     // Recipes by doing (labs.recdo): kept only while the person is recording, and never a password, card or code field.
     void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status);
@@ -226,13 +232,29 @@ async function runAction(a: ActionInfo, input: Record<string, unknown>) {
       // The bar keeps what it answered (labs.bar), in this window's memory only, to list over that app's pane.
       if (labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, ws);
       const msg = r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
-      toast(msg, { icon: "check" });
+      // One undo (labs.bar): a change the app can take back keeps its undo for 10 minutes, in this window's memory only,
+      // and the toast offers it. Only the person's press runs it.
+      const before = barUndo.peek();
+      if (labBar.peek()) recordBarUndo(a, r.output, ws);
+      const kept = barUndo.peek();
+      if (kept && kept !== before) toast(msg, { icon: "check", action: "Undo", undo: true, onAction: () => void undoFromToast(kept) });
+      else toast(msg, { icon: "check" });
     } else if (r.status === "pending") {
       void refreshRequests().catch(() => {});
       toast(`${a.title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
     } else {
       toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
     }
+  } catch (e) { failToast(e); }
+}
+
+/** The toast's Undo: an undo that changes only Mini runs on this press; one that deletes opens the bar on its confirm step. */
+async function undoFromToast(u: BarUndo) {
+  try {
+    const a = undoAction(barUndo.peek()?.id === u.id ? u : null, await api.actions(), activeWorkspaceId.peek(), Date.now());
+    if (!a) { toast("That can no longer be undone from here.", { icon: "warn" }); return; }
+    if (isRisky(a)) { barUndoAsk.value = u.id; paletteOpen.value = true; return; }
+    await runAction(a, u.input, { undoId: u.id });
   } catch (e) { failToast(e); }
 }
 
@@ -488,7 +510,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // The lab going off while the bar is open takes the attachment (and its rows) away with it.
   const seedSel = barOn ? seedState : null;
   const [confirm, setConfirm] = useState<{ itemId: string; action: ActionInfo; input: Record<string, unknown> } | null>(null);
-  const confirmBox = useRef<HTMLDivElement>(null);
+  const confirmBox = useRef<HTMLElement | null>(null);
+  /** One stable ref callback for both confirm steps: a div in the run row, a fieldset under the bar's undo. */
+  const keepConfirmBox = useRef((el: HTMLElement | null) => { confirmBox.current = el; }).current;
   // What the bar last did that the list does not show by itself (a pin), for screen readers.
   const [said, setSaid] = useState("");
   /** A row that moved (pinned or unpinned): the selection follows it to its new place. */
@@ -537,6 +561,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   // Recent answers from the pane (lab on): read only while the lab is on, so a palette with it off renders as before.
   const answerList = barOn && labBarAnswers.value ? barAnswers.value : NO_ANSWERS;
+  // The bar's one undo (lab on): read only while the lab is on.
+  const undoNow = barOn ? barUndo.value : null;
+  const undoAsk = barOn ? barUndoAsk.value : null;
   const ranked = useMemo(() => {
     const query = q.trim();
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
@@ -655,8 +682,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing typed over an app's pane, what its actions answered lately from the bar (this session only).
     const now = Date.now();
     const answers = barApp && !query && scope === "all" && !locked ? answerItems(answersFor(answerList, barApp, ws, now), now) : [];
-    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, barApp, answerList]);
+    // With nothing typed (lab on), the bar's one undo, while its app still lists the action that takes the change back.
+    const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
+    const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
+    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers, undo };
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, barApp, answerList, undoNow]);
 
   const groups = useMemo(() => {
     let gs: PaletteGroup[] = groupByKind(ranked.items);
@@ -672,16 +702,27 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const at = own >= 0 ? own + 1 : gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
       gs = at < 0 ? [...gs, ans] : [...gs.slice(0, at), ans, ...gs.slice(at)];
     }
+    // The one undo follows the app's own commands and answers; opened from the toast's Undo, it leads.
+    if ("undo" in ranked && ranked.undo?.length) {
+      const und: PaletteGroup = { kind: "view", key: UNDO_GROUP_KEY, title: "Undo", items: ranked.undo };
+      const answersAt = gs.findIndex((g) => g.key === ANSWERS_GROUP_KEY);
+      const after = answersAt >= 0 ? answersAt : gs.findIndex((g) => g.key === OWN_GROUP_KEY);
+      const at = after >= 0 ? after + 1 : gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
+      gs = at < 0 ? [...gs, und] : [...gs.slice(0, at), und, ...gs.slice(at)];
+    }
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = [];
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
     if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0]!.kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
     // A pasted call line leads everything: the field holds a command, not a search.
     const pastedLead: PaletteGroup[] = pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
-    if (!lead.length) return [...pastedLead, ...gs];
     const at = gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
-    return [...pastedLead, ...(at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)])];
-  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow]);
+    const out = !lead.length ? [...pastedLead, ...gs] : [...pastedLead, ...(at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)])];
+    // Opened from the toast's Undo: that undo leads, so it is the row the bar opens on.
+    const asked = undoAsk !== null ? out.findIndex((g) => g.key === UNDO_GROUP_KEY && g.items[0]?.id === `${UNDO_PREFIX}${undoAsk}`) : -1;
+    const first = asked > 0 ? out[asked] : undefined;
+    return first ? [first, ...out.slice(0, asked), ...out.slice(asked + 1)] : out;
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, undoAsk]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
@@ -756,6 +797,18 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { setConfirm(null); setSaid(""); }, [q]);
   // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it.
   useEffect(() => { if (confirm) confirmBox.current?.querySelector<HTMLElement>("button")?.focus(); }, [confirm]);
+  // Opened from the toast's Undo (lab on): the undo leads and its confirm step is up, so the next press is the one that
+  // runs it. It comes after the effects above, which put a confirm step away on opening. The ask holds while this bar is
+  // open, and goes when it closes.
+  const askedRow = undoAsk && flat[0]?.id === `${UNDO_PREFIX}${undoAsk}` ? flat[0] : null;
+  const askedDone = useRef<string | null>(null);
+  useEffect(() => {
+    if (!askedRow || askedDone.current === askedRow.id) return;
+    askedDone.current = askedRow.id;
+    const u = undoOfItem(askedRow);
+    if (u) { setSel(0); setConfirm({ itemId: askedRow.id, action: u.action, input: u.undo.input }); }
+  }, [askedRow?.id]);
+  useEffect(() => () => { barUndoAsk.value = null; }, []);
   // A row that was pinned or unpinned moved: keep it selected where it went.
   useEffect(() => {
     if (!follow.current) return;
@@ -914,7 +967,21 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!c) return;
     close();
     if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input }); return; }
-    void runAction(c.action, c.input);
+    void runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length) } : {});
+  };
+  /** The bar's one undo, on the person's press (Return, a click, ⌘Z or the detail's button). One that deletes or sends
+   *  waits for the confirm step's own press, as any such action in the bar does; the rest run now. */
+  const runUndo = (row: PaletteItem) => {
+    const u = undoOfItem(row);
+    if (!u) return;
+    if (isRisky(u.action)) {
+      const i = flat.findIndex((x) => x.id === row.id);
+      if (i >= 0 && i !== sel) setSel(i);
+      setConfirm({ itemId: row.id, action: u.action, input: u.undo.input });
+      return;
+    }
+    close();
+    void runAction(u.action, u.undo.input, { undoId: u.undo.id });
   };
   /** Opening an app or view from the bar while only the launcher strip shows brings the workspace back, even when that
    *  view was already open (a new pane attaches it by itself, state/stageMode.ts). */
@@ -944,6 +1011,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // A recent answer (lab on): Return copies it. Nothing runs.
     const ans = answerOfItem(item);
     if (ans) { close(); copyAnswer(ans); return; }
+    // The bar's one undo (lab on): runs on this press, or shows its confirm step.
+    if (barOn && undoOfItem(item)) { runUndo(item); return; }
     // "Find the selected text in Mini": the selection becomes what is typed, so the bar searches for it as for any query.
     // Nothing runs; the chip comes off, since the text is now in the field.
     if (item.id === SEL_FIND_ID) {
@@ -1117,6 +1186,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // ⌘1 to ⌘9 (lab on) pick a row; kept from the window's ⌘1 to ⌘3, which set the number of panes.
     const pick = barOn ? digitPick(e, modPressed(e)) : null;
     if (pick !== null) { e.preventDefault(); e.stopPropagation(); runAt(pick); return; }
+    // ⌘Z (Ctrl+Z elsewhere) with nothing typed (lab on) picks the bar's one undo; with text typed it edits the field as ever.
+    if (barOn && !q && isUndoKey(e, modPressed(e))) {
+      const row = flat.find((x) => x.id.startsWith(UNDO_PREFIX));
+      if (row) { e.preventDefault(); e.stopPropagation(); runUndo(row); return; }
+    }
     // Backspace in an empty field takes the selected text off.
     if (barOn && seedSel && e.key === "Backspace" && !q) { e.preventDefault(); setSeedSel(null); setSaid("Removed the selected text."); return; }
     // Tab with nothing typed (lab on) moves the bar to the next pane, Shift+Tab to the one before; once something is typed
@@ -1144,6 +1218,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const footVerb =
     answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
       ? "copy"
+      : barOn && undoOfItem(cur)
+        ? "undo"
       : cur?.id === PASTED_MISS_ID
         ? "do nothing"
         : isPastedRow(cur?.id)
@@ -1179,7 +1255,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               ))}
               {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
               {confirm?.itemId === cur.id ? (
-                <div ref={confirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
+                <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
                   <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{isPastedRow(confirm.itemId) ? `${isRisky(a) ? `${riskSentence(a)} ` : ""}This line came from outside Mini, so Mini asks before it runs.` : riskSentence(a)} Run it?</div>
                   <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                     <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
@@ -1298,6 +1374,34 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {now && again && <Button size="sm" icon="history" onClick={() => { close(); void runAction(now, again); }}>Ask again</Button>}
               <Button size="sm" label={`Forget the answer from ${ans.action.title}`} onClick={() => { forgetBarAnswer(ans.id); setSaid("Forgot that answer."); input.current?.focus(); }}>Forget</Button>
             </div>
+          </div>
+        );
+      })()}
+      {(() => {
+        const u = barOn ? undoOfItem(cur) : null;
+        if (!u) return null;
+        const a = u.action;
+        const asking = confirm?.itemId === cur.id;
+        return (
+          <div class="pal-answer">
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>
+              Takes back what {u.undo.from} changed in {u.undo.appName}, by running its {a.title}{u.undo.line ? `: ${u.undo.line}` : ""}. Kept in this window for 10 minutes at most and never saved.
+            </div>
+            {asking ? (
+              <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
+                <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{riskSentence(a)} Run it?</div>
+                <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+                  <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
+                  <Button size="sm" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
+                </div>
+              </fieldset>
+            ) : (
+              <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+                <Button kind="primary" size="sm" icon="history" onClick={() => runUndo(cur)}>Undo</Button>
+                <Button size="sm" label={`Keep what ${u.undo.from} changed and forget this undo`} onClick={() => { forgetBarUndo(u.undo.id); setSaid("Forgot that undo."); input.current?.focus(); }}>Forget</Button>
+                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{isRisky(a) ? "Runs as you, after you confirm." : "Runs as you."}</span>
+              </div>
+            )}
           </div>
         );
       })()}
@@ -1460,7 +1564,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               <button type="button" class="pal-retry" onClick={loadFull}>Retry</button>
             </div>
           )}
-          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span>{barOn && <span><Kbd>{`${modKey()}1–9`}</Kbd> pick</span>}{tabTo?.next && !q ? <span><Kbd>⇥</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span> : <span><Kbd>⇥</Kbd> edit fields</span>}
+          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span>{barOn && <span><Kbd>{`${modKey()}1–9`}</Kbd> pick</span>}{barOn && !q && flat.some((x) => x.id.startsWith(UNDO_PREFIX)) && <span><Kbd>{`${modKey()}Z`}</Kbd> undo</span>}{tabTo?.next && !q ? <span><Kbd>⇥</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span> : <span><Kbd>⇥</Kbd> edit fields</span>}
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           {reelOn && <span><Kbd>⌥↑↓</Kbd> where to look</span>}
           {callOn && !locked && showCalls && <span><Kbd>{formatShortcut(copyCallKey(plat))}</Kbd> copy call</span>}

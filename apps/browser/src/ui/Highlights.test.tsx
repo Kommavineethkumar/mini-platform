@@ -181,6 +181,32 @@ describe("with the switch on", () => {
     expect(root.querySelector("mark.hl")!.classList.contains("hl-flash")).toBe(true);
   });
 
+  it.each(["kept", "another highlight arrived"] as const)("does not remove highlights after %s", async action => {
+    const page = { url: article.url, title: article.title };
+    await show(page);
+    const add = async (block: number, text: string) => {
+      await act(async () => { await S.highlight(page, [{ block, start: 0, end: text.length, text }], "yellow"); });
+      await settle();
+    };
+    await add(0, "I went"); await add(1, "Our life");
+    const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent === text)!;
+    await act(() => button("Remove all").click());
+    if (action === "kept") {
+      await act(() => { const stale = button("Remove all"); button("Keep").click(); stale.click(); });
+    } else {
+      await add(2, "Time");
+      await act(() => button("Remove all").click());
+    }
+    await settle();
+    const expected = action === "kept" ? 2 : 3;
+    expect(root.querySelectorAll(".hl-card")).toHaveLength(expected);
+    expect((kv.m.get(KV.highlights) as Record<string, { items: unknown[] }>)[article.url]?.items).toHaveLength(expected);
+
+    await act(() => button("Remove all").click()); await settle();
+    await act(() => button("Remove all").click()); await settle();
+    expect(root.querySelectorAll(".hl-card")).toHaveLength(0);
+  });
+
   it("removes every highlight of the page only after asking", async () => {
     await show({ url: article.url, title: article.title });
     select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");

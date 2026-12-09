@@ -95,9 +95,12 @@ export function wordMatch(question: ReadonlySet<string>, text: string): { words:
 export const CUSTOMS_ACTIONS = ["agent.memory.recall.v1", "agent.memory.files.v1"] as const;
 
 /** The text the run gets instead of the content. Names the Room (the person's own), never the note. */
-export function customsNote(stop: Pick<CustomsStop, "roomName">): string {
+export function customsNote(stop: Pick<CustomsStop, "roomName">, hallway = false): string {
   const where = stop.roomName ? `another room (${stop.roomName})` : "another room";
-  return `Something matching this is kept in ${where}. Ask the person to bring it here.`;
+  // The hallway (round twenty-four): nothing is brought into it, so the person can only ask in that Room.
+  return hallway
+    ? `Something matching this is kept in ${where}. The hallway reads only what belongs to no room, so suggest the person ask in that room.`
+    : `Something matching this is kept in ${where}. Ask the person to bring it here.`;
 }
 
 /** The chip's line under the step. */

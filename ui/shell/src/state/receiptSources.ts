@@ -64,7 +64,9 @@ export const layoutsSource: ReceiptSource = {
       id: "layouts", label: "Layouts Mini remembers", count: all.length, unit: ["layout", "layouts"],
       today: all.filter((e) => e.until >= since).length,
       where: onDevice(ctx), keepsFor: `for ${RECALL_DAYS} days`, undoable: false, forgetWhat: "your layout history",
-      note: "Only which apps were open and how they were split. No page text or titles.",
+      note: all.some((e) => e.panes.some((p) => p.title) || !!e.dock?.title)
+        ? "Which apps were open, how they were split, and the titles they showed (Keep titles too). No page text."
+        : "Only which apps were open and how they were split. No page text or titles.",
       forget: async () => { forgetLayoutHistory(); return { forgot: true }; },
     };
   },

@@ -216,6 +216,57 @@ export function reachSentence(ids: readonly string[]): string {
   return names.length ? `It can reach ${andList(names)}. Nothing else.` : "It reaches nothing outside itself.";
 }
 
+// ---------------------------------------------------------------- a listing (LIB-02, round twenty-four)
+
+/** What the catalogue says an update asks for beyond the installed copy (an entry's `permissionsAdded`). */
+export interface ListingAdded { id: string; change: "new" | "wider"; reason?: string }
+
+/**
+ * An update on offer, as a listing knows it: what the catalogue says it adds and the installed copy's own asks (the
+ * shell's app list). Either may be missing on an older host; with neither, nothing is marked.
+ */
+export interface ListingUpdate { added?: readonly ListingAdded[]; installed?: readonly string[] }
+
+/** True when a listing can say what an update changes: the catalogue said what it adds, or the installed asks are known. */
+export const listingKnowsDiff = (u: ListingUpdate | undefined): boolean => Boolean(u && (u.added || u.installed));
+
+/**
+ * A listing's map (the Library's App detail, before anything is installed or updated): lit for everything this version
+ * asks for. A listing grants nothing and offers no switch, so no tile is off; the install or update review is where the
+ * person switches things off. For an update on offer, what it adds is marked New or Wider (from the catalogue, else by
+ * comparing with the installed asks) and what the installed copy asked for and this version does not is marked too.
+ */
+export function listingLines(asked: readonly CapabilityRequest[], update?: ListingUpdate): TouchLine[] {
+  const had = update?.installed ? new Set(update.installed) : undefined;
+  const added = new Map<string, ListingAdded>((update?.added ?? []).map((a) => [a.id, a]));
+  const lines: TouchLine[] = [];
+  const seen = new Set<string>();
+  for (const c of asked) {
+    if (seen.has(c.id)) continue;
+    seen.add(c.id);
+    const a = added.get(c.id);
+    // Without the catalogue's word, anything the installed copy never asked for is new (an older host sends no `permissionsAdded`).
+    const change = a ? a.change : !update?.added && had && !had.has(c.id) && c.id !== "shell.sidebar" ? "new" : undefined;
+    lines.push({ id: c.id, constraints: constraintsOf(c), reason: c.reason, on: true, autoGranted: AUTO_GRANTED.has(c.id), perUse: c.perUse === true, ...(change ? { isNew: true, change } : {}) });
+  }
+  // An added line the listing's own list leaves out is still drawn: the map never shows less than the update asks for.
+  for (const a of added.values()) {
+    if (seen.has(a.id)) continue;
+    seen.add(a.id);
+    lines.push({ id: a.id, reason: a.reason, on: true, autoGranted: AUTO_GRANTED.has(a.id), isNew: true, change: a.change });
+  }
+  return update ? withDropped(lines, update.installed) : lines;
+}
+
+/**
+ * The line above a listing's map. An update on offer says what it changes ("1.3.0 adds Network. It already asked for
+ * Files."), only when that is known; otherwise nothing, since the map and its plain words say the rest.
+ */
+export function listingSentences(lines: readonly TouchLine[], o: { version: string; installedVersion?: string; update?: ListingUpdate }): string[] {
+  if (!listingKnowsDiff(o.update)) return [];
+  return diffSentences(updateDiff(lines), o.version, o.installedVersion);
+}
+
 // ---------------------------------------------------------------- revoke from the map, and its undo (round three)
 
 /** How long a revoke from the map can be undone from the map: its toast and the tile's inline "Revoked · Undo". */

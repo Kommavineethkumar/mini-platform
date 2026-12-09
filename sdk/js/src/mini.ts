@@ -351,10 +351,16 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return true;
   }
 
-  /** Takes a `room` payload: a Room with an id, or null. Returns false, and changes nothing, when it is the same Room. */
+  /**
+   * Takes a `room` payload: a Room with an id, the hallway (`hallway: true`, the lab on and no Room), or null. Returns
+   * false, and changes nothing, when it is the same as before.
+   */
   function setRoom(r: unknown): boolean {
-    const next: RoomContext | null = isRecord(r) && typeof r.id === "string" && r.id ? { id: r.id, name: typeof r.name === "string" ? r.name : "" } : null;
-    if (next?.id === room?.id && next?.name === room?.name) return false;
+    const next: RoomContext | null = !isRecord(r) ? null
+      : typeof r.id === "string" && r.id ? { id: r.id, name: typeof r.name === "string" ? r.name : "" }
+      : r.hallway === true ? { id: "", name: "", hallway: true }
+      : null;
+    if (next?.id === room?.id && next?.name === room?.name && next?.hallway === room?.hallway) return false;
     room = next;
     return true;
   }
@@ -895,7 +901,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     activeInterval,
     /** Who is looking at widgets right now (AK9). Pass widget output through `mini.redactWidget` before drawing it. */
     get audience(): AudienceContext { return audience; },
-    /** The Room the shell's window is in, told only to the Agent while the Customs lab is on; null otherwise. */
+    /** The Room the shell's window is in, told only to the Agent while the Customs lab is on (`hallway: true` with an empty id outside every Room); null otherwise. */
     get room(): RoomContext | null { return room; },
     /** The one call every widget output goes through before it is drawn: `redactWidgetOutput` with the shell's current audience. */
     redactWidget: (data: unknown, privacy: string | undefined, surface: WidgetSurface = "dashboard"): RedactedWidget => redactWidgetOutput(data, privacy, { ...audience, surface }),

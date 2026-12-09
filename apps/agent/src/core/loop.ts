@@ -22,7 +22,7 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { stainForHost } from "./stain";
 import { washedForHost } from "./stain-wash";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
 import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
@@ -1261,7 +1261,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   if (memoryActive && memCtx.room && !review && input.text.trim()) {
     const stop = await memory.across(memCtx, { query: input.text }).catch(() => undefined);
     if (stop) {
-      recalled = { ...recalled, text: [recalled.text, `Customs: ${customsNote(stop)}`].filter(Boolean).join("\n\n") };
+      recalled = { ...recalled, text: [recalled.text, `Customs: ${customsNote(stop, isHallway(memCtx.room))}`].filter(Boolean).join("\n\n") };
       customsBorder(stop, stop.roomName ? `a note in ${stop.roomName}` : "a note in another room");
     }
   }
@@ -2598,7 +2598,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           step.customs = stop;
         }
         await saveRun();
-        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${customsNote(stop)}` };
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${customsNote(stop, isHallway(memCtx.room))}` };
       }
       step.status = "error";
       step.error = errMessage(e);
@@ -2678,7 +2678,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       // Customs (labs): a read that reached for a note kept in another Room says so, and the step carries the stop.
       const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
       if (stop) {
-        content += `\nCustoms: ${customsNote(stop)}`;
+        content += `\nCustoms: ${customsNote(stop, isHallway(memCtx.room))}`;
         if (!customsShown.has(stopKey(stop))) {
           customsShown.add(stopKey(stop));
           step.customs = stop;
