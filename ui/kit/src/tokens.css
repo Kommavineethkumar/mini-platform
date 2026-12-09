@@ -481,6 +481,15 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
 .ib:hover:not(:disabled) { background: var(--fill2); }
+/* A raw .chip button and a switch take the same hover and press as the kit Chip (parts/chip.css): the selected wash on hover, the
+   press wash added on press, over whatever fill they have. !important for the switch: Toggle draws its fill inline. */
+button.chip:not(.mini-chip):not(:disabled):hover, a.chip:not(.mini-chip):hover { background-image: linear-gradient(var(--sel), var(--sel)); }
+button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active { background-image: linear-gradient(var(--press), var(--press)), linear-gradient(var(--sel), var(--sel)); }
+.mini-switch:not(:disabled):hover { background-image: linear-gradient(var(--sel), var(--sel)) !important; }
+.mini-switch:not(:disabled):active { background-image: linear-gradient(var(--press), var(--press)), linear-gradient(var(--sel), var(--sel)) !important; }
+/* A switch that is on has a strong fill: a white wash barely moves it in the dark scheme, so it dims a step instead. */
+.mini-switch[aria-checked="true"]:not(:disabled):hover { background-image: none !important; filter: brightness(.9); }
+.mini-switch[aria-checked="true"]:not(:disabled):active { background-image: none !important; filter: brightness(.8); }
 .row { transition: background-color var(--dur-fast) var(--ease); }
 
 /* ---------------------------------------------------------------- floating layers: menus (NSMenu)

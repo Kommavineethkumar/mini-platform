@@ -421,6 +421,7 @@ function App() {
           {(["neutral", "ok", "agent", "warn", "danger", "progress", "private"] as const).map((t) => <Chip tone={t} key={t}>{t}</Chip>)}
         </ChipGroup></Cell>
         <Cell id="kit-parts-chip--sizes"><Chip size="sm">Small</Chip><Chip size="md">Medium</Chip></Cell>
+        <Cell id="kit-parts-chip--interactive" wide><ChipGroup label="Interactive"><Chip onClick={noop}>Action</Chip><Chip pressed={false} onClick={noop}>Toggle off</Chip><Chip pressed onClick={noop}>Toggle on</Chip><Chip tone="ok" onClick={noop}>Toned</Chip><Chip onRemove={noop}>Removable</Chip></ChipGroup></Cell>
       </Sec>
 
       <Sec id="parts-empty" title="EmptyPanel">

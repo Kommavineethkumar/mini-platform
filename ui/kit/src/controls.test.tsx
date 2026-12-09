@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ColorField, DateField, FilePicker, NumberField, Range, Select, TextArea, TimeField, rangePercent, stepNumber } from "./index";
+import { Checkbox, ColorField, DateField, FilePicker, NumberField, Range, Select, TextArea, TimeField, rangePercent, stepNumber } from "./index";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(join(here, "controls.css"), "utf8");
@@ -199,5 +199,20 @@ describe("stylesheet rules", () => {
   it("a chip that is a control and the switch reach --hit-sm without changing the drawn size", () => {
     expect(css).toMatch(/\.chip:not\(\.mini-chip\):is\([^)]*button[^)]*\)::after[^}]*var\(--hit-sm\)/);
     expect(css).toMatch(/\.mini-switch::before[^}]*var\(--hit-sm\)/);
+  });
+  it("a checkbox and a radio row are --hit-sm tall to press, through a band the label owns, not a taller box", () => {
+    expect(css).toMatch(/\.mini-check::before, \.mini-radio::before \{[^}]*position: absolute[^}]*var\(--hit-sm\)/);
+  });
+});
+
+describe("Checkbox as a field's control", () => {
+  it("passes its id and input to the caller, so a label and a focus call reach the real input", () => {
+    const root = document.createElement("div"); document.body.appendChild(root);
+    let got: HTMLInputElement | null = null;
+    act(() => { render(<Checkbox id="pf_x" inputRef={(el) => { got = el; }} checked={false} onChange={() => {}} label="Yes" />, root); });
+    const input = root.querySelector<HTMLInputElement>("input")!;
+    expect(input.id).toBe("pf_x");
+    expect(got).toBe(input);
+    root.remove();
   });
 });

@@ -145,6 +145,9 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .chip:not(.mini-chip):is(button, a, [role="button"], [role="tab"], [role="menuitem"], [tabindex]) { position: relative; }
 .chip:not(.mini-chip):is(button, a, [role="button"], [role="tab"], [role="menuitem"], [tabindex])::after { content: ""; position: absolute; inset: min(0px, calc((22px - var(--hit-sm)) / 2)) 0; }
 /* The switch is drawn 30x18 and its target is at least --hit-sm tall, with or without a wrapping label. */
+/* A checkbox or radio row keeps its drawn height; its press area (the label, so a press anywhere on it counts) grows to --hit-sm by an
+   invisible band, so the 16px box is a 24px target without moving anything. */
+.mini-check::before, .mini-radio::before { content: ""; position: absolute; inset: min(0px, calc((19px - var(--hit-sm)) / 2)) 0; }
 .mini-switch::before { content: ""; position: absolute; inset: min(0px, calc((18px - var(--hit-sm)) / 2)) 0; }
 :root[data-pointer="coarse"] .mini-switch::before { inset: -13px -8px; }
 
