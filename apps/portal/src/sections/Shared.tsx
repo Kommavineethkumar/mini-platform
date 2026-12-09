@@ -1,6 +1,6 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, Tabs, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -27,7 +27,7 @@ export function Shared() {
     <Page>
       <PageHead title="Shared and skills" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
       <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} />
-      {tab === "snapshots" ? <Snapshots /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
+      {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
     </Page>
   );
 }
@@ -50,46 +50,13 @@ type KindFilter = "" | (typeof SNAPSHOT_KINDS)[number];
 
 function Snapshots() {
   const s = useSession();
-  const org = bare(s.org.id);
   const [kind, setKind] = useState<KindFilter>("");
   const [where, setWhere] = useState("");
   const [mine, setMine] = useState(false);
-  const [older, setOlder] = useState<SnapshotMeta[]>([]);
-  const [end, setEnd] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(s.nav.params.snapshot ?? null);
-  const [busy, wrap] = useBusy();
-
-  const filter = useMemo(() => ({
-    kind: kind || undefined,
-    workspace: where.startsWith("ws:") ? where.slice(3) : undefined,
-    project: where.startsWith("p:") ? where.slice(2) : undefined,
-    mine,
-  }), [kind, where, mine]);
-  const res = useResource(() => api.snapshots(org, { ...filter, limit: PAGE }), [org, filter], false, ["snapshots"]);
-  useEffect(() => { setOlder([]); setEnd(false); }, [org, filter]);
-  // the first page reloads itself on a snapshots flush (its `live`); older pages are dropped so the list restarts from it
-  useLive(["snapshots"], () => { setOlder([]); setEnd(false); });
-
-  const items = [...(res.data ?? []), ...older];
   const whereOptions = [{ value: "", label: "Anywhere" }, ...s.org.workspaces.flatMap((w) => [
     { value: `ws:${bare(w.id)}`, label: w.name },
     ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
   ])];
-
-  const loadOlder = () => wrap(async () => {
-    const last = items[items.length - 1];
-    if (!last) return;
-    try {
-      const more = await api.snapshots(org, { ...filter, limit: PAGE, before: last.createdAt });
-      setOlder((x) => [...x, ...more.filter((m) => !items.some((i) => i.id === m.id))]);
-      if (more.length < PAGE) setEnd(true);
-    } catch (e) { toast((e as Error).message, "error"); }
-  });
-
-  const remove = async (m: SnapshotMeta) => {
-    if (!(await confirmDialog({ title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" }))) return false;
-    return run({ done: `Deleted “${m.title}”` }, () => api.deleteSnapshot(m.id), async () => { setOlder((x) => x.filter((i) => i.id !== m.id)); if (openId === m.id) setOpenId(null); await res.reload(); });
-  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
@@ -98,6 +65,61 @@ function Snapshots() {
         {whereOptions.length > 1 && <Select label="" width={200} value={where} options={whereOptions} onChange={setWhere} />}
         <Checkbox checked={mine} onChange={setMine} label="Only mine" />
       </div>
+      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} />
+    </div>
+  );
+}
+
+function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string; mine: boolean }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const [older, setOlder] = useState<SnapshotMeta[]>([]);
+  const [end, setEnd] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(s.nav.params.snapshot ?? null);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<object>();
+  useLayoutEffect(() => () => { pending.current = undefined; }, []);
+  const filter = useMemo(() => ({
+    kind: kind || undefined,
+    workspace: where.startsWith("ws:") ? where.slice(3) : undefined,
+    project: where.startsWith("p:") ? where.slice(2) : undefined,
+    mine,
+  }), [kind, where, mine]);
+  const res = useResource(() => api.snapshots(org, { ...filter, limit: PAGE }), [org, filter], false, ["snapshots"]);
+  useLive(["snapshots"], () => {
+    pending.current = undefined;
+    setBusy(false);
+    setOlder([]);
+    setEnd(false);
+  });
+  const items = [...(res.data ?? []), ...older];
+  const loadOlder = async () => {
+    const last = items[items.length - 1];
+    if (!last || res.loading || pending.current) return;
+    const request = {};
+    pending.current = request;
+    setBusy(true);
+    try {
+      const more = await api.snapshots(org, { ...filter, limit: PAGE, before: last.createdAt });
+      if (pending.current !== request) return;
+      setOlder(x => [...x, ...more.filter(m => !items.some(i => i.id === m.id))]);
+      if (more.length < PAGE) setEnd(true);
+    } catch (e) {
+      if (pending.current === request) toast((e as Error).message, "error");
+    } finally {
+      if (pending.current === request) {
+        pending.current = undefined;
+        setBusy(false);
+      }
+    }
+  };
+  const remove = async (m: SnapshotMeta) => {
+    if (!(await confirmDialog({ title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" }))) return false;
+    return run({ done: `Deleted “${m.title}”` }, () => api.deleteSnapshot(m.id), async () => { setOlder((x) => x.filter((i) => i.id !== m.id)); if (openId === m.id) setOpenId(null); await res.reload(); });
+  };
+
+  return (
+    <>
       <Async res={res} rows={4} isEmpty={(d) => d.length === 0}
         empty={<EmptyState icon="link" title={mine || kind || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || kind || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} />}>
         {() => (
@@ -117,12 +139,12 @@ function Snapshots() {
                 </li>
               ))}
             </ul>
-            {(res.data?.length ?? 0) >= PAGE && !end && <div><Button disabled={busy} onClick={loadOlder}>Show older snapshots</Button></div>}
+            {(res.data?.length ?? 0) >= PAGE && !end && <div><Button disabled={busy || res.loading} onClick={loadOlder}>Show older snapshots</Button></div>}
           </>
         )}
       </Async>
       {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onDelete={remove} />}
-    </div>
+    </>
   );
 }
 

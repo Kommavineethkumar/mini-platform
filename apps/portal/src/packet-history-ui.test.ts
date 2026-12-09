@@ -3,16 +3,16 @@ import { h, render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SnapshotSheet } from "./sections/Shared";
+import { Shared, SnapshotSheet } from "./sections/Shared";
 import { setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
 
 const fx = vi.hoisted(() => ({ request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: fx.account, me: { user: { id: fx.user } },
-  org: { id: fx.orgId, role: "member", workspaces: [] }, nameOf: () => "Author",
-}) }));
+  nav: { params: {} }, account: fx.account, me: { user: { id: fx.user } },
+  org: { id: fx.orgId, role: "member", workspaces: [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author",
+}), useLive: () => {} }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
   mini: { context: { workspace:"scope-workspace" },
@@ -659,3 +659,32 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
     expect(fx.openView).not.toHaveBeenCalled();
   } finally { release(); }
 }, 15000);
+
+it("keeps older snapshots and pending pages out of a different filter", async () => {
+  const row = (title: string, n: number) => ({
+    id: `snap_${n}`, title, kind: "report", createdAt: 1_760_000_000_000 - n, createdBy: { id: "author", name: "Author" },
+  });
+  let finish!: (value: { snapshots: ReturnType<typeof row>[] }) => void;
+  const pending = new Promise<{ snapshots: ReturnType<typeof row>[] }>(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    expect(method).toBe("GET");
+    const params = new URL(path, "http://fixture.invalid/").searchParams;
+    if (params.has("before")) return pending;
+    if (params.get("workspace") === "beta") return { snapshots: [row("Beta snapshot", 100)] };
+    return { snapshots: Array.from({ length: 50 }, (_, n) => row(`Alpha snapshot ${n}`, n)) };
+  });
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("Alpha snapshot 0");
+  const more = button("Show older snapshots")!;
+  await act(async () => { more.click(); more.click(); });
+  const select = root.querySelector("select")!;
+  await act(async () => {
+    select.value = "ws:beta";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await waitText("Beta snapshot");
+  await act(async () => { finish({ snapshots: [row("Late Alpha page", 70)] }); await pending; });
+  expect(root.textContent).not.toContain("Alpha snapshot");
+  expect(root.textContent).not.toContain("Late Alpha page");
+  expect(fx.request.mock.calls.filter(call => call[2].includes("before="))).toHaveLength(1);
+});
