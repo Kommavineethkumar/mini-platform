@@ -516,7 +516,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "xray",
     name: "X-ray",
-    sentence: "Site information lists the other sites a page sent requests to since it loaded, with a count for each and what kind of things it fetched. Only sites and counts are kept, in memory, and they go when the page closes.",
+    sentence: "Site information lists the other sites a page sent requests to since it loaded, with a count for each and what kind of things it fetched, and can outline on the page itself what each one put there. Only sites and counts are kept, in memory, and they go when the page closes.",
     where: "Browser, in Site information",
     switch: { kind: "app", app: BROWSER_APP, key: "labsXray" },
   },

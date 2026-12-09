@@ -80,7 +80,13 @@ it("does not save an edited event while deciding whether to delete it", async ()
     title().value = "Keep this draft";
     title().dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(() => button("Delete").click());
+  const saveButton = button("Save");
+  await act(() => {
+    button("Delete").click();
+    title().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    saveButton.click();
+  });
+  expect(onSave).not.toHaveBeenCalled();
   expect(button("Keep it")).toBeTruthy();
   await act(() => {
     title().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -150,4 +156,18 @@ it("does not create an event while Enter confirms composed text or is held", asy
   expect(input.value).toBe("設計レビュー");
   await act(() => { expect(enter().defaultPrevented).toBe(true); });
   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "設計レビュー" }), "everyone");
+});
+
+it("creates only a private event when Only me and Create are clicked before repaint", async () => {
+  const onSave = vi.fn<EventDialogProps["onSave"]>(async () => {});
+  await show({ onSave, initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Public draft text", live: true } });
+  await act(() => {
+    const field = title();
+    field.value = "Private planning";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    button("Only me").click();
+    button("Create event").click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Private planning" }), "me");
+  expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("live");
 });
