@@ -11,11 +11,12 @@ const hasPanes = () => layout.value.items.some((i) => i.slot === "pane" || i.slo
 const close = () => { paletteOpen.value = false; };
 
 /**
- * Kin (labs.kin, ROOMS-SPEC.md 3.8): the row the focused pane shows, when it has kin to show in the Rooms sidebar. Null with
- * the lab off, in another sidebar layout, or when that row has no relatives.
+ * Kin (labs.kin, ROOMS-SPEC.md 3.8): the row the focused pane shows, when it has kin to show in the sidebar (Rooms, or the
+ * default Thread + Lens). Null with the lab off, in another sidebar layout, or when that row has no relatives.
  */
+export const kinLayout = (): boolean => sidebarLayout.value === "rooms" || sidebarLayout.value === "thread";
 export function kinTarget(): string | null {
-  if (!labKin.value || sidebarLayout.value !== "rooms") return null;
+  if (!labKin.value || !kinLayout()) return null;
   const live = roomEntries.value;
   const front = frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode);
   if (!front) return null;
@@ -50,5 +51,5 @@ export const ROOMS_PALETTE_COMMANDS: { name: string; title: string; sub: string;
   { name: "rooms.use", title: "Show Rooms in the sidebar", sub: "Your pane arrangements as tiny screens", keywords: ["room", "rooms", "sidebar", "layout", "spaces"], icon: "columns", available: () => sidebarLayout.value !== "rooms" },
   { name: "rooms.classic", title: "Back to Classic sidebar", sub: "Thread + Lens: today's stacks on a timeline", keywords: ["classic", "thread", "lens", "sidebar", "layout", "rooms"], icon: "branch", available: () => sidebarLayout.value === "rooms" },
   { name: "rooms.kin", title: "Show kin for this tab", sub: "Where the tab in front came from and what was opened from it, in the sidebar", keywords: ["kin", "thread", "related", "opened from", "where", "came from", "provenance", "tab", "rooms"], icon: "branch", available: () => { const k = kinTarget(); return !!k && kinShown.value !== k; } },
-  { name: "rooms.kinHide", title: "Hide kin", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && sidebarLayout.value === "rooms" && kinShown.value !== null },
+  { name: "rooms.kinHide", title: "Hide kin", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && kinLayout() && kinShown.value !== null },
 ];
