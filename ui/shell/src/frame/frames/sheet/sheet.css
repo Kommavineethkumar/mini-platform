@@ -30,6 +30,13 @@
   --frame-seam: repeating-linear-gradient(180deg, var(--x-dash) 0 5px, transparent 5px 11px);
   --frame-seam-held: var(--ink); --frame-seam-inset: 26px; --frame-seam-width: 1.5px;
 }
+/* The kit's status inks (ok, agent, warn, danger, progress) are drawn for Classic's light ground: on Matte's grey desk and side, in light,
+   all five fall under 4.5:1 as pill text (ok-ink was 4.2:1). The pack carries its own, measured on every surface a pill sits on
+   (themes/matte/contrast.test.ts). Liquid Glass keeps the kit's own inks, which are made for its glass. */
+:root[data-frame="sheet"]:not([data-material="liquid"]) {
+  --ok-ink: var(--x-ok-ink); --agent-ink: var(--x-agent-ink); --warn-ink: var(--x-warn-ink); --danger-ink: var(--x-danger-ink);
+  --progress-ink: var(--x-progress-ink); --info-ink: var(--x-progress-ink);
+}
 /* A pack's accent is only the default (state/themePack.ts): with an accent picked in Appearance the lit key is that accent as a
    fill (its own ink reads on it), the marks are the accent as a mark, and the ring is the shell's focus ring. */
 :root[data-frame="sheet"][data-accent] { --mt-lit: var(--accent-fill); --mt-mark: var(--sys-accent); --mt-ring: var(--focus-ring); }
