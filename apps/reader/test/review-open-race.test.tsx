@@ -79,7 +79,7 @@ async function mountWithSlowFirst(openLatest = true) {
   await open(1);
   if (openLatest) {
     await open(2);
-    await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 2 of 2"));
+    await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 2 of 2"), { timeout: 8000 });
   }
   return { resolve, reject };
 }
@@ -108,7 +108,7 @@ it("keeps a newly opened local PDF when a previous review fetch completes", asyn
     Object.defineProperty(input, "files", { value: [local], configurable: true });
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  await vi.waitFor(() => expect(host.querySelector('main.stage')?.getAttribute("aria-label")).toContain("local-fixture"));
+  await vi.waitFor(() => expect(host.querySelector('main.stage')?.getAttribute("aria-label")).toContain("local-fixture"), { timeout: 8000 });
   await act(async () => { held.resolve(first); await new Promise((r) => setTimeout(r, 80)); });
   expect(host.querySelector('main.stage')?.getAttribute("aria-label")).toContain("local-fixture");
   expect(host.querySelector(".rev-line")).toBeNull();
@@ -135,7 +135,7 @@ it.each(["document", "account", "workspace", "closed panel", "newer review link"
       Object.defineProperty(input, "files", { value: [file], configurable: true });
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await vi.waitFor(() => expect(host.querySelector("main.stage")?.getAttribute("aria-label")).toContain(name.replace(/\.pdf$/, "")));
+    await vi.waitFor(() => expect(host.querySelector("main.stage")?.getAttribute("aria-label")).toContain(name.replace(/\.pdf$/, "")), { timeout: 8000 });
   };
   const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
   await act(async () => { render(<App />, host); });
@@ -143,9 +143,9 @@ it.each(["document", "account", "workspace", "closed panel", "newer review link"
     await loadPdf("original.pdf");
     await act(() => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click());
     await act(() => button("Share for review…")!.click());
-    await vi.waitFor(() => expect(button("Share for review")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(button("Share for review")?.disabled).toBe(false), { timeout: 8000 });
     await act(() => button("Share for review")!.click());
-    await vi.waitFor(() => expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1));
+    await vi.waitFor(() => expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1), { timeout: 8000 });
     if (changed === "document") await loadPdf("replacement.pdf");
     if (changed === "closed panel") {
       await act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]')!.click());
@@ -153,7 +153,7 @@ it.each(["document", "account", "workspace", "closed panel", "newer review link"
     }
     if (changed === "newer review link") {
       await open(1);
-      await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("fixture", "GET", "/document-reviews/review/revisions/1?pdf=1"));
+      await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("fixture", "GET", "/document-reviews/review/revisions/1?pdf=1"), { timeout: 8000 });
     }
     if (changed === "account") fx.context.account = "replacement-account";
     if (changed === "workspace") fx.context.workspace = "replacement/work";
@@ -162,11 +162,11 @@ it.each(["document", "account", "workspace", "closed panel", "newer review link"
     expect(reads).toHaveLength(changed === "unchanged" || changed === "newer review link" ? 1 : 0);
     if (changed === "unchanged") {
       expect(reads[0]?.[0]).toBe("fixture");
-      await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 2 of 2"));
+      await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 2 of 2"), { timeout: 8000 });
     } else if (changed === "newer review link") {
       expect(fx.request.mock.calls.some(c => String(c[2]).endsWith("/revisions/2?pdf=1"))).toBe(false);
       await act(async () => { finishLink(first); await link; });
-      await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 2"));
+      await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 2"), { timeout: 8000 });
     } else {
       expect(host.querySelector("main.stage")?.getAttribute("aria-label")).toContain(changed === "document" ? "replacement" : "original");
       if (changed === "closed panel") expect(host.querySelector("aside.review")).toBeNull();

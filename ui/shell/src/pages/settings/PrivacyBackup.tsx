@@ -1,7 +1,7 @@
 // Settings, Privacy and data: encrypted backup and restore (DP8). The file is sealed with a passphrase chosen here or
 // with the recovery key; Mini never stores either. Restore adds to what is on this computer and never overwrites.
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, KV, Pill, Segmented, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, KV, Pill, Segmented, textPx, FilePicker } from "@mini/kit";
 import { api, type BackupInfo, type RestoreReport } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -95,7 +95,7 @@ function RestoreBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg:
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
         <div>
           <label class="lbl" for="mini-restore-file">Backup file ({BACKUP_EXT})</label>
-          <input id="mini-restore-file" type="file" accept={BACKUP_EXT} onChange={(e) => void pick((e.target as HTMLInputElement).files?.[0])} />
+          <FilePicker ariaLabel={`Backup file (${BACKUP_EXT})`} accept={BACKUP_EXT} fileNames={file ? [file.name] : []} onFiles={(fs) => void pick(fs[0])} />
         </div>
         {info && file && (
           <>

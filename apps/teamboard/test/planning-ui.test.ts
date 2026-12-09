@@ -289,7 +289,7 @@ describe("milestones", () => {
 
     await click(button("New milestone", must(sheet(), "sheet()")));
     await type(document.getElementById("ms-title") as HTMLInputElement, "Beta");
-    await type(document.getElementById("ms-due") as HTMLInputElement, "2026-12-15");
+    await type(document.querySelector('[aria-label="Target date"]') as HTMLInputElement, "2026-12-15");
     await click(button("Add milestone", must(sheet(), "sheet()")));
     expect(must(sent("POST", /milestones$/)[0], "sent(\"POST\", /milestones$/)[0]").body).toEqual({ title: "Beta", dueDate: "2026-12-15" });
     expect(must(sheet(), "sheet()").textContent).toContain("Beta"); // back on the refreshed list

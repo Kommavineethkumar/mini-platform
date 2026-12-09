@@ -128,6 +128,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   border-right: 1px solid var(--hair);
   white-space: nowrap;
   cursor: default;
+  flex: none;
+  max-width: calc(var(--sp-12) * 4);
 }
 .ed .tab:hover { color: var(--ink2); background: var(--hover); }
 .ed .tab[aria-selected="true"] {
@@ -148,11 +150,14 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   color: inherit;
   cursor: pointer;
 }
-.ed .tab button.name svg { color: var(--faint); }
+.ed .tab button.name { min-width: 0; }
+.ed .tab button.name .tn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .tab button.name svg { flex: none; color: var(--faint); }
 .ed .tab[aria-selected="true"] button.name svg { color: var(--ink2); }
 .ed .tab .x {
-  width: 18px;
-  height: 18px;
+  flex: none;
+  width: var(--hit-sm);
+  height: var(--hit-sm);
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;
@@ -252,7 +257,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
 .ed .qo .res { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 9px; border-radius: var(--r-sm); font-size: 12.5px; }
 .ed .qo .res[aria-selected="true"] { background: var(--sel); }
-.ed .qo .res .n { white-space: nowrap; }
+.ed .qo .res .n { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .qo .res svg { flex: none; }
 .ed .qo .res .n b { font-weight: var(--fw-semibold); color: var(--ink); }
 .ed .qo .res .d { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ed .qo .res svg { color: var(--muted); }
@@ -264,11 +270,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-status.err { color: var(--danger-ink); }
 .ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-25); font-size: 12.5px; border-radius: var(--r-md); margin-top: var(--sp-05); }
 .ed .fif-file svg { color: var(--muted); flex: none; }
-.ed .fif-file .n { font-weight: var(--fw-semibold); white-space: nowrap; }
+.ed .fif-file .n { font-weight: var(--fw-semibold); white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-file .d { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-file .c { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .ed .fif-hit { display: flex; gap: var(--sp-25); padding: 3px var(--sp-25) 3px var(--sp-8); border-radius: var(--r-sm); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; white-space: pre; }
-.ed .fif-hit .ln { flex: none; min-width: 34px; text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; }
+.ed .fif-hit .ln { flex: none; min-width: 34px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed .fif-hit .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-hit mark { background: var(--agent-wash); color: var(--agent-ink); border-radius: 3px; font-weight: var(--fw-semibold); }
 .ed .fif [aria-selected="true"] { background: var(--sel); }
@@ -292,7 +298,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 .ed .diff { min-width: max-content; padding: var(--sp-15) 0; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; outline-offset: -2px; }
 .ed .diff .dr { display: flex; white-space: pre; }
-.ed .diff .ln { flex: none; width: 44px; padding-right: var(--sp-2); text-align: right; color: var(--faint); user-select: none; font-variant-numeric: tabular-nums; }
+.ed .diff .ln { flex: none; width: 44px; padding-right: var(--sp-2); text-align: right; color: var(--muted); user-select: none; font-variant-numeric: tabular-nums; }
 .ed .diff .sg { flex: none; width: 16px; text-align: center; user-select: none; }
 .ed .diff .tx { padding-right: var(--sp-4); }
 .ed .diff .add { background: var(--ok-wash); }
@@ -331,3 +337,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .ed .trow[aria-current="true"], .ed .qo .res[aria-selected="true"], .ed .tab[aria-selected="true"] { outline: 1px solid Highlight; }
 }
 @media (pointer: coarse) { .ed .tab { height: 40px; } .ed .trow { height: 40px; } }
+
+/* Compare dialog (rendered in a portal, so not under .ed): two readable columns that wrap instead of cutting lines. */
+.ed-cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.ed-cmp section { min-width: 0; }
+.ed-cmp h3 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.ed-cmp pre { margin: 0; padding: var(--sp-2) var(--sp-25); max-height: 42vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); background: var(--wash); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+.ed-cmp pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (max-width: 560px) { .ed-cmp { grid-template-columns: minmax(0, 1fr); } }

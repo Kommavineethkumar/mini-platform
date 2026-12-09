@@ -15,7 +15,7 @@ import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
-import { FrameField } from "../FrameField";
+import { FrameField, NAV_COLLAPSE_BELOW } from "../FrameField";
 import { InboxButton } from "../../Inbox";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -299,12 +299,14 @@ function Side() {
         <div class="tint-top window-drag-space">
           {mode === "docked" && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         </div>
-        <AccountMenuButton class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>
+        <AccountMenuButton below class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>
           <Icon name="layers" size={16} stroke={1.6} />
           <span class="tint-lb">{context || name}</span>
           <span class="tint-chev" aria-hidden="true"><Icon name="down" size={12} stroke={1.6} /></span>
         </AccountMenuButton>
-        <button ref={search} type="button" class="tint-item tint-search" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
+        {/* In the card, the palette takes focus and the card closes behind it, so Escape would find its opener inert: hand the focus the card's own way back, the sidebar button, to the palette first, which restores it. */}
+        <button ref={search} type="button" class="tint-item tint-search" aria-label="Search everything" title={`Search everything (${palette})`}
+          onClick={() => { if (card) sideButton()?.focus(); openPalette(); }}>
           <Icon name="search" size={16} stroke={1.6} />
           <span class="tint-lb">Search, open or ask</span>
           <kbd>{palette}</kbd>
@@ -394,9 +396,13 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
           <Icon name="split" size={18} stroke={1.6} />
         </button>
       )}
-      <MoreActionsButton class="frame-hit tint-ib">
-        <Icon name="more" size={18} stroke={1.6} />
-      </MoreActionsButton>
+      {/* The menu is the focused app's. Offered in the other pane it would show that app's actions there, and a press moves the focus
+          and takes the button away before the menu opens: only the focused pane's strip carries it. */}
+      {!aside && (
+        <MoreActionsButton class="frame-hit tint-ib">
+          <Icon name="more" size={18} stroke={1.6} />
+        </MoreActionsButton>
+      )}
     </>
   );
   return (
@@ -405,7 +411,7 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
         {lead && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         <Lead item={item} title={name} aside={aside} onPointerDown={onPointerDown} />
       </div>
-      <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools" itemsEnd={tools}
+      <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools" itemsEnd={tools} collapseBelow={NAV_COLLAPSE_BELOW}
         fallback={<>{/* always named: the lead's label only shows on hover, so a view titled like its app (Notes, Settings) would read as a bare glyph */}{title ? <span class="tint-ttl" title={title}>{title}</span> : null}<div class="tint-tools">{tools}</div></>} />
     </div>
   );

@@ -39,6 +39,7 @@
 .danger { color: var(--danger-ink); }
 .pad { padding: calc(var(--pad) + var(--pad-in)) calc(var(--pad) + var(--pad)); }
 .row-gap { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+.row-gap:has(.lbl) { align-items: flex-end; }
 .stack { display: flex; flex-direction: column; gap: var(--gap); }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
 
@@ -255,4 +256,29 @@ select.inp { padding-right: var(--sp-2); }
 
 @media (forced-colors: active) {
   .panel, .stage, .review, .issue, .code { border: 1px solid CanvasText; box-shadow: none; }
+}
+.rd-bar,
+.tile progress,
+.budget progress {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: var(--hair2);
+  overflow: hidden;
+}
+.rd-bar::-webkit-progress-bar,
+.tile progress::-webkit-progress-bar,
+.budget progress::-webkit-progress-bar {
+  background: var(--hair2);
+}
+.rd-bar::-webkit-progress-value,
+.tile progress::-webkit-progress-value,
+.budget progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.rd-bar::-moz-progress-bar,
+.tile progress::-moz-progress-bar,
+.budget progress::-moz-progress-bar {
+  background: var(--accent);
 }

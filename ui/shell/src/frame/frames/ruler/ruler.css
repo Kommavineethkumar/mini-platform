@@ -93,6 +93,7 @@
 :root[data-frame="ruler"] .ruler-key { --hit: 32px; display: flex; align-items: center; gap: var(--sp-15); width: auto; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"] .ruler-key > svg { display: none; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-key { --hit: 44px; min-width: var(--hit); justify-content: center; }
+:root[data-frame="ruler"] .ruler-key { padding-inline: var(--sp-15); margin-inline: calc(var(--sp-15) * -1); } /* room inside the focus ring: it sat 3px from the word, so the ring read as a box clipped to the text */
 :root[data-frame="ruler"] .ruler-key .ruler-lb { flex: none; color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
 
 /* ───────────── open: the names show ───────────── */
@@ -108,7 +109,7 @@
 :root[data-frame="ruler"] .ruler-row:is([data-st="new"], [data-st="open"]) .ruler-mark::before,
 :root[data-frame="ruler"] .ruler-hit[data-open] .ruler-mark::before { background: var(--ink); }
 :root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-mark::before { top: calc(50% - 1.5px); height: 3px; background: var(--sys-accent); }
-:root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-lb { color: var(--sys-accent); font-weight: var(--fw-semibold); }
+:root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-lb { color: var(--accent-text); font-weight: var(--fw-semibold); }
 :root[data-frame="ruler"] .ruler-row[data-st="working"] .ruler-mark::before { background: var(--sys-accent); animation: ruler-blink 1.1s steps(1) infinite; }
 :root[data-frame="ruler"] .ruler[data-open] .ruler-row:is(:hover, :focus-within) .ruler-x,
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler[data-open] .ruler-row .ruler-x { display: block; }
@@ -138,16 +139,21 @@
 }
 :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-field { flex: 1 1 0; max-width: 620px; margin-left: var(--sp-3); }
 :root[data-frame="ruler"] .ruler-field:hover { border-color: var(--ruler-pale); }
-:root[data-frame="ruler"] .ruler-field:focus-within { border-color: var(--sys-accent); box-shadow: 0 1px 0 var(--sys-accent); }
+:root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: var(--sys-accent); box-shadow: 0 1px 0 var(--sys-accent); }
 :root[data-frame="ruler"] .ruler-tools { flex: none; display: flex; align-items: center; height: 56px; margin-left: auto; margin-right: var(--sp-3); }
 :root[data-frame="ruler"] .ruler-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-ib { --hit: 44px; }
 :root[data-frame="ruler"] .ruler-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
 :root[data-frame="ruler"] .ruler-ib[aria-pressed="true"] { color: var(--ink); }
+/* A tool that is on has the hovered tool's ink already, so the pointer over it lays a wash under the icon. */
+:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"]:hover::after { background: var(--hover); }
 /* Pressed: the mock's one press state (its send button's scale(.9)), on every rail and header key so a press reads before release. */
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x):active:not(:disabled) svg,
 :root[data-frame="ruler"] .ruler-me:active .ruler-av { transform: scale(.9); }
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x) svg, :root[data-frame="ruler"] .ruler-av { transition: transform .1s; } /* SPINE-6: the mock's tools are neutral, the accent is the rail's current tick; the split icon and label already say which state it is in */
+/* Pressed on the parts with no icon to shrink: a row's tick thickens and its name settles, the text keys (Search, Layout) settle. Without this a press looked the same as a hover. */
+:root[data-frame="ruler"] .ruler-hit:active .ruler-mark::before { top: calc(50% - 1.5px); height: 3px; background: var(--ink); }
+:root[data-frame="ruler"] .ruler-hit:active .ruler-lb, :root[data-frame="ruler"] .ruler-key:active .ruler-lb { transform: scale(.94); transform-origin: left center; }
 :root[data-frame="ruler"] .ruler-status {
   --hit: 36px; display: flex; align-items: center; gap: var(--sp-2); width: auto; margin-right: var(--sp-25);
   font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--ink);
@@ -178,9 +184,9 @@
   :root[data-frame="ruler"] .ruler-mark::before { background: CanvasText; forced-color-adjust: none; }
   :root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-mark::before { width: calc(var(--w) + 12px); background: Highlight; }
   :root[data-frame="ruler"] .ruler-row[data-st="working"] .ruler-mark::before, :root[data-frame="ruler"] .ruler-caret { background: Highlight; forced-color-adjust: none; }
-  :root[data-frame="ruler"] .ruler-field:focus-within { border-color: Highlight; }
+  :root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: Highlight; }
   :root[data-frame="ruler"] .ruler[data-open] { border-right: 1px solid CanvasText; }
 }
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own ruler, not the whole window. */
-:root[data-frame="ruler"] .ruler { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+:root[data-frame="ruler"] .ruler { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }

@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useExit, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -19,7 +19,7 @@ import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
-import { useFittingPlaceholder, useScrollCue } from "./paletteFit";
+import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
@@ -244,6 +244,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const scopesRef = useRef<HTMLDivElement>(null);
   const placeholder = useFittingPlaceholder(input, PLACEHOLDERS);
   useScrollCue(scopesRef, 'button[aria-selected="true"]', scope);
+  const listRef = useRef<HTMLDivElement>(null);
+  useVScrollCue(listRef);
   const firstField = useRef<HTMLElement | null>(null);
 
   const session = paletteSession.value;
@@ -266,6 +268,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
   // by the time its effect runs, the field already has focus.
   useFocusScope(root, { onEscape: close, trap: true, autofocus: false, restore: false });
+  // Closing leaves a fading copy behind (kit exit.ts; motion.css says how far it travels). The palette itself is gone at once.
+  const scrim = useRef<HTMLDivElement>(null);
+  useExit(root);
+  useExit(scrim);
   // Native pages are drawn above the shell: swap them for pictures while the inline palette is open.
   useEffect(() => (standalone ? undefined : occlude("palette")), [standalone]);
   // openWorkspaceSearch(query) while the palette is already open: search that, in the "All" scope.
@@ -798,7 +804,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   return (
     <>
-      {!standalone && <div class="pal-scrim" aria-hidden="true" onClick={close} />}
+      {!standalone && <div ref={scrim} class="pal-scrim" aria-hidden="true" onClick={close} />}
       <div ref={root} class={`palette${standalone ? " standalone" : ""}${place ? " anchored" : ""}`} role="dialog" aria-modal="true" aria-label={place ? `Command bar for ${anchor}` : "Command palette"}
         data-bar-pane={place ? anchoredTo ?? undefined : undefined}
         style={place ? { left: `${place.centre}px`, width: `${place.width}px`, "--pal-top": `${place.top}px` } : undefined}>
@@ -833,7 +839,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <Button type="submit" size="sm">Save snippet</Button>
         </form>}
         <div class="pal-body">
-          <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
+          <div class="pal-list" id="pal-list" ref={listRef} role="listbox" aria-label="Results">
             {groups.map((g) => (
               <div key={g.key ?? g.kind} role="group" aria-label={g.title} data-group={g.key}>
                 <div class="pal-sec" aria-hidden="true">{g.title}</div>

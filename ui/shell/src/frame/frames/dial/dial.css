@@ -37,6 +37,8 @@
   --hit: 46px; position: absolute; z-index: 3; left: -23px; top: -23px; color: var(--ink); transition: scale .15s var(--dl-ease);
 }
 :root[data-frame="dial"] .dl-hub::after { border-radius: var(--r-round); background: var(--raised); box-shadow: var(--dl-pop); }
+/* Under the pointer the hub gains a hairline about it (the mock, a still, draws none), so it reads as pressable before it is pressed. */
+:root[data-frame="dial"] .dl-hub:hover::after { box-shadow: 0 0 0 var(--bw) var(--hair3, var(--hair)), var(--dl-pop); }
 :root[data-frame="dial"] .dl-hub:active { scale: .94; }
 :root[data-frame="dial"] .dl[data-open] .dl-hub { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-hub:focus-visible { outline: none; }
@@ -122,6 +124,8 @@
 }
 :root[data-frame="dial"] .dl-add { --hit: 24px; order: 2; color: var(--faint); }
 :root[data-frame="dial"] .dl-add::after { border-radius: var(--r-round); }
+/* A hit box takes its drawn circle's radius, so the keyboard ring goes round the circle and not a square about it. */
+:root[data-frame="dial"] :is(.dl-add, .dl-x) { border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-add:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="dial"] .dl-add:is(:hover, :focus-visible)::after { background: var(--field); }
 :root[data-frame="dial"] .dl-sec ul { margin: 0; padding: 0; list-style: none; }
@@ -137,6 +141,8 @@
   flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 calc(11px * var(--text-scale, 1)) var(--mono);
   font-style: normal; color: var(--faint);
 }
+/* The hint is small text: on the row's hover fill the faint grey falls under 4.5:1 in the light theme, so it takes the muted one. */
+:root[data-frame="dial"] .dl-sec li:is(:hover, :focus-within) .dl-row em { color: var(--muted); }
 :root[data-frame="dial"] .dl-pd { flex: none; width: 7px; height: 7px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--faint); }
 :root[data-frame="dial"] li[data-on] .dl-rt { font-weight: var(--fw-semibold); }
 :root[data-frame="dial"] li[data-on] .dl-pd { background: var(--sys-accent); box-shadow: none; }
@@ -177,7 +183,7 @@
   flex: 1 1 240px; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; box-sizing: border-box; max-width: 680px; height: 34px; padding: 0 var(--sp-15) 0 var(--sp-3);
   border-radius: 17px; background: var(--field); --frame-field-grow: 1; box-shadow: inset 0 0 0 1px transparent; transition: box-shadow var(--dl-fade);
 }
-:root[data-frame="dial"] .dl-well:focus-within { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+:root[data-frame="dial"] .dl-well:has(.bb-text:focus-visible, .bb-pill.open) { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
 :root[data-frame="dial"] .dl-well .bb-left { min-width: 0; }
 :root[data-frame="dial"] .dl-well .bb-pill {
   max-width: none; height: 34px; margin-left: 0; padding: 0; color: var(--ink); font-size: calc(14px * var(--text-scale, 1));
@@ -235,11 +241,13 @@
 :root[data-frame="dial"][data-motion="reduced"] .dl[data-open] :is(.dl-it, .dl-card) { transition: none; }
 :root[data-frame="dial"][data-motion="reduced"] :is(.dl-ring, .dl-status i, .dl-b[data-st="working"]::before, li[data-st="working"] .dl-pd) { animation: none; }
 :root[data-frame="dial"][data-motion="reduced"] .dl[data-working] .dl-tk { stroke: var(--sys-accent); }
+/* The same when the system asks, unless the person picked Motion: Full in Appearance (as the kit does, tokens.css). The :not()
+   also lifts these over the ring's own rule (.dl[data-working] .dl-ring), which the bare ones lost to: the ring kept turning. */
 @media (prefers-reduced-motion: reduce) {
-  :root[data-frame="dial"] :is(.dl-it, .dl-card, .dl-guide, .dl-hub) { transition: none; }
-  :root[data-frame="dial"] .dl[data-open] :is(.dl-it, .dl-card) { transition: none; }
-  :root[data-frame="dial"] :is(.dl-ring, .dl-status i, .dl-b[data-st="working"]::before, li[data-st="working"] .dl-pd) { animation: none; }
-  :root[data-frame="dial"] .dl[data-working] .dl-tk { stroke: var(--sys-accent); }
+  :root[data-frame="dial"]:not([data-motion="full"]) :is(.dl-it, .dl-card, .dl-guide, .dl-hub) { transition: none; }
+  :root[data-frame="dial"]:not([data-motion="full"]) .dl[data-open] :is(.dl-it, .dl-card) { transition: none; }
+  :root[data-frame="dial"]:not([data-motion="full"]) :is(.dl-ring, .dl-status i, .dl-b[data-st="working"]::before, li[data-st="working"] .dl-pd) { animation: none; }
+  :root[data-frame="dial"]:not([data-motion="full"]) .dl[data-working] .dl-tk { stroke: var(--sys-accent); }
 }
 
 /* ───────────── forced colours: the discs and the card get a border, the current marks take Highlight ───────────── */
@@ -254,7 +262,7 @@
 
 /* Sidebar colour (Appearance): the shell's tint washes the hub's list card; the window ground keeps the pack's own colour. */
 :root[data-frame="dial"] .shell { background: var(--shell-glass); }
-:root[data-frame="dial"] .dl-card { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+:root[data-frame="dial"] .dl-card { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }
 
 /* No tabs, chats or lists to show: no empty pill. */
 :root[data-frame="dial"] .dl-card:not(:has(.dl-sec)) { display: none; }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Pill } from "@mini/kit";
+import { Button, Dialog, FilePicker, Pill } from "@mini/kit";
 import { maxRehearsalBytes, parseRehearsal, replayUsage } from "../strategyRehearsal";
 
 type RehearsalRow = ReturnType<typeof parseRehearsal>["rows"][number];
@@ -39,14 +39,7 @@ export function StrategyRehearsal({ onClose }: { onClose: () => void }) {
   };
   return <Dialog title="Agent strategy rehearsal" sub="Open an offline rehearsal file to compare fixture results. Nothing is sent, saved to Portal, or promoted." width={700}
     onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
-    <label style={{ display: "grid", gap: "var(--sp-15)" }}>
-      Rehearsal JSON file
-      <input type="file" accept=".json,application/json" onChange={(e) => {
-        const file = e.currentTarget.files?.item(0);
-        e.currentTarget.value = "";
-        void load(file ?? undefined);
-      }} />
-    </label>
+    <FilePicker label="Rehearsal JSON file" accept=".json,application/json" onFiles={(fs) => void load(fs[0])} />
     {reading && <p role="status">Reading rehearsal…</p>}
     {error && <p role="alert">{error}</p>}
     {report && <div>

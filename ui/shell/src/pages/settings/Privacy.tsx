@@ -2,7 +2,7 @@
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
 // export and Delete Browsing Data.
 import { useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
@@ -97,7 +97,7 @@ function RecoverySection({ s, reload }: { s: DataProtectionStatus; reload: () =>
         <Dialog title="Your new recovery key" sub="Save it now. Mini cannot show it again." width={560} onClose={() => { /* must confirm */ }}
           footer={<Button kind="primary" disabled={!saved || act.busy} onClick={() => void done()}>Done</Button>}>
           <RecoveryKeyBox doc={doc} />
-          <label style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginTop: "var(--sp-25)", fontWeight: "var(--fw-semibold)", fontSize: textPx(13.5) }}><input type="checkbox" checked={saved} onChange={(e) => setSaved((e.target as HTMLInputElement).checked)} />I saved my recovery key</label>
+          <Checkbox checked={saved} onChange={setSaved} label={<b>I saved my recovery key</b>} />
           <ErrorNote error={act.error} />
         </Dialog>
       )}

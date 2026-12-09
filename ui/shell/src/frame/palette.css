@@ -89,3 +89,8 @@
   font-weight: var(--fw-semibold);
   white-space: nowrap;
 }
+
+/* The results list scrolls: the edge with rows beyond it fades, so a cut row reads as "more", not as clipped. */
+/* style-ok: #000 is mask alpha, not a colour */ .pal-list[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+/* style-ok: #000 is mask alpha, not a colour */ .pal-list[data-more-top] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); }
+/* style-ok: #000 is mask alpha, not a colour */ .pal-list[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }

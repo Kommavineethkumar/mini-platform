@@ -1,4 +1,4 @@
-import { Segmented, Checkbox, Button } from "@mini/kit";
+import { Segmented, Checkbox, Button, Range } from "@mini/kit";
 import type { Article } from "../core/reader";
 
 export interface ReaderPrefs { font: "sans" | "serif" | "mono"; size: number; theme: "light" | "sepia" | "dark" }
@@ -34,7 +34,7 @@ export function ReaderControls({ prefs, onChange, onAsk }: { prefs: ReaderPrefs;
       <Segmented label="Font" value={prefs.font} onChange={(font) => onChange({ ...prefs, font })} items={[{ value: "sans", label: "Sans" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Mono" }]} />
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span style={{ fontSize: "var(--fs-meta)" }} aria-hidden="true">A</span>
-        <input class="rng" type="range" min={14} max={28} step={1} value={prefs.size} aria-label="Text size" onInput={(e) => onChange({ ...prefs, size: Number((e.target as HTMLInputElement).value) })} />
+        <Range ariaLabel="Text size" min={14} max={28} step={1} value={prefs.size} showValue={false} onInput={(size) => onChange({ ...prefs, size })} />
         <span style={{ fontSize: 17 }} aria-hidden="true">A</span>
       </div>
       <div style={{ display: "flex", gap: "var(--sp-25)" }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>

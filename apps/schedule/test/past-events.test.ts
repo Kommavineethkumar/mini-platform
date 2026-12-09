@@ -11,7 +11,8 @@ it("never dims past events or agenda rows with opacity", () => {
 
 it("draws past event text in --ink2 at full opacity", () => {
   expect(css).toMatch(/\.ev\.past \.ev-body \{[^}]*color: var\(--ink2\)/);
-  expect(css).toMatch(/\.ev\.past \.ev-time, \.schedule-app \.ev\.past \.ev-meta \{ opacity: 1; \}/);
+  // Times and meta lines carry the kind colour at full strength for every event, past or not (a dimmer .85 fell to 3.8-4.4:1).
+  expect(css).not.toMatch(/\.ev-(time|meta)[^{]*\{[^}]*opacity/);
   expect(css).toMatch(/\.row\.past \.row-open \{ color: var\(--ink2\); \}/);
 });
 

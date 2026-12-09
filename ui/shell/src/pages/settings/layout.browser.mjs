@@ -39,7 +39,9 @@ try {
       // D-06: nothing in a narrow Settings is wider than its pane (the Sidebar layout control used to push it 40-60px wider).
       const fit = await page.locator('.set-responsive').evaluate((box) => {
         const r = box.getBoundingClientRect();
-        const past = [...box.querySelectorAll('button, select, input, .set-row')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > r.right + 1; }).map((e) => (e.textContent || e.tagName).trim().slice(0, 20));
+        // The section list is a strip that scrolls sideways (every section stays reachable by scrolling): what lies beyond it is clipped, not wider than the pane.
+        const scrolls = (e) => { for (let p = e.parentElement; p && p !== box; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll') return true; } return false; };
+        const past = [...box.querySelectorAll('button, select, input, .set-row')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > r.right + 1 && !scrolls(e); }).map((e) => (e.textContent || e.tagName).trim().slice(0, 20));
         return { past, layoutWider: box.querySelector('.set-layout').getBoundingClientRect().right > r.right + 1 };
       });
       assert.deepEqual(fit, { past: [], layoutWider: false }, 'narrow Settings fits its pane');

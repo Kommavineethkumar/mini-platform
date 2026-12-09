@@ -232,7 +232,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await submit(sheet);
     expect(sheet.textContent).toContain("Query is required");
     await type(sheet.querySelector<HTMLInputElement>("#f-query")!, "milk");
-    await type(sheet.querySelector<HTMLInputElement>("#f-limit")!, "5");
+    await type(sheet.querySelector<HTMLInputElement>("input[type=number]")!, "5");
     await submit(sheet);
     expect(acts("invoke_action").at(-1)).toEqual({ op: "invoke_action", action: "notes.search.v1", input: { query: "milk", limit: 5 }, context: { workspace: "local:one" } });
   });

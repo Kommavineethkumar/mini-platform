@@ -64,9 +64,10 @@
   border: 0; border-bottom: 1px solid var(--leaf-rule); background: none; color: var(--muted);
   font: inherit; font-size: var(--fs-lead); text-align: left; cursor: pointer; transition: color .15s, border-color .15s;
 }
-:root[data-frame="leaf"] .leaf-key:is(:hover, :focus-visible) { color: var(--ink); border-bottom-color: var(--leaf-mark); }
-/* Hover is the mock's: the rule turns to the pencil. A key held by the keyboard needs more than a hairline, so it also gets the ring. */
-:root[data-frame="leaf"] .leaf-key:focus-visible { outline: 2px solid var(--leaf-mark); outline-offset: 2px; border-radius: var(--r-xs); }
+/* Hover is the mock's: the rule turns to the pencil. From the keyboard the rule is drawn three times as heavy, so focus does not read as
+   the pointer resting on it. */
+:root[data-frame="leaf"] .leaf-key:is(:hover, :focus-visible) { color: var(--ink); border-bottom-color: var(--leaf-mark); outline: none; }
+:root[data-frame="leaf"] .leaf-key:focus-visible { box-shadow: 0 var(--bw-strong) 0 var(--leaf-mark); }
 :root[data-frame="leaf"] .leaf-key > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line at any text size */
 :root[data-frame="leaf"] .leaf-key kbd { flex: none; margin-left: auto; font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--leaf-faint); }
 
@@ -162,6 +163,8 @@
 :root[data-frame="leaf"] .leaf-me svg { flex: none; width: 18px; height: 18px; color: var(--muted); }
 /* The person takes the foot's width less the workspace and layout menu after it. */
 :root[data-frame="leaf"] .leaf-foot .leaf-me { flex: 1; width: auto; min-width: 0; }
+/* The foot is the leaf's last row and the leaf clips: the ring is drawn inside the button, or its bottom edge is cut off. */
+:root[data-frame="leaf"] .leaf-foot .leaf-me:focus-visible { outline-offset: -2px; }
 :root[data-frame="leaf"] .leaf-foot .leaf-ib { flex: none; align-self: center; }
 /* The name, and under it the active organisation or workspace, smaller. */
 :root[data-frame="leaf"] .leaf-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
@@ -241,7 +244,7 @@
 }
 :root[data-frame="leaf"] .leaf-bar { display: flex; margin: 0 var(--sp-6); }
 :root[data-frame="leaf"] .leaf-field { display: flex; align-items: center; gap: var(--sp-05); box-sizing: border-box; min-width: 0; flex: 1; height: 44px; border-bottom: 1px solid var(--leaf-rule); transition: border-color .15s, box-shadow .15s; }
-:root[data-frame="leaf"] .leaf-field:focus-within { border-bottom-color: var(--ink); box-shadow: 0 var(--bw) 0 var(--ink); }
+:root[data-frame="leaf"] .leaf-field:has(.bb-text:focus-visible, .bb-pill.open) { border-bottom-color: var(--ink); box-shadow: inset 0 calc(-1 * var(--bw-strong)) 0 var(--ink); } /* inset: the stage below covers anything drawn under the field */
 
 @media (max-width: 390px) {
   :root[data-frame="leaf"] .leaf-head { padding-left: var(--sp-4); padding-right: var(--sp-2); }
@@ -272,12 +275,12 @@
 }
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own page, not the whole window. */
-:root[data-frame="leaf"] .leaf { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+:root[data-frame="leaf"] .leaf { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }
 
 /* The open drawer lies over the page: a soft edge shadow to the page behind it, so that reads as behind, not as a second column.
    The shade is dark in both schemes: the ink would be a pale glow on the dark ground (a shadow never lightens what it falls on). */
 :root[data-frame="leaf"] { --leaf-shade: color-mix(in srgb, var(--ink) 45%, transparent); }
 :root.dark[data-frame="leaf"] { --leaf-shade: black; }
 @media (max-width: 720px) {
-  :root[data-frame="leaf"] .leaf[data-open] { box-shadow: 10px 0 24px -14px var(--leaf-shade); } /* style-ok: the drawer's edge shadow is Pencil's own (the mock has none) */
+  :root[data-frame="leaf"] .leaf[data-open] { box-shadow: 10px 0 24px -14px var(--leaf-shade); } /* style-ok: one-sided drawer edge shadow, no kit token casts to the right only */
 }

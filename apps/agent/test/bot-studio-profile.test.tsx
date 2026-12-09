@@ -148,7 +148,7 @@ describe("Bot Studio's Profile tab", () => {
     vi.stubGlobal("OffscreenCanvas", FakeCanvas);
     const { c, data, scout } = await h.setup();
     await h.open(c, scout);
-    const input = named("Avatar picture");
+    const input = profile().querySelector(`input[type="file"]`) as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(2000)], "face.png", { type: "image/png" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await h.settle(60);
@@ -173,7 +173,7 @@ describe("Bot Studio's Profile tab", () => {
   it("says why a picture cannot be used, and keeps the face it had", async () => {
     const { c, scout } = await h.setup();
     await h.open(c, scout);
-    const input = named("Avatar picture");
+    const input = profile().querySelector(`input[type="file"]`) as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "notes.txt", { type: "text/plain" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await h.settle(40);

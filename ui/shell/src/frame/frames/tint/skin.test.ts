@@ -15,3 +15,18 @@ describe("tint stage cards", () => {
     expect(css).toMatch(/> \.pane \{ border-radius: var\(--tint-r-view\) !important; \}/);
   });
 });
+
+// At 390 wide the strip's sidebar button, lead, three nav buttons, field, tabs, More and the view's menu need 448px of a 374px
+// strip while it keeps 66px for window buttons; off macOS there are none, and a 390px window only exists off macOS.
+describe("tint strip in a phone-width pane", () => {
+  const narrow = css.match(/@container tint-pane \(max-width: 479px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  it("keeps only the room the window buttons take, not a fixed 66px", () => {
+    const pad = narrow.match(/\.tint-strip:has\(\[data-tint-side-btn\]\) \{([^}]*)\}/)?.[1] ?? "";
+    expect(pad).toMatch(/padding-left: max\(var\(--sp-05\), calc\(var\(--frame-traffic-left, 0px\) - var\(--frame-left, 0px\)\)\)/);
+    expect(pad).not.toMatch(/66px/);
+  });
+  it("closes the strip's gaps and lets the field narrow", () => {
+    expect(narrow).toMatch(/\.tint-strip \{ gap: 0; \}/);
+    expect(narrow).toMatch(/\.tint-field \{ min-width: 72px; \}/);
+  });
+});

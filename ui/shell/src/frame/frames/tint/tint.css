@@ -129,6 +129,9 @@
 :root[data-frame="tint"] .tint-tile[aria-current="true"]:hover::after { outline: 1px solid var(--tint-press); outline-offset: -1px; }
 :root[data-frame="tint"] .tint-tile[aria-current="true"]:active::after { background: var(--tint-press); box-shadow: none; }
 :root[data-frame="tint"] .tint-tile .tint-ic { width: 17px; height: 17px; }
+/* A hit box takes its drawn shape's radius, so the keyboard ring (drawn 2px inside it) follows the shape and not a square about it. */
+:root[data-frame="tint"] :is(.tint-ib, .tint-tile, .tint-add) { border-radius: var(--tint-r-md); }
+:root[data-frame="tint"] .tint-x { border-radius: var(--tint-r-sm); }
 :root[data-frame="tint"] :is(.tint-ib, .tint-x, .tint-add, .tint-tile, .tint-item, .tint-hit, .tint-lead, .tint-pill):focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; }
 
 /* ───────────── the sidebar: rows on the tint, no panel ───────────── */
@@ -220,7 +223,14 @@
 }
 :root[data-frame="tint"] .tint-glyph > * { width: 14px; height: 14px; }
 :root[data-frame="tint"] .tint-lead[data-aside] .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
-:root[data-frame="tint"] .tint-strip:is(:hover, :focus-within, :has([aria-expanded="true"])) .tint-lead .tint-lb { max-width: 150px; opacity: 1; margin-left: 7px; }
+/* The name slides in on hover, focus or an open menu, only in a pane with the room: below 520px the extra width pushed More and More actions
+   out past the card (46-96px over at 342-464px). The lead keeps its aria-label and tooltip. */
+@container tint-pane (min-width: 520px) {
+  :root[data-frame="tint"] .tint-strip:is(:hover, :focus-within, :has([aria-expanded="true"])) .tint-lead .tint-lb { max-width: 150px; opacity: 1; margin-left: 7px; }
+}
+/* A narrow view (a split, a small window) drops the name, as the mock does (mock.css, @container pane (max-width: 720px)): the strip has
+   no room to spare there, so sliding the name in pushed the nav and the field out from under the pointer. The lead's title still says it. */
+@container tint-pane (max-width: 720px) { :root[data-frame="tint"] .tint-lead .tint-lb { display: none; } }
 :root[data-frame="tint"] .tint-strip[data-aside] .tint-lead .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
 /* the pane is the container the field's widths are measured in (cqi), as in the mock */
 :root[data-frame="tint"] .pane { container: tint-pane / inline-size; }
@@ -246,13 +256,29 @@
   flex: 0 1 auto; min-width: 96px; width: clamp(200px, 40cqi, 460px); display: flex; align-items: center; justify-content: center;
   transition: width .34s var(--tint-ease); --frame-field-grow: 1;
 }
-:root[data-frame="tint"] .tint-field:focus-within { width: clamp(240px, 52cqi, 600px); }
+:root[data-frame="tint"] .tint-field:has(.bb-text:focus-visible, .bb-pill.open) { width: clamp(240px, 52cqi, 600px); }
 :root[data-frame="tint"] .tint-field > * { flex: 1 1 auto; min-width: 0; max-width: 100%; }
 :root[data-frame="tint"] .tint-field .bb-pill { height: var(--tint-btn); margin-left: 0; border-radius: var(--tint-r-md); background: var(--tint-strip); box-shadow: inset 0 0 0 1px var(--tint-strip-edge); font-size: var(--tint-fs-sm); }
 :root[data-frame="tint"] .tint-field .bb-pill:hover { background: var(--tint-strip-on); }
-:root[data-frame="tint"] .tint-field .bb-pill:focus-within { background: var(--raised); box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 4px var(--tint-sel); }
+:root[data-frame="tint"] .tint-field .bb-pill:is(.open, :has(.bb-text:focus-visible)) { background: var(--raised); box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 4px var(--tint-sel); }
 :root[data-frame="tint"] .tint-ttl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--ink2); font-size: var(--tint-fs-sm); font-weight: var(--fw-medium); }
 :root[data-frame="tint"] .tint-tools { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-05); margin-left: auto; }
+/* A pane under 460px (NAV_COLLAPSE_BELOW): forward and reload sit in the More menu (FrameField), and the address field may give up its 96px floor for the room. */
+@container tint-pane (max-width: 460px) { :root[data-frame="tint"] .tint-field { min-width: 80px; } }
+/* a phone-width pane with the sidebar's button in its strip: the strip keeps only the room the window buttons really take
+   (none off macOS, where it kept 66px), closes its gaps and lets the field narrow, so More and the view's menu stay inside
+   the window (at 390 wide they were drawn 66px past its edge, clipped and out of reach) */
+@container tint-pane (max-width: 479px) {
+  :root[data-frame="tint"] .tint-strip { gap: 0; }
+  :root[data-frame="tint"] .tint-strip:has([data-tint-side-btn]) { padding-left: max(var(--sp-05), calc(var(--frame-traffic-left, 0px) - var(--frame-left, 0px))); }
+  :root[data-frame="tint"] .tint-field { min-width: 72px; }
+}
+/* A pane under 340px (two panes in a 600px window): the strip is 40px too wide with the field at 80px, so the address gives up more. */
+@container tint-pane (max-width: 340px) { :root[data-frame="tint"] .tint-field { min-width: 36px; } }
+/* A finger-sized strip in a pane under 460px (a phone, or half a tablet): seven 44px buttons and the address are 64px wider than a 374px card, which
+   pushed More and More actions out past it. The tab chip steps aside (the sidebar lists the tabs); the address keeps the room. */
+@container tint-pane (max-width: 460px) { :root[data-frame="tint"][data-pointer="coarse"] .tint-tools [data-testid="band-tabs"] { display: none; } }
+@container tint-pane (max-width: 460px) { :root[data-frame="tint"][data-pointer="coarse"] .tint-field { min-width: 52px; } }
 /* in a pane wide enough for it the two side groups share the room equally; narrower, the groups keep their own width */
 @container tint-pane (min-width: 480px) {
   /* The mock's .bar-l keeps its content's width (no min-width: 0): when the lead's name slides in, the field gives way
@@ -281,7 +307,7 @@
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-side[data-open] { transform: none; }
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-hit[aria-current="true"],
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-row:has(.tint-hit[aria-current="true"]) { background: var(--tint-sel); box-shadow: none; }
-@media (prefers-reduced-motion: reduce) { :root[data-frame="tint"][data-tint-side="hidden"] .tint-side { transition: none; } }
+@media (prefers-reduced-motion: reduce) { :root[data-frame="tint"]:not([data-motion="full"])[data-tint-side="hidden"] .tint-side { transition: none; } }
 :root[data-frame="tint"][data-motion="reduced"][data-tint-side="hidden"] .tint-side { transition: none; }
 
 /* ───────────── a finger needs more room than a pointer ───────────── */
@@ -303,5 +329,5 @@
 /* ───────────── reduced motion ───────────── */
 :root[data-frame="tint"][data-motion="reduced"] :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-frame="tint"] :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph) { transition: none; }
+  :root[data-frame="tint"]:not([data-motion="full"]) :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph) { transition: none; }
 }

@@ -177,7 +177,7 @@ export function onAppearanceSync(f: SyncHook): void { syncHooks.push(f); }
 // ---------------------------------------------------------------- Looks: named bundles of the appearance, no layout
 export type ThemeChoice = "light" | "dark" | "system";
 export type TextSizeChoice = "small" | "default" | "large" | "larger";
-export type MotionChoice = "system" | "full" | "reduced";
+export type MotionChoice = "system" | "full" | "reduced" | "off";
 export type Tint = "clear" | "orange" | "green" | "blue";
 export interface Look { id: string; name: string; theme: ThemeChoice; accent: Accent; density: Density; textSize: TextSizeChoice; motion: MotionChoice; tint: Tint }
 export const LOOKS_KEY = "appearance.looks";
@@ -186,7 +186,7 @@ export const LOOKS_MAX = 8;
 export const LOOK_NAME_MAX = 40;
 const THEMES: readonly string[] = ["light", "dark", "system"];
 const SIZES: readonly string[] = ["small", "default", "large", "larger"];
-const MOTIONS: readonly string[] = ["system", "full", "reduced"];
+const MOTIONS: readonly string[] = ["system", "full", "reduced", "off"];
 const TINTS: readonly string[] = ["clear", "orange", "green", "blue"];
 /** Shipped with Mini; they cannot be deleted. */
 export const BUILTIN_LOOKS: readonly Look[] = [
