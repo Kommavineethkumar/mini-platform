@@ -1,5 +1,5 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
-import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect } from "@mini/types";
+import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
 import type { MemoryConfig } from "./memory/config";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
@@ -1051,8 +1051,11 @@ export interface AgentPlatform {
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   listTools(): Promise<ActionInfo[]>;
-  /** `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). */
-  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext): Promise<InvokeResponse>;
+  /**
+   * `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). `extra.stain` (Labs: Stain) says the input
+   * carries text read from other sites; the host then always asks, and offers only Allow once and Don't allow.
+   */
+  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse>;
   /**
    * Long-poll an approval request. An `allowed` answer carries the action's `result` when the host ran it, or says
    * `execution: "not_run"` only when the host's contract guarantees it did not; otherwise the action may have run (see
@@ -1792,6 +1795,11 @@ export type StartFreshRefusal = "not_found" | "not_a_bot" | "empty" | "running" 
 export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversation: Conversation } | { ok: false; reason: StartFreshRefusal };
 
 // ---------------------------------------------------------------- Labs: Stain (core/stain.ts)
+
+/** What else goes with an `actions.invoke` (TRUST-HOST.md Part 2): a stained call's `stain`, in the shape the host accepts. */
+export interface InvokeExtra {
+  stain?: TrustStain;
+}
 
 export interface RunOptions {
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */

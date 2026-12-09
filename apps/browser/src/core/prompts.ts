@@ -18,7 +18,14 @@ export const FILE_TTL_MS = 120_000;
 export interface Waiting { run: string; label: string; since: number }
 /** Fields every prompt has. `agent` is set when the prompt came up on a tab an agent was driving. */
 interface Base { requestId: string; wvId: string; tabId: string; at: number; agent?: boolean; waiting?: Waiting }
-export interface PermissionPrompt extends Base { kind: "permission"; origin: string; permission: string }
+/**
+ * `origin` is the origin the engine says asked: the frame's own origin (Chromium takes it from the asking frame's execution
+ * context, WebView2 from the request's address), which can be an embedded frame from another site than the page. `top` is the
+ * page's own origin when the engine reports it (none does in the event today; the Browser then uses the tab's address).
+ * `includes` lists every permission one request covers when the engine asks for several at once (WebKitGTK: camera and
+ * microphone); answering applies to all of them.
+ */
+export interface PermissionPrompt extends Base { kind: "permission"; origin: string; permission: string; top?: string; includes?: string[] }
 export interface AuthPrompt extends Base { kind: "auth"; host: string; realm: string; scheme: string; isProxy: boolean }
 export type DialogKind = "alert" | "confirm" | "prompt" | "beforeunload";
 export interface DialogPrompt extends Base { kind: "dialog"; dialog: DialogKind; message: string; defaultText: string }
@@ -39,7 +46,12 @@ export function parsePrompt(e: Record<string, unknown>, ctx: { wvId: string; tab
     const permission = clip(e.permission, 60);
     const origin = clip(e.origin ?? e.url, 300);
     if (!permission || !origin) return null;
-    return { kind: "permission", requestId, wvId: ctx.wvId, tabId: ctx.tabId, origin, permission, at: ctx.now };
+    const top = clip(e.top ?? e.topOrigin, 300);
+    const includes = Array.isArray(e.includes) ? [...new Set(e.includes.filter((x): x is string => typeof x === "string" && x.length > 0).map((x) => x.slice(0, 60)))].slice(0, 8) : [];
+    return {
+      kind: "permission", requestId, wvId: ctx.wvId, tabId: ctx.tabId, origin, permission, at: ctx.now,
+      ...(top ? { top } : {}), ...(includes.length > 1 ? { includes: includes.includes(permission) ? includes : [permission, ...includes] } : {}),
+    };
   }
   if (e.event === "authRequest") {
     const host = clip(e.host ?? e.url, 300);
@@ -87,6 +99,21 @@ const PHRASES: Record<string, string> = {
   screen: "share your screen",
 };
 export const permissionPhrase = (p: string) => PHRASES[p.toLowerCase()] ?? `use "${p.replace(/[-_]/g, " ")}"`;
+
+/** Everything one request covers, in words: "use your camera and use your microphone" reads "use your camera and microphone". */
+export function permissionsPhrase(p: Pick<PermissionPrompt, "permission" | "includes">): string {
+  const all = p.includes && p.includes.length > 1 ? p.includes : [p.permission];
+  const phrases = [...new Set(all.map(permissionPhrase))];
+  if (phrases.length === 1) return phrases[0]!;
+  // "use your camera" + "use your microphone" share the verb: say it once.
+  const verb = /^use your /.test(phrases[0]!) && phrases.every((x) => x.startsWith("use your ")) ? "use your " : "";
+  const rest = phrases.map((x) => (verb ? x.slice(verb.length) : x));
+  return verb + (rest.length === 2 ? `${rest[0]} and ${rest[1]}` : `${rest.slice(0, -1).join(", ")} and ${rest[rest.length - 1]}`);
+}
+
+/** What a request is kept under for the task: its permission, or every permission it covers ("camera+microphone"). */
+export const permissionKey = (p: Pick<PermissionPrompt, "permission" | "includes">): string =>
+  p.includes && p.includes.length > 1 ? [...p.includes].sort().join("+") : p.permission;
 
 export function originLabel(origin: string): string {
   try { return new URL(origin).host.replace(/^www\./, "") || origin; } catch { return origin.replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, ""); }
@@ -144,6 +171,20 @@ export function siteOfAddress(originOrUrl: string): string {
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";
     return registrableDomain(u.hostname);
   } catch { return ""; }
+}
+
+/** The milliseconds the card's Allow buttons ignore clicks after it appears, so a click meant for the page can't approve it. */
+export const ASK_GUARD_MS = 600;
+
+/**
+ * When the request came from an embedded frame of another site than the page: that frame's site and the page's. The page is the
+ * engine's `top` when it sent one, else the tab's address. Null when the asker is the page's own site (a subdomain counts as the
+ * same site) or either is not a web address, so nothing extra is said.
+ */
+export function embeddedAsker(p: Pick<PermissionPrompt, "origin" | "top">, pageUrl?: string): { frame: string; page: string } | null {
+  const frame = siteOfAddress(p.origin);
+  const page = siteOfAddress(p.top || pageUrl || "");
+  return frame && page && frame !== page ? { frame, page } : null;
 }
 
 /** The asking origin split for drawing: the part before the site, shown quietly, and the site itself, shown in bold. */

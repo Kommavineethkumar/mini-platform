@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "leash";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "leash";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -52,6 +52,7 @@ export const LABS: readonly Lab[] = [
     name: "Kin",
     sentence: "Tabs remember the tab that opened them, so you can pull the thread and see where a page came from.",
     where: "Sidebar, Rooms layout",
+    defaultOn: true,
     switch: { kind: "core", key: "labs.kin" },
   },
   {
@@ -275,6 +276,14 @@ export const LABS: readonly Lab[] = [
     sentence: "Switching between light and dark sweeps a line across the window that wipes in the new theme. Hold both Shift keys to flip the theme, and let go before the line reaches the edge to keep the old one.",
     where: "Settings › Appearance › Theme, the Look panel, or both Shift keys held",
     switch: { kind: "core", key: "labs.wipe" },
+  },
+  // Not from the hub's ranking: a post about a team reviewing a live prototype together on one canvas.
+  {
+    id: "review",
+    name: "Review round",
+    sentence: "Review a board together like a live prototype: edit any shape right on the canvas, and pin comments to the exact shape they are about.",
+    where: "Canvas › Inspect",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsReviewRound" },
   },
   // TRUST-SPEC.md 6.12 (step 9c). The host reads the core setting `labs.leash` and only then offers proposals; shortening
   // (a rewind, Not now, an end) works whether it is on or off. Off by default: it is the one lab that can widen a yes.

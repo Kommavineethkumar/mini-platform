@@ -3,7 +3,7 @@
 // CONTRACT § 3.1.1. Nothing typed here is kept: the sign-in password lives in this component until it is sent.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
-import { originLabel, originParts, permissionPhrase, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
+import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { askWhereOn, forgetTaskAnswer, noteTaskAnswer, taskAnswersOf } from "../askWhere";
 import { authHost } from "../core/url";
 import { grantFor, rememberAnswer, settlePrompt } from "../live";
@@ -79,21 +79,37 @@ function useAddressAnchor(ref: { current: HTMLElement | null }) {
  *   Allow for this task  this request, and the same request again from the same origin while this tab stays on this site (and, on a
  *                        tab an agent run drives, while that run drives it). Kept by the Browser (askWhere.ts), never stored.
  *   Don't allow          this request only. Escape answers this. A lasting block is set from site information.
- * The card takes focus itself, not a button, so a stray Enter allows nothing.
+ * The card takes focus itself, not a button, so a stray Enter allows nothing, and the two Allow buttons stay disabled for
+ * `ASK_GUARD_MS` after it appears, so a click aimed at the page as the card slides in can't approve it (Don't allow and Escape
+ * work at once: saying no is always safe).
+ * When the engine's asking origin is an embedded frame from another site than the page (`embeddedAsker`), the card says so,
+ * names both sites and makes no answer the primary one: the page you are on is not the one asking. When one request covers
+ * several permissions (camera and microphone), the card names them all, because the answer applies to all of them.
  */
 export function AskWhere({ prompt, extra, tab }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const x = useAddressAnchor(ref);
   const { lead, site } = originParts(prompt.origin);
-  const what = permissionPhrase(prompt.permission);
-  const taskTab: TaskTab = tab ?? { id: prompt.tabId, url: prompt.origin };
+  const what = permissionsPhrase(prompt);
+  const taskTab: TaskTab = tab ?? { id: prompt.tabId, url: prompt.top || prompt.origin };
+  const framed = embeddedAsker(prompt, tab?.url);
+  // "For this task" is scoped to the site the tab is on (askWhere.ts), which is the page's, not an embedded frame's.
+  const taskSite = siteOfAddress(taskTab.url) || site;
+  // Click guard: the Allow buttons ignore presses for ASK_GUARD_MS after the card appears.
+  const [armed, setArmed] = useState(false);
+  const armedRef = useRef(false);
+  useEffect(() => {
+    const t = setTimeout(() => { armedRef.current = true; setArmed(true); }, ASK_GUARD_MS);
+    return () => clearTimeout(t);
+  }, []);
   const answer = async (a: AskAnswer) => {
     if (done.current) return;
+    if (a !== "deny" && !armedRef.current) return;
     done.current = true;
     const allow = a !== "deny";
     settlePrompt(prompt.requestId, ASK_OUTCOME[a]);
-    if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, prompt.permission, a === "task" ? "allow" : "deny");
+    if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, permissionKey(prompt), a === "task" ? "allow" : "deny");
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
   };
   useEffect(() => {
@@ -111,20 +127,23 @@ export function AskWhere({ prompt, extra, tab }: { prompt: PermissionPrompt; ext
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  // The label names the full asking host (the bold part on screen is its registrable domain).
-  const label = `${originLabel(prompt.origin)} wants to ${what}`;
+  // The label names the full asking host (the bold part on screen is its registrable domain), and the page when a frame asked.
+  const label = framed ? `${originLabel(prompt.origin)}, embedded in ${framed.page}, wants to ${what}` : `${originLabel(prompt.origin)} wants to ${what}`;
   return (
     <div ref={ref} class={`ask-where${x === null ? "" : " anchored"}`} style={x === null ? undefined : { "--ask-x": `${x}px` }} role="alertdialog" aria-label={label} aria-describedby={`ask-${prompt.requestId}`} tabIndex={-1} data-mini-region="permission-ask" data-mini-region-label="Permission request">
       <div class="ask-head">
         <span class="prompt-ic"><Icon name="shield" size={15} /></span>
         <span class="ask-t"><span class="ask-origin">{lead && <span class="muted">{lead}</span>}<b>{site}</b></span> wants to {what}</span>
       </div>
-      <div id={`ask-${prompt.requestId}`} class="ask-sub muted">
-        {prompt.waiting ? `${prompt.waiting.label} is waiting for your answer. ` : ""}“For this task” lasts while this tab stays on {site}{prompt.waiting || taskTab.agent ? " and this task runs" : ""}.{extra > 0 ? ` ${extra} more waiting.` : ""}
+      <div id={`ask-${prompt.requestId}`}>
+        {framed && <div class="ask-frame"><Icon name="layers" size={13} /><span>Asked by an embedded frame from <b>{framed.frame}</b>, not by {framed.page} itself.</span></div>}
+        <div class="ask-sub muted">
+          {prompt.waiting ? `${prompt.waiting.label} is waiting for your answer. ` : ""}“For this task” lasts while this tab stays on {taskSite}{prompt.waiting || taskTab.agent ? " and this task runs" : ""}.{extra > 0 ? ` ${extra} more waiting.` : ""}
+        </div>
       </div>
       <div class="ask-acts">
-        <Button size="sm" kind="primary" onClick={() => void answer("once")}>Allow once</Button>
-        <Button size="sm" onClick={() => void answer("task")}>Allow for this task</Button>
+        <Button size="sm" kind={framed ? undefined : "primary"} disabled={!armed} onClick={() => void answer("once")}>Allow once</Button>
+        <Button size="sm" disabled={!armed} onClick={() => void answer("task")}>Allow for this task</Button>
         <Button size="sm" onClick={() => void answer("deny")}>Don't allow</Button>
       </div>
     </div>
@@ -146,7 +165,7 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>For this task</div>
       {rows.map((r) => {
         const who = originLabel(r.origin);
-        const what = `${name(r.permission)} for ${who}`;
+        const what = `${r.permission.split("+").map(name).join(" and ")} for ${who}`;
         return (
           <div key={`${r.origin}|${r.permission}`} class="perm-row">
             <span class="t" title={r.origin}>{what}</span>

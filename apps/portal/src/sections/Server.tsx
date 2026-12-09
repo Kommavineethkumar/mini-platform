@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Pill, Stat, Table } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, run, useBusy, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
 import { fmtDate, fmtTime } from "../util";
@@ -319,17 +319,40 @@ export function VersionBlock() {
   const [pkg, setPkg] = useState("");
   const [version, setVersion] = useState("");
   const [note, setNote] = useState("");
-  const [busy, wrap] = useBusy();
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<AbortController>();
+  useEffect(() => () => { pending.current?.abort(); }, []);
   const ready = pkg.trim() !== "" && version.trim() !== "";
   const act = async (block: boolean) => {
-    if (!ready || busy) return;
-    const id = pkg.trim(), v = version.trim();
-    const ok = await confirmDialog(block
-      ? { title: `Block ${id} ${v}?`, body: "The version is blocked in every organisation on this portal. It can no longer be installed or updated to, and members see it as blocked.", confirmLabel: "Block version", danger: true }
-      : { title: `Unblock ${id} ${v}?`, body: "Members can install and update to this version again wherever it is still approved.", confirmLabel: "Unblock version" });
-    if (!ok) return;
-    await wrap(() => run({ doing: block ? "Blocking…" : "Unblocking…", done: block ? `Blocked ${id} ${v}` : `Unblocked ${id} ${v}` },
-      () => (block ? api.blockVersion : api.unblockVersion)(id, v, note), () => setNote("")));
+    if (!ready || pending.current) return;
+    const account = api.getAccount();
+    const id = pkg.trim(), v = version.trim(), reason = note.trim();
+    const review = new AbortController();
+    pending.current = review;
+    setBusy(true);
+    const current = () => !review.signal.aborted && api.getAccount() === account;
+    try {
+      const description = block
+        ? "The version is blocked in every organisation on this portal. It can no longer be installed or updated to, and members see it as blocked."
+        : "Members can install and update to this version again wherever it is still approved.";
+      const ok = await confirmDialog({
+        title: `${block ? "Block" : "Unblock"} ${id} ${v}?`,
+        body: <>{description}{reason && <p>Audit reason: {reason}</p>}</>,
+        confirmLabel: block ? "Block version" : "Unblock version",
+        danger: block, signal: review.signal,
+      });
+      if (!ok || !current()) return;
+      await (block ? api.blockVersion : api.unblockVersion)(id, v, reason);
+      if (current()) {
+        toast(`${block ? "Blocked" : "Unblocked"} ${id} ${v}`);
+        setNote("");
+      }
+    } catch (e) {
+      if (current()) toast(toPortalError(e).message, "error");
+    } finally {
+      pending.current = undefined;
+      if (!review.signal.aborted) setBusy(false);
+    }
   };
   return <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
     <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Block a package version</div>

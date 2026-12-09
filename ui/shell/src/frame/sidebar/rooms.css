@@ -107,5 +107,12 @@
 .rm-kin-item .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .rm-kin-item .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rm-kin-item .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); }
+/* A thread longer than one step: each step a little further in, and the row itself in its place, quiet and not a button. */
+.rm-kin-list[data-long] > li { padding-left: calc(var(--sp-2) * var(--rm-kin-d, 0)); }
+.rm-kin-here { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm, 24px); padding-top: var(--sp-05); padding-bottom: var(--sp-05); padding-right: var(--sp-1); color: var(--sb-label2); }
+.rm-kin-list[data-long] > .rm-kin-here { padding-left: calc(var(--sp-1) + var(--sp-2) * var(--rm-kin-d, 0)); }
+.rm-kin-here .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rm-kin-here .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
+.rm-kin-here .sb-meta { color: var(--sb-accent); font-size: var(--fs-meta); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .rm-body[data-kin] .sb-item.dim { transition: none; } }
 :root[data-motion="reduced"] .rm-body[data-kin] .sb-item.dim { transition: none; }

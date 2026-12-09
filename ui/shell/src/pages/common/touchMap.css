@@ -17,7 +17,7 @@
 .cmap-areas { display: flex; flex-direction: column; gap: var(--sp-25); }
 .cmap-area-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); margin: 0 0 var(--sp-1) var(--sp-05); }
 .cmap-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cmap-tile-min), 1fr)); gap: var(--sp-15); }
-.cmap-cell { display: flex; min-width: 0; }
+.cmap-cell { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .cmap-tile {
   flex: 1; min-width: 0; position: relative;
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1);
@@ -45,6 +45,13 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-tile[data-state="off"] .cmap-name { text-decoration: line-through; }
 .cmap[data-mode="installed"] button.cmap-tile[data-state="lit"]:hover { filter: brightness(.97); }
 .cmap-foot { font-size: var(--fs-meta); }
+/* Last use by an agent, on a lit tile (activity log). */
+.cmap-last { font-size: var(--fs-meta); color: var(--muted); }
+/* A tile revoked a moment ago: "Revoked · Undo" under it while the undo window lasts. */
+.cmap-undo { font-size: var(--fs-meta); color: var(--muted); padding: 0 var(--sp-05); overflow-wrap: anywhere; }
+.cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--sys-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.cmap-undo-btn[aria-disabled="true"] { cursor: default; color: var(--muted); }
+.cmap-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 /* Focus wins over the new and off outlines. */
 .cmap .cmap-tile[data-state]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 

@@ -5,11 +5,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { columns, type ShellLayout, type ViewItem } from "./layout";
 import { emptyHistory } from "./layoutHistory";
-import { RECALL_DWELL_MS, RECALL_KEY, emptyRecall, noteRecall, captureRecall } from "./layoutRecall";
-import { __resetRecallForTests, forgetLayoutHistory, layoutRecall, recallRecord, restoreRecalled, wireLayoutRecall } from "./layoutRecallStore";
+import { NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, emptyRecall, noteRecall, captureRecall } from "./layoutRecall";
+import { __resetRecallForTests, forgetLayoutHistory, layoutRecall, noteNotIt, notItMarks, recallRecord, restoreRecalled, wireLayoutRecall } from "./layoutRecallStore";
 import { labRecall } from "./labs";
 import { apps, canUndoLayoutChange, focusedId, layout, layoutHistory, toasts, undoLayout, winW } from "./store";
-import { RECALL_PREFIX, recallPaletteItems, runRecallCommand } from "../frame/recallCommands";
+import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, recallClueItems, recallPaletteItems, runRecallCommand } from "../frame/recallCommands";
 import { runCommand } from "../frame/commands";
 
 const v = (id: string, appId: string, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
@@ -135,5 +135,46 @@ describe("with the lab on", () => {
     labRecall.value = false;
     stand(split("term", "notes"));
     expect(stored()).toHaveLength(1);
+  });
+
+  it("remembers Not it on this device, ranks that layout lower in the rows, and forgets it with the history", () => {
+    vi.setSystemTime(new Date(2026, 11, 9, 9, 0));
+    stand(split("browser", "notes"));
+    vi.setSystemTime(NOW);
+    stand(split("browser", "term"));
+    expect(recallPaletteItems("browser").map((i) => i.title)).toEqual(["Bring back this layout: Browser, Terminal", "Bring back this layout: Browser, Notes"]);
+    const sig = recallRecord().entries.at(-1)!.sig;
+    noteNotIt(sig);
+    expect(JSON.parse(localStorage.getItem(NOT_IT_KEY)!)[sig]).toMatchObject({ n: 1 });
+    expect(recallPaletteItems("browser").map((i) => i.title)).toEqual(["Bring back this layout: Browser, Notes", "Bring back this layout: Browser, Terminal"]);
+    // Read back after a restart.
+    __resetRecallForTests();
+    labRecall.value = true;
+    expect(notItMarks()[sig]).toMatchObject({ n: 1 });
+    forgetLayoutHistory();
+    expect(localStorage.getItem(NOT_IT_KEY)).toBeNull();
+    expect(notItMarks()).toEqual({});
+  });
+
+  it("offers the Layouts I had… row beside the results, only with something recorded", () => {
+    expect(recallClueItems("browser")).toEqual([]);
+    stand(split("browser", "notes"));
+    const [row] = recallClueItems("browser");
+    expect(row).toMatchObject({ id: `command:${RECALL_CLUE}`, title: "Layouts I had…" });
+    expect(row!.keywords).toContain("browser");
+    expect(isRecallRow(row)).toBe(true);
+    expect(isRecallRow(recallPaletteItems("browser")[0])).toBe(true);
+    expect(isRecallRow({ id: "command:openApps" })).toBe(false);
+    expect(recallClueItems("")).toEqual([]);
+  });
+});
+
+describe("Not it with the lab off", () => {
+  it("reads and writes nothing", () => {
+    noteNotIt("x");
+    expect(localStorage.getItem(NOT_IT_KEY)).toBeNull();
+    localStorage.setItem(NOT_IT_KEY, JSON.stringify({ x: { n: 1, at: 1 } }));
+    expect(notItMarks()).toEqual({});
+    expect(recallClueItems("browser")).toEqual([]);
   });
 });

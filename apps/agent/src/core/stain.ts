@@ -8,6 +8,7 @@
 // and whole strings, so a value the agent copies verbatim (a sentence, a subject line) is found again. Matching is exact
 // after normalising (invisible characters dropped, NFKC, whitespace collapsed); email addresses are matched case-blind.
 // Everything is bounded: the table keeps the newest text and forgets the oldest. Pure, no I/O.
+import type { TrustStain } from "@mini/types";
 import type { RiskClass } from "./types";
 
 /** The shortest span that counts as a stained value: shorter text is too likely to appear anywhere. */
@@ -294,4 +295,39 @@ export function stainFlag(table: StainTable, actionId: string, input: unknown, r
     fields: [...new Set(matches.map((m) => m.field))].slice(0, 5),
     values: [...new Set(matches.map((m) => m.value))].slice(0, 3),
   };
+}
+
+// ---------------------------------------------------------------- what the host is told (TRUST-HOST.md Part 2)
+
+/** The most sites the host takes in `stain.from` (`MAX_STAIN_FROM` in crates/mini-contract/src/card.rs). */
+export const MAX_WIRE_FROM = 8;
+
+const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+const LOWER_HOST = new RegExp(`^(?=.{1,253}$)${LABEL}(?:\\.${LABEL})*$`);
+
+/** A lower-case host as the host's `is_lower_host` reads it: letters, digits, `-` and `.`, no empty label, at most 253 characters. */
+export function isLowerHost(s: string): boolean {
+  return LOWER_HOST.test(s);
+}
+
+/** A site as the host takes it: lower-cased, without a port or a trailing dot; undefined when it is not a host name. */
+function wireHost(s: string): string | undefined {
+  const h = s.trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+  return isLowerHost(h) ? h : undefined;
+}
+
+/**
+ * The `stain` the Agent puts on `actions.invoke` for a stained call: `{ from, to? }`, in exactly the shape the host accepts
+ * (`Stain::parse`: 1 to 8 lower-case hosts, `to` a lower-case host). `from` keeps only the origins that are site hosts; `to`
+ * is the destination site, or the domain of a single recipient address, and is left out otherwise (the host then says
+ * "another site"). Undefined when no origin is a host: the host would refuse the call, so the caller asks another way.
+ */
+export function stainForHost(flag: StainFlag): TrustStain | undefined {
+  const from = [...new Set(flag.from.map(wireHost).filter((h): h is string => !!h))].slice(0, MAX_WIRE_FROM);
+  if (!from.length) return undefined;
+  const raw = flag.to.trim();
+  // A site comes as a host already; a recipient as one address (several read "a@x and 2 more", and then no single site is right).
+  const at = /^[^\s@]+@([^\s@]+)$/.exec(raw);
+  const to = at ? wireHost(at[1]!) : raw === raw.toLowerCase() ? wireHost(raw) : undefined;
+  return to ? { from, to } : { from };
 }

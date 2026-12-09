@@ -9,7 +9,7 @@ import { columns, type ShellLayout } from "../state/layout";
 import { layoutMode } from "../state/layoutModeModel";
 import { usageInfo } from "../state/usage";
 import { labRecall } from "../state/labs";
-import { RECALL_KEY, captureRecall, emptyRecall, noteRecall } from "../state/layoutRecall";
+import { NOT_IT_KEY, RECALL_KEY, captureRecall, emptyRecall, noteRecall, type RecallRecord } from "../state/layoutRecall";
 import { __resetRecallForTests } from "../state/layoutRecallStore";
 import { Palette } from "./Palette";
 
@@ -22,9 +22,17 @@ vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
 const yesterday = (() => { const d = new Date(); d.setDate(d.getDate() - 1); d.setHours(10, 0, 0, 0); return d.getTime(); })();
 const SPLIT: ShellLayout = { mode: 2, items: [{ id: "a", appId: "dev.mini.browser", viewId: "main", slot: "pane" }, { id: "b", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
-const seed = () => {
-  const e = captureRecall(SPLIT, { maxCols: 3, now: yesterday, where: { workspace: "" }, name: (i) => (i.appId === "dev.mini.browser" ? "Browser" : "Notes"), id: "rc1" })!;
-  localStorage.setItem(RECALL_KEY, JSON.stringify(noteRecall(emptyRecall, e, yesterday)));
+const NAMES: Record<string, string> = { "dev.mini.browser": "Browser", "dev.mini.notes": "Notes", "dev.mini.term": "Terminal" };
+const seed = (more = false) => {
+  const e = captureRecall(SPLIT, { maxCols: 3, now: yesterday, where: { workspace: "" }, name: (i) => NAMES[i.appId]!, id: "rc1" })!;
+  let r: RecallRecord = noteRecall(emptyRecall, e, yesterday);
+  if (more) {
+    // Earlier today, in the room "Write": the Terminal beside Notes.
+    const t = Date.now() - 60_000;
+    const l: ShellLayout = { mode: 2, items: [{ id: "c", appId: "dev.mini.term", viewId: "main", slot: "pane" }, { id: "d", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
+    r = noteRecall(r, captureRecall(l, { maxCols: 3, now: t, where: { workspace: "", room: "Write" }, name: (i) => NAMES[i.appId]!, id: "rc2" })!, t);
+  }
+  localStorage.setItem(RECALL_KEY, JSON.stringify(r));
 };
 
 let root: HTMLElement;
@@ -67,5 +75,77 @@ describe("Layouts I had", () => {
     await act(async () => { row!.click(); });
     await flush();
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.browser", "dev.mini.notes"]);
+  });
+});
+
+describe("Layouts I had…: the clue form", () => {
+  const form = () => root.querySelector<HTMLElement>(".rcl");
+  const chip = (group: string, text: string) => [...root.querySelectorAll<HTMLButtonElement>(`[data-group="${group}"] .rcl-chip`)].find((b) => b.textContent === text)!;
+  const results = () => [...root.querySelectorAll<HTMLElement>(".rcl-opt")].map((o) => o.querySelector(".a")!.textContent);
+  const list = () => root.querySelector<HTMLElement>(".rcl-list")!;
+  const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  beforeEach(() => { localStorage.clear(); __resetRecallForTests(); seed(true); labRecall.value = true; });
+
+  it("opens from the Layouts I had… row, starts from the typed words, and Escape goes back to the search", async () => {
+    await open("notes");
+    await act(async () => { option("Layouts I had…")!.click(); });
+    expect(form()).not.toBeNull();
+    expect(root.querySelector(".palette")).not.toBeNull();
+    // Chips are the apps and rooms seen; "notes" picked Notes.
+    expect([...root.querySelectorAll('[data-group="rcl-apps"] .rcl-chip')].map((b) => b.textContent)).toEqual(["Terminal", "Notes", "Browser"]);
+    expect(chip("rcl-apps", "Notes").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("rcl-room", "Write")).toBeTruthy();
+    expect(results()).toEqual(["Terminal, Notes", "Browser, Notes"]);
+    // Focus starts on the first chip; arrows move within the group, Space picks.
+    expect(document.activeElement).toBe(chip("rcl-apps", "Terminal"));
+    await key(document.activeElement!, "ArrowRight");
+    expect(document.activeElement).toBe(chip("rcl-apps", "Notes"));
+    await key(document.activeElement!, "Escape");
+    expect(form()).toBeNull();
+    expect(option("Layouts I had…")).toBeTruthy();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("narrows live with chips and brings the chosen layout back with Return", async () => {
+    await open("browser");
+    const row = option("Bring back this layout: Browser, Notes")!;
+    await act(async () => { row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    await key(field(), "Tab");
+    expect(form()).not.toBeNull();
+    expect(results()).toEqual(["Browser, Notes"]); // seeded with Browser: the other layout has none of the chosen apps
+    await act(async () => { chip("rcl-apps", "Browser").click(); }); // unpick: no clue, the newest first
+    expect(results()).toEqual(["Terminal, Notes", "Browser, Notes"]);
+    await act(async () => { chip("rcl-when", "Yesterday").click(); });
+    // Yesterday fits the split from yesterday fully; today's is a day off, so it stays, lower.
+    expect(results()).toEqual(["Browser, Notes", "Terminal, Notes"]);
+    expect(root.querySelector(".rcl-opt .why")!.textContent).toBe("Fits: yesterday.");
+    // Adding the room: today's layout in Write (room fits, a day off) now leads yesterday's (day fits, no room).
+    await act(async () => { chip("rcl-room", "Write").click(); });
+    expect(results()).toEqual(["Terminal, Notes", "Browser, Notes"]);
+    expect(root.querySelector('[aria-label="75 percent fit"]')).toBeTruthy();
+    await act(async () => { chip("rcl-room", "Write").click(); }); // unpick
+    expect(results()).toEqual(["Browser, Notes", "Terminal, Notes"]);
+    await key(list(), "Enter");
+    await flush();
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.browser", "dev.mini.notes"]);
+    expect(paletteOpen.value).toBe(false);
+  });
+
+  it("Not it hides a result from this search and remembers it, so it ranks lower next time", async () => {
+    await open("notes");
+    await act(async () => { option("Layouts I had…")!.click(); });
+    expect(results()).toEqual(["Terminal, Notes", "Browser, Notes"]);
+    await key(list(), "Delete");
+    expect(results()).toEqual(["Browser, Notes"]);
+    expect(root.querySelector(".rcl-count")!.textContent).toMatch(/Not it, noted/);
+    expect(Object.values(JSON.parse(localStorage.getItem(NOT_IT_KEY)!))).toHaveLength(1);
+    // Next search: back in the list, below the other one.
+    await key(list(), "Escape");
+    await act(async () => { option("Layouts I had…")!.click(); });
+    expect(results()).toEqual(["Browser, Notes", "Terminal, Notes"]);
+    expect(root.querySelectorAll(".rcl-opt")[1]!.textContent).toContain("You said Not it before.");
+    // The mouse can say it too.
+    await act(async () => { root.querySelector<HTMLButtonElement>('.rcl-opt [aria-label^="Not it: Browser"]')!.click(); });
+    expect(results()).toEqual(["Terminal, Notes"]);
   });
 });
