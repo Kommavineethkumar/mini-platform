@@ -77,17 +77,6 @@
   margin-bottom: var(--sp-35);
   font-size: var(--fs-sm);
 }
-.insp-field .rng {
-  width: 100%;
-}
-.insp-field .color-well {
-  width: 44px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--hair2);
-  border-radius: var(--r-md);
-  background: var(--field);
-}
 .studio-panes h3 {
   font-size: var(--fs-sm);
   text-transform: uppercase;
@@ -148,6 +137,11 @@
   background-image: radial-gradient(var(--hair2) 1px, transparent 1px);
   background-size: 16px 16px;
 }
+/* A canvas wider than its pane scrolls sideways; the end that hides more fades, as on the tool row, because overlay
+   scrollbars are invisible until used. */
+.canvas-viewport[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
+.canvas-viewport[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
+.canvas-viewport[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); }
 .canvas-viewport.panning {
   cursor: grab;
 }
@@ -277,14 +271,28 @@
   .studio-panes {
     grid-template-columns: 150px minmax(280px, 1fr);
   }
+  /* Under the canvas the inspector lays its fields in columns that fill the width; headings, notes and the remove button
+     take a full row, so none of them lands in a field column (a wrapping flex row put "Appearance" beside "Content"). */
   .studio-inspector {
     grid-column: 1/-1;
-    display: flex;
-    gap: var(--sp-4);
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: var(--sp-3) var(--sp-4);
+    align-content: start;
+    align-items: start;
   }
-  .studio-inspector label {
-    min-width: 170px;
+  .studio-inspector > * {
+    margin-bottom: 0;
+    min-width: 0;
+  }
+  .studio-inspector > h3,
+  .studio-inspector > h4,
+  .studio-inspector > p,
+  .studio-inspector > button {
+    grid-column: 1/-1;
+  }
+  .studio-inspector > button {
+    justify-self: start;
   }
   .intent-start {
     gap: var(--sp-15);

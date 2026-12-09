@@ -4,7 +4,7 @@ import type {
   VisualBlock,
   InstalledAction,
 } from "../core/visual";
-import { Button, Select, TextArea } from "@mini/kit";
+import { Button, ColorField, Range, Select, TextArea } from "@mini/kit";
 import { ActionInputs } from "./ActionInputs";
 export function Inspector({
   draft,
@@ -53,29 +53,11 @@ export function Inspector({
           />
           <h4>Appearance</h4>
           <div class="insp-field">
-            <label class="lbl" for="insp-color">Accent color</label>
-            <input
-              id="insp-color"
-              class="color-well"
-              type="color"
-              value={current.color}
-              onInput={(e) => update({ color: e.currentTarget.value })}
-            />
+            <ColorField label="Accent color" value={current.color} onInput={(color) => update({ color })} />
           </div>
           <h4>Layout</h4>
           <div class="insp-field">
-            <label class="lbl" for="insp-spacing">Spacing · {current.padding}px</label>
-            <input
-              id="insp-spacing"
-              class="rng"
-              type="range"
-              min="0"
-              max="80"
-              value={current.padding}
-              onInput={(e) =>
-                update({ padding: Number(e.currentTarget.value) })
-              }
-            />
+            <Range label="Spacing" value={current.padding} min={0} max={80} format={(v) => `${v}px`} onInput={(padding) => update({ padding })} />
           </div>
           <Select
             label="Alignment"

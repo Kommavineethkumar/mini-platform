@@ -1,5 +1,6 @@
 import { Inspector } from "./Inspector";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEdgeCue } from "./edgeCue";
 import { Field, Icon, Select, Toolbar, ToolbarButton } from "@mini/kit";
 import {
   applyVisual,
@@ -38,6 +39,7 @@ export function VisualStudio({
   const drag = useRef<string | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const panCleanup = useRef<() => void>(() => {});
+  useEdgeCue(viewport);
   useEffect(() => () => panCleanup.current(), []);
   // The list is read at once when the project changes. A rename is read once, after App's 400 ms save pause (a read waits for
   // queued saves and includes the renamed entry), instead of once per key.
@@ -305,6 +307,9 @@ export function VisualStudio({
           <div
             class={`canvas-viewport${pan ? " panning" : ""}`}
             ref={viewport}
+            role="region"
+            aria-label="Canvas, scrolls sideways"
+            tabIndex={0}
             onPointerDown={(e) => {
               if (!pan || !viewport.current) return;
               panCleanup.current();
