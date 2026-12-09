@@ -3,20 +3,16 @@
 // (CONTRACT `setBlocked`), so a page is never cut off from itself. Cuts are kept per page site on this device
 // (storage.kv), except those made in a private tab, which last until the Browser closes. Each page is told its list as it
 // navigates, and again when a cut changes. With the Labs switch off, every page is told to block nothing.
-import { effect, signal } from "@preact/signals";
-import { cutsFor, MAX_HOSTS, pageSiteOf, readCuts, withCut, type Cuts } from "./core/cuts";
+import { effect } from "@preact/signals";
+import { cutsFor, MAX_HOSTS, pageSiteOf, readCuts, withCut } from "./core/cuts";
 import { KV } from "./core/types";
 import { mini } from "./mini";
 import { pages } from "./pages";
 import { settings, tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
+import { cuts, cutUnsupported, privateCuts } from "./xrayCutsState";
 
-/** Saved cuts, per page site. */
-export const cuts = signal<Cuts>({});
-/** Cuts made in private tabs: never saved. */
-export const privateCuts = signal<Cuts>({});
-/** Pages whose engine cannot cut sites (`unsupported`), by page id. */
-export const cutUnsupported = signal<ReadonlySet<string>>(new Set());
+export { cuts, cutUnsupported, privateCuts };
 
 let started = false;
 /** What each page was last told, as a joined list ("" for nothing), so an unchanged list costs no call. */
