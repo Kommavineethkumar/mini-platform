@@ -66,14 +66,18 @@ export async function toggleItem(h: ContextReviewHost, id: string): Promise<void
 export async function refreshReview(h: ContextReviewHost): Promise<void> {
   const r = h.state.contextReview;
   if (!r) return;
-  const conv = h.state.conv?.id === r.convId ? h.state.conv : undefined;
+  const conv = h.state.conv;
+  if (conv?.id !== r.convId) return;
+  let shown = r;
+  const current = () => openId(h) === r.convId && h.state.contextReview === shown;
   try {
     const next = await build(h, r.text, r.attachments, conv, r.removed);
-    if (openId(h) !== r.convId) return;
+    if (!current()) return;
+    shown = next;
     h.set({ contextReview: next });
     await persist(h, next);
   } catch (e) {
-    h.set({ contextReview: { ...r, error: `Could not preview the run's context: ${errText(e)}` } });
+    if (current()) h.set({ contextReview: { ...shown, error: `Could not preview the run's context: ${errText(e)}` } });
   }
 }
 
