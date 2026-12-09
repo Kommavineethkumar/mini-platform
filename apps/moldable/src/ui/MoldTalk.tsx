@@ -1,34 +1,81 @@
-// Moldable by talking (Labs, Moldable's own `labsMoldTalk` setting). Under a saved view's preview: say how it should change,
-// read each proposed change before and after, and accept or reject it on its own. Nothing is saved until a change is accepted;
+// Moldable by talking (Labs, Moldable's own `labsMoldTalk` setting). Under a saved view's preview (a table, a list, a bar chart
+// or a tree): say how it should change, read each proposed change before and after, and accept or reject it on its own.
+// Nothing is saved until a change is accepted;
 // accepted changes are listed with an Undo each (TalkedChanges, shown even with the lab off so an undo is always in reach).
 // The rules are local (core/molds.ts): no network, no model, and no change to anything but this one tool.
 import { useState } from "preact/hooks";
 import { Button, Field } from "@mini/kit";
-import { hunkPreview, nextChangeId, propose, suggestions, type Change, type NotUnderstood } from "../core/molds";
+import { groupRuns, groupSize, hunkPreview, nextChangeId, propose, suggestions, understands, type Change, type NotUnderstood, type Still } from "../core/molds";
 import type { Session, Tool } from "../core/session";
-import type { ViewSpec } from "../core/views";
-import { RowNote } from "./BasicViews";
+import type { Tone, ViewSpec } from "../core/views";
+import { GroupHead, RowNote } from "./BasicViews";
+import { ChartView } from "./ChartViews";
 
 type Table = Extract<ViewSpec, { kind: "table" }>;
+type TableRow = Table["rows"][number];
 
-/** A small, still table for a before or after: no sorting, no keyboard stops, nothing to inspect. */
+const toneClass = (tone?: Tone): string | undefined => (tone ? `mo-tone mo-tone-${tone}` : undefined);
+const nothing = () => {};
+
+/** A small, still table for a before or after: no sorting, no keyboard stops, nothing to inspect. Groups keep their headers. */
 function StillTable({ spec, caption }: { spec: Table; caption: string }) {
+  const line = (row: TableRow) => (
+    <tr class={toneClass(row.tone)}>
+      {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}{cell}</td>)}
+    </tr>
+  );
+  const groupBy = spec.groupBy;
   return (
     <div class="mo-scroll">
       <table class="tbl mo-table sf-still">
         <caption>{caption}</caption>
         <thead><tr>{spec.columns.map((c) => <th scope="col">{c}</th>)}</tr></thead>
-        <tbody>
-          {spec.rows.map((row) => (
-            <tr class={row.tone ? `mo-tone mo-tone-${row.tone}` : undefined}>
-              {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}{cell}</td>)}
-            </tr>
-          ))}
-        </tbody>
+        {groupBy === undefined ? <tbody>{spec.rows.map(line)}</tbody> : groupRuns(spec.rows).map((run) => (
+          <tbody class="mo-group">
+            <GroupHead columns={spec.columns.length} groupBy={groupBy} name={run.key} size={groupSize(spec, run.key, run.rows.length)} />
+            {run.rows.map(line)}
+          </tbody>
+        ))}
       </table>
     </div>
   );
 }
+
+/** A still before or after of a list, a bar chart or a tree's lines, with a caption. Nothing in it can be focused or pressed. */
+function StillView({ still, caption }: { still: Still; caption: string }) {
+  if (still.kind === "table") return <StillTable spec={still} caption={caption} />;
+  return (
+    <figure class="sf-still sf-still-fig">
+      <figcaption>{caption}</figcaption>
+      {still.kind === "bars" ? <ChartView spec={still} onInspect={nothing} />
+        : still.kind === "list" ? (
+          <ul class="sf-still-lines">
+            {still.rows.map((r) => (
+              <li class={`mo-row${r.tone ? ` mo-tone mo-tone-${r.tone}` : ""}`}>
+                {r.note && <RowNote tone={r.tone} note={r.note} />}<span class="mo-cell">{r.label}</span>{r.detail && <span class="mo-detail">{r.detail}</span>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul class="sf-still-lines">
+            {still.lines.map((l) => (
+              <li class={`mo-row${l.tone ? ` mo-tone mo-tone-${l.tone}` : ""}`} style={`--level:${l.level - 1}`}>
+                <span class="mo-cell sf-still-indent">{l.note && <RowNote tone={l.tone} note={l.note} />}{l.label}</span>{l.detail && <span class="mo-detail">{l.detail}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      {(still.kind === "list" ? still.rows.length : still.kind === "bars" ? still.items.length : still.lines.length) === 0 && <p class="sf-muted">Nothing shown.</p>}
+    </figure>
+  );
+}
+
+const PLACEHOLDERS: Partial<Record<ViewSpec["kind"], string>> = {
+  table: "Put the due date first and make overdue rows red",
+  list: "Sort A to Z and show only the first 10",
+  bars: "Sort bars highest first and colour bars over 100 red",
+  tree: "Open two levels and hide nodes named test",
+};
 
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many.replace("{n}", String(n)));
 
@@ -69,7 +116,7 @@ export function MoldTalk({ tool, session, spec }: { tool: Tool; session: Session
       <h3 class="sf-sub">Say what to change</h3>
       <form class="sf-talk-ask" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
         <div class="sf-grow">
-          <Field ariaLabel="Say what to change" value={text} onInput={setText} placeholder="Put the due date first and make overdue rows red"
+          <Field ariaLabel="Say what to change" value={text} onInput={setText} placeholder={PLACEHOLDERS[spec?.kind ?? "table"] ?? PLACEHOLDERS.table}
             hint="Each part is proposed on its own, and nothing changes until you accept it." />
         </div>
         <Button type="submit" icon="wand" disabled={!spec || !text.trim()}>Propose</Button>
@@ -85,7 +132,7 @@ export function MoldTalk({ tool, session, spec }: { tool: Tool; session: Session
         <div class="sf-talk-missed">
           <p>{plural(missed.length, "I could not turn this part into a change:", "I could not turn these parts into changes:")}</p>
           <ul>{missed.map((m) => <li><q>{m.text}</q>: {m.why}.</li>)}</ul>
-          <p class="sf-muted">I understand: put or move a column first or last, rename or hide a column, sort or group by a column, hide rows or show only rows (by a value, "overdue", "older than 7 days", "over 100"), mark rows red, orange or green, and show only the first few rows.</p>
+          <p class="sf-muted">I understand: {understands(spec?.kind ?? "table")}</p>
         </div>
       )}
       {spec && hunks.length > 0 && (
@@ -98,8 +145,8 @@ export function MoldTalk({ tool, session, spec }: { tool: Tool; session: Session
                 {pv && <p class="sf-muted">{pv.summary}</p>}
                 {pv && (
                   <div class="sf-hunk-diff">
-                    <StillTable spec={pv.before} caption="Before" />
-                    <StillTable spec={pv.after} caption="After" />
+                    <StillView still={pv.before} caption="Before" />
+                    <StillView still={pv.after} caption="After" />
                   </div>
                 )}
                 <div class="sf-talk-acts">
