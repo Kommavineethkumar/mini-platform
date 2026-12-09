@@ -397,6 +397,23 @@ it("preserves the custom preset if another view changed the saved list", async (
   });
 });
 
+it("saves the current Focus preset fields before the controls repaint", async () => {
+  await mount();
+  const name = host.querySelector<HTMLInputElement>('.custom input[placeholder]')!;
+  const minutes = host.querySelector<HTMLInputElement>('.custom input[type="number"]')!;
+  const save = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+  const fill = (el: HTMLInputElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => { fill(name, "Old draft"); fill(minutes, "25"); });
+  await act(() => { fill(name, "Design review"); fill(minutes, "55"); save.click(); save.click(); });
+  expect(mocks.inputs.filter(call => call.name === "focus.presets.save.v1")).toEqual([{
+    name: "focus.presets.save.v1", input: {
+      expectedWorkspace: "local:one", expectedPresets: [{ title: "Deep work", minutes: 50 }],
+      presets: [{ title: "Deep work", minutes: 50 }, { title: "Design review", minutes: 55 }],
+    },
+  }]);
+  await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.title).toBe("Design review"));
+});
+
 it.each([false, true])("uses the deliberate preset choice after a held save (new choice: %s)", async (changed) => {
   let finish!: () => void;
   const held = new Promise<void>(resolve => { finish = resolve; });
