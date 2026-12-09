@@ -37,7 +37,9 @@
   --hit: 46px; position: absolute; z-index: 3; left: -23px; top: -23px; color: var(--ink); transition: scale .15s var(--dl-ease);
 }
 :root[data-frame="dial"] .dl-hub::after { border-radius: var(--r-round); background: var(--raised); box-shadow: var(--dl-pop); }
+:root[data-frame="dial"] .dl-hub:hover::after { box-shadow: 0 0 0 1.5px var(--faint), var(--dl-pop); }
 :root[data-frame="dial"] .dl-hub:active { scale: .94; }
+:root[data-frame="dial"] .dl-hub:active::after { background: var(--field); box-shadow: 0 0 0 1.5px var(--muted), var(--dl-pop); }
 :root[data-frame="dial"] .dl[data-open] .dl-hub { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-hub:focus-visible { outline: none; }
 :root[data-frame="dial"] .dl-hub:focus-visible::after { box-shadow: 0 0 0 2px var(--sys-accent), var(--dl-pop); }
@@ -83,10 +85,17 @@
 :root[data-frame="dial"] .dl-it > .frame-hit { margin: calc((var(--dl-s) - var(--hit)) / 2); }
 :root[data-frame="dial"] .dl-b::after { border-radius: var(--r-round); background: var(--raised); box-shadow: var(--dl-pop); }
 :root[data-frame="dial"] .dl-b:is(:hover, :focus-visible) { color: var(--ink); }
+:root[data-frame="dial"] .dl-b:hover::after { box-shadow: 0 0 0 1.5px var(--faint), var(--dl-pop); }
+:root[data-frame="dial"] .dl-b:active { scale: .94; }
+:root[data-frame="dial"] .dl-b:active::after { background: var(--field); box-shadow: 0 0 0 1.5px var(--muted), var(--dl-pop); }
 :root[data-frame="dial"] .dl-b:focus-visible { outline: none; }
 :root[data-frame="dial"] .dl-b:focus-visible::after { box-shadow: 0 0 0 2px var(--ink), var(--dl-pop); }
 :root[data-frame="dial"] .dl-b[aria-current="true"] { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-b[aria-current="true"]::after { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--dl-pop); }
+/* hover on the current app: the accent ring stays and a faint one stands off it (the current ring alone left hover invisible) */
+:root[data-frame="dial"] .dl-b[aria-current="true"]:hover::after { box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 3px var(--raised), 0 0 0 4.5px var(--faint), var(--dl-pop); }
+/* the focus ring on the current app: the accent ring stays and an ink one stands off it, else focus would not show at all */
+:root[data-frame="dial"] .dl-b[aria-current="true"]:focus-visible::after { box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 3.5px var(--raised), 0 0 0 5.5px var(--ink), var(--dl-pop); }
 /* open elsewhere: a 6px ink dot at the drawn circle's top left; working: the dot in the accent, pulsing; needs you: in the accent */
 :root[data-frame="dial"] .dl-b[data-st]::before {
   content: ""; position: absolute; left: calc((var(--hit) - var(--draw)) / 2 + 3px); top: calc((var(--hit) - var(--draw)) / 2 + 3px);
@@ -123,13 +132,15 @@
 :root[data-frame="dial"] .dl-sec h3::after {
   content: ""; order: 1; flex: 1; height: 5px; background: repeating-linear-gradient(90deg, var(--hair) 0 1px, transparent 1px 6px);
 }
-:root[data-frame="dial"] .dl-add { --hit: 24px; order: 2; color: var(--faint); }
+:root[data-frame="dial"] .dl-add { --hit: 24px; order: 2; color: var(--faint); border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-add::after { border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-add:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="dial"] .dl-add:is(:hover, :focus-visible)::after { background: var(--field); }
+:root[data-frame="dial"] .dl-add:active::after { background: var(--hair); scale: .88; }
 :root[data-frame="dial"] .dl-sec ul { margin: 0; padding: 0; list-style: none; }
 :root[data-frame="dial"] .dl-sec li { display: flex; align-items: center; border-radius: var(--dl-row-r); }
 :root[data-frame="dial"] .dl-sec li:is(:hover, :focus-within) { background: var(--field); }
+:root[data-frame="dial"] .dl-sec li:has(.dl-row:active) { background: var(--hair); }
 :root[data-frame="dial"] .dl-row {
   flex: 1; display: flex; align-items: center; gap: var(--sp-25); min-width: 0; height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: var(--dl-row-r);
   background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: pointer;
@@ -145,10 +156,11 @@
 :root[data-frame="dial"] li[data-on] .dl-pd { background: var(--sys-accent); box-shadow: none; }
 :root[data-frame="dial"] li[data-st="new"] .dl-pd { background: var(--ink); box-shadow: none; }
 :root[data-frame="dial"] li[data-st="working"] .dl-pd { background: var(--sys-accent); box-shadow: none; animation: dl-pulse 1.2s ease-in-out infinite; }
-:root[data-frame="dial"] .dl-x { --hit: 28px; margin-right: var(--sp-1); color: var(--faint); }
+:root[data-frame="dial"] .dl-x { --hit: 28px; margin-right: var(--sp-1); color: var(--faint); border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-x::after { border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-x:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="dial"] .dl-x:is(:hover, :focus-visible)::after { background: var(--hair); }
+:root[data-frame="dial"] .dl-x:active::after { scale: .82; }
 
 /* ───────────── a pane head: the slim line ───────────── */
 :root[data-frame="dial"] .dl-head {
@@ -169,6 +181,7 @@
 :root[data-frame="dial"] .dl-side::after { border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--hair); }
 :root[data-frame="dial"] .dl-side:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="dial"] .dl-side:is(:hover, :focus-visible)::after { background: var(--field); }
+:root[data-frame="dial"] .dl-side:active::after { background: var(--hair); scale: .9; }
 :root[data-frame="dial"] .dl-side[aria-current="true"] { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-side[aria-current="true"]::after { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
 /* back, forward and reload, beside the well */
@@ -195,6 +208,7 @@
 :root[data-frame="dial"] .dl-ib::after { border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
 :root[data-frame="dial"] .dl-ib:is(:hover, :focus-visible):not(:disabled)::after { background: var(--field); }
+:root[data-frame="dial"] .dl-ib:active:not(:disabled)::after { background: var(--hair); scale: .9; }
 :root[data-frame="dial"] .dl-ib[aria-pressed="true"] { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-status {
   --hit: 32px; width: auto; display: flex; gap: var(--sp-2); padding: 0 var(--sp-2); border-radius: var(--r-3xl); color: var(--muted);
@@ -210,6 +224,8 @@
 }
 /* the head's round controls: the focus outline follows their circle, not the square of the hit box */
 :root[data-frame="dial"] .dl-head :is(.dl-ib, .dl-side, .dl-nav .bb-left > button) { border-radius: var(--r-round); }
+/* a disabled tool keeps no hover fill (the kit's .ib:hover has no :not(:disabled), so Back and Reload lit up under the pointer while dead) */
+:root[data-frame="dial"] .dl-head :is(.ib, .bb-btn):disabled { background: none; color: var(--muted); }
 :root[data-frame="dial"] .dl-head .dl-status { border-radius: var(--r-3xl); }
 /* a narrow pane keeps its one line: tighter gaps leave the well its room between the controls */
 @container dl-head (max-width: 400px) {

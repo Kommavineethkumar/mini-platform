@@ -1304,6 +1304,79 @@ async function dialOpen(page, problems, why, settle = false) {
   return true;
 }
 
+/** What a control of the dial draws: its disc's ring and fill (the ::after), its scale and its outline. */
+const dialLook = (page, sel) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el) return null;
+  const a = getComputedStyle(el, '::after'), b = getComputedStyle(el);
+  return { ring: a.boxShadow, fill: a.backgroundColor, scale: b.scale, outline: `${b.outlineStyle} ${b.outlineWidth}`, radius: b.borderTopLeftRadius };
+}, sel);
+const dialLookKey = (l) => `${l.ring}|${l.fill}|${l.scale}`;
+
+/** Rest, hover, press and keyboard focus of the dial's controls, and the round shape of the card's small buttons. */
+async function dialControlStates(page, width) {
+  const problems = [];
+  if ((await dialState(page)).open) { await page.keyboard.press('Escape'); await twoFrames(page); }
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  const away = async () => { await page.mouse.move(width * 0.6, 2); await twoFrames(page); };
+  const ink = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--ink)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; });
+  const targets = [
+    ['the hub', '.dl-hub', false],
+    ['an app that is not current', '.dl-arc[aria-label="Apps"] button:not([aria-current])', false],
+    ['an action', '.dl-arc[aria-label="Actions"] button', false],
+    ['the current app', '.dl-arc[aria-label="Apps"] button[aria-current="true"]', true],
+  ];
+  for (const [what, sel, withFocus] of targets) {
+    const loc = page.locator(sel).first();
+    if (!(await loc.count())) { if (what !== 'an app that is not current') problems.push(`no ${what} to check the states of`); continue; }
+    await away();
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    const rest = await dialLook(page, sel);
+    await loc.hover(); await twoFrames(page);
+    const hover = await dialLook(page, sel);
+    if (dialLookKey(hover) === dialLookKey(rest)) problems.push(`${what} looks the same hovered as at rest`);
+    await page.mouse.down(); await twoFrames(page);
+    const press = await dialLook(page, sel);
+    if (dialLookKey(press) === dialLookKey(hover)) problems.push(`${what} looks the same pressed as hovered`);
+    await page.mouse.move(width * 0.6, 2); await page.mouse.up(); await twoFrames(page);
+    if (!withFocus) continue;
+    await page.keyboard.down('Shift'); await page.keyboard.up('Shift');
+    await loc.evaluate((el) => el.focus());
+    await twoFrames(page);
+    const focus = await dialLook(page, sel);
+    if (dialLookKey(focus) === dialLookKey(rest) || !focus.ring.includes(ink)) problems.push(`${what} shows no ink focus ring when focused from the keyboard (${focus.ring})`);
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  }
+  // The card's small buttons are round, so their focus outline follows the hover disc instead of boxing it.
+  for (const sel of ['.dl-add', '.dl-x']) {
+    const l = await dialLook(page, sel);
+    if (l && (parseFloat(l.radius) < 12 || l.radius.includes('%') && parseFloat(l.radius) < 50)) problems.push(`${sel}'s box has a ${l.radius} radius, so its focus outline is square round a round button`);
+  }
+  await page.keyboard.press('Escape');
+  await twoFrames(page);
+  // A disabled tool in a pane head (Back and Reload on a new tab) takes no hover fill.
+  const dead = page.locator('.dl-head button:disabled').first();
+  if (await dead.count()) {
+    await dead.hover({ force: true }); await twoFrames(page);
+    const bg = await dead.evaluate((el) => getComputedStyle(el).backgroundColor);
+    if (!/rgba\(0, 0, 0, 0\)|transparent/.test(bg)) problems.push(`a disabled tool in a pane head fills ${bg} under the pointer`);
+    await away();
+  }
+  return problems;
+}
+
+/**
+ * Dial: each control of the dial answers the pointer and the keyboard in a way the eye can tell apart (a ring, a fill, a press);
+ * the current app, whose accent ring used to hide both its hover and its focus, answers them too; a dead tool lights up for neither.
+ * A case of its own (run in light only, like the other extras: the states are tokens, not colours) to keep each browser's unit short.
+ */
+CASES['dial control states'] = async (page, width) => {
+  const problems = await dialControlStates(page, width);
+  await reopen(page, {}); // the shared checks after it measure a page nothing has touched
+  return problems;
+};
+
 CASES.dial = async (page, width) => {
   const problems = [];
   const narrow = width <= 560;
