@@ -94,8 +94,13 @@ it.each(["pending", "failed"])("protects saved release sign-offs when the checkl
   if (outcome === "pending") await act(() => finish!());
   else {
     mocks.beforeGet.mockResolvedValue(undefined);
-    await act(() => mode("Check-ins").click());
-    await act(() => mode("Release gates").click());
+    const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Reload sign-offs")!;
+    expect(retry).toBeDefined();
+    await act(() => { retry.click(); retry.click(); });
+    expect(mocks.beforeGet.mock.calls.filter(([asked]) => asked === signs)).toHaveLength(2);
+    expect(mocks.beforeSet).not.toHaveBeenCalled();
+    expect(field.value).toBe("New smoke check");
+    expect(host.textContent).not.toContain("Checklist read failed");
   }
   await vi.waitFor(() => expect(add().disabled).toBe(false));
   await act(() => add().click());
@@ -148,7 +153,7 @@ it("does not paint a completed sign-off save onto a different release checklist"
   await vi.waitFor(() => expect(host.textContent).toContain("Saved for A"));
 });
 
-it("preserves a sign-off saved in another window while keeping this window's new item", async () => {
+it.each(["refreshes", "needs a read-only retry"])("preserves another window’s sign-off when the checklist %s", async (outcome) => {
   const workspace = { workspace: "local:one" };
   const k = key(workspace, "signoffs:release");
   const initial = { id: "qa", title: "QA", reviewedAt: null };
@@ -165,13 +170,25 @@ it("preserves a sign-off saved in another window while keeping this window's new
   await act(() => { field.value = "New gate"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
   await vi.waitFor(() => expect(add().disabled).toBe(false));
+  if (outcome === "needs a read-only retry") {
+    mocks.beforeGet.mockRejectedValueOnce(new Error("Checklist refresh failed"));
+  }
   await act(() => { add().click(); add().click(); });
-  await vi.waitFor(() => expect(host.textContent).toContain("Checklist changed in another Mini window"));
+  if (outcome === "needs a read-only retry") {
+    await vi.waitFor(() => expect(host.textContent).toContain("Checklist refresh failed"));
+    expect(add().disabled).toBe(true);
+    const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Reload sign-offs")!;
+    expect(retry).toBeDefined();
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(host.textContent).not.toContain("Checklist refresh failed"));
+  } else {
+    await vi.waitFor(() => expect(host.textContent).toContain("Checklist changed in another Mini window"));
+  }
   expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
   expect(mocks.store.get(k)).toEqual([elsewhere]);
   expect(field.value).toBe("New gate");
-  expect(host.textContent).toContain("Other window");
   await vi.waitFor(() => expect(add().disabled).toBe(false));
+  expect(host.textContent).toContain("Other window");
   await act(() => add().click());
   await vi.waitFor(() => expect(mocks.store.get(k)).toEqual([elsewhere, expect.objectContaining({ title: "New gate", reviewedAt: null })]));
 });
