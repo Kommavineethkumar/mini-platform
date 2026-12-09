@@ -501,7 +501,15 @@ export function App() {
     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
   }, [activate, saver]);
 
-  const closeTab = (path: string) => { if (saves.current.size > 0) return; const t = tabsRef.current.find((x) => x.path === path); if (t?.dirty) setConfirmClose(path); else doClose(path); };
+  const closeTab = (path: string) => {
+    if (saves.current.size > 0) return;
+    const t = tabsRef.current.find(x => x.path === path);
+    if (!t) return;
+    const buffer = stateOf(path), baseline = saved.current.get(path);
+    const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
+    if (dirty) setConfirmClose(path);
+    else doClose(path);
+  };
 
   /** Whether the buffer of `path` differs from what was last saved or loaded, as of this instant (the tab's flag can lag a keystroke behind). */
   const isEdited = (path: string): boolean => { const st = stateOf(path), base = saved.current.get(path); return !!st && !!base && !st.doc.eq(base); };

@@ -49,6 +49,38 @@ beforeEach(async () => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
+it("asks before closing even when the last edit has not repainted the tab", async () => {
+  await click('.trow[title="a.txt"]');
+  const view = await editorView();
+  const close = root.querySelector<HTMLButtonElement>('[aria-label="Close a.txt"]')!;
+  await act(() => {
+    view.dispatch({ changes: { from: view.state.doc.length, insert: " unsaved line" } });
+    close.click();
+  });
+  expect(root.querySelector('[role="tab"]')).not.toBeNull();
+  const review = document.querySelector('[role="dialog"]');
+  expect(review?.textContent).toContain("Save changes to a.txt?");
+  expect(view.state.doc.toString()).toBe("a unsaved line");
+  expect(mocks.write).not.toHaveBeenCalled();
+  await act(() => { [...review!.querySelectorAll("button")].find(b => b.textContent === "Cancel")!.click(); });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(view.state.doc.toString()).toBe("a unsaved line");
+});
+
+it("closes cleanly if the buffer returned to the saved text before the tab repaints", async () => {
+  await click('.trow[title="a.txt"]');
+  const view = await editorView();
+  await act(() => { view.dispatch({ changes: { from: 1, insert: "x" } }); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Unsaved"));
+  await act(() => {
+    view.dispatch({ changes: { from: 1, to: 2 } });
+    root.querySelector<HTMLButtonElement>('[aria-label="Close a.txt"]')!.click();
+  });
+  expect(root.querySelector('[role="tab"]')).toBeNull();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
 it("keeps a dirty tab open when save fails, and after edits during save", async () => {
   await click('.trow[title="a.txt"]');
   const view = await editorView();
