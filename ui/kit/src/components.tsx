@@ -8,6 +8,7 @@ import { useOverlayHold, useOverlayReady } from "./overlay";
 import { popups, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
+import { useScrollEdges } from "./scrollEdge";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -155,6 +156,14 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
   );
 }
 
+/** Where a tab strip `width` wide, scrolled to `scrollLeft`, must scroll to so the tab at `left`..`left + w` shows
+ *  whole with `pad` px of its neighbour; unchanged when it already does. */
+export function tabScrollLeft(scrollLeft: number, width: number, left: number, w: number, pad = 32): number {
+  if (left - pad < scrollLeft) return Math.max(0, left - pad);
+  if (left + w + pad > scrollLeft + width) return left + w + pad - width;
+  return scrollLeft;
+}
+
 export function Tabs<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
@@ -164,6 +173,13 @@ export function Tabs<T extends string>({ items, value, onChange, label }: { item
     if (n) { e.preventDefault(); onChange(n.value); requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('button[aria-selected="true"]')?.focus()); }
   };
   const anySelected = items.some((it) => it.value === value);
+  // More tabs than fit: the strip scrolls sideways (its cut edge fades) and the selected tab is kept in view.
+  useScrollEdges(ref, items.length, "x");
+  useLayoutEffect(() => {
+    const list = ref.current;
+    const on = list?.querySelector<HTMLElement>('button[aria-selected="true"]');
+    if (list && on) list.scrollLeft = tabScrollLeft(list.scrollLeft, list.clientWidth, on.offsetLeft, on.offsetWidth);
+  }, [value, items.length]);
   return (
     <div ref={ref} role="tablist" aria-label={label} class={`mini-tabs${ready ? " ready" : ""}`} onKeyDown={move}>
       {items.map((it, i) => (

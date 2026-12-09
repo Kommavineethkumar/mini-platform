@@ -536,11 +536,18 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
   transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
 .dark .mini-seg .thumb { background: #26262b; }
 .mini-seg:not(.ready) .thumb { transition: none; }
-.mini-tabs { position: relative; display: flex; gap: 18px; border-bottom: 1px solid var(--hair); }
-.mini-tabs > button { padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
+/* The strip keeps one line however many tabs it holds: it scrolls sideways (no bar: the cut edge fades, see
+   useScrollEdges) and a long label ends in an ellipsis. The hairline is an inset shadow with 1px of padding where the
+   border was, so the indicator still sits on it and the scroll box does not clip it. */
+.mini-tabs { position: relative; display: flex; gap: 18px; padding-bottom: 1px; box-shadow: inset 0 -1px 0 var(--hair); max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.mini-tabs::-webkit-scrollbar { display: none; }
+.mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
+.mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
+.mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }
+.mini-tabs > button { flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
 .mini-tabs > button:hover, .mini-tabs > button[aria-selected="true"] { color: var(--ink); }
 .mini-tabs > button:focus-visible { outline-offset: -2px; border-radius: var(--r-xs); }
-.mini-tabs .bar { position: absolute; left: 0; bottom: -1px; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
+.mini-tabs .bar { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .mini-tabs:not(.ready) .bar { transition: none; }
 
 /* ---------------------------------------------------------------- empty states and skeletons */
@@ -690,17 +697,6 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 @keyframes mini-sheet-up { from { transform: translateY(calc(100% + 16px)) } to { transform: none } }
 .mini-toasts { margin-right: var(--safe-right); margin-bottom: var(--bottom-inset); }
 
-/* ---------------------------------------------------------------- Windows high contrast and other forced colours
-   Shadows and washes vanish there, so every control gets a real border, selection uses Highlight and the switch,
-   checkbox and segmented thumb keep their state visible. */
-@media (forced-colors: active) {
-  .btn, .ib, .inp, .chip, .mini-seg, .mini-switch, .mini-menu, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
-/* A label longer than its row: the button takes the row and the label wraps inside it, so no button is pushed out of view. */
-:is(.mini-dialog .df, .mini-sheet .df, .mini-empty .ea, .mini-toast .ta, .mini-fail-acts) > .btn { max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: center; padding-top: 5px; padding-bottom: 5px; line-height: 1.25; }
-  .btn.primary { background: Highlight; color: HighlightText; forced-color-adjust: none; }
-  .mini-seg > button[aria-selected="true"], .mini-tabs > button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .mini-seg .thumb, .mini-tabs .bar { background: Highlight; forced-color-adjust: none; }
-  .mini-switch { forced-color-adjust: none; background: Canvas !important; border-color: ButtonText; }
 /* ---------------------------------------------------------------- scroll boxes that say they have more (scrollEdge.ts)
    An overlay scrollbar shows only while scrolling, so a list cut at its edge looks finished. The hook marks the box
    with data-more; the row at that edge fades out instead of ending in a hard cut. black is mask alpha, not a colour. */
@@ -716,6 +712,15 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   .mini-switch > span { background: ButtonText !important; box-shadow: none !important; }
   .mini-switch[aria-checked="true"] > span { background: HighlightText !important; }
   .mini-check > .box, .mini-radio > .box { border: 1px solid ButtonText; forced-color-adjust: none; }
+/* ---------------------------------------------------------------- Windows high contrast and other forced colours
+   Shadows and washes vanish there, so every control gets a real border, selection uses Highlight and the switch,
+   checkbox and segmented thumb keep their state visible. */
+@media (forced-colors: active) {
+  .btn, .ib, .inp, .chip, .mini-seg, .mini-switch, .mini-menu, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
+  .btn.primary { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .mini-seg > button[aria-selected="true"], .mini-tabs > button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mini-seg .thumb, .mini-tabs .bar { background: Highlight; forced-color-adjust: none; }
+  .mini-switch { forced-color-adjust: none; background: Canvas !important; border-color: ButtonText; }
   .mini-check > input:checked + .box { background: Highlight !important; color: HighlightText !important; }
   .mini-radio > input:checked + .box { box-shadow: inset 0 0 0 5px Highlight !important; }
   .mi:hover:not(:disabled), .mi:focus-visible { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
