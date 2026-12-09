@@ -3,6 +3,7 @@
 //   B4  Browser:   { prompt, page?: { url, title, text } }
 //   SA8 Terminal:  { prefill, attachments: [{ kind: "terminal", label, text }], source: "terminal" }
 //   Palette:       { prompt, source: "palette" }  (and the live `palette.ask` command with { text })
+//   Cable:         { prefill, source: "cable" }  (a patch cable the person plugged in; never sent, whatever else it says)
 //   Customs:       { prefill, source: "customs" }  (the shell, after the person's press on its `room.ask` card; never sent,
 //                  and a view already open starts a new chat for it so nothing from the chat on screen goes with it)
 //
@@ -136,8 +137,9 @@ export function parseLaunch(params: unknown): Launch {
   const source = typeof p.source === "string" && p.source ? p.source.slice(0, 32) : undefined;
   const mode = LAUNCH_MODES.includes(p.mode as Mode) ? (p.mode as Mode) : undefined;
   const recipe = typeof p.recipe === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(p.recipe) ? p.recipe : undefined;
-  // Customs (labs): a question the person took to another Room arrives as a draft only, whatever else the params say.
-  const send = source !== "customs" && (p.send === true || (source === "palette" && !!prefill.trim()));
+  // Customs (labs): a question the person took to another Room arrives as a draft only, whatever else the params say; so
+  // does what a patch cable carried (labs, core/cable.ts).
+  const send = source !== "customs" && source !== "cable" && (p.send === true || (source === "palette" && !!prefill.trim()));
   return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send, source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}) };
 }
 

@@ -32,12 +32,15 @@ import { labSeams } from "../state/labs";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
 import { dividerSeams } from "../state/seamDivider";
 import { SeamMark } from "./SeamMark";
+import { CablePorts } from "./CablePorts";
+import { CableLayer } from "./CableLayer";
 import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
 import { MiseCard } from "./MiseCard";
+import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
 import { LentBand } from "./PassingPaper";
 import { lockedPanes } from "../state/paneLocks";
@@ -157,7 +160,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{t.title}</span></>}
       {sub && <span class="sub">{sub}</span>}
       {word && <span style={{ fontSize: textPx(11.5), color: state!.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
-      {!band && <><PaneLeash item={item} /><span style={{ flex: 1 }} /><ViewActions item={item} /></>}
+      {!band && <><PaneLeash item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
     </div>
   );
 }
@@ -282,6 +285,7 @@ function EmptySlot({ index, style, mise }: { index: number; style: Record<string
     <div class="slot-empty" data-slot={index} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
       {mise && <SeasonCard />}
       {mise && <MiseCard />}
+      {mise && <NextThingCard />}
       <Icon name="lay1" size={20} />
       <div>Open something here</div>
       <div class="apps">
@@ -659,6 +663,8 @@ export function Panes() {
         <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)}
           style={{ gridColumn: 2 * sm.index + 2, gridRow: spanAll ? "1" : "1 / -1" }} />
       ))}
+      {/* Patch cables (labs): the cables plugged between panes, over them. Not while a pane, tab or sidebar row is dragged. */}
+      {dragId === null && !tabDrag.value && !extOn && <CableLayer />}
       {dock && dv && (
         <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }}
           aria-valuemin={dv.min} aria-valuemax={dv.max} aria-valuenow={dv.now} aria-valuetext={dv.text} aria-controls={`pane-${dock.id}`}

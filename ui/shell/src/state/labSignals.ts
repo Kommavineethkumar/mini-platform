@@ -60,3 +60,9 @@ export const labIntentTile = signal(false);
 
 /** Kind failures (labs.kind): errors in plain sentences, with the one fix Mini can make itself. */
 export const labKind = signal(false);
+
+/** Patch cables (labs.cables): wire one pane's output to another pane's input, on this device. */
+export const labCables = signal(false);
+
+/** The next thing (labs.nextthing): one suggestion on the start page, with a because line. */
+export const labNextThing = signal(false);

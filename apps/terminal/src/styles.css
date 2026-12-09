@@ -259,3 +259,40 @@ body { overflow: hidden; }
 .plist { display: flex; flex-direction: column; gap: var(--sp-05); }
 .plist .prow { display: flex; align-items: baseline; gap: var(--sp-25); padding: var(--sp-2) var(--sp-15); border-bottom: 1px solid var(--hair); font-size: 12.5px; }
 .plist .prow .muted { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Labs: Co-pilot terminal (copilot.ts, copilotOverlay.ts). The ghost sits on the cursor's row in the terminal's own font and
+   cell height; the plain line sits on the row below (above at the bottom). Pointer events pass through to the terminal. */
+.term .copilot { position: absolute; inset: 0; pointer-events: none; z-index: 8; /* style-ok: above xterm's helper (5) and decoration (6-7) layers */ }
+.term .copilot-ghost, .term .copilot-mark {
+  position: absolute;
+  height: var(--copilot-cell);
+  line-height: var(--copilot-cell);
+  font-family: var(--copilot-font);
+  font-size: var(--copilot-size);
+  white-space: pre;
+}
+.term .copilot-ghost { color: var(--faint); opacity: .85; }
+.term .copilot-ghost .rk { color: var(--danger-ink); text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
+.term .copilot-mark { border-bottom: 2px solid var(--danger); box-sizing: border-box; }
+.term .copilot-why {
+  position: absolute;
+  left: var(--sp-3);
+  right: var(--sp-3);
+  height: var(--copilot-cell);
+  line-height: var(--copilot-cell);
+  padding: 0 var(--sp-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font, inherit);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  background: var(--term-bg);
+  border-left: 2px solid var(--hair);
+}
+.term .copilot-why b { font-weight: var(--fw-medium); color: var(--ink2); }
+.term .copilot-why .keys { margin-left: var(--sp-3); color: var(--faint); }
+.term .copilot.caution .copilot-why { border-left-color: var(--warn); color: var(--warn-ink); background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--term-bg); }
+.term .copilot.danger .copilot-why { border-left-color: var(--danger); color: var(--danger-ink); background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--term-bg); }
+.term .copilot.caution .copilot-why b, .term .copilot.danger .copilot-why b { color: inherit; }
+.term .copilot-ghost[hidden], .term .copilot-mark[hidden], .term .copilot-why[hidden] { display: none; }

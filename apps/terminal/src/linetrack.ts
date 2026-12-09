@@ -53,5 +53,8 @@ export class LineTracker {
     return out;
   }
 
+  /** The line typed so far, or null when it no longer matches the shell's (an edit it cannot follow, an escape half-sent). */
+  get current(): string | null { return this.tainted || this.pending ? null : this.line; }
+
   private reset(): void { this.line = ""; this.tainted = false; }
 }

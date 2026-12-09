@@ -807,7 +807,7 @@ fn parse_overlay(args: &Value) -> MiniResult<(String, Value)> {
     }
     parse_overlay_hands(args, &mut o)?;
     if o.is_empty() {
-        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint or clear: true."));
+        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint, xray or clear: true."));
     }
     Ok((id, Value::Object(o)))
 }
@@ -863,6 +863,10 @@ fn parse_overlay_hands(a: &Value, o: &mut Map<String, Value>) -> MiniResult<()> 
             }
             _ => return Err(bad("hint must be a string or null.")),
         }
+    }
+    // X-ray (Labs): outline what the top document loads from other origins, until `xray: false` or `clear`.
+    if let Some(x) = opt_bool(a, "xray")? {
+        o.insert("xray".into(), json!(x));
     }
     Ok(())
 }
@@ -1779,6 +1783,8 @@ mod tests {
         assert_eq!(code(parse("overlay", json!({"id": "w", "frame": "robot"}))), "bad_args");
         assert_eq!(code(parse("overlay", json!({"id": "w", "cursor": {"x": 1}}))), "bad_args");
         assert_eq!(code(parse("overlay", json!({"id": "w", "highlight": 5}))), "bad_args");
+        assert_eq!(parse("overlay", json!({"id": "w", "xray": true})).unwrap(), AutoOp::Overlay { id: "w".into(), args: json!({"xray": true}) });
+        assert_eq!(code(parse("overlay", json!({"id": "w", "xray": 1}))), "bad_args");
         // Visible hands: trail (three marks at most), grab and hint; the press event is the host's, never the caller's.
         let h = parse("overlay", json!({"id": "w", "trail": [{"x": 1, "y": 2, "box": {"x": 0, "y": 0, "w": 9, "h": 4}}, {"x": 3, "y": 4}, {"x": 5, "y": 6}, {"x": 7, "y": 8}], "grab": true, "hint": "Paused", "grabEvent": "x"})).unwrap();
         let AutoOp::Overlay { args, .. } = h else { panic!("an overlay") };
