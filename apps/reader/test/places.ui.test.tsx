@@ -148,7 +148,7 @@ it("pins the open PDF with its spot, and goes back to the page, the point and th
   expect(fx.toasts.at(-1)).toMatch(/^Pinned .* to the sidebar$/);
   const rows = lastRows();
   expect(rows.map((r) => [r.id, r.subtitle])).toEqual([["papers/paper.pdf", "papers"]]);
-  expect(rows[0]!.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
+  expect(must(rows[0]).actions.map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
   expect(JSON.stringify(rows)).not.toMatch(/Durable|"y"/); // nothing of the spot is in the entry
 
   // The person reads on and zooms in; going back puts the zoom and the point back.
@@ -197,12 +197,12 @@ it("says plainly when the PDF changed, and goes to the page that still holds the
   expect(stub.scrollToPage).toHaveBeenLastCalledWith(4, { y: 0 });
   expect(fx.toasts.at(-1)).toBe("This PDF changed since you kept your spot. Your page is now page 4, so it opens at its top.");
   await vi.waitFor(() => expect(lastRows()[0]?.subtitle).toBe("Changed since your spot · papers"));
-  expect(lastRows()[0]!.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "forgetSpot"]);
+  expect(must(lastRows()[0]).actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "forgetSpot"]);
   // The document itself was only read: nothing was written to the disk or through any action but the reading position.
   expect(fx.calls.map((c) => c.id).filter((id) => !/^reader\.(library\.list|progress\.save|prefs\.(get|save))\.v1$/.test(id))).toEqual([]);
   expect(await command("action", { id: "papers/paper.pdf", action: "forgetSpot" })).toEqual({ done: true });
   expect(kept()?.pins[0]?.spot).toBeUndefined();
-  expect(lastRows()[0]!.actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
+  expect(must(lastRows()[0]).actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
 }, 30_000);
 
 it("opens a pinned PDF from its row, marks one that left the folder, and gives the Agent no way to the places", async () => {

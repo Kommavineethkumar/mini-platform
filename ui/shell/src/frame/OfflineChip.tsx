@@ -25,7 +25,7 @@ export function OfflineChip() {
   useEffect(() => { if (!on) setAt(null); }, [on]);
   // The polite region is there whenever the lab is on, so the chip's arrival is announced once.
   if (!labPremended.value) return null;
-  const w = on ? offlineWords({ since: since!, now: Date.now(), org }) : null;
+  const w = on && since != null ? offlineWords({ since, now: Date.now(), org }) : null;
   const close = () => { setAt(null); queueMicrotask(() => returnFocus(opener.current ?? btn.current)); };
   const open = () => {
     opener.current = btn.current ?? focusOrigin();

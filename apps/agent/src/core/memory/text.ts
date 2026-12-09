@@ -20,6 +20,7 @@ const NEG_CUES = /\b(?:not|no|never|none|nobody|nothing|neither|without|cannot|c
 // not a word: "invoice" is "invoic". Both sides of every match go through this one function, so only consistency matters.
 // The cases are in apps/agent/test/memory-stem.test.ts.
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the range is every non-ASCII character, which counts as a vowel
 const VOWEL = /[aeiouy]|[^\x00-\x7f]/;
 const hasVowel = (x: string) => VOWEL.test(x);
 
@@ -52,7 +53,7 @@ const ateBase = (root: string) => (root.length >= 4 && !root.endsWith("e") ? roo
 /** The grammatical ending of a word taken off. */
 function inflection(w: string): string {
   let s = w;
-  if (s.length > 4 && /ie[sd]$/.test(s)) s = s.slice(0, -3) + "y"; // "replies", "replied": "reply"
+  if (s.length > 4 && /ie[sd]$/.test(s)) s = `${s.slice(0, -3)}y`; // "replies", "replied": "reply"
   else if (s.length > 4 && /(?:sses|shes|ches|xes|zes)$/.test(s)) s = s.slice(0, -2);
   else if (s.length > 3 && s.endsWith("s") && !/(?:ss|us|is)$/.test(s)) s = s.slice(0, -1);
   if (s.endsWith("eed")) return EED.has(s) ? s : s.slice(0, -1);

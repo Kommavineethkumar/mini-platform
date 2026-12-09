@@ -9,6 +9,11 @@ import { makeSeam } from "@mini/sdk/seam";
 import { parseSeamPlace } from "@mini/types/seam";
 import { FileRefs, editorPlace, placeSeams, seamTarget } from "../src/seams";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const fs = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const kv = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }));
 const host = vi.hoisted(() => ({ listeners: new Map<string, (data: unknown) => void>(), toast: vi.fn() }));
@@ -28,13 +33,13 @@ document.dispatchEvent = (e: Event) => (e.type === "selectionchange" ? true : di
 describe("the Editor's seam place, by itself", () => {
   it("names a file by a session id, never its path, and keeps only ids and numbers", () => {
     const refs = new FileRefs();
-    const place = editorPlace({ path: "src/secret plans/notes.md", line: 12, column: 3 }, refs)!;
+    const place = must(editorPlace({ path: "src/secret plans/notes.md", line: 12, column: 3 }, refs), "place");
     expect(Object.keys(place)).toEqual(["fileRef", "line", "column"]);
     expect(String(place.fileRef)).toMatch(/^f-[a-f0-9]{18}$/);
     expect(JSON.stringify(place)).not.toContain("secret");
     expect(parseSeamPlace(place)).toEqual(place); // the bridge takes it as it is
     expect(editorPlace({ path: "src/secret plans/notes.md" }, refs)).toEqual({ fileRef: place.fileRef }); // same file, same id
-    expect(editorPlace({ path: "other.ts" }, refs)!.fileRef).not.toBe(place.fileRef);
+    expect(must(editorPlace({ path: "other.ts" }, refs), "place").fileRef).not.toBe(place.fileRef);
   });
 
   it("gives no place for no file or a draft, and no column without a line", () => {
@@ -80,7 +85,7 @@ describe("the Editor's seam place, by itself", () => {
 describe("Go to where it came from, in the Editor", () => {
   let root: HTMLDivElement;
   const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
-  const editor = () => EditorView.findFromDOM(root.querySelector<HTMLElement>(".cm-editor")!)!;
+  const editor = () => must(EditorView.findFromDOM(must(root.querySelector<HTMLElement>(".cm-editor"), ".cm-editor")), "editor view");
   const showing = (text: string) => vi.waitFor(() => {
     const el = root.querySelector<HTMLElement>(".cm-editor");
     if (!el || (EditorView.findFromDOM(el) as EditorView).state.doc.toString() !== text) throw new Error(`not showing ${text}`);

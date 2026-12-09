@@ -12,6 +12,11 @@ import { labCopyCall } from "../state/labSignals";
 import { WidgetView, widgetCallLine } from "./WidgetView";
 import { CallChip, callHeld, callsToggled } from "./callView";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const TAG_SCHEMA = { type: "object", properties: { id: { type: "string" }, tag: { type: "string" }, count: { type: "integer" } }, required: ["id"] };
 const ACTIONS = [
   { id: "app.done.v1", title: "Mark done", sideEffect: "local", handler: "worker", input: TAG_SCHEMA },
@@ -177,7 +182,7 @@ describe("the show-calls toggle on a widget's buttons, off a Mac", () => {
     await over(btn("app.done.v1"));
     await showCalls();
     expect(chipLine()).toBe(DONE_LINE);
-    expect(chip()!.textContent).not.toContain("task-4471");
+    expect(must(chip(), "chip").textContent).not.toContain("task-4471");
     click(btn("app.done.v1"), false);
     await flush();
     expect(writeText).toHaveBeenLastCalledWith(DONE_LINE);

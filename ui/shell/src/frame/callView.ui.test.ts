@@ -16,6 +16,11 @@ import { callHeld, callsToggled, isControlCopyKey, topbarCallLine } from "./call
 import { controlCallLine } from "./palette/call";
 import { schemaToFields } from "../state/schema";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
@@ -278,7 +283,7 @@ describe("off a Mac: no lone Alt, the show-calls chord instead", () => {
     act(() => { btn("more").click(); }); await flush();
     const subs = [...document.querySelectorAll('[role="menu"] .call-sub')].map((x) => x.textContent);
     expect(subs).toEqual(["mini call app.new.v1", `mini call app.tag.v1 '{"tag":"red","note":"<note>"}'`]);
-    act(() => { document.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]')!.click(); }); await flush();
+    act(() => { must(document.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]'), "menu item").click(); }); await flush();
     expect(writeText).toHaveBeenLastCalledWith("mini call app.new.v1");
     expect(api.invoke).not.toHaveBeenCalled();
   });

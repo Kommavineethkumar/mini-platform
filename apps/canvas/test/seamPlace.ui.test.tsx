@@ -28,6 +28,11 @@ import { App } from "../src/App";
 import { validShape, type Shape } from "../src/model";
 import { canvasPlace, placeSeams, seamShape, shapeOfToken, shapeToken } from "../src/seams";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? (s: string) => ({ width: s.length * 7 }) : () => {}) })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
@@ -98,7 +103,7 @@ describe("Go to where it came from, in the Canvas", () => {
   document.body.append(host);
   let roomKv: ReturnType<typeof fakeKv>;
   const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
-  const canvas = () => host.querySelector("canvas")!;
+  const canvas = () => must(host.querySelector("canvas"), "canvas");
   const pointer = async (type: string, wx: number, wy: number) => {
     await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: wx + 40, clientY: wy + 40, bubbles: true, button: 0, pointerId: 1 })); });
   };

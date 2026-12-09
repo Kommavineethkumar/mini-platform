@@ -52,15 +52,15 @@ describe("pins", () => {
     p = withPin(p, { path: "a.pdf", title: "" }, null, 20);
     expect(p.pins).toHaveLength(1);
     expect(p.pins[0]).toMatchObject({ path: "a.pdf", title: "A paper", at: 10 });
-    expect(p.pins[0]!.spot?.page).toBe(4);
-    expect(withoutSpot(p, "a.pdf").pins[0]!.spot).toBeUndefined();
+    expect(must(p.pins[0]).spot?.page).toBe(4);
+    expect(must(withoutSpot(p, "a.pdf").pins[0]).spot).toBeUndefined();
     expect(withoutPin(p, "a.pdf").pins).toEqual([]);
   });
   it("keeps at most MAX_PINS, the oldest going first, and refuses a path that can't be a sidebar row", () => {
     let p = empty;
     for (let i = 0; i <= MAX_PINS; i++) p = withPin(p, { path: `d/${i}.pdf`, title: "" }, null, i);
     expect(p.pins).toHaveLength(MAX_PINS);
-    expect(p.pins[0]!.path).toBe("d/1.pdf");
+    expect(must(p.pins[0]).path).toBe("d/1.pdf");
     expect(pinnable("x".repeat(201))).toBe(false);
     expect(pinnable("a\nb.pdf")).toBe(false);
     expect(withPin(empty, { path: "", title: "" }, null)).toBe(empty);
@@ -121,7 +121,7 @@ describe("the sidebar row", () => {
       ["notes.pdf", "notes.pdf", "Workspace folder"],
       ["papers/attention.pdf", "Attention Is All You Need", "Changed since your spot · papers"],
     ]);
-    expect(rows[0]!.actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
+    expect(must(rows[0]).actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
     expect(JSON.stringify(rows)).not.toMatch(/Durable|"page"|0\.4/);
   });
 });
@@ -143,7 +143,7 @@ describe("the page view's point (layout.ts viewPointAt)", () => {
   const input: LayoutInput = { pages: 3, sizes: new Map([[1, { w: 612, h: 792 }], [2, { w: 612, h: 792 }], [3, { w: 612, h: 792 }]]), rotation: 0, fit: "width", zoom: 1,
     scroll: "vertical", spread: "none", pane: { w: 824, h: 600 }, current: 1 };
   it("names the page at the top of the view and how far down it the view is, and the jump back lands on the same edge", () => {
-    const l = layoutPages(input), b2 = l.boxes[1]!;
+    const l = layoutPages(input), b2 = must(l.boxes[1]);
     const top = b2.y + b2.h * 0.3;
     const at = must(viewPointAt(l, top, 0, input.pane, false));
     expect(at.page).toBe(2);
@@ -152,11 +152,11 @@ describe("the page view's point (layout.ts viewPointAt)", () => {
     expect(jumpOffsets(b2, { y: at.y }, "vertical").top).toBeCloseTo(top, 5);
   });
   it("keeps the left edge when zoomed past the pane's width, and along a horizontal scroll", () => {
-    const wide = layoutPages({ ...input, zoom: 2 }), b1 = wide.boxes[0]!;
+    const wide = layoutPages({ ...input, zoom: 2 }), b1 = must(wide.boxes[0]);
     const at = must(viewPointAt(wide, b1.y + 10, b1.x + b1.w * 0.5, input.pane, false));
     expect(at).toMatchObject({ page: 1 });
     expect(at.x).toBeCloseTo(0.5, 5);
-    const across = layoutPages({ ...input, scroll: "horizontal" }), b3 = across.boxes[2]!;
+    const across = layoutPages({ ...input, scroll: "horizontal" }), b3 = must(across.boxes[2]);
     const h = must(viewPointAt(across, 0, b3.x + b3.w * 0.25, input.pane, true));
     expect(h.page).toBe(3);
     expect(h.x).toBeCloseTo(0.25, 5);

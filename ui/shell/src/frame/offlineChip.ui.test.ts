@@ -11,6 +11,11 @@ import { labPremended, resetLabsForTest } from "../state/labs";
 import { offlineSince, resetOffline } from "../state/offline";
 import { OfflineChip } from "./OfflineChip";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 let root: HTMLElement;
 const setOnline = (v: boolean) => Object.defineProperty(navigator, "onLine", { value: v, configurable: true });
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
@@ -44,7 +49,7 @@ it("shows nothing while online, a chip while offline, and the card with the last
 
   await goOffline();
   expect(policy).toHaveBeenCalledTimes(1);
-  const c = chip()!;
+  const c = must(chip(), "chip");
   expect(c.textContent).toBe("Offline");
   expect(c.getAttribute("aria-label")).toMatch(/^Offline since \d\d:\d\d\. Show what still works$/);
   expect(c.getAttribute("aria-expanded")).toBe("false");
@@ -54,11 +59,11 @@ it("shows nothing while online, a chip while offline, and the card with the last
   act(() => { c.click(); });
   await flush();
   expect(c.getAttribute("aria-expanded")).toBe("true");
-  const panel = document.querySelector('[data-testid="offline-panel"]')!;
+  const panel = must(document.querySelector('[data-testid="offline-panel"]'), "panel");
   expect(panel.textContent).toContain("You’re offline");
   expect(facts().map(([k]) => k)).toEqual(["1What happened", "2What is safe", "3One thing to do"]);
-  expect(facts()[0]![1]).toMatch(/^This computer has had no network since \d\d:\d\d, so Mini can’t reach the internet or Acme’s portal\.$/);
-  expect(facts()[1]![1]).toBe("Apps that work on this computer keep working, and nothing you saved was lost.");
+  expect(must(facts()[0])[1]).toMatch(/^This computer has had no network since \d\d:\d\d, so Mini can’t reach the internet or Acme’s portal\.$/);
+  expect(must(facts()[1])[1]).toBe("Apps that work on this computer keep working, and nothing you saved was lost.");
   expect(document.querySelector('[data-testid="offline-synced"]')?.textContent).toMatch(/^Acme was last synced (?:at |yesterday at )\d\d:\d\d\.$/);
   // No fix is staged and the card offers nothing to press: nothing Mini could change brings a network back.
   expect(panel.querySelectorAll("button").length).toBe(0);
@@ -68,7 +73,7 @@ it("goes when the network is back, with one notice after more than a blink and n
   vi.spyOn(api, "policy").mockResolvedValue({ org: "o1", fetchedAt: null } as never);
   act(() => { render(h(OfflineChip, {}), root); });
   await goOffline();
-  act(() => { chip()!.click(); });
+  act(() => { must(chip(), "chip").click(); });
   await flush();
   expect(document.querySelector('[data-testid="offline-synced"]')?.textContent).toBe("Acme has not synced to this computer yet.");
 
@@ -93,9 +98,9 @@ it("starts as offline when the window opens with no network, and names no organi
   await flush();
   expect(chip()?.textContent).toBe("Offline");
   expect(policy).not.toHaveBeenCalled();
-  act(() => { chip()!.click(); });
+  act(() => { must(chip(), "chip").click(); });
   await flush();
-  expect(facts()[0]![1]).toMatch(/so Mini can’t reach the internet\.$/);
+  expect(must(facts()[0])[1]).toMatch(/so Mini can’t reach the internet\.$/);
   expect(document.querySelector('[data-testid="offline-synced"]')).toBeNull();
 });
 

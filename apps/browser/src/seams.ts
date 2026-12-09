@@ -35,7 +35,7 @@ export function placeSeams(seam: Partial<SeamUi> | undefined = (mini as { seam?:
  */
 export function seamTabNote(params: unknown, open: readonly Pick<Tab, "id">[], elsewhere: (id: string) => boolean): string | null {
   const p = params as { seam?: unknown; tabId?: unknown } | null | undefined;
-  if (!p || p.seam !== true || typeof p.tabId !== "string") return null;
+  if (p?.seam !== true || typeof p.tabId !== "string") return null;
   if (!open.some((t) => t.id === p.tabId)) return "That tab is closed now, so there is nothing to go back to.";
   return elsewhere(p.tabId) ? "That tab is open in another pane now." : null;
 }

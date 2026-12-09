@@ -69,9 +69,10 @@ export function spanWords(ms: number): string {
 export function offlineWords({ since, now, org }: OfflineInput): OfflineWords {
   const at = whenWords(since, now);
   const name = org?.name.trim();
+  const syncedAt = org?.syncedAt;
   const synced = name
-    ? org!.syncedAt != null && org!.syncedAt <= now
-      ? `${name} was last synced ${sameDay(org!.syncedAt, now) ? "at " : ""}${whenWords(org!.syncedAt, now)}.`
+    ? syncedAt != null && syncedAt <= now
+      ? `${name} was last synced ${sameDay(syncedAt, now) ? "at " : ""}${whenWords(syncedAt, now)}.`
       : `${name} has not synced to this computer yet.`
     : undefined;
   return {
