@@ -19,7 +19,7 @@ import {
 } from "../state/appearance";
 import { activeLook, allLooks, applyLookById, chooseMotion, resetAppearance, saveCurrentLook, textSizePref } from "../state/looks";
 import {
-  isRuntimeWindow, layout, maxPanes, motionPref, openCore, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, setTheme, sidebarCollapsed, sidebarHidden, sidebarTint,
+  isRuntimeWindow, layout, maxPanes, motionPref, openCore, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, sidebarCollapsed, sidebarHidden, sidebarTint,
   sidebarTransparency, themePref, type ThemePref,
 } from "../state/store";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
@@ -31,6 +31,7 @@ import { openOnStage } from "../state/stageMode";
 import { layoutMode } from "../state/layoutModeModel";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, startEdit } from "../state/layoutEdit";
 import { announce } from "../state/announce";
+import { switchTheme } from "../state/themeWipeShell";
 import { AutoLookSection } from "./AutoLook";
 import { ThisAppSection } from "./ThisAppLook";
 
@@ -254,7 +255,7 @@ export function QuickStylePanel() {
           <LooksRow />
 
           <Section title="Theme" id="theme">
-            <RadioRow<ThemePref> class="qs-theme" label="Theme" value={themePref.value} items={THEMES} onChange={setTheme}
+            <RadioRow<ThemePref> class="qs-theme" label="Theme" value={themePref.value} items={THEMES} onChange={switchTheme}
               render={(it) => <><ThemeWire theme={it.value} /><span class="qs-cap">{it.label}</span></>} />
           </Section>
 

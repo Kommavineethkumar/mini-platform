@@ -193,6 +193,8 @@ export const themePref = signal<ThemePref>(ls.get<ThemePref>("mini.theme", "syst
 const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
 const systemDark = signal(!!mq?.matches);
 mq?.addEventListener?.("change", (e) => { systemDark.value = e.matches; });
+/** The system's own mode now: what "System" shows. */
+export const systemTheme = (): "light" | "dark" => (systemDark.peek() ? "dark" : "light");
 export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
 
 export function setTheme(pref: ThemePref) {
