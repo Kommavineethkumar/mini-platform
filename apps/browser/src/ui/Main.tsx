@@ -655,7 +655,9 @@ export function Main() {
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
           {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
-          {rd?.state === "ready" && !internal && <LazyReaderView article={rd.article} prefs={prefs} />}
+          {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
+          {rd?.state === "ready" && !internal && <LazyReaderView article={rd.article} prefs={prefs}
+            gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "" } : undefined} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"

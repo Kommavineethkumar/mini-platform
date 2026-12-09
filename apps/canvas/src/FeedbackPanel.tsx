@@ -368,7 +368,7 @@ function Composer(p: {
           onInput={(e) => p.setDraft((e.currentTarget as HTMLTextAreaElement).value)}
           onKeyDown={(e) => {
             if (e.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void go(); }
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(); }
             else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); p.onCancel(); }
           }} />
       </div>

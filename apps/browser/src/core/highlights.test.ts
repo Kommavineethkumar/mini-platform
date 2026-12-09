@@ -1,0 +1,158 @@
+// Gathered highlights (Labs): the pure rules. What a page is, how a selection becomes parts, how highlights replace each other,
+// stay inside their limits, find their passage again in a changed article, and split a block into runs for drawing.
+import { describe, expect, it } from "vitest";
+import {
+  LIMITS, addHighlight, anchorAll, anchorPart, clearPage, gatheredMarkdown, highlightMarkdown, highlightsFor, inReadingOrder,
+  marksByBlock, pageKey, partsFrom, quoteOf, readStore, recolor, removeHighlight, runsOf, trim,
+  type Highlight, type HighlightStore,
+} from "./highlights";
+
+const blocks = [
+  { text: "I went to the woods because I wished to live deliberately." },
+  { text: "Our life is frittered away by detail. Simplify, simplify." },
+  { text: "Time is but the stream I go a-fishing in." },
+];
+const page = { url: "https://example.com/walden?ch=2#where", title: "Walden" };
+const part = (block: number, start: number, end: number) => ({ block, start, end, text: blocks[block]!.text.slice(start, end) });
+const hl = (id: string, parts: ReturnType<typeof part>[], color: Highlight["color"] = "yellow"): Highlight => ({ id, color, parts, at: 1 });
+
+describe("pageKey", () => {
+  it("is the address without its fragment, only for web pages", () => {
+    expect(pageKey("https://example.com/walden?ch=2#where")).toBe("https://example.com/walden?ch=2");
+    expect(pageKey("https://example.com/walden?ch=2")).toBe(pageKey("https://example.com/walden?ch=2#other"));
+    expect(pageKey("mini://history")).toBeNull();
+    expect(pageKey("file:///etc/passwd")).toBeNull();
+    expect(pageKey("not a url")).toBeNull();
+  });
+});
+
+describe("partsFrom", () => {
+  it("keeps what is inside the blocks, trims spaces at the ends, and carries the text", () => {
+    expect(partsFrom(blocks, [{ block: 1, start: 0, end: 38 }])).toEqual([{ block: 1, start: 0, end: 37, text: "Our life is frittered away by detail." }]);
+  });
+  it("spans blocks, one part each, and clamps offsets", () => {
+    const p = partsFrom(blocks, [{ block: 0, start: 40, end: 999 }, { block: 1, start: -4, end: 8 }])!;
+    expect(p.map((x) => x.text)).toEqual(["live deliberately.", "Our life"]);
+  });
+  it("answers null for nothing, only spaces, or a block that is not there", () => {
+    expect(partsFrom(blocks, [])).toBeNull();
+    expect(partsFrom([{ text: "a   b" }], [{ block: 0, start: 1, end: 4 }])).toBeNull();
+    expect(partsFrom(blocks, [{ block: 9, start: 0, end: 3 }])).toBeNull();
+  });
+  it("cuts a very long passage at the quote limit", () => {
+    const long = [{ text: "x".repeat(LIMITS.quote + 500) }];
+    expect(partsFrom(long, [{ block: 0, start: 0, end: LIMITS.quote + 500 }])![0]!.text.length).toBe(LIMITS.quote);
+  });
+});
+
+describe("adding, changing and removing", () => {
+  it("files highlights by page and keeps them in reading order", () => {
+    let s: HighlightStore = {};
+    s = addHighlight(s, page, hl("b", [part(1, 0, 8)]), 10)!;
+    s = addHighlight(s, page, hl("a", [part(0, 0, 6)]), 11)!;
+    expect(Object.keys(s)).toEqual(["https://example.com/walden?ch=2"]);
+    expect(highlightsFor(s, "https://example.com/walden?ch=2#later").map((h) => h.id)).toEqual(["a", "b"]);
+    expect(s["https://example.com/walden?ch=2"]!.updatedAt).toBe(11);
+  });
+
+  it("a new mark over an old one replaces it instead of stacking", () => {
+    let s = addHighlight({}, page, hl("old", [part(1, 0, 20)]))!;
+    s = addHighlight(s, page, hl("new", [part(1, 10, 30)], "pink"))!;
+    expect(highlightsFor(s, page.url).map((h) => [h.id, h.color])).toEqual([["new", "pink"]]);
+    s = addHighlight(s, page, hl("apart", [part(2, 0, 4)]))!;
+    expect(highlightsFor(s, page.url)).toHaveLength(2);
+  });
+
+  it("refuses a page that is not on the web or already full", () => {
+    expect(addHighlight({}, { url: "mini://newtab", title: "" }, hl("a", [part(0, 0, 4)]))).toBeNull();
+    let s: HighlightStore = {};
+    for (let i = 0; i < LIMITS.perPage; i++) s = addHighlight(s, page, { id: `h${i}`, color: "blue", parts: [{ block: i + 10, start: 0, end: 1, text: "x" }], at: 0 })!;
+    expect(addHighlight(s, page, hl("one-more", [part(0, 0, 4)]))).toBeNull();
+  });
+
+  it("recolours, removes, and forgets a page left empty", () => {
+    let s = addHighlight({}, page, hl("a", [part(0, 0, 6)]))!;
+    s = addHighlight(s, page, hl("b", [part(1, 0, 8)]))!;
+    s = recolor(s, page.url, "a", "green");
+    expect(highlightsFor(s, page.url)[0]!.color).toBe("green");
+    expect(recolor(s, page.url, "nope", "pink")).toBe(s);
+    s = removeHighlight(s, page.url, "a");
+    expect(highlightsFor(s, page.url).map((h) => h.id)).toEqual(["b"]);
+    s = removeHighlight(s, page.url, "b");
+    expect(s).toEqual({});
+    expect(clearPage(addHighlight({}, page, hl("a", [part(0, 0, 6)]))!, page.url)).toEqual({});
+  });
+});
+
+describe("limits and reading what was saved", () => {
+  it("drops the pages touched longest ago first", () => {
+    const s: HighlightStore = {};
+    for (let i = 0; i < 5; i++) s[`https://e.com/${i}`] = { url: `https://e.com/${i}`, title: "", items: [hl(`h${i}`, [part(0, 0, 4)])], updatedAt: i };
+    expect(Object.keys(trim(s, { ...LIMITS, pages: 2 })).sort()).toEqual(["https://e.com/3", "https://e.com/4"]);
+    expect(Object.keys(trim(s, { ...LIMITS, totalChars: 8 })).sort()).toEqual(["https://e.com/3", "https://e.com/4"]);
+  });
+
+  it("reads a corrupt or tampered value as no highlights and drops bad entries", () => {
+    expect(readStore(undefined)).toEqual({});
+    expect(readStore("x")).toEqual({});
+    expect(readStore([1, 2])).toEqual({});
+    const good = addHighlight({}, page, hl("a", [part(0, 0, 6)]))!;
+    const key = pageKey(page.url)!;
+    expect(readStore(JSON.parse(JSON.stringify(good)))).toEqual(good);
+    const bad = {
+      [key]: { ...good[key], items: [...good[key]!.items, { id: "x", color: "purple", parts: [part(0, 0, 3)] }, { id: "y", color: "blue", parts: [{ block: 0, start: 0, end: 3, text: "too long" }] }] },
+      "https://other.example/": { url: "https://elsewhere.example/", title: "", items: good[key]!.items, updatedAt: 0 },
+      "mini://history": { url: "mini://history", title: "", items: good[key]!.items, updatedAt: 0 },
+    };
+    expect(readStore(bad)).toEqual(good);
+  });
+});
+
+describe("finding a passage again", () => {
+  it("keeps a part where it was when the text still matches", () => {
+    const p = part(1, 0, 8);
+    expect(anchorPart(blocks, p)).toBe(p);
+  });
+  it("follows the words when the article moved them, nearest first", () => {
+    const changed = [{ text: "A new opening paragraph." }, ...blocks];
+    expect(anchorPart(changed, part(1, 0, 8))).toEqual({ block: 2, start: 0, end: 8, text: "Our life" });
+    const edited = [blocks[0]!, { text: "Indeed, our life is frittered away by detail. Our life again." }, blocks[2]!];
+    expect(anchorPart(edited, { block: 1, start: 0, end: 8, text: "Our life" })).toEqual({ block: 1, start: 46, end: 54, text: "Our life" });
+  });
+  it("says a highlight is lost when its words are gone", () => {
+    const [a] = anchorAll([{ text: "Nothing alike." }], [hl("a", [part(1, 0, 8)])]);
+    expect(a!.found).toBe(false);
+    expect(a!.parts).toEqual([]);
+  });
+});
+
+describe("drawing", () => {
+  it("splits a block into plain and marked runs", () => {
+    expect(runsOf("abcdefghij", [{ start: 2, end: 4, id: "a", color: "yellow" }, { start: 6, end: 10, id: "b", color: "blue" }])).toEqual([
+      { text: "ab" }, { text: "cd", id: "a", color: "yellow" }, { text: "ef" }, { text: "ghij", id: "b", color: "blue" },
+    ]);
+    expect(runsOf("abc", [])).toEqual([{ text: "abc" }]);
+    expect(runsOf("", [])).toEqual([{ text: "" }]);
+  });
+  it("lets the earlier mark win where two overlap", () => {
+    expect(runsOf("abcdef", [{ start: 3, end: 6, id: "b", color: "blue" }, { start: 1, end: 4, id: "a", color: "pink" }])).toEqual([
+      { text: "a" }, { text: "bcd", id: "a", color: "pink" }, { text: "ef", id: "b", color: "blue" },
+    ]);
+  });
+  it("groups the marks of an article by block", () => {
+    const m = marksByBlock(anchorAll(blocks, [hl("a", [part(0, 40, 58), part(1, 0, 8)], "green")]));
+    expect([...m.keys()]).toEqual([0, 1]);
+    expect(m.get(1)).toEqual([{ start: 0, end: 8, id: "a", color: "green" }]);
+  });
+});
+
+describe("text for copying and for Notes", () => {
+  it("quotes each highlight, its blocks as paragraphs, in reading order", () => {
+    const a = hl("a", [part(0, 40, 58), part(1, 0, 8)]);
+    const b = hl("b", [part(2, 0, 4)]);
+    expect(quoteOf(a)).toBe("live deliberately.\n\nOur life");
+    expect(highlightMarkdown(a)).toBe("> live deliberately.\n>\n> Our life");
+    expect(gatheredMarkdown([b, a])).toBe("> live deliberately.\n>\n> Our life\n\n> Time");
+    expect(inReadingOrder([b, a]).map((h) => h.id)).toEqual(["a", "b"]);
+  });
+});

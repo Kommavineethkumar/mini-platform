@@ -79,6 +79,8 @@ export interface Settings {
   labsLookAgain: boolean;
   /** Labs, Ask from where it asked (core/prompts.ts): a permission is answered Allow once, Allow for this task or Don't allow, under the address. Off by default. */
   labsAskWhere: boolean;
+  /** Labs, Gathered highlights (core/highlights.ts): mark passages in Reader and see them gathered beside the article. Off by default. */
+  labsGathered: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -92,6 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsHands: false,
   labsLookAgain: false,
   labsAskWhere: false,
+  labsGathered: false,
 };
 
 export const KV = {
@@ -106,6 +109,8 @@ export const KV = {
   /** Time (ms) the person pressed Stop on an agent tab; agent actions are refused for a while after. */
   agentStop: "browser.agentStop",
   readerPrefs: "browser.readerPrefs",
+  /** Labs, Gathered highlights (core/highlights.ts): passages marked in Reader, by page. Never from private tabs. */
+  highlights: "browser.highlights",
   /** Which main view holds the page of each tab, so two Browser views never both place the same page. */
   owners: "browser.owners",
   /** Recent downloads (never from private tabs). */

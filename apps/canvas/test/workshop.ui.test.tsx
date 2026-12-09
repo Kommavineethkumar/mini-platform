@@ -1624,3 +1624,42 @@ it("does not carry a pending workshop start or its refusal to another workspace"
     expect(newNet.room(WORKSHOP_ROOM).log).toHaveLength(1);
   } finally { oldRoom.resume(); }
 });
+
+it.each([false, true])("keeps unavailable workshop drafts until deliberate recovery (voting: %s)", async voting => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const id = must(sessionIn(net), "session").id;
+  const key = draftKey(id, b.room.scope.key, ben.id);
+  await b.kv.set(key, [{ id: "abcdefg12345", text: "Saved private idea", at: 1 }]);
+  const get = b.kv.get.bind(b.kv);
+  let refuse = true;
+  const reads: string[] = [];
+  vi.spyOn(b.kv, "get").mockImplementation(async keyToRead => {
+    reads.push(keyToRead);
+    if (keyToRead === key && refuse) throw new Error("fixture read unavailable");
+    return get(keyToRead);
+  });
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const writes = net.room(WORKSHOP_ROOM).log.length;
+  await act(() => render(null, b.host));
+  const reopened = await mountWorkshop(b.room, b.kv, ben);
+  expect(reopened.text()).toContain("Your drafts could not be read");
+  expect(reopened.button("Add idea")).toBeNull();
+  expect(reopened.text()).not.toContain("Saved private idea");
+  if (voting) {
+    await a.click("Open review and vote");
+    expect(a.ideas()).not.toContain("Saved private idea");
+    refuse = false;
+    await reopened.click("Retry loading and sharing drafts");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["Saved private idea"]));
+    return;
+  }
+  refuse = false;
+  await reopened.click("Retry loading drafts");
+  await vi.waitFor(() => expect(reopened.text()).toContain("Saved private idea"));
+  expect(reopened.button("Add idea")).not.toBeNull();
+  expect(reads).toEqual([key, key]);
+  expect(swap).not.toHaveBeenCalled();
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+  expect(a.text()).not.toContain("Saved private idea");
+});
