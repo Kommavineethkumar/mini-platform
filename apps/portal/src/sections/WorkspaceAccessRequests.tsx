@@ -1,6 +1,6 @@
 // Pending requests to join a workspace, for the people who run it. Shown in Approvals beside the other things an admin
 // decides; nothing is rendered when nothing is waiting.
-import { Button, ListRow, Section, ago } from "@mini/kit";
+import { Banner, Button, LinkButton, ListRow, Section, ago } from "@mini/kit";
 import * as api from "../portal";
 import { confirmDialog, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -10,6 +10,12 @@ import { decideWorkspaceAccess, workspaceAccess, type AccessRequest } from "../w
 export function WorkspaceAccessRequests({ org, onDecided }: { org: string; onDecided?: () => void }) {
   const s = useSession();
   const res = useResource(() => workspaceAccess(s.account, org), [s.account, org], false, ["members"]);
+  if (res.error?.status === 404) return null; // Older Portals lack this route.
+  if (res.error) return (
+    <Section title="Workspace access">
+      <Banner tone="warn">Could not check workspace access requests. <LinkButton onClick={res.reload}>Retry workspace requests</LinkButton></Banner>
+    </Section>
+  );
   const waiting = res.data?.toDecide ?? [];
   if (!waiting.length) return null;
   return (
