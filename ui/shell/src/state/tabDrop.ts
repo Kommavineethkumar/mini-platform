@@ -13,8 +13,10 @@ export function parseTabDrag(raw: unknown): BrowserTabDrag | null {
   return { appId: r.appId, tabId: r.tabId as string, url: r.url as string, title: r.title as string, sourceInstance: r.sourceInstance as string };
 }
 export type TabDropTarget = { instance: string } | { index: number } | { window: true };
+/** The params a Browser view opens with to take a tab over from another instance (Panes drops and the Pair lab share them). */
+export const tabAdoptParams = (tab: Pick<BrowserTabDrag, "tabId" | "sourceInstance">) => ({ tabId: tab.tabId, adoptFrom: tab.sourceInstance, moveTab: true });
 export function tabDropRequest(l: ShellLayout, tab: BrowserTabDrag, target: TabDropTarget) {
-  const params = { tabId: tab.tabId, adoptFrom: tab.sourceInstance, moveTab: true };
+  const params = tabAdoptParams(tab);
   const base = { appId: tab.appId, viewId: "main", params };
   if ("instance" in target) {
     const item = l.items.find((i) => i.id === target.instance && i.appId === tab.appId);

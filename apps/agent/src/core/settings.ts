@@ -1,5 +1,6 @@
 // The Agent's saved settings (manifest `settings`), read the same way in the view and in the worker.
 import { clampRuns } from "./control";
+import { streamOn } from "./stream/gate";
 import { readMemoryConfig, type MemoryConfig } from "./memory/config";
 import { INTERACTION_MODES, THINKING_LEVELS, type InteractionMode, type Mode, type Thinking } from "./types";
 
@@ -33,6 +34,8 @@ export interface AgentSettings {
   labsStain: boolean;
   /** Labs: Replay (off by default). "Rewind to here" on a message takes the chat and the files back to it, with Undo. */
   labsReplay: boolean;
+  /** Labs: Stream (off by default). The Agent's Stream view shows your notes as one timeline. */
+  labsStream: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -61,5 +64,6 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
     labsStain: s.labsStain === true,
     labsReplay: s.labsReplay === true,
+    labsStream: streamOn(s),
   };
 }

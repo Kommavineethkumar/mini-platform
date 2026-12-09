@@ -29,6 +29,13 @@ async function boot() {
     render(<HandoffPreview mini={mini} params={init.view?.params} />, root);
     return;
   }
+  // Labs · Stream: the workspace's notes as one timeline. It reads and writes through the Notes app's actions, so it needs no
+  // chat controller either.
+  if (view === "stream") {
+    const { StreamView } = await import("./ui/stream/Stream");
+    render(<StreamView mini={mini} />, root);
+    return;
+  }
   if (view === "agent-send-checks") {
     const { AgentSendChecks } = await import("./ui/AssignedTaskPlan");
     render(<AgentSendChecks mini={mini} />, root);
