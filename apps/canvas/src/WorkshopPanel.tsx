@@ -252,6 +252,8 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
 function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
   const { session: s, kv, storageKey, workspace } = p;
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  const [readProblem, setReadProblem] = useState<string | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
@@ -264,11 +266,12 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
 
   useEffect(() => {
     setDrafts(null);
+    setReadProblem(null);
     if (!kv) { setDrafts([]); return; }
     let live = true;
-    loadDrafts(kv, storageKey, workspace).then((d) => { if (live) setDrafts(d); }, (e) => { if (live) { setDrafts([]); setProblem(`Your drafts could not be read: ${explain(e)}`); } });
+    loadDrafts(kv, storageKey, workspace).then((d) => { if (live) setDrafts(d); }, (e) => { if (live) setReadProblem(`Your drafts could not be read: ${explain(e)}`); });
     return () => { live = false; };
-  }, [kv, storageKey, workspace]);
+  }, [kv, storageKey, workspace, readAttempt]);
 
   useEffect(() => {
     if (p.state.status !== "live") { checkedVote.current = false; setStalled(false); }
@@ -307,6 +310,11 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
     }))) setText("");
   };
   const remove = (ids: string[]) => save(store => removeDrafts(store, storageKey, workspace, ids));
+  if (readProblem) return <section class="wk-section" aria-label="Your workshop drafts">
+    <ErrorNote error={readProblem} />
+    <Button size="sm" kind="ghost" disabled={s.stage === "vote" && (p.readOnly || p.state.status !== "live")}
+      onClick={() => setReadAttempt(v => v + 1)}>{s.stage === "vote" ? "Retry loading and sharing drafts" : "Retry loading drafts"}</Button>
+  </section>;
   if (!drafts) return null;
   const mine = s.stage === "decide" || s.stage === "published"
     ? drafts.filter(d => !s.results?.some(r => r.idea === ideaId(s.id, d.id) && r.text === d.text && r.author.id === p.me.id))

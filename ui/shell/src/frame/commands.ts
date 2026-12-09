@@ -6,6 +6,7 @@ import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFo
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
 import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
+import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
@@ -36,8 +37,20 @@ import { kitAdoptions } from "../state/kitActions";
 import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
-import { PANE_COMMANDS, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, undoLayoutCommand } from "./paneCommands";
+import { PANE_KEYS, paneFocusCommand } from "../state/shortcutsModel";
+import { columnSlots } from "../state/layout";
+import { announce } from "../state/announce";
+import { focusView } from "../state/store";
+import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
+
+/** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
+function focusPaneAt(i: number): void {
+  const it = columnSlots(layout.value, layout.value.mode)[i];
+  if (!it) { announce(`There is no pane ${i + 1}.`, { priority: "assertive" }); return; }
+  focusView(it.id);
+  focusFrontView();
+}
 
 const modeCommand = (m: LayoutMode) => `layout.${m}`;
 const arrangeCommand = (id: string) => `arrange.${id}`;
@@ -113,6 +126,11 @@ export const COMMANDS: Record<string, () => void> = {
     void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => toast(explain(e), { icon: "warn" }));
   },
   openShortcuts: () => { shortcutsOpen.value = true; },
+  openSettings: () => openCore("settings"),
+  /** Settings › Shortcuts, where every key can be changed. */
+  editShortcuts: () => { paletteOpen.value = false; navigate("settings/shortcuts"); },
+  // Focus pane N (the Hyper layer's digits, state/shortcutsModel.ts): the Nth column on screen, if there is one.
+  ...Object.fromEntries(Array.from({ length: PANE_KEYS }, (_, i) => [paneFocusCommand(i + 1), () => focusPaneAt(i)])),
   toggleTheme: () => setTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
   "layoutColumns.1": () => setMode(1),
   "layoutColumns.2": () => setMode(2),
@@ -139,6 +157,7 @@ export const COMMANDS: Record<string, () => void> = {
   // Pane arrangement (frame/paneCommands.ts): restore the default, undo, and moves that need no drag.
   "layout.restoreDefault": restoreDefaultCommand,
   "layout.undo": undoLayoutCommand,
+  "layout.restorePair": restorePairCommand,
   ...paneRunners,
   // One "My layout" toggle. The two old names stay as aliases (menus and saved shortcuts may still send them).
   "layoutEdit.toggleMine": () => { void (layoutEditSaved.value.enabled ? revertToOriginal() : setLayoutEnabled(true)); },
@@ -154,6 +173,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...ROOMS_COMMANDS,
   // "Change it by pointing" (labs.point; frame/layoutEdit/pointCommands.ts).
   ...POINT_COMMANDS,
+  // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
+  ...CAIRN_COMMANDS,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -170,6 +191,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "openWindows", title: "Windows & runtimes…", sub: "Switch, merge or detach windows", keywords: ["windows", "runtime", "switcher", "merge", "attach"], icon: "columns", available: () => true, shortcut: "Mod+Shift+M" },
   { name: "closeWindow", title: "Close window", sub: "Close or hide this window", keywords: ["close", "hide", "main", "runtime", "window"], icon: "x", available: () => true, shortcut: "Mod+Shift+W" },
   { name: "detachPane", title: "Detach focused pane to new window", sub: "Its own window and runtime", keywords: ["detach", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
+  { name: "editShortcuts", title: "Change keyboard shortcuts…", sub: "Settings › Shortcuts: find an action and record its key", keywords: ["shortcuts", "keys", "keyboard", "hotkey", "chord", "bind", "rebind", "record", "hyper", "caps lock"], icon: "keyboard", available: () => true },
   { name: "layoutLab", title: "Layout & Runtime Lab", sub: "Try magnetic layout and runtimes", keywords: ["layout", "lab", "magnet", "runtime", "tour"], icon: "columns", available: () => true },
   ...LAYOUT_MODES.map((m) => ({
     name: modeCommand(m.id),
@@ -195,6 +217,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
   { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "wand", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "layout.restoreDefault", title: "Restore default layout", sub: "One pane, no dock; your other views stay open out of sight. Undo brings it back", keywords: ["restore", "reset", "default", "layout", "panes", "arrange", "original", "fresh", "one pane"], icon: "refresh", available: () => true },
+  { name: "layout.restorePair", title: "Restore Pair split", sub: "Put the two views a Pair drag opened side by side again", keywords: ["pair", "split", "restore", "side by side", "layout", "panes", "back"], icon: "columns", available: canRestorePairSplit },
   { name: "layout.undo", title: "Undo layout change", sub: "Go back one arrangement change (restore, preset, move, swap, dock)", keywords: ["undo", "layout", "revert", "back", "arrange", "panes", "move"], icon: "refresh", available: canUndoLayout },
   ...PANE_COMMANDS.map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
   // One toggle whose title says what it does now (the getter reads the signal each time the palette builds its list).
@@ -208,6 +231,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...LASSO_PALETTE_COMMANDS,
   ...ROOMS_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,
+  ...CAIRN_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */

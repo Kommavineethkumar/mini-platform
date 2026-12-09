@@ -38,7 +38,8 @@ import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } f
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
-import { cleanRoom, roomFields } from "../core/memory/rooms";
+import { cleanRoom, roomFields, roomOfContext } from "../core/memory/rooms";
+import { cleanStop } from "../core/memory/customs";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
@@ -66,6 +67,7 @@ import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
+import { previewReplay, replayOn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replay";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
@@ -2816,6 +2818,36 @@ export class Controller {
     return this.afterMemory(await this.memory.move(id, to, this.memoryContext()));
   }
 
+  /**
+   * Customs (labs): the person's press of "Bring it into this room" on a stop at the border. Copies that one note (named by
+   * the stop the run recorded on the step, never by anything the model wrote) into the Room the run was in, tagged with it;
+   * the original stays where it was. The only way across: no action or tool reaches `bringAcross`.
+   */
+  async bringAcross(runId: string, stepId: string): Promise<SaveResult> {
+    const say = (state: "bringing" | "brought" | "failed", text?: string) => this.set({ customs: { ...this.state.customs, [stepId]: { state, ...(text ? { text } : {}) } } });
+    const fail = (reason: string): SaveResult => {
+      say("failed", reason);
+      return { status: "refused", code: "invalid", reason };
+    };
+    const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
+    const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
+    const room = roomOfContext(run?.context);
+    if (!run || !stop || !room) return fail("There is nothing to bring across here.");
+    const rc = (run.context ?? {}) as { workspace?: string; org?: string };
+    const chat = this.state.convs.find((c) => c.id === run.conversationId);
+    const ctx: MemoryContext = { ...this.memoryContext(chat), ...(rc.workspace ? { workspace: rc.workspace } : {}), ...(rc.org ? { org: rc.org } : {}), chatId: run.conversationId, ...roomFields(room) };
+    say("bringing");
+    try {
+      const r = await this.memory.bringAcross(stop.itemId, ctx, { author: "person", chatId: run.conversationId });
+      if (r.status === "saved" || r.status === "duplicate") say("brought", r.status === "duplicate" ? "Already in this room." : room.name ? `Copied into ${room.name}.` : "Copied into this room.");
+      else say("failed", r.reason ?? "It was not brought across.");
+      if (this.state.memory.open) await this.loadMemory();
+      return r;
+    } catch (e) {
+      return fail(errMessage(e));
+    }
+  }
+
   async undoMemory() {
     const u = this.state.memory.undo;
     if (!u) return;
@@ -3560,6 +3592,40 @@ export class Controller {
     } catch (e) {
       return none(errMessage(e));
     }
+  }
+
+  // ---------------------------------------------------------------- Replay (labs): rewind to a message, and undo it
+
+  private replayHost(): ReplayHost {
+    const self = this;
+    return {
+      get state() { return self.state; },
+      mini: this.mini as { settings?: Record<string, unknown> | null },
+      platform: this.platform,
+      set: (patch) => this.set(patch),
+      editConv: (fn) => this.editConv(fn),
+      open: (id) => this.open(id),
+    };
+  }
+
+  /** The Agent app setting `labsReplay` (off by default): "Rewind to here" on the person's messages. */
+  replayEnabled(): boolean {
+    return replayOn(this);
+  }
+
+  /** What rewinding to just before message `itemId` would take back, checked without changing anything. */
+  previewRewind(itemId: string): Promise<ReplayPreview> {
+    return previewReplay(this.replayHost(), itemId);
+  }
+
+  /** Rewind to just before message `itemId`: later turns are set aside as a branch and their files put back. */
+  rewindToMessage(itemId: string): Promise<RewindOutcome> {
+    return rewindToMessage(this.replayHost(), itemId);
+  }
+
+  /** Take the last rewind back (until a message is sent): the turns it set aside and the files as the runs left them. */
+  undoRewind(): Promise<UndoOutcome> {
+    return undoRewind(this.replayHost());
   }
 
   // ---------------------------------------------------------------- v2: pinned context, rules, templates, mentions

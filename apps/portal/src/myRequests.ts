@@ -47,7 +47,7 @@ export function eitherOf(names: string[]): string {
 
 export function fromAccess(mine: MyAccessRequest[], approversOf: (workspaceId: string) => string[]): MyRequest[] {
   return mine.map((r) => {
-    const state: RequestState = r.status === "approved" ? "approved" : r.status === "denied" ? "denied" : "pending";
+    const state: RequestState = r.status === "approved" ? "approved" : r.status === "denied" ? "denied" : r.status === "withdrawn" ? "withdrawn" : "pending";
     return {
       key: `workspace:${r.id}`, kind: "workspace", title: `Access to ${r.workspaceName}`, askedAt: r.createdAt, state,
       decider: state === "pending" ? eitherOf(approversOf(r.workspaceId)) : "",

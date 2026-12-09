@@ -1502,6 +1502,11 @@ CREATE TABLE IF NOT EXISTS project_checkin_operations(
   PRIMARY KEY(org_id, project_id, author_id, operation_id));
 CREATE INDEX IF NOT EXISTS project_checkin_operations_project ON project_checkin_operations(project_id);
 "# },
+    Migration { name: "workspace_access_withdrawal_receipts", hooks: &[], sql: workspace_access::WITHDRAWAL_RECEIPTS },
+    Migration { name: "workspace_access_withdrawal_history_index", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS workspace_access_withdrawal_history
+ON workspace_access_withdrawal_receipts(org_id, user_id, withdrawn_at DESC, id DESC);
+"# },
 ];
 
 fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {

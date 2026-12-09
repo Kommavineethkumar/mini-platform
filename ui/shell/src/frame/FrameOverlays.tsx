@@ -11,6 +11,7 @@ import { assertiveText, politeText } from "../state/announce";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
 import { PassingPaperMount } from "./PassingPaper";
+import { CairnMount } from "./Cairn";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -48,6 +49,7 @@ export function Overlays() {
       <KitMount />
       <ShareLayoutDialog />
       <PassingPaperMount />
+      <CairnMount />
       {confirmDlg.value && <ConfirmDialog />}
       <BuilderDialog />
       <QuickStyleMount />

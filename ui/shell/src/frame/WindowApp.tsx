@@ -8,6 +8,7 @@ import { installUiInvoke } from "./uiInvoke";
 import { IntentChooser, installIntents } from "./IntentChooser";
 import { Lasso } from "./Lasso";
 import { LassoCapture } from "./LassoCapture";
+import { TalkPointOverlay } from "./TalkPointOverlay";
 import { wireLassoPrefs } from "../state/lasso";
 import "../state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./settingsPush";
@@ -44,5 +45,5 @@ export function WindowApp() {
   }, []);
   if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /><Lasso /><LassoCapture /></>;
   if (firstRun.value && hasOnboardingPage()) return <Gate />;
-  return <><Frame /><IntentChooser /><Lasso /><LassoCapture /></>;
+  return <><Frame /><IntentChooser /><Lasso /><LassoCapture /><TalkPointOverlay /></>;
 }

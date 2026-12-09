@@ -1,6 +1,6 @@
 // Living seams, the session store: the seam log for this window, in memory only. Nothing here is saved or sent anywhere,
 // and a reload starts empty. With the lab switch (`labs.seams`, state/labs.ts) off nothing is recorded, and turning it off
-// forgets what was there. The pure model is seams.ts; the drawn seam between panes reads `seamPairsNow` in a later PR.
+// forgets what was there. The pure model is seams.ts; the drawn seam between panes (frame/SeamMark.tsx) reads `seamPairsNow`.
 //
 // Recorded today: an intent the shell delivered from one app to another (frame/IntentChooser.tsx), kind "share", which
 // covers an app's `intent.send` and a Lasso shortcut that sends one. Pastes and drag-and-drop inside app frames are not

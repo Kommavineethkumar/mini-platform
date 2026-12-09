@@ -21,7 +21,9 @@
 // rejected whole there, so everything is checked here first.
 import { computed, effect, signal } from "@preact/signals";
 import type { GlassPanelReport } from "./bridgeMsg";
-import { effectiveLook, glassClarity, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
+import { batterySaver, effectiveLook, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, setGlassSupported, transparencyReduced, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
+import { probeGlassMachine } from "./glassCapability";
+import { chromeRatio, foggedAlpha, hostility, parseBackdrop, regionTone, withTint, type Backdrop, type Size } from "./glassFog";
 import { isDesktop, postDesktop } from "./occlusion";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "../frame/rect";
 
@@ -74,8 +76,13 @@ type Rgb = [number, number, number];
 /** One glass element, measured, before ids are namespaced and the look applied. `rect` is in window CSS pixels. */
 export interface Measured { id: string; rect: Rect; radius: number; depth: number; style?: GlassStyle; group?: string; content?: boolean }
 
-/** The look applied to every panel: `style` unless it picks its own, and the tint for each kind of panel. */
-export interface PanelLook { style: GlassStyle; tint: Record<PanelKind, Rgba> }
+/**
+ * The look applied to every panel: `style` unless it picks its own, and the tint for each kind of panel. With `fog`
+ * (glassFog.ts), each chrome panel's floor follows what is behind its own patch of the window instead.
+ */
+export interface PanelLook { style: GlassStyle; tint: Record<PanelKind, Rgba>; fog?: PanelFog }
+/** What fog needs: the sampled wallpaper, the person's own tint and the floor's options. */
+export interface PanelFog { backdrop: Backdrop; user: Rgba | null; floor: FloorOptions }
 
 // ───────────────────────────── pure parts ─────────────────────────────
 
@@ -120,7 +127,7 @@ export function depthOf(raw: string | number | undefined): number {
  * element that cannot be drawn is dropped, and a group id that is not valid is dropped from its panel, rather than
  * failing the whole sync natively.
  */
-export function buildPanels(items: readonly Measured[], look: PanelLook): GlassPanel[] {
+export function buildPanels(items: readonly Measured[], look: PanelLook, win?: Size): GlassPanel[] {
   const seen = new Set<string>();
   const out: GlassPanel[] = [];
   for (const m of items) {
@@ -130,7 +137,9 @@ export function buildPanels(items: readonly Measured[], look: PanelLook): GlassP
     seen.add(m.id);
     const r = Number.isFinite(m.radius) ? Math.min(Math.max(0, m.radius), w / 2, h / 2, MAX_RADIUS) : 0;
     const group = m.group !== undefined && isPanelId(m.group) ? m.group : undefined;
-    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style: m.style ?? look.style, tint: look.tint[m.content ? "content" : "chrome"], depth: depthOf(m.depth), ...(group ? { group } : {}) });
+    const kind: PanelKind = m.content ? "content" : "chrome";
+    const tint = kind === "chrome" && look.fog && win ? fogTint(m.rect, look.fog, win) : look.tint[kind];
+    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style: m.style ?? look.style, tint, depth: depthOf(m.depth), ...(group ? { group } : {}) });
   }
   return out;
 }
@@ -151,8 +160,11 @@ export function tintRgba(tint: GlassTint, strength: number, o: { contrast: boole
   return [r3(rgb[0]), r3(rgb[1]), r3(rgb[2]), r3(alpha)];
 }
 
-/** What the floor under a panel depends on: Increase Contrast, the theme and the clarity setting (0–100). */
-export interface FloorOptions { contrast: boolean; dark: boolean; clarity: number }
+/**
+ * What the floor under a panel depends on: Increase Contrast, the theme and the clarity setting (0–100). `hostile` is
+ * fog's measure of what is behind the panel (glassFog.ts `hostility`, 1 or absent: the worst wallpaper).
+ */
+export interface FloorOptions { contrast: boolean; dark: boolean; clarity: number; hostile?: number }
 
 const density = (alpha: number) => -Math.log(1 - alpha);
 /**
@@ -168,7 +180,33 @@ export function floorAlpha(kind: PanelKind, o: FloorOptions): number {
   const least = TINT_FLOOR[kind][theme];
   const t = Number.isFinite(o.clarity) ? Math.min(Math.max(o.clarity, 0), 100) / 100 : 0;
   const alpha = Math.max(least, r3(1 - Math.exp(-(density(TINT_FLOOR_DENSE[kind][theme]) * (1 - t) + density(least) * t))));
-  return o.contrast ? Math.max(alpha, TINT_FLOOR_CONTRAST[kind][theme]) : alpha;
+  // Fog thins the floor only where what is behind the panel is kinder than the worst wallpaper, and never under Increase Contrast.
+  if (o.contrast) return Math.max(alpha, TINT_FLOOR_CONTRAST[kind][theme]);
+  return o.hostile === undefined ? alpha : foggedAlpha(alpha, o.hostile);
+}
+
+/**
+ * The tint of a chrome panel at `area` under fog: the floor set for the brightest (dark theme) or darkest (light) part
+ * of the wallpaper behind that patch, with the person's tint under it counted in. Outside the picture: the full floor.
+ */
+export function fogTint(area: Rect, fog: PanelFog, win: Size): Rgba {
+  return floorTint(fog.user, "chrome", { ...fog.floor, hostile: fogHostile(area, fog, win) });
+}
+function fogHostile(area: Rect, fog: PanelFog, win: Size): number {
+  return withTint(hostility(regionTone(fog.backdrop, area, win), fog.floor.dark), fog.user, fog.floor.dark);
+}
+
+/**
+ * The contrast of the faintest chrome text over the hardest of `areas` (the meter in Settings): measured against the
+ * wallpaper when fog has it, otherwise against the worst wallpaper.
+ */
+export function chromeContrast(look: PanelLook, areas: readonly Rect[], win: Size | null, dark: boolean): number {
+  const fog = look.fog;
+  if (!fog || !win || !areas.length) return chromeRatio(look.tint.chrome, 1, dark);
+  let min = Infinity;
+  // The panel's tint already holds the person's tint and the floor: lay it over the worst grey behind that patch.
+  for (const a of areas) min = Math.min(min, chromeRatio(fogTint(a, fog, win), hostility(regionTone(fog.backdrop, a, win), dark), dark));
+  return min;
 }
 
 /**
@@ -226,12 +264,14 @@ export function configMessage(p: { look: "classic" | "liquid"; reduceTransparenc
  * The desktop's answer to `config`: `{supported, enabled, increaseContrast?}`. `increaseContrast` is the system
  * setting as AppKit reports it (absent from older hosts: false).
  */
-export function parseGlassState(raw: unknown): { supported: boolean; enabled: boolean; increaseContrast: boolean } | null {
+export function parseGlassState(raw: unknown): { supported: boolean; enabled: boolean; increaseContrast: boolean; backdrop?: Backdrop } | null {
   if (!raw || typeof raw !== "object") return null;
   const m = raw as Record<string, unknown>;
   if (typeof m.supported !== "boolean" || typeof m.enabled !== "boolean") return null;
   if (m.increaseContrast !== undefined && typeof m.increaseContrast !== "boolean") return null;
-  return { supported: m.supported, enabled: m.enabled, increaseContrast: m.increaseContrast === true };
+  // `backdrop` (glassFog.ts): the wallpaper the desktop draws, sampled. A malformed one is left out, not the answer.
+  const backdrop = parseBackdrop(m.backdrop);
+  return { supported: m.supported, enabled: m.enabled, increaseContrast: m.increaseContrast === true, ...(backdrop ? { backdrop } : {}) };
 }
 
 // ───────────────────────────── live state ─────────────────────────────
@@ -255,12 +295,25 @@ export const increaseContrast = computed(() => contrastMedia.value || contrastNa
 /** Whether the native layer last said it is drawing glass (the `enabled` of `__MINI_SHELL__.glass`). */
 export const glassNativeEnabled = signal(false);
 
-/** Called by the desktop with `{supported, enabled, increaseContrast}`. Exposed as `window.__MINI_SHELL__.glass`. */
+/**
+ * The wallpaper behind the glass as the desktop last sampled it (glassFog.ts), or null when Mini does not know what is
+ * behind the glass: no wallpaper (the desktop shows through), a host that does not sample, or a wallpaper changed since.
+ */
+export const glassBackdrop = computed<Backdrop | null>(() => {
+  const s = sampled.value;
+  return s && s.wallpaper === glassWallpaper.value ? s.backdrop : null;
+});
+/** The last backdrop and the wallpaper it was sampled from: a backdrop for another picture is never used. */
+const sampled = signal<{ wallpaper: string; backdrop: Backdrop } | null>(null);
+
+/** Called by the desktop with `{supported, enabled, increaseContrast, backdrop?}`. Exposed as `window.__MINI_SHELL__.glass`. */
 export function receiveGlassState(raw: unknown): boolean {
   const s = parseGlassState(raw);
   if (!s) return false;
   setGlassSupported(s.supported);
   contrastNative.value = s.increaseContrast;
+  const wallpaper = glassWallpaper.peek();
+  sampled.value = s.backdrop && wallpaper ? { wallpaper, backdrop: s.backdrop } : null;
   if (s.enabled && !glassNativeEnabled.value) forgetSent(); // freshly on: send the whole list again
   glassNativeEnabled.value = s.enabled;
   scheduleGlass();
@@ -446,8 +499,28 @@ const panelLook = computed<PanelLook>(() => {
   const o = { contrast: increaseContrast.value, dark: darkTheme() };
   const user = tintRgba(glassTint.value, glassTintStrength.value, { ...o, accent: glassTint.value === "accent" ? accentRgb() : null });
   const f = { ...o, clarity: glassClarity.value };
-  return { style: glassStyle.value, tint: { chrome: floorTint(user, "chrome", f), content: floorTint(user, "content", f) } };
+  const backdrop = glassFog.value === "auto" ? glassBackdrop.value : null;
+  return {
+    style: glassStyle.value, tint: { chrome: floorTint(user, "chrome", f), content: floorTint(user, "content", f) },
+    ...(backdrop && !o.contrast ? { fog: { backdrop, user, floor: f } } : {}),
+  };
 });
+
+/** The window's size in window CSS pixels (the unit of every measured rect). */
+function windowSize(): Size | null {
+  if (typeof window === "undefined" || !(window.innerWidth > 0)) return null;
+  const z = shellZoom();
+  return { w: window.innerWidth * z, h: window.innerHeight * z };
+}
+/** The chrome panels the last sync drew, for the meter. */
+const chromeAreas = signal<readonly Rect[]>([]);
+/**
+ * The meter in Settings: the contrast of the faintest chrome text over the hardest patch of what is behind the glass,
+ * live. Against the worst wallpaper while Mini does not know what is behind it.
+ */
+export const glassContrast = computed(() => chromeContrast(panelLook.value, chromeAreas.value, glassBackdrop.value ? windowSize() : null, darkTheme()));
+/** Whether the meter measured the real wallpaper (true) or the worst case (false). */
+export const glassContrastMeasured = computed(() => !!panelLook.value.fog && chromeAreas.value.length > 0);
 
 /** Glass is synced only while it is the look actually shown. */
 const active = computed(() => effectiveLook.value === "liquid");
@@ -458,6 +531,7 @@ let lastSent: string | null = null;
 /** What the last collection measured, to tell a frame that changed nothing from one that must post. */
 let lastMeasured: readonly Measured[] | null = null;
 let lastLook: PanelLook | null = null;
+let lastWin: Size | null = null;
 /** The shell's part of the last collection, reused while only an app's panels changed. */
 let shellPart: Measured[] | null = null;
 
@@ -497,6 +571,10 @@ function request(pass: number) {
 }
 
 /** Every field the desktop is told about, compared one by one: cheaper than serialising both lists. */
+const sameSize = (a: Size | null, b: Size | null) => a === b || (!!a && !!b && a.w === b.w && a.h === b.h);
+function sameRects(a: readonly Rect[], b: readonly Rect[]): boolean {
+  return a.length === b.length && a.every((r, i) => sameRect(r, b[i]!));
+}
 function sameMeasured(a: readonly Measured[], b: readonly Measured[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
@@ -535,10 +613,17 @@ function flush() {
   const measured = [...appPanels, ...shell];
   const look = panelLook.value;
   // Nothing moved, resized or restyled since the last post: no panel list to build, nothing to serialise or send.
-  if (!(lastMeasured && look === lastLook && sameMeasured(measured, lastMeasured))) {
+  // Under fog the window's size matters too: the wallpaper is laid over the whole window, so a resize moves what is behind a panel.
+  const win = look.fog ? windowSize() : null;
+  if (!(lastMeasured && look === lastLook && sameSize(win, lastWin) && sameMeasured(measured, lastMeasured))) {
     lastMeasured = measured;
     lastLook = look;
-    const panels = buildPanels(measured, look);
+    lastWin = win;
+    const panels = buildPanels(measured, look, win ?? undefined);
+    if (look.fog) {
+      const areas = measured.filter((m) => !m.content).map((m) => m.rect);
+      if (!sameRects(areas, chromeAreas.peek())) chromeAreas.value = areas;
+    }
     const key = JSON.stringify(panels);
     if (key !== lastSent) {
       lastSent = key;
@@ -618,10 +703,11 @@ export function installGlassBridge(opts: { dark: () => boolean }): void {
   queueMicrotask(hook);
   setTimeout(hook, 0);
   if (!isDesktop()) return;
+  probeGlassMachine();
 
   effect(() => {
     postDesktop(configMessage({
-      look: lookPref.value, reduceTransparency: reduceTransparency.value, wallpaper: glassWallpaper.value,
+      look: lookPref.value, reduceTransparency: transparencyReduced.value || batterySaver.value, wallpaper: glassWallpaper.value,
       reflection: glassReflection.value, motionFull: glassMotion.value === "full", reduceMotion: reduceMotion.value,
     }));
   });

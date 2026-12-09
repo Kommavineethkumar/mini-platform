@@ -1,0 +1,87 @@
+// Gathered highlights (Labs): the Browser's highlights over `storage.kv`, and the Labs switch that shows them. The rules are in
+// core/highlights.ts and the view in ui/Highlights.tsx. With the switch (`labsGathered`) off nothing is drawn or added; what was
+// kept stays, so turning the switch on again brings it back. A private tab never keeps a highlight.
+import { computed, signal } from "@preact/signals";
+import {
+  addHighlight, clearPage, highlightId, readStore, recolor, removeHighlight,
+  type Highlight, type HighlightColor, type HighlightPart, type HighlightStore,
+} from "./core/highlights";
+import { KV } from "./core/types";
+import { mini } from "./mini";
+import { settings } from "./state";
+
+/** The Browser app's own Labs switch (manifest setting `labsGathered`, off by default). */
+export const gatheredOn = computed(() => settings.value.labsGathered === true);
+
+/** Every page's highlights, as this view last read or wrote them. */
+export const highlightStore = signal<HighlightStore>({});
+
+/** The part of `mini.kv` the store uses. */
+export interface HighlightKv {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  set(key: string, value: unknown): Promise<void>;
+  compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean | undefined>;
+}
+
+let kvOverride: HighlightKv | null = null;
+const kv = (): HighlightKv => kvOverride ?? (mini.kv as HighlightKv);
+
+let loaded: Promise<void> | null = null;
+/** Read the kept highlights once (again after `resetHighlightsForTests`). A store that will not read stays empty. */
+export function loadHighlights(): Promise<void> {
+  loaded ??= kv().get<unknown>(KV.highlights).then((raw) => { highlightStore.value = readStore(raw); }, () => {});
+  return loaded;
+}
+
+// One change at a time from this view; each starts from what is stored now, so two Browser views do not lose each other's marks.
+let queue: Promise<unknown> = Promise.resolve();
+function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boolean> {
+  const run = async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const raw = await kv().get<unknown>(KV.highlights);
+      const next = fn(readStore(raw));
+      if (!next) return false;
+      const k = kv();
+      if (k.compareExchange) {
+        const swapped = await k.compareExchange(KV.highlights, raw, next);
+        if (swapped === false) continue;
+        if (swapped === undefined) await k.set(KV.highlights, next);
+      } else await k.set(KV.highlights, next);
+      highlightStore.value = next;
+      return true;
+    }
+    throw new Error("Highlights kept changing while saving. Try again.");
+  };
+  const p = queue.then(run, run);
+  queue = p.catch(() => {});
+  return p;
+}
+
+/** Where a highlight is made: the Reader's article in a tab. */
+export interface HighlightPage { url: string; title: string; private?: boolean }
+
+const allowed = (page: HighlightPage) => gatheredOn.peek() && !page.private;
+
+/** Keep a new highlight. Answers its id, or null when the switch is off, the tab is private or the page is full. */
+export async function highlight(page: HighlightPage, parts: HighlightPart[], color: HighlightColor): Promise<string | null> {
+  if (!allowed(page) || !parts.length) return null;
+  const h: Highlight = { id: highlightId(), color, parts, at: Date.now() };
+  return (await change((s) => addHighlight(s, page, h))) ? h.id : null;
+}
+
+export const setHighlightColor = (page: HighlightPage, id: string, color: HighlightColor): Promise<boolean> =>
+  allowed(page) ? change((s) => recolor(s, page.url, id, color)) : Promise.resolve(false);
+
+export const forgetHighlight = (page: HighlightPage, id: string): Promise<boolean> =>
+  allowed(page) ? change((s) => removeHighlight(s, page.url, id)) : Promise.resolve(false);
+
+export const forgetPageHighlights = (page: HighlightPage): Promise<boolean> =>
+  allowed(page) ? change((s) => clearPage(s, page.url)) : Promise.resolve(false);
+
+/** Tests: start again, optionally over another kv. */
+export function resetHighlightsForTests(next?: HighlightKv): void {
+  kvOverride = next ?? null;
+  loaded = null;
+  queue = Promise.resolve();
+  highlightStore.value = {};
+}

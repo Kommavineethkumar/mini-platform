@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -135,6 +135,78 @@ export const LABS: readonly Lab[] = [
     where: "Browser permission prompts",
     switch: { kind: "app", app: BROWSER_APP, key: "labsAskWhere" },
   },
+  {
+    id: "replay",
+    name: "Replay",
+    sentence: "Rewind an Agent conversation to an earlier message, taking back the file changes made after it, with an undo.",
+    where: "Agent chat: a message's \"Rewind to here\"",
+    switch: { kind: "app", app: AGENT_APP, key: "labsReplay" },
+  },
+  {
+    id: "tide",
+    name: "Tide",
+    sentence: "Notices pause while you point at or focus them, show how long they will stay, and keep their undo open a little longer.",
+    where: "Notices (toasts)",
+    defaultOn: true,
+    switch: { kind: "core", key: "labs.tide" },
+  },
+  {
+    id: "copycall",
+    name: "Copy as call",
+    sentence: "Hold Option in the command bar to see the command line behind each action, ready to copy.",
+    where: "Command bar (⌘K), holding Option",
+    switch: { kind: "core", key: "labs.copycall" },
+  },
+  {
+    id: "hyper",
+    name: "Hyper key",
+    sentence: "A layer of Hyper chords (⌃⌥⇧⌘ held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.",
+    where: "Settings › Shortcuts",
+    switch: { kind: "core", key: "labs.hyper" },
+  },
+  {
+    id: "cairn",
+    name: "Cairn",
+    sentence: "When you leave a pane, Mini drafts a two line stone of where you were and what you were about to do. It stays on this Mac, and reopening it puts you back.",
+    where: "Palette: \"Stones\", and Settings › Hand-off",
+    switch: { kind: "core", key: "labs.cairn" },
+  },
+  {
+    id: "journal",
+    name: "Journal",
+    sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts dissolve at midnight unless you keep them.",
+    where: "Sidebar menu: Journal layout",
+    switch: { kind: "core", key: "labs.journal" },
+  },
+  // Not from the hub's ranking: a design post's gesture (drag onto the tab in front to split, tap to go back to one pane).
+  {
+    id: "pair",
+    name: "Pair",
+    sentence: "Drag an app's icon onto another app's icon, or a tab onto another tab, to open the two side by side; tap the one in front to give it the whole window.",
+    where: "Sidebar: drag an icon onto another icon",
+    switch: { kind: "core", key: "labs.pair" },
+  },
+  {
+    id: "stream",
+    name: "Stream",
+    sentence: "Everything you jot down in Notes shows as one timeline, grouped by day, with your #tags as lists you can filter by.",
+    where: "Agent › Stream",
+    switch: { kind: "app", app: AGENT_APP, key: "labsStream" },
+  },
+  {
+    id: "gathered",
+    name: "Gathered highlights",
+    sentence: "Mark passages while you read an article in Reader, and they gather beside it as small snippets to copy, share, send to Notes or jump back to.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
+  },
+  {
+    id: "talkpoint",
+    name: "Talk and point",
+    sentence: "While you talk to Mini, click to pin things and draw around them, and the Agent gets your words with the marks.",
+    where: "Voice, while it listens",
+    switch: { kind: "core", key: "labs.talkpoint" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -143,9 +215,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

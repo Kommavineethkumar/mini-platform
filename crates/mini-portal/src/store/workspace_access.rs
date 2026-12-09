@@ -12,7 +12,7 @@ pub struct WorkspaceAccessRequest {
     pub org_id: String,
     pub workspace_id: String,
     pub user_id: String,
-    /// `pending`, `approved` or `denied`.
+    /// `pending`, `approved`, `denied`, or `withdrawn` for an exact withdrawal receipt.
     pub status: String,
     pub created_at: i64,
     pub decided_by: Option<String>,
@@ -22,6 +22,10 @@ pub struct WorkspaceAccessRequest {
 pub trait WorkspaceAccessTx {
     fn access_request_insert(&mut self, r: &WorkspaceAccessRequest) -> MiniResult<()>;
     fn access_request_by_id(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
+    /// The exact minimal receipt for a removed request, never included in an overview.
+    fn access_withdrawal_receipt(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
+    /// The requester's latest withdrawal receipts in the org, newest first (at most 20).
+    fn recent_access_withdrawals(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>>;
     /// The person's pending request for this workspace, if any.
     fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
     /// Pending requests for one workspace, oldest first.
@@ -33,6 +37,6 @@ pub trait WorkspaceAccessTx {
     /// Records the decision on a request that is still pending; `false` when it already had one.
     fn access_request_decide(&mut self, id: &str, status: &str, by: &str, at: i64) -> MiniResult<bool>;
     /// Removes the person's own request while it is still pending; `false` when it is not theirs or was decided.
-    /// The audit log keeps the record that it was asked and withdrawn.
-    fn access_request_withdraw(&mut self, id: &str, user_id: &str) -> MiniResult<bool>;
+    /// Records a receipt atomically with removal; the audit log holds the audit event separately.
+    fn access_request_withdraw(&mut self, id: &str, user_id: &str, at: i64) -> MiniResult<bool>;
 }

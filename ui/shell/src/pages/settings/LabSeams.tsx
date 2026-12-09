@@ -1,5 +1,5 @@
 // Settings › Labs, under Living seams while it is on: what crossed between panes in this window this session, one line per
-// pair of panes (state/seamsSession.ts). Kinds and counts only, never what was moved. The drawn seam comes in a later PR.
+// pair of panes (state/seamsSession.ts). Kinds and counts only, never what was moved. The drawn seam on the divider is frame/SeamMark.tsx.
 import { seamPairsNow } from "../../state/seamsSession";
 import { pairLine } from "../../state/seams";
 import { appById } from "../../state/store";

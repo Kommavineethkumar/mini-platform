@@ -6,7 +6,7 @@ import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, toas
 import { useSession } from "../session";
 import { bare, fmtDate } from "../util";
 import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
-import { workspaceAccess } from "../workspaceAccess";
+import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
 import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
@@ -34,7 +34,7 @@ function ScopedMyRequests() {
   const accessWaiting = (asked.data?.access?.mine ?? []).filter((r) => r.status === "pending").length;
   const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length + accessWaiting;
   const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
-    ...fromAccess(d.access?.mine ?? [], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
+    ...fromAccess([...(d.access?.mine ?? []), ...(d.access?.recentWithdrawals ?? [])], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
     ...fromListings(subs.data ?? [], (l) => l.name ?? nameOf(l.packageId)),
     ...fromDevices(d.devices),
   ]);
@@ -148,14 +148,13 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
     review.current = scope;
     setChecking(true);
     try {
-      const { mine } = await workspaceAccess(account, org);
+      const status = await checkWorkspaceRequest(account, org, bare(w.workspaceId), w.id);
       if (scope.signal.aborted) return;
-      const match = mine.find(item => item.id === w.id && item.workspaceId === w.workspaceId);
-      switch (match?.status) {
+      switch (status) {
         case "approved": setUncertain("This workspace request was approved."); break;
         case "denied": setUncertain("This workspace request was denied."); break;
         case "withdrawn": setUncertain(WITHDRAWAL_CONFIRMED); break;
-        default: setUncertain(match ? "Portal has not confirmed this withdrawal." : "Portal did not return this request. Withdrawal is still unconfirmed.");
+        default: setUncertain(status ? "Portal has not confirmed this withdrawal." : "Portal did not return this request. Withdrawal is still unconfirmed.");
       }
     } catch {
       if (!scope.signal.aborted) setUncertain("Could not check this request. Withdrawal is still unconfirmed.");

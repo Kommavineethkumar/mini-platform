@@ -4,19 +4,23 @@
 // store.ts imports this module (and runs its theme effect while loading), so this one must not import store.ts.
 import { batch, computed, signal, type ReadonlySignal } from "@preact/signals";
 import { api } from "../api/client";
+import { transparencyPref } from "./appearance";
 
 export type Look = "classic" | "liquid";
 export type GlassStyle = "regular" | "clear";
 export type GlassTint = "none" | "dark" | "light" | "accent";
 export type GlassMotion = "full" | "reduced";
+/** Fog: "auto" thickens the glass by itself where what is behind it would make text hard to read (glassFog.ts). */
+export type GlassFog = "auto" | "off";
 /** The highlights the native layer draws on each panel's edge: strengths 0–100, `angle` of the light in degrees (0–360). */
 export interface GlassReflection { rim: number; sheen: number; bloom: number; angle: number; follow: boolean }
-export interface GlassPrefs { look: Look; wallpaper: string | null; style: GlassStyle; tint: GlassTint; tintStrength: number; clarity: number; motion: GlassMotion; reflection: GlassReflection }
+export interface GlassPrefs { look: Look; wallpaper: string | null; style: GlassStyle; tint: GlassTint; tintStrength: number; clarity: number; motion: GlassMotion; fog: GlassFog; reflection: GlassReflection }
 
 const LOOKS: readonly Look[] = ["classic", "liquid"];
 const GLASS_STYLES: readonly GlassStyle[] = ["regular", "clear"];
 const GLASS_TINTS: readonly GlassTint[] = ["none", "dark", "light", "accent"];
 const GLASS_MOTIONS: readonly GlassMotion[] = ["full", "reduced"];
+const GLASS_FOGS: readonly GlassFog[] = ["auto", "off"];
 
 /**
  * Reflection presets. "Off" is the default: Apple's glass draws its own edge light, so ours is an optional extra.
@@ -31,7 +35,7 @@ export type ReflectionPreset = keyof typeof REFLECTION_PRESETS;
 
 /** `clarity` 100 is the clearest glass that still keeps every text readable (glassBridge.ts `TINT_FLOOR`); lower only frosts it. */
 export const GLASS_DEFAULTS: GlassPrefs = {
-  look: "classic", wallpaper: null, style: "regular", tint: "none", tintStrength: 50, clarity: 100, motion: "full", reflection: { ...REFLECTION_PRESETS.off },
+  look: "classic", wallpaper: null, style: "regular", tint: "none", tintStrength: 50, clarity: 100, motion: "full", fog: "auto", reflection: { ...REFLECTION_PRESETS.off },
 };
 
 const KEYS = {
@@ -42,6 +46,7 @@ const KEYS = {
   tintStrength: "appearance.glass.tintStrength",
   clarity: "appearance.glass.clarity",
   motion: "appearance.glass.motion",
+  fog: "appearance.glass.fog",
 } as const;
 const reflectionKey = (k: keyof GlassReflection) => `appearance.glass.reflection.${k}`;
 /** The top of each reflection slider (the bottom is 0). Angle is in degrees. */
@@ -71,6 +76,7 @@ export function glassFromSettings(s: Record<string, unknown>): GlassPrefs {
     tintStrength: inRange(read(s, KEYS.tintStrength), 100, d.tintStrength),
     clarity: inRange(read(s, KEYS.clarity), 100, d.clarity),
     motion: oneOf(read(s, KEYS.motion), GLASS_MOTIONS, d.motion),
+    fog: oneOf(read(s, KEYS.fog), GLASS_FOGS, d.fog),
     reflection: {
       rim: inRange(read(s, reflectionKey("rim")), REFLECTION_MAX.rim, d.reflection.rim),
       sheen: inRange(read(s, reflectionKey("sheen")), REFLECTION_MAX.sheen, d.reflection.sheen),
@@ -99,6 +105,7 @@ export const glassTintStrength = signal(GLASS_DEFAULTS.tintStrength);
 /** How see-through the glass is, 0–100: 0 keeps the full legibility floor, 100 leaves the glass almost untinted (glassBridge.ts floorAlpha). */
 export const glassClarity = signal(GLASS_DEFAULTS.clarity);
 export const glassMotion = signal<GlassMotion>(GLASS_DEFAULTS.motion);
+export const glassFog = signal<GlassFog>(GLASS_DEFAULTS.fog);
 export const glassReflection = signal<GlassReflection>(GLASS_DEFAULTS.reflection);
 
 const supported = signal(false);
@@ -111,8 +118,19 @@ const reduceMedia = typeof window === "undefined" ? undefined : window.matchMedi
 export const reduceTransparency = signal(!!reduceMedia?.matches);
 reduceMedia?.addEventListener?.("change", (e) => { reduceTransparency.value = e.matches; });
 
-/** The look actually shown: Liquid Glass only when picked, drawable here, and the OS does not ask for less transparency. */
-export const effectiveLook = computed<Look>(() => (lookPref.value === "liquid" && glassSupported.value && !reduceTransparency.value ? "liquid" : "classic"));
+/** Reduce transparency from either place: the OS, or Mini's own setting (Settings › Appearance). Either one wins over glass. */
+export const transparencyReduced = computed(() => reduceTransparency.value || transparencyPref.value === "reduced");
+/**
+ * Battery saver as far as this machine tells the web view (glassCapability.ts sets it): real blur costs battery, so glass
+ * turns to a tinted solid and says so.
+ */
+export const batterySaver = signal(false);
+
+/**
+ * The look actually shown: Liquid Glass only when picked, drawable here, neither the OS nor Mini asks for less
+ * transparency, and battery saver is off.
+ */
+export const effectiveLook = computed<Look>(() => (lookPref.value === "liquid" && glassSupported.value && !transparencyReduced.value && !batterySaver.value ? "liquid" : "classic"));
 /** The `material` field of `init` and `theme` messages to apps (CONTRACT § 5): present only under Liquid Glass. */
 export function materialField(): { material?: "liquid" } { return effectiveLook.value === "liquid" ? { material: "liquid" } : {}; }
 
@@ -153,6 +171,7 @@ export function syncGlassPrefs(settings: Record<string, unknown> | null | undefi
     glassTintStrength.value = p.tintStrength;
     glassClarity.value = p.clarity;
     glassMotion.value = p.motion;
+    glassFog.value = p.fog;
     glassReflection.value = p.reflection;
   });
 }
@@ -179,6 +198,7 @@ export function setGlassClarity(value: number) {
   save({ [KEYS.clarity]: v });
 }
 export function setGlassMotion(v: GlassMotion) { glassMotion.value = v; save({ [KEYS.motion]: v }); }
+export function setGlassFog(v: GlassFog) { glassFog.value = v; save({ [KEYS.fog]: v }); }
 /** Change some reflection values (a slider) or all of them (a preset). */
 export function setGlassReflection(change: Partial<GlassReflection>) {
   const next = { ...glassReflection.value };
