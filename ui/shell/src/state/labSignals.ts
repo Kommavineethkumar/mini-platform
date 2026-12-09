@@ -96,3 +96,6 @@ export const labRecdo = signal(false);
 
 /** One surface (labs.surface): a note and a canvas sticky as one object, each showing where else it lives. */
 export const labSurface = signal(false);
+
+/** Fork the moment, desk scope (labs.fork): "Fork from here" in Rewind the desk opens a new Room laid out as the desk was. Needs labs.tape. */
+export const labFork = signal(false);
