@@ -31,6 +31,7 @@ import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, readSnippets, saveSnippets, type Snippet } from "./palette/content";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
+import { recallPaletteItems } from "./recallCommands";
 import {
   clearClipboardHistory, clipboardHistory, closeFloatingPalette, dispatchPalettePayload,
   launchSystemApp, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
@@ -398,6 +399,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (scope === "all" || scope === "actions") {
       extra.push(...systemItems);
     }
+    // "Layouts I had" (labs.recall): recorded layouts this query finds; none with the lab off or nothing typed.
+    if (scope === "all" && !locked && !standalone) extra.push(...recallPaletteItems(query));
     if (scope === "all" || scope === "snippets") {
       for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
         extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippet.text, keywords: ["snippet"], data: { snippet } });
