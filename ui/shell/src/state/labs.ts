@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal" | "pair" | "stream";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -170,6 +170,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Everything you jot down in Notes shows as one timeline, grouped by day, with your #tags as lists you can filter by.",
     where: "Agent › Stream",
     switch: { kind: "app", app: AGENT_APP, key: "labsStream" },
+  },
+  {
+    id: "gathered",
+    name: "Gathered highlights",
+    sentence: "Mark passages while you read an article in Reader, and they gather beside it as small snippets to copy, share, send to Notes or jump back to.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
   },
 ];
 
