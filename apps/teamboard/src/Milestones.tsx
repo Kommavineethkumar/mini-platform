@@ -57,10 +57,16 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   milestone: Milestone | null; tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean;
   onBack: () => void; onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
-  const [title, setTitle] = useState(milestone?.title ?? "");
-  const [description, setDescription] = useState(milestone?.description ?? "");
-  const [due, setDue] = useState(milestone?.dueDate ?? "");
-  const [status, setStatus] = useState<"open" | "closed">(milestone?.status ?? "open");
+  const [draft, setDraft] = useState(() => ({
+    title: milestone?.title ?? "", description: milestone?.description ?? "", due: milestone?.dueDate ?? "",
+    status: milestone?.status ?? "open",
+  }));
+  const currentDraft = useRef(draft);
+  const edit = (patch: Partial<typeof draft>) => {
+    currentDraft.current = { ...currentDraft.current, ...patch };
+    setDraft(currentDraft.current);
+  };
+  const { title, description, due, status } = draft;
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<symbol>();
   const operation = useRef<symbol | "write">();
@@ -76,11 +82,15 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const mine = milestone ? tasks.filter((t) => t.milestoneId === milestone.id) : [];
   const p = milestone ? milestoneProgress(milestone, tasks, doneColumn) : null;
 
-  const dirty = !milestone || title.trim() !== milestone.title || description !== (milestone.description ?? "") || (due || null) !== (milestone.dueDate ?? null) || status !== milestone.status;
-  const ready = !!title.trim() && dirty && !saving;
+  const canSave = ({ title, description, due, status }: typeof draft) => !!title.trim() &&
+    (!milestone || title.trim() !== milestone.title || description !== (milestone.description ?? "") ||
+      (due || null) !== (milestone.dueDate ?? null) || status !== milestone.status);
+  const ready = canSave(draft) && !saving;
 
   const save = async () => {
-    if (!canWrite || !ready || operation.current) return;
+    const submitted = currentDraft.current;
+    if (!canWrite || !canSave(submitted) || operation.current) return;
+    const { title, description, due, status } = submitted;
     begin();
     try {
       if (milestone) await api.updateMilestone(milestone.id, { title: title.trim(), description, dueDate: due || null, status });
@@ -113,16 +123,16 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
           <div class="kv">
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={!canWrite} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
-              onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />
+              onInput={(e) => edit({ title: e.currentTarget.value })} />
             <span class="k">Target date</span>
             <div class="due-row">
-              <DateField ariaLabel="Target date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={setDue} />
-              {due && canWrite && <button type="button" class="btn ghost sm" onClick={() => setDue("")}>Clear</button>}
+              <DateField ariaLabel="Target date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={due => edit({ due })} />
+              {due && canWrite && <button type="button" class="btn ghost sm" onClick={() => edit({ due: "" })}>Clear</button>}
             </div>
             {milestone && (
               <>
                 <label for="ms-status">Status</label>
-                <select id="ms-status" class="inp" value={status} disabled={!canWrite} onChange={(e) => setStatus((e.target as HTMLSelectElement).value as "open" | "closed")}>
+                <select id="ms-status" class="inp" value={status} disabled={!canWrite} onChange={(e) => edit({ status: e.currentTarget.value === "closed" ? "closed" : "open" })}>
                   <option value="open">Open</option>
                   <option value="closed">Closed</option>
                 </select>
@@ -132,7 +142,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
           <div>
             <label class="lbl" for="ms-desc">Description</label>
             <textarea id="ms-desc" class="inp notes" rows={3} value={description} readOnly={!canWrite} maxLength={2000} placeholder={canWrite ? "What this milestone is for" : "No description"}
-              onInput={(e) => setDescription((e.target as HTMLTextAreaElement).value)} />
+              onInput={(e) => edit({ description: e.currentTarget.value })} />
           </div>
           <ErrorNote error={error} />
           {milestone && (
