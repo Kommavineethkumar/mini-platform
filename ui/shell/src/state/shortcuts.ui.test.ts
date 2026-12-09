@@ -13,7 +13,7 @@ import { api } from "../api/client";
 import { labHyper } from "./labs";
 import {
   capsDown, capsIsHyper, hyperHeldLit, hyperMapLit, loadShortcutPrefs, mapButtonHeld, mapKeepLit, onHyperKey, recordingChord, resetShortcutsForTest,
-  saveShortcutPrefs, shellKeyStillBound, shortcutKey, shortcutOs, shortcutPrefs,
+  runForwardedHyper, saveShortcutPrefs, shellKeyStillBound, shortcutKey, shortcutOs, shortcutPrefs,
 } from "./shortcuts";
 
 const key = (code: string, key: string, m: KeyboardEventInit = {}, type = "keydown") => new KeyboardEvent(type, { code, key, bubbles: true, cancelable: true, ...m });
@@ -59,6 +59,16 @@ describe("key dispatch", () => {
     expect(shortcutKey(key("Digit2", "2", hyper))).toBe("default");
     labHyper.value = true;
     expect(shortcutKey(key("Digit2", "2", hyper))).toBe("run");
+    expect(ran).toEqual(["pane.focus.2"]);
+  });
+
+  it("runs a Hyper chord an app frame forwarded, by its physical key, only with the lab on", () => {
+    expect(runForwardedHyper("Digit2")).toBe(false);
+    labHyper.value = true;
+    expect(runForwardedHyper("Digit2")).toBe(true);
+    expect(runForwardedHyper("KeyQ")).toBe(false);
+    recordingChord.value = true;
+    expect(runForwardedHyper("Digit2")).toBe(false);
     expect(ran).toEqual(["pane.focus.2"]);
   });
 

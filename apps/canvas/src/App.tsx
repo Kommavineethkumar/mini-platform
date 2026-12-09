@@ -2,7 +2,7 @@
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
-import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
+import { Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, doorwayLab, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom, useDoorway } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
@@ -118,6 +118,12 @@ export function App() {
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => mini.on("settings", (s) => setAnnotateOn(annotateLab(s))), []);
+  // Doorway (Labs): the Canvas's own `labsDoorway` setting, followed live. On, teammates arrive and leave with motion,
+  // their pointers fly out of their chips and glide between updates; off, the stack and pointers are as before.
+  const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setDoorwayOn(doorwayLab(s))), []);
+  const door = useDoorway(rs.peers);
+  const chipAnchors = useRef(new Map<string, HTMLElement>());
   const [commenting, setCommenting] = useState(false);
   const [composeFor, setComposeFor] = useState<ShapeId | null>(null);
   // Switched off, view only, or another board: nothing stays open for a shape that is not there to comment on.
@@ -745,7 +751,8 @@ export function App() {
         </span>
         <span class="grow" />
         {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
-        {team && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
+        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
+        {team && !doorwayOn && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} />}
       </header>
       <ErrorNote error={error} />
@@ -759,7 +766,12 @@ export function App() {
           <canvas ref={canvasRef} tabIndex={0} role="img" aria-label={`Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => dispatch({ type: "up" })} onPointerCancel={() => dispatch({ type: "cancel" })}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
-          {rs.peers.map((p) => {
+          {doorwayOn ? door.items.map((it) => {
+            const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
+            return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
+              ? <DoorCursor key={it.key} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} leaving={it.phase === "leaving"} from={() => chipAnchors.current.get(it.key)} />
+              : null;
+          }) : rs.peers.map((p) => {
             const cx = p.cursor?.x, cy = p.cursor?.y;
             return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
               ? <PeerCursor key={p.session ?? p.id} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} />

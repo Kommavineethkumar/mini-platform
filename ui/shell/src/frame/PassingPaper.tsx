@@ -1,9 +1,11 @@
 // Passing paper (Labs, `labs.paper`; state/passingPaper.ts): "Pass this pane…" and "What crossed" in a pane's View options menu,
-// the dialog that lends, gives or copies a pane to someone, and the panel that lists what crossed with "End lend". A preview:
-// nothing is sent, the record stays on this device, and both surfaces say so. With the lab off none of this draws. The dialog
-// wears the Share layout dialog's look (frame/shareLayout.css) and finds people the same way (state/sharedLayouts.ts `findPeople`).
+// the dialog that lends, gives or copies a pane to someone, and the panel that lists what crossed with "End lend". Passing to a
+// person is a preview: nothing is sent, and both surfaces say so. Passing to another Room on this device is real
+// (state/paperRoomsStore.ts), and a lent pane there wears `LentBand` with "Give it back". With the lab off the dialog and the
+// panel do not draw; a lend already made keeps its band and stays view only. The dialog wears the Share layout dialog's look
+// (frame/shareLayout.css) and finds people the same way (state/sharedLayouts.ts `findPeople`).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, MenuItem, MenuSep, Segmented, Toggle, useOverlayHold } from "@mini/kit";
+import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useOverlayHold } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import "./passingPaper.css";
@@ -12,15 +14,19 @@ import type { ViewItem } from "../state/layout";
 import { itemTitle, toast } from "../state/store";
 import type { Person } from "../state/sharedLayouts";
 import {
-  MODE_WORDS, crossedOpen, endLend, entryText, giverKeeps, isActiveLend, lendEnd, paneStanding, paperNow, paperView, passDialogFor, recordPass,
-  type CrossedEntry, type Holder, type PanePass, type PassMode,
+  MODE_WORDS, crossedOpen, endLend, entryText, giverKeeps, holderMayEdit, holderRoomId, isActiveLend, isRoomHolder, lendEnd, paneStanding, paper, paperNow, paperView, passDialogFor,
+  recordPass, roomHolder, type CrossedEntry, type Holder, type PanePass, type PassMode,
 } from "../state/passingPaper";
+import { currentRoomId, rooms } from "../state/roomsStore";
+import { borrowed, giveBackHere, passToRoom } from "../state/paperRoomsStore";
 
 /** The Share layout dialog's people source, loaded when the dialog opens so the pane menu does not pull layout sharing in. */
 const findPeople = (q: string): Promise<Person[]> => import("../state/sharedLayouts").then((m) => m.findPeople(q));
 
-/** The line both surfaces carry while there is no network. */
-export const PREVIEW_LINE = "Nothing is sent yet. This is a preview: Mini keeps a record on this device only.";
+/** The line both surfaces carry while there is no network: passing to a person is a preview. */
+export const PREVIEW_LINE = "Passing to a person is a preview: nothing is sent, and Mini keeps a record on this device only.";
+/** The line over the Rooms a pane can be passed to: that pass is real, and stays on this device. */
+export const DEVICE_LINE = "Passing to a room happens at once, on this device. Nothing leaves it.";
 
 /** A pane's name as the log shows it: the view's own title, else the app's name. */
 export function paneName(item: ViewItem): string {
@@ -31,6 +37,8 @@ export function paneName(item: ViewItem): string {
 /** The two menu items, for the pane's View options menu (frame/ViewActions.tsx). Nothing while the lab is off. */
 export function PaperMenuItems({ item, onClose }: { item: ViewItem; onClose: () => void }) {
   if (!labPaper.value) return null;
+  // A pane lent into this room is not this room's to pass on: only "What crossed".
+  if (borrowed.value.has(item.id)) return <><MenuSep /><MenuItem icon="history" onClick={() => { onClose(); crossedOpen.value = true; }}>What crossed</MenuItem></>;
   return (
     <>
       <MenuSep />
@@ -99,6 +107,8 @@ function PassDialog() {
   }, [q]);
   useEffect(() => { box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(); }, []);
 
+  const here = currentRoomId.value;
+  const others = rooms.value.filter((r) => r.id !== here);
   const typed = q.trim();
   const offerName = typed.length > 0 && !people.some((p) => p.name.toLowerCase() === typed.toLowerCase());
   const standing = paneStanding(paperView.value, d.pane.key, Date.now());
@@ -108,6 +118,13 @@ function PassDialog() {
   const go = () => {
     if (!who) return;
     const now = Date.now();
+    const roomId = holderRoomId(who);
+    if (roomId) {
+      const rr = passToRoom({ itemId: d.pane.key, title: d.pane.title, mode, roomId, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy }, now);
+      if (!rr.ok) { setMsg(rr.message); return; }
+      close();
+      return;
+    }
     const r = recordPass({ pane: d.pane, mode, holder: who, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy, params: d.params }, now);
     if (!r.ok) { setMsg(r.message); return; }
     close();
@@ -116,9 +133,8 @@ function PassDialog() {
 
   return (
     <div ref={backdrop} class="sl-modal" data-mle-ui="">
-      <div ref={box} class="sl-dialog" role="dialog" aria-modal="true" onKeyDown={(e) => { if (e.key === "Escape") close(); }} aria-labelledby="pp-t" aria-describedby="pp-preview">
+      <div ref={box} class="sl-dialog" role="dialog" aria-modal="true" onKeyDown={(e) => { if (e.key === "Escape") close(); }} aria-labelledby="pp-t" aria-describedby={others.length ? "pp-device pp-preview" : "pp-preview"}>
         <h2 id="pp-t">Pass “{d.pane.title}”</h2>
-        <div id="pp-preview" class="pp-preview">{PREVIEW_LINE}</div>
 
         <div class="sl-h">How</div>
         <Segmented<PassMode> label="How to pass it" value={mode} onChange={(m) => { setMode(m); setMsg(null); }}
@@ -140,11 +156,27 @@ function PassDialog() {
           <label class="sl-opt"><input type="checkbox" checked={keepCopy} onChange={() => setKeepCopy(!keepCopy)} />Keep a copy for me</label>
         )}
 
-        <div class="sl-h">Pass to</div>
+        <div class="sl-h">Rooms on this device</div>
+        {others.length ? (
+          <>
+            <div id="pp-device" class="pp-device">{DEVICE_LINE}</div>
+            <div class="sl-people" role="radiogroup" aria-label="Rooms">
+              {others.map((r) => {
+                const h = roomHolder(r);
+                return <label key={r.id} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => { setWho(h); setMsg(null); }} />{r.name}</label>;
+              })}
+            </div>
+          </>
+        ) : (
+          <div class="lp-empty">No other rooms yet. Save another arrangement as a room to pass panes between rooms.</div>
+        )}
+
+        <div class="sl-h">People</div>
+        <div id="pp-preview" class="pp-preview">{PREVIEW_LINE}</div>
         <input class="lp-input" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
         <div class="sl-people" role="radiogroup" aria-label="People">
           {people.map((p) => (
-            <label key={p.userId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === p.userId} onChange={() => setWho(p)} />{p.name}</label>
+            <label key={p.userId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === p.userId} onChange={() => { setWho(p); setMsg(null); }} />{p.name}</label>
           ))}
           {offerName && (
             <label class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === LOCAL_PREFIX + typed} onChange={() => setWho({ userId: LOCAL_PREFIX + typed, name: typed })} />{typed}<small>just a name, for this preview</small></label>
@@ -172,10 +204,16 @@ function when(t: number, now: number): string {
 
 /** Where a log line stands now, in a few words. */
 export function standingText(e: CrossedEntry, p: PanePass | undefined, now: number): string {
-  if (e.mode === "copy") return "Their own copy";
-  if (e.mode === "give") return p && giverKeeps(p) === "copy" ? "Theirs now · you kept a copy" : "Theirs now";
+  const room = p ? isRoomHolder(p.holder) : false;
+  if (e.mode === "copy") return room ? "A separate pane there" : "Their own copy";
+  if (e.mode === "give") {
+    const undone = p?.undoneAt ?? (e.ended === "undone" ? e.endedAt : undefined);
+    if (undone !== undefined) return `Undone, ${when(undone, now)}`;
+    const kept = p && giverKeeps(p) === "copy" ? " · you kept a copy" : "";
+    return `${room ? "Moved there" : "Theirs now"}${kept}`;
+  }
   const end = p ? lendEnd(p, now) : e.endedAt !== undefined ? { at: e.endedAt, why: e.ended ?? "ended" } : undefined;
-  if (end) return end.why === "expired" ? `Ended at its end time, ${when(end.at, now)}` : `You ended it, ${when(end.at, now)}`;
+  if (end) return end.why === "expired" ? `Ended at its end time, ${when(end.at, now)}` : end.why === "returned" ? `Given back, ${when(end.at, now)}` : `You ended it, ${when(end.at, now)}`;
   return p?.until !== undefined ? `Lent now · until ${when(p.until, now)}` : "Lent now · until you end it";
 }
 
@@ -228,6 +266,25 @@ function CrossedPanel() {
           <button type="button" class="sl-btn primary" onClick={close}>Done</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The band on a pane lent into this room (Passing paper on this device): whose it is, whether it can be edited, and "Give it
+ * back". Drawn by the pane (frame/Panes.tsx) under its header, only on a pane this window shows as lent.
+ */
+export function LentBand({ item }: { item: ViewItem }) {
+  const passId = borrowed.value.get(item.id);
+  const p = passId ? paper.value.passes.find((x) => x.id === passId) : undefined;
+  if (!passId || !p) return null;
+  const edit = holderMayEdit(p, Date.now());
+  const from = p.from?.name ?? "another room";
+  return (
+    <div class="pp-band" role="note" data-pp-band="" aria-label={`Lent from ${from}`}>
+      <Icon name="users" size={14} />
+      <span class="grow">Lent from {from} · {edit ? "you can edit it" : "view only"}</span>
+      <Button size="sm" onClick={() => giveBackHere(passId)}>Give it back</Button>
     </div>
   );
 }

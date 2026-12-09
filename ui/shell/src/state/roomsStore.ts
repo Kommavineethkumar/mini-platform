@@ -330,11 +330,47 @@ export function moveEntryToRoom(e: SbEntry, roomId: string) {
   if (roomsState.peek() !== before && r) toast(`Moved to ${NAME_OF(r)}.`);
   else if (e.private || e.redacted) announce("Private tabs are not kept in rooms");
 }
+/**
+ * Passing paper (labs.paper, state/paperRoomsStore.ts): change one room's saved arrangement on the person's own press (a pane
+ * passed into it, or taken back out). `f` returns the room as it should be, or the same room to change nothing.
+ */
+export function updateRoom(id: string, f: (r: Room) => Room): boolean {
+  const before = roomsState.peek();
+  const r = before.rooms.find((x) => x.id === id);
+  if (!r) return false;
+  const next = f(r);
+  if (next === r) return false;
+  commit(putRoom(before, next));
+  return roomsState.peek() !== before;
+}
+
 /** Take an entry out of its room: it goes to the hallway. */
 export function moveEntryToHallway(e: SbEntry) { commit(removeMember(roomsState.peek(), e, Date.now())); }
 
 /** Make a room from a stack (tab group): the arrangement on screen, with the group's tabs as members. */
 export function roomFromStack(pileId: string, title: string) { return saveAsRoom({ name: title, origin: "stack", stack: pileId }); }
+
+/**
+ * Zoom out to the desk (state/zoomDeskStore.ts): replace the rooms state in one write, for a pane moved between rooms or
+ * the Undo of that move. Rooms not named in the change stay as they are.
+ */
+export function setRoomsState(next: RoomsState) { armRooms(); commit(next); }
+
+/**
+ * Zoom out to the desk: put `room`'s arrangement on screen in one undo step without entering or visiting it (the room on
+ * screen gained or lost a pane on the desk). Views it drops are parked, as when entering a room, and the transition is not
+ * autosaved. False when nothing in it can open here.
+ */
+export function showOnScreen(room: Room): boolean {
+  armRooms();
+  if (applying) return false;
+  const out = roomLayout(room, layout.peek(), bundleEnv());
+  if (out.layout === layout.peek() && !isRoomOnScreen(room, layout.peek(), maxPanes.peek() as Mode)) return false;
+  applying = true;
+  try { replaceLayout(out.layout, [], out.focus); }
+  finally { setTimeout(() => { applying = false; }, SAVE_DELAY + 50); }
+  return true;
+}
 
 /** For the palette's "Next room" and "Previous room". */
 export function stepRoom(dir: 1 | -1): boolean {

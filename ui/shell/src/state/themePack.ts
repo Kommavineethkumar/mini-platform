@@ -15,6 +15,7 @@ export { PACK_FRAMES, type PackFrame };
 import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
 import { sanitizePackStyle } from "./packStyle";
 import { backdropFile, readBackdrop, type PackBackdrop } from "./backdrop";
+import { readWelcome, type PackWelcome } from "./rehearse";
 import dial from "../themes/dial/theme.json";
 import matte from "../themes/matte/theme.json";
 import night from "../themes/night/theme.json";
@@ -77,7 +78,7 @@ export type WipeHandle = (typeof WIPE_HANDLES)[number];
 /** Tokens every pack has, that a wipe's line can be drawn in; a pack's own `x-` tokens are allowed when both modes give them. */
 export const WIPE_LINE_TOKENS = ["ink", "muted", "faint", "accent"] as const;
 export interface PackWipe { from?: WipeFrom; line?: string; handle?: WipeHandle }
-export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; light: PackPalette; dark: PackPalette }
+export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; /** The getting-started list (Rehearsal lab, state/rehearse.ts): its title and which of Mini's steps it holds; absent when the pack says nothing. */ welcome?: PackWelcome; light: PackPalette; dark: PackPalette }
 export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
 
 export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -166,7 +167,7 @@ export function parseThemePack(raw: unknown): PackResult {
   const errors: string[] = [];
   if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
   const t = raw.theme;
-  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe", "welcome"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
   const layout = readLayout(t.layout, errors);
   let frame: PackFrame = "classic";
   let options: FrameOptions = {};
@@ -194,8 +195,9 @@ export function parseThemePack(raw: unknown): PackResult {
   if (light) checkContrast(light, "light", errors);
   if (dark) checkContrast(dark, "dark", errors);
   const wipe = readWipe(t.wipe, light, dark, errors);
+  const welcome = readWelcome(t.welcome, errors);
   if (errors.length || !id || !light || !dark) return { ok: false, errors };
-  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), frame, options, style: style as string, backdrop, light, dark } };
+  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), ...(welcome ? { welcome } : {}), frame, options, style: style as string, backdrop, light, dark } };
 }
 
 function readWipe(raw: unknown, light: PackPalette | null, dark: PackPalette | null, errors: string[]): PackWipe | null {
@@ -375,7 +377,7 @@ export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string,
     ...(p.find && p.onFind ? { find: p.find, "on-find": p.onFind } : {}),
     ...p.x,
   });
-  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), ...(pack.welcome ? { welcome: pack.welcome } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
 }
 
 /** Kept on this device only for now: the host has no core setting for it yet. */

@@ -1,0 +1,58 @@
+/* Doorway (doorway.tsx): people arriving at and leaving a shared room. Movement itself is drawn by springs in script
+   (translate, scale, opacity); this file holds the looks: the ring that blooms once around a newcomer, a ghost's
+   outline, the rolling count and the "while you were away" line. Colours are tokens only, so every theme and theme pack
+   restyles it; a pack's own token `x-arrival` colours the ring (each person's own hue otherwise). */
+
+.door-wrap { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.door-stack > li { will-change: translate, scale, opacity; }
+.door-chip { position: relative; }
+
+/* A ghost: the person just left. Hollow in their colour, so it reads as "was here" without relying on colour alone
+   (the shape glyph and initials stay, the fill goes). */
+.door-chip[data-ghost="true"] { background: var(--ground); color: var(--peer, var(--muted)); box-shadow: inset 0 0 0 1.5px var(--peer, var(--faint)), 0 0 0 1.5px var(--ground); } /* style-ok: a ring around a person chip (as .peer-chip draws), not an elevation shadow */
+
+/* The ring that blooms once around a newcomer or a return. */
+.door-bloom { position: absolute; inset: -2px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 2px var(--x-arrival, var(--peer, var(--agent))); opacity: 0; animation: door-bloom 900ms var(--ease, cubic-bezier(.2,.8,.2,1)) both; } /* style-ok: a ring around a person chip (as .peer-chip draws), not an elevation shadow */
+@keyframes door-bloom { 0% { opacity: .9; transform: scale(.8) } 60% { opacity: .35 } 100% { opacity: 0; transform: scale(1.9) } }
+
+/* A count that rolls: the new number comes in from below when it grows (from above when it shrinks), the old one leaves. */
+.door-roll { position: relative; display: inline-grid; overflow: hidden; vertical-align: bottom; line-height: 1.15; }
+.door-roll > span { grid-area: 1 / 1; }
+.door-roll[data-dir="up"] .door-roll-now { animation: door-roll-in-up 320ms var(--ease, ease-out) both; }
+.door-roll[data-dir="up"] .door-roll-was { animation: door-roll-out-up 320ms var(--ease, ease-out) both; }
+.door-roll[data-dir="down"] .door-roll-now { animation: door-roll-in-down 320ms var(--ease, ease-out) both; }
+.door-roll[data-dir="down"] .door-roll-was { animation: door-roll-out-down 320ms var(--ease, ease-out) both; }
+.door-roll:not([data-dir]) .door-roll-was { display: none; }
+@keyframes door-roll-in-up { from { transform: translateY(100%); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes door-roll-out-up { from { transform: none; opacity: 1 } to { transform: translateY(-100%); opacity: 0 } }
+@keyframes door-roll-in-down { from { transform: translateY(-100%); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes door-roll-out-down { from { transform: none; opacity: 1 } to { transform: translateY(100%); opacity: 0 } }
+
+/* What changed while you were away: one quiet line beside the stack, for a few seconds. */
+.door-away { max-width: 28ch; overflow: hidden; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; text-overflow: ellipsis; animation: door-away 6s var(--ease, ease-out) both; }
+@keyframes door-away { 0% { opacity: 0; transform: translateX(-6px) } 8%, 85% { opacity: 1; transform: none } 100% { opacity: 0 } }
+
+/* A pointer that flies: its springs draw it, so the kit cursor's own transition is off. */
+.door-cursor { transition: none; transform-origin: 0 0; will-change: transform, opacity; }
+
+/* People in a live session (LivePeople with a doorway). */
+.live-people > li[data-door] { will-change: translate, opacity; }
+.live-people > li[data-door="leaving"] { color: var(--muted); }
+.live-people > li[data-door="leaving"] .peer-chip { background: var(--ground); color: var(--peer, var(--muted)); box-shadow: inset 0 0 0 1.5px var(--peer, var(--faint)); } /* style-ok: a ring around a person chip (as .peer-chip draws), not an elevation shadow */
+.live-person-left { color: var(--faint); font-size: var(--fs-meta); }
+
+/* Reduced motion: nothing blooms, rolls or slides in. The ghost and the words stay. */
+:root[data-motion="reduced"] .door-bloom { display: none; }
+:root[data-motion="reduced"] .door-roll > span, :root[data-motion="reduced"] .door-away { animation: none; }
+:root[data-motion="reduced"] .door-roll-was { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .door-bloom { display: none; }
+  :root:not([data-motion="full"]) .door-roll > span, :root:not([data-motion="full"]) .door-away { animation: none; }
+  :root:not([data-motion="full"]) .door-roll-was { display: none; }
+}
+/* Nobody is looking at a hidden frame: no loops or blooms there. */
+:root[data-frame="hidden"] .door-bloom { animation: none; display: none; }
+@media (forced-colors: active) {
+  .door-chip[data-ghost="true"], .live-people > li[data-door="leaving"] .peer-chip { forced-color-adjust: auto; border: 1px dashed CanvasText; background: Canvas; color: GrayText; box-shadow: none; }
+  .door-bloom { display: none; }
+}

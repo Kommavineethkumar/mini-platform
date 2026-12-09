@@ -21,7 +21,10 @@ import { labTide, labTideLine } from "../state/labSignals";
 import { TIDE_MAX, TIDE_SEEN_MS, clearTide, dismissedRequests, endTideActions, keepTideItems, pendingRequests, runTideAction, tide, tideActionLeft, toast, toastTimedOut, toasts } from "../state/store";
 import { occlusionReasons } from "../state/occlusion";
 import { Toasts } from "./Overlays";
-import { TideLine, agoText, clearSpot, leftText, tideAction, tideGroups, tideLevel } from "./TideLine";
+import { TideLine, agoText, clearSpot, leftText, tideAction, tideGroups, tideLevel, tidePane, tideTone, tideUrgency } from "./TideLine";
+import { focusedId, layout } from "../state/store";
+import { registerFrame } from "./bridge";
+import { emptyLayout } from "../state/layout";
 
 let root: HTMLElement;
 let focused = true;
@@ -396,5 +399,154 @@ describe("native pages and the line", () => {
     expect(occlusionReasons.value).not.toContain("tide");
     press(count());
     expect(occlusionReasons.value).toContain("tide");
+  });
+});
+
+describe("where a notice came from, and urgency", () => {
+  const NOTES = "dev.mini.notes";
+  const pane = (id: string, appId = NOTES) => ({ id, appId, viewId: "main", slot: "pane" as const });
+  let unregister: (() => void) | null = null;
+  const win = {} as Window;
+  const ran = vi.fn();
+  /** A Notes frame on the bridge whose handler does what frame/AppFrame.tsx does with a `toast` message. */
+  const frame = (itemId: string, workspace?: string) => {
+    unregister = registerFrame({
+      itemId, appId: NOTES, win, hostOrigin: "http://host", ...(workspace ? { context: { workspace } } : {}),
+      handler: (msg) => { if (msg.type === "toast") toast(msg.text, { from: "Notes", action: msg.action, onAction: msg.action ? () => ran(msg.action) : undefined }); },
+    }).unregister;
+  };
+  const send = (data: Record<string, unknown>) => act(() => { window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, origin: "null", source: win as never })); });
+  const flush = () => act(async () => { await Promise.resolve(); });
+  beforeEach(() => {
+    ran.mockReset();
+    layout.value = { ...emptyLayout(2), items: [pane("p1"), pane("p2", "dev.mini.editor")] };
+    focusedId.value = "p2";
+  });
+  afterEach(() => { unregister?.(); unregister = null; layout.value = emptyLayout(); focusedId.value = null; });
+
+  it("a toast an app sends over the bridge remembers its app, pane and workspace; a shell toast remembers nothing", async () => {
+    frame("p1", "w1");
+    send({ type: "toast", text: "Saved the draft" });
+    await flush();
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Saved the draft", from: "Notes", source: { app: NOTES, item: "p1", workspace: "w1" } });
+    toast("Copied");
+    expect(toasts.value.at(-1)!.source).toBeUndefined();
+    // The note never outlives the message: an app-named toast with other words, later, gets no pane.
+    toast("Something else", { from: "Notes" });
+    expect(toasts.value.at(-1)!.source).toBeUndefined();
+  });
+
+  it("Open focuses the pane that sent it and leaves the notice; a shell notice has no Open", async () => {
+    frame("p1");
+    away();
+    send({ type: "toast", text: "Saved the draft" });
+    const id = toasts.value.at(-1)!.id;
+    wait(4500);
+    act(() => { toastTimedOut(id); });
+    timeOut("Layout changed");
+    await flush();
+    drawLine();
+    press(count());
+    const [shell, app] = rows();
+    expect(shell!.querySelector(".tide-open")).toBeNull();
+    expect(shell!.querySelector(".tide-when")!.textContent).toBe("just now");
+    expect(app!.querySelector(".tide-when")!.textContent).toBe("just now · From Notes");
+    const open = app!.querySelector<HTMLButtonElement>(".tide-open")!;
+    expect(open.textContent).toBe("Open");
+    expect(open.getAttribute("aria-label")).toBe("Open the Notes pane: Saved the draft");
+    press(open);
+    expect(focusedId.value).toBe("p1");
+    expect(root.querySelector(".tide-tray")).toBeNull();
+    expect(tide.value.map((t) => t.text)).toEqual(["Saved the draft", "Layout changed"]);
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("says the pane is gone once it is closed, and while the tray is open", async () => {
+    frame("p1");
+    away();
+    send({ type: "toast", text: "Saved the draft" });
+    const id = toasts.value.at(-1)!.id;
+    wait(4500);
+    act(() => { toastTimedOut(id); });
+    await flush();
+    drawLine();
+    press(count());
+    expect(rows()[0]!.querySelector(".tide-open")).not.toBeNull();
+    act(() => { layout.value = { ...emptyLayout(1), items: [pane("p2", "dev.mini.editor")] }; });
+    expect(rows()[0]!.querySelector(".tide-open")).toBeNull();
+    expect(rows()[0]!.querySelector(".tide-gone")!.textContent).toBe("The Notes pane that sent this is closed.");
+  });
+
+  it("never runs an app action from the tray except its own Undo", async () => {
+    frame("p1");
+    away();
+    send({ type: "toast", text: "Marco replied", action: "Reply" });
+    const reply = toasts.value.at(-1)!.id;
+    send({ type: "toast", text: "Deleted the note", action: "Undo" });
+    const undo = toasts.value.at(-1)!.id;
+    wait(7000);
+    act(() => { toastTimedOut(reply); toastTimedOut(undo); });
+    await flush();
+    const [r, u] = tide.value;
+    expect(r).toMatchObject({ action: "Reply", appAction: true });
+    expect(r!.onAction).toBeUndefined();
+    expect(runTideAction(r!.id)).toBe(false);
+    expect(tideAction(r!, Date.now())).toEqual({ live: false, why: "Reply is done in the app, not from here." });
+    expect(u!.onAction).toBeTypeOf("function");
+    drawLine();
+    press(count());
+    const replyRow = rows().find((x) => x.getAttribute("aria-label") === "Marco replied")!;
+    expect([...replyRow.querySelectorAll(".btn")].map((b) => b.textContent)).toEqual(["Open"]);
+    expect(replyRow.querySelector(".tide-why")!.textContent).toBe("Reply is done in the app, not from here.");
+    const undoRow = rows().find((x) => x.getAttribute("aria-label") === "Deleted the note")!;
+    press([...undoRow.querySelectorAll<HTMLButtonElement>(".btn")].find((b) => b.textContent === "Undo"));
+    expect(ran.mock.calls).toEqual([["Undo"]]);
+    // A notice the host raised for an app keeps an action only when the app named it as its undo.
+    timeOut("Moved 3 files", { action: "Put back", onAction: ran, source: { app: NOTES }, undo: true }, 0);
+    timeOut("Order shipped", { action: "Track", onAction: ran, source: { app: NOTES } }, 0);
+    expect(tide.value.slice(-2).map((t) => [t.text, !!t.onAction, !!t.appAction])).toEqual([["Moved 3 files", true, false], ["Order shipped", false, true]]);
+  });
+
+  it("puts what needs the person above plain information, and the count takes the most urgent tone", () => {
+    away();
+    timeOut("Copied", {}, 0);
+    timeOut("Could not sync", { icon: "warn" }, 0);
+    timeOut("Deleted the note", { action: "Undo", onAction: () => {} }, 0);
+    timeOut("Saved", {}, 0);
+    drawLine();
+    const line = root.querySelector<HTMLElement>(".tide")!;
+    expect(line.getAttribute("data-tone")).toBe("warn");
+    expect(count()!.getAttribute("aria-label")).toBe("4 missed notices, 2 need you");
+    press(count());
+    expect(rows().map((r) => r.querySelector(".tide-text")!.textContent)).toEqual(["Could not sync", "Deleted the note", "Saved", "Copied"]);
+    // Kept still comes first, whatever its urgency.
+    press(rows()[3]!.querySelector(".tide-keep"));
+    expect(rows().map((r) => r.querySelector(".tide-text")!.textContent)).toEqual(["Copied", "Could not sync", "Deleted the note", "Saved"]);
+    press(rows()[1]!.querySelector(".tide-x"));
+    expect(line.getAttribute("data-tone")).toBe("act");
+    expect(count()!.getAttribute("aria-label")).toBe("3 missed notices, 1 needs you");
+    // The Undo's window passes while the window is looked at: nothing needs the person any more.
+    back();
+    wait(9000);
+    expect(line.hasAttribute("data-tone")).toBe(false);
+    expect(count()!.getAttribute("aria-label")).toBe("3 missed notices");
+  });
+
+  it("urgency, tone and where Open goes, the pure parts", () => {
+    const live = { onAction: () => {}, window: { until: 100 } };
+    expect(tideUrgency({ icon: "warn" }, 0)).toBe(2);
+    expect(tideUrgency(live, 0)).toBe(1);
+    expect(tideUrgency(live, 100)).toBe(0);
+    expect(tideUrgency({ appAction: true }, 0)).toBe(1);
+    expect(tideUrgency({}, 0)).toBe(0);
+    expect(tideTone([], 0)).toEqual({ tone: null, needing: 0 });
+    const l = { ...emptyLayout(2), items: [pane("p1"), pane("p2", "dev.mini.editor")] };
+    expect(tidePane(undefined, l, "w1", "Notes")).toBeNull();
+    expect(tidePane({ app: NOTES, item: "p1", workspace: "w1" }, l, "w1", "Notes")).toEqual({ item: "p1" });
+    expect(tidePane({ app: NOTES, item: "p1", workspace: "w2" }, l, "w1", "Notes")).toEqual({ why: "The Notes pane that sent this is in another workspace." });
+    // The pane now shows another app: the one that sent it is gone.
+    expect(tidePane({ app: NOTES, item: "p2" }, l, "w1", "Notes")).toEqual({ why: "The Notes pane that sent this is closed." });
+    expect(tidePane({ app: NOTES }, l, "w1", "Notes")).toEqual({ item: "p1" });
+    expect(tidePane({ app: "dev.mini.pdf" }, l, "w1", "PDF")).toEqual({ why: "PDF is not open in this workspace." });
   });
 });

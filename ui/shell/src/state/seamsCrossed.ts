@@ -1,46 +1,58 @@
 // Living seams, crossings that apps report (`seam.crossed`, `mini.seam.crossed`, CONTRACT § 5 "Seam crossings"). Pastes
 // and drops inside an app frame never reach the shell, so an app may say that something arrived from outside it: the kind
-// and how, never the thing. The shell records it with the frame's pane as `to` and, as `from`, the most recent other pane
-// the person was in, from this window's focus history, within a few seconds. When it cannot tell, it records nothing:
-// a seam on the wrong pair would say something that did not happen.
+// and how, never the thing.
 //
-// Nothing here is kept with the lab (`labs.seams`) off, and turning it off forgets the focus history too. In memory only.
-import { focusedId, layout } from "./store";
-import { findItem } from "./layout";
+// Where it came from: every app frame also says, by itself, when it lifts something (`seam.lifted`): a copy, a Clipboard
+// API write, a drag that starts and that drag's end, nothing about what. The shell keeps only the latest copy and the
+// latest drag, with the pane. A paste is from another pane when that pane made the last copy and Mini has kept the focus
+// since: a copy in another program, in a native page, in the shell itself or in a hidden frame makes the last copy unknown,
+// and then nothing is recorded. A drop is from the pane whose drag is still under way. A paste or drop into the pane that
+// lifted it is inside one app, not a seam. When it cannot tell, it records nothing: a seam on the wrong pair would say
+// something that did not happen.
+//
+// Clipboard markers would not do: app frames have opaque origins, and WebKit hides a custom clipboard or drag type from
+// any origin but the one that wrote it, so another frame never sees it.
+//
+// Nothing here is kept with the lab (`labs.seams`) off, and turning it off forgets it all. In memory only.
+import { watchClipboardWrites } from "@mini/sdk/seam";
 import { labSeams } from "./labs";
+import { onNativeFocus } from "./menusCore";
 import { recordSeam } from "./seamsSession";
 import type { SeamContent, SeamEnd } from "./seams";
 
-/** How long after the person left a pane a crossing may still be said to come from it. */
-export const CROSSING_WINDOW_MS = 5000;
+/** How long a copy may still be what a paste brings, while Mini keeps the focus. */
+export const COPY_LIFE_MS = 30 * 60_000;
+/** How long a drag may still be what a drop brings. */
+export const DRAG_LIFE_MS = 60_000;
+/** How long after its source frame says a drag ended a drop may still be from it (the two messages come from two frames). */
+export const DRAG_END_GRACE_MS = 1500;
 /** The fewest milliseconds between two reports from one pane that are looked at (the SDK sends no faster). */
 export const CROSSING_INTERVAL_MS = 1000;
-/** How many earlier panes the focus history keeps. */
-export const FOCUS_TRAIL_CAP = 8;
 
-/** A pane the person was in, and when they left it (ms since the epoch). */
-export interface FocusStep { end: SeamEnd & { item: string }; until: number }
+type Pane = SeamEnd & { item: string };
+/** What a pane lifted, and when (ms since the epoch); a drag also when its frame said it ended. */
+export interface Lift { end: Pane; at: number; endedAt?: number }
+/** The latest copy and the latest drag. */
+export interface Lifts { copy: Lift | null; drag: Lift | null }
 
-/** `trail` with `step` added at the end, keeping the latest `cap`. Never changes `trail`. */
-export function addStep(trail: readonly FocusStep[], step: FocusStep, cap = FOCUS_TRAIL_CAP): FocusStep[] {
-  const next = [...trail, step];
-  return next.length > cap ? next.slice(next.length - cap) : next;
+export const NO_LIFTS: Lifts = { copy: null, drag: null };
+
+/** `lifts` after `from` said `seam.lifted`. Never changes `lifts`. */
+export function liftAfter(lifts: Lifts, from: Pane, m: { via: "copy" | "drag"; ended: boolean }, at: number): Lifts {
+  if (m.via === "copy") return { ...lifts, copy: { end: from, at } };
+  if (!m.ended) return { ...lifts, drag: { end: from, at } };
+  const d = lifts.drag;
+  return d && d.end.item === from.item && d.endedAt === undefined ? { ...lifts, drag: { ...d, endedAt: at } } : lifts;
 }
 
-/**
- * Where a crossing into `to` came from, or null when that cannot be told. A drop may come from the pane the person is in
- * now (they dragged out of it); otherwise it is the pane they left most lately, other than `to`, at most `windowMs` ago.
- */
-export function crossingSource(trail: readonly FocusStep[], focused: (SeamEnd & { item: string }) | null, to: SeamEnd, via: "paste" | "drop", now: number, windowMs = CROSSING_WINDOW_MS): SeamEnd | null {
+/** Where a crossing into `to` came from, or null when that cannot be told (see the top of this file). */
+export function crossingSource(lifts: Lifts, to: SeamEnd, via: "paste" | "drop", now: number): SeamEnd | null {
   if (!to.item) return null;
-  if (via === "drop" && focused && focused.item !== to.item) return { app: focused.app, item: focused.item };
-  for (let i = trail.length - 1; i >= 0; i--) {
-    const s = trail[i];
-    if (!s || s.end.item === to.item) continue;
-    if (s.until > now || now - s.until > windowMs) return null;
-    return { app: s.end.app, item: s.end.item };
-  }
-  return null;
+  const l = via === "paste" ? lifts.copy : lifts.drag;
+  if (!l || l.end.item === to.item || now < l.at) return null;
+  if (now - l.at > (via === "paste" ? COPY_LIFE_MS : DRAG_LIFE_MS)) return null;
+  if (via === "drop" && l.endedAt !== undefined && now - l.endedAt > DRAG_END_GRACE_MS) return null;
+  return { app: l.end.app, item: l.end.item };
 }
 
 /** Per pane: whether a report at `now` is looked at (at most one per `intervalMs`). Pure apart from its own map. */
@@ -55,37 +67,62 @@ export function createCrossingGate(intervalMs = CROSSING_INTERVAL_MS) {
   };
 }
 
-// ---------------------------------------------------------------- the session's focus history
+// ---------------------------------------------------------------- the session's lifts
 
-let trail: FocusStep[] = [];
-let current: (SeamEnd & { item: string }) | null = null;
+let lifts: Lifts = NO_LIFTS;
 let gate = createCrossingGate();
 
-const endOf = (id: string | null): (SeamEnd & { item: string }) | null => {
-  const it = findItem(layout.peek(), id);
-  return it ? { app: it.appId, item: it.id } : null;
-};
+/** What the clipboard holds is no longer known to have come from a pane. */
+export function forgetCopy(): void { if (lifts.copy) lifts = { ...lifts, copy: null }; }
 
-focusedId.subscribe((id) => {
-  const next = endOf(id);
-  if (labSeams.peek() && current && current.item !== next?.item) trail = addStep(trail, { end: current, until: Date.now() });
-  current = next;
+/** The latest lifts (for tests). */
+export const liftsNow = (): Lifts => lifts;
+
+let unwatchShell: (() => void) | null = null;
+/** While the lab is on: the shell's own copies and clipboard writes, Mini losing the focus and clicks into native pages all forget the last copy. */
+function watchShell(on: boolean): void {
+  unwatchShell?.(); unwatchShell = null;
+  if (!on || typeof window === "undefined") return;
+  const onBlur = () => setTimeout(() => { if (typeof document === "undefined" || !document.hasFocus?.()) forgetCopy(); }, 0);
+  const onCopy = () => forgetCopy();
+  window.addEventListener("blur", onBlur);
+  window.addEventListener("copy", onCopy, true);
+  window.addEventListener("cut", onCopy, true);
+  const stopWrites = watchClipboardWrites(window, forgetCopy);
+  const stopNative = onNativeFocus(forgetCopy);
+  unwatchShell = () => {
+    window.removeEventListener("blur", onBlur);
+    window.removeEventListener("copy", onCopy, true);
+    window.removeEventListener("cut", onCopy, true);
+    stopWrites(); stopNative();
+  };
+}
+
+labSeams.subscribe((on) => {
+  if (!on) { lifts = NO_LIFTS; gate = createCrossingGate(); }
+  watchShell(on);
 });
 
-labSeams.subscribe((on) => { if (!on) { trail = []; gate = createCrossingGate(); } });
-
-/** The focus history (for tests). */
-export const focusTrailNow = (): readonly FocusStep[] => trail;
+/**
+ * An app frame said it lifted something (`seam.lifted`). Kept only with the lab on. A hidden frame is not where the person
+ * is, so its copy is not kept as a source; it only makes the last copy unknown (the clipboard changed). True when kept.
+ */
+export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: boolean }, opts: { hidden?: boolean } = {}, at: number = Date.now()): boolean {
+  if (!labSeams.peek() || !from.item) return false;
+  if (opts.hidden) { if (m.via === "copy") forgetCopy(); return false; }
+  lifts = liftAfter(lifts, { app: from.app, item: from.item }, m, at);
+  return true;
+}
 
 /**
  * An app frame reported a crossing into its pane `to`. Recorded only with the lab on, at most once a second per pane, and
- * only when the pane it came from is known. True when a seam was recorded.
+ * only when another pane lifted it. A drop uses up its drag. True when a seam was recorded.
  */
 export function recordAppCrossing(to: SeamEnd, c: { kind: SeamContent; via: "paste" | "drop" }, at: number = Date.now()): boolean {
   if (!labSeams.peek() || !to.item) return false;
-  if (!gate(to.item, at)) return false;
-  const focused = endOf(focusedId.peek());
-  const from = crossingSource(trail, focused, to, c.via, at);
+  const from = crossingSource(lifts, to, c.via, at);
   if (!from) return false;
+  if (!gate(to.item, at)) return false;
+  if (c.via === "drop") lifts = { ...lifts, drag: null };
   return recordSeam({ from, to, kind: c.via, content: c.kind }, at);
 }

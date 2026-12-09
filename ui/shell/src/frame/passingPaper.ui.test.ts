@@ -6,8 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { PaneMenu } from "./ViewActions";
-import { PassingPaperMount, PREVIEW_LINE, endTime } from "./PassingPaper";
-import { apps, titles, toasts } from "../state/store";
+import { DEVICE_LINE, LentBand, PassingPaperMount, PREVIEW_LINE, endTime } from "./PassingPaper";
+import { apps, layout, titles, toasts } from "../state/store";
+import { emptyRooms, roomFromArrangement } from "../state/rooms";
+import { currentRoomId, roomsState } from "../state/roomsStore";
+import { borrowed } from "../state/paperRoomsStore";
 import { labPaper } from "../state/labs";
 import { PAPER_KEY, crossedOpen, paper, passDialogFor, recordPass, resetPaperForTest } from "../state/passingPaper";
 
@@ -40,6 +43,7 @@ afterEach(() => {
   act(() => { render(null, root); render(null, overlays); });
   root.remove(); overlays.remove();
   labPaper.value = false; apps.value = []; titles.value = {}; toasts.value = [];
+  roomsState.value = emptyRooms(); currentRoomId.value = null; layout.value = { mode: 1, items: [] }; borrowed.value = new Map();
   resetPaperForTest(); findPeople.mockClear();
 });
 
@@ -155,6 +159,59 @@ describe("passing paper in the pane menu", () => {
     expect($('[role="dialog"]')).not.toBeNull();
     act(() => { labPaper.value = false; });
     expect($('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe("passing to a room on this device", () => {
+  function withRoom() {
+    layout.value = { mode: 1, items: [item] };
+    const birch = roomFromArrangement({ mode: 1, items: [{ id: "t1", appId: "term", viewId: "main", slot: "pane" }] }, [], { maxCols: 3, now: Date.now() }, { id: "rm_bbbb2222", name: "Client Birch", origin: "save" });
+    act(() => { roomsState.value = { ...emptyRooms(), rooms: [birch] }; labPaper.value = true; });
+  }
+
+  it("offers the other rooms, says the pass is real, and lends the pane into the room", () => {
+    withRoom();
+    act(() => { passDialogFor.value = { pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes: Venue shortlist" }, params: item.params }; });
+    const dlg = must($('[role="dialog"][aria-labelledby="pp-t"]'));
+    expect(dlg.textContent).toContain(DEVICE_LINE);
+    expect(dlg.textContent).toContain(PREVIEW_LINE);
+    const rooms = must(dlg.querySelector('[role="radiogroup"][aria-label="Rooms"]'));
+    click(must([...rooms.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
+    click(byText("button", "Hand across"));
+    expect($('[role="dialog"]')).toBeNull();
+    expect(paper.value.passes[0]).toMatchObject({ mode: "lend", holder: { userId: "room:rm_bbbb2222", name: "Client Birch" }, place: { roomId: "rm_bbbb2222", key: "c1" }, from: { name: "your Loose panes" } });
+    expect(roomsState.value.rooms[0]?.layout.panes?.map((p) => p.appId)).toEqual(["term", item.appId]);
+    expect(layout.value.items.map((i) => i.id)).toEqual(["n1"]);
+    expect(must(toasts.value.at(-1)).text).toBe("Lent Notes: Venue shortlist to Client Birch.");
+  });
+
+  it("says why a pass to a full room is refused, and changes nothing", () => {
+    withRoom();
+    act(() => { roomsState.value = { ...roomsState.value, rooms: roomsState.value.rooms.map((r) => ({ ...r, layout: { ...r.layout, mode: 3, weights: [1, 1, 1], panes: [0, 1, 2].map((col) => ({ col, appId: "term", viewId: "main" })), dock: { size: 200, span: "first", appId: "term", viewId: "main" } } })) }; });
+    act(() => { passDialogFor.value = { pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes" } }; });
+    click(must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
+    click(byText("button", "Hand across"));
+    expect(must($('[role="dialog"]')).textContent).toContain("Client Birch is full");
+    expect(paper.value.passes).toHaveLength(0);
+  });
+
+  it("with no other room, says how to make one", () => {
+    act(() => { labPaper.value = true; passDialogFor.value = { pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes" } }; });
+    expect(must($('[role="dialog"]')).textContent).toContain("No other rooms yet");
+  });
+
+  it("a lent pane wears a band naming where it came from, and Give it back ends the lend", () => {
+    withRoom();
+    const r = recordPass({ pane: { key: "elsewhere", appId: item.appId, viewId: "main", title: "Notes" }, mode: "lend", holder: { userId: "room:rm_bbbb2222", name: "Client Birch" }, place: { roomId: "rm_bbbb2222", key: "c1", appId: item.appId, viewId: "main" }, from: { name: "Research" } });
+    if (!r.ok) throw new Error(r.message);
+    act(() => render(h(LentBand, { item }), root));
+    expect($("[data-pp-band]")).toBeNull();
+    act(() => { borrowed.value = new Map([["n1", r.pass.id]]); });
+    const band = must($("[data-pp-band]"));
+    expect(band.textContent).toContain("Lent from Research · view only");
+    click(byText("button", "Give it back"));
+    expect(must(paper.value.passes[0])).toMatchObject({ returned: true });
+    expect(paper.value.log[0]).toMatchObject({ ended: "returned" });
   });
 });
 

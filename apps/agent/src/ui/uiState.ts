@@ -305,6 +305,12 @@ export interface UiState {
    * they change what the Agent's request card says, never the call or what the host asks (core/stain-wash.ts).
    */
   stainWashes?: Record<string, import("../core/stain-wash").WashRecord>;
+  /**
+   * Stain (labs): what feeds the wash beyond the run (ui/stainKnown.ts): the person's own address and their team workspace's
+   * members, read from their own portal (memory only), and the addresses they allowed a clean send to, kept on this device.
+   */
+  stainPeople?: import("./stainKnown").StainPeople & { at: number };
+  stainSent?: import("./stainKnown").StainSentEntry[];
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */

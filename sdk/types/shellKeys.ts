@@ -27,4 +27,19 @@ export function shellKeyOf(e: KeyLike, mac: boolean): ShellKey | null {
   return null;
 }
 
+/**
+ * Hyper (⌃⌥⇧⌘, or Ctrl Alt Shift and the Windows or Super key, held together) is the shell's own layer: every chord on it
+ * acts on the window, so a frame forwards it as `shell.hyper` with the physical key's `code` only (KeyS, Digit1, Space).
+ * The shell reads the chord from that code exactly as it reads its own presses. Null when this is not a Hyper chord.
+ */
+export function hyperCodeOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): string | null {
+  if (!(e.ctrlKey && e.altKey && e.shiftKey && e.metaKey)) return null;
+  const code = e.code ?? "";
+  if (!isHyperCode(code) || /^(Control|Alt|Shift|Meta|OS|CapsLock|Fn)/.test(code)) return null;
+  return code;
+}
+
+/** A physical key code as `shell.hyper` carries it: a short run of letters and digits. */
+export const isHyperCode = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z][A-Za-z0-9]{0,23}$/.test(v);
+
 export const isShellKey = (v: unknown): v is ShellKey => typeof v === "string" && (SHELL_KEYS as readonly string[]).includes(v);

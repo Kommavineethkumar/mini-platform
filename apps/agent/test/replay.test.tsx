@@ -322,3 +322,83 @@ describe("Replay: the scrubber", () => {
     expect(btn("Replay")!.disabled).toBe(false);
   });
 });
+
+describe("Replay: the world at this step", () => {
+  const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
+  const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
+  const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent ?? "";
+  const steps = () => [...(world()?.querySelectorAll<HTMLButtonElement>(".ag-replay-world-step") ?? [])];
+  const fileRows = () => [...(world()?.querySelectorAll<HTMLElement>(".ag-replay-world-file") ?? [])];
+  const inWorld = (text: string) => [...(world()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+  const open = async () => { await click(btn("Replay")); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
+
+  it("shows each file as it was at the previewed turn, the change since, and the steps so far, read only", async () => {
+    const { c, files, writes } = await setup();
+    await show(c);
+    await open();
+    await key(slider()!, "ArrowLeft");
+    await settleUntil(() => heading() === "The world after turn 1");
+    expect(heading()).toBe("The world after turn 1");
+    expect(world()!.textContent).toContain("No tool steps up to here.");
+    const row = fileRows()[0]!;
+    expect(row.textContent).toContain("src/a.ts");
+    expect(row.textContent).toContain("Changed later: 1 line added, 1 line removed");
+    const showDiff = inWorld("Show the change since")!;
+    expect(showDiff.getAttribute("aria-expanded")).toBe("false");
+    await click(showDiff);
+    expect(inWorld("Hide the change since")!.getAttribute("aria-expanded")).toBe("true");
+    const diff = world()!.querySelector<HTMLElement>('[role="group"][aria-label="src/a.ts: from then to now"]')!;
+    expect(diff.textContent).toContain("v1");
+    expect(diff.textContent).toContain("v2");
+    await click(inWorld("Show the file as it was"));
+    const pre = world()!.querySelector<HTMLElement>("pre.ag-replay-world-text")!;
+    expect(pre.getAttribute("aria-label")).toBe("src/a.ts as it was, read only");
+    expect(pre.tabIndex).toBe(0);
+    expect(pre.textContent).toBe("v1");
+    // Looking changed nothing.
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(writes).toEqual([]);
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("picks a step from the list to see the world right after it; keyboard and Escape still work", async () => {
+    const { c, files, writes } = await setup();
+    const calls: string[] = [];
+    const rewind = c.rewindToMessage.bind(c);
+    c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
+    await show(c);
+    await open();
+    expect(heading()).toBe("The world after turn 2");
+    expect(steps().map((b) => b.textContent)).toEqual(["2Edit a.ts · changed src/a.ts", "2Send mail to Dana · done outside Mini"]);
+    expect(steps()[1]!.getAttribute("aria-current")).toBe("step");
+    const edit = steps()[0]!;
+    edit.focus();
+    await click(edit);
+    await settleUntil(() => heading().includes("Edit a.ts"));
+    expect(heading()).toBe("The world after “Edit a.ts” in turn 2");
+    expect(world()!.querySelector('[role="status"]')!.textContent).toBe("Showing files as they were after “Edit a.ts” in turn 2.");
+    expect(steps()[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(steps()[0]!.getAttribute("aria-current")).toBe("step");
+    expect(steps()[1]!.textContent).toContain("after this point");
+    expect(document.activeElement).toBe(steps()[0]);
+    expect(fileRows()[0]!.textContent).toContain("Changed here, and the same as now");
+    expect(world()!.textContent).toContain("Rewind to here still works by turn: it keeps all of turn 2.");
+    await click(inWorld("Show the end of turn 2"));
+    await settleUntil(() => heading() === "The world after turn 2");
+    expect(steps()[0]!.getAttribute("aria-pressed")).toBe("false");
+    // Moving the slider leaves a picked step behind.
+    await click(steps()[0]);
+    await settleUntil(() => heading().includes("Edit a.ts"));
+    await key(slider()!, "ArrowLeft");
+    await settleUntil(() => heading() === "The world after turn 1");
+    expect(heading()).toBe("The world after turn 1");
+    // Escape from inside the world closes the replay, and nothing was rewound or written.
+    await key(world()!.querySelector("button")!, "Escape");
+    expect(slider()).toBeNull();
+    expect(world()).toBeNull();
+    expect(calls).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+  });
+});

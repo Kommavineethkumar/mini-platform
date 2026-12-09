@@ -244,3 +244,23 @@ Anything else in the block is an error, as everywhere in the file. The incoming 
 dark uses the `wipe` of the pack in use. `packFile` writes it back, so Export and a person's saved packs keep it, and a mod
 made with `extends` inherits it unless it gives its own. Pencil, Poster and Shapes ship with one
 (`state/themeWipe.ts`, `state/themePack.ts`).
+
+### Added: `welcome`, the getting-started list
+
+With the Rehearsal lab on (`labs.rehearse`), a new person gets a short getting-started list, and every step can be seen
+done on their own screen before they try it. A pack, above all one a company publishes through the portal to the people
+who join it, can title the list and choose its steps, in an optional block:
+
+```json
+"welcome": { "title": "Welcome to Acme", "steps": ["agent", "split", "palette"] }
+```
+
+| Field | What it does |
+|---|---|
+| `title` | Plain text, 1 to 40 characters, one line. Defaults to "Getting started". |
+| `steps` | 1 to 5 names from Mini's own catalogue, in the order to show them: `palette`, `split`, `look`, `agent`, `labs`. Each names at most once. |
+
+A pack cannot add a step of its own: every step's words, rehearsal and button are Mini's, so a pack chooses and orders,
+and never adds anything that runs. Anything else in the block is an error, as everywhere in the file. `packFile` writes it
+back, and a mod made with `extends` inherits it unless it gives its own (`state/rehearse.ts`). The list also takes the
+pack's style through the parts `welcome`, `welcome-step` and `ghost`.

@@ -186,7 +186,8 @@ export async function present(room: Room, title: string, now: () => number = Dat
         if (ending || endStatus() !== "active") throw new Error("This walkthrough is ending or has ended.");
         const byId = new Map(guests.map((g) => [g.id, g]));
         for (const p of people) if (p.id !== self.id && !byId.has(p.id)) byId.set(p.id, { id: p.id, name: p.name.slice(0, WALKTHROUGH_LIMITS.titleChars) });
-        return { guests: [...byId.values()].slice(0, WALKTHROUGH_LIMITS.guests) };
+        const next = [...byId.values()].slice(0, WALKTHROUGH_LIMITS.guests);
+        return next.length === guests.length ? undefined : { guests: next };
       });
     },
     revoke(id) {

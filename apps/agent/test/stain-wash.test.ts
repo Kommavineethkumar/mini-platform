@@ -31,6 +31,37 @@ describe("which values are washable (Labs: Stain, the wash)", () => {
     expect(washableBy("HF-2291-ZQ81-PLM", known)).toMatchObject({ source: "typed" });
   });
 
+  it("names a member of the team workspace and a send allowed before on this device", () => {
+    const more: KnownRecipients = {
+      members: [{ name: " Priya  Shah ", address: "Priya@Acme.example" }, { name: "", address: "noname@acme.example" }],
+      membersOf: "Acme Design",
+      sentBefore: ["kept@ours.example", "press@harbourferries.example"],
+      sent: ["press@harbourferries.example"],
+    };
+    expect(washableBy("priya@acme.example", more)).toEqual({ source: "member", label: "in your workspace Acme Design as Priya  Shah" });
+    expect(washableBy("noname@acme.example", { members: more.members })).toEqual({ source: "member", label: "in your team workspace" });
+    expect(washableBy("kept@ours.example", more)).toEqual({ source: "sent", label: "you allowed a send to it before on this device" });
+    // this chat's own send is named first
+    expect(washableBy("press@harbourferries.example", more)).toEqual({ source: "sent", label: "you allowed a send to it before in this chat" });
+    // the person's own address wins over a member with the same address
+    expect(washableBy("priya@acme.example", { ...more, own: ["priya@acme.example"] })).toMatchObject({ source: "yours" });
+    // exact matches only
+    expect(washableBy("priya@acme.example.evil", more)).toBeUndefined();
+    expect(washableBy("riya@acme.example", more)).toBeUndefined();
+  });
+
+  it("a wash of a member's address says so, and still leaves the host's ask as it was", () => {
+    const t = new StainTable();
+    t.record("harbourferries.example", "Write to priya@acme.example for the refund form.");
+    const f = stainFlag(t, "mail.send.v1", { to: ["priya@acme.example"] }, "send_publish")!;
+    const host = stainForHost(f);
+    const k: KnownRecipients = { members: [{ name: "Priya Shah", address: "priya@acme.example" }], membersOf: "Acme" };
+    expect(viewStain(f, undefined, k, "s1").items[0]).toMatchObject({ state: "washable", line: "From harbourferries.example, and in your workspace Acme as Priya Shah." });
+    const rec = washValue(undefined, stainItems(f)[0]!, k, 1)!;
+    expect(viewStain(f, rec, k, "s1").items[0]).toMatchObject({ state: "washed", source: "member", line: "Washed by you: it is a member of your team workspace." });
+    expect(stainForHost(f)).toEqual(host);
+  });
+
   it("never washes a look-alike, a part of an address, or a value cut short on the card", () => {
     expect(washableBy("refunds@harbourferries-claims.example.evil", known)).toBeUndefined();
     expect(washableBy("efunds@harbourferries-claims.example", known)).toBeUndefined();

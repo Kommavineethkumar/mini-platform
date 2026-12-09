@@ -275,6 +275,40 @@ fn only_the_report_waiting_now_can_be_let_go_and_a_declined_one_never() {
     assert_eq!(post("run_2", &hash2).0, 409, "and once only");
 }
 
+#[test]
+fn exact_report_decline_leaves_a_replacement_with_identical_text_waiting() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Review a report", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let endpoint = format!("/tasks/{id}/work/decline-report");
+    let body = "Identical synthetic report text.";
+    let hash = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(body.as_bytes()));
+    let hold = |run: &str| {
+        p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
+        p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
+        p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({
+            "from": "running", "to": "waiting_owner", "host": "h1", "wait": "result",
+            "run": run, "reportHash": hash, "report": {"body": body, "via": "Triage"}
+        })));
+    };
+    let decline = |token: &str, run: &str, hash: &str| p.post(&endpoint, token, json!({"host": "h2", "run": run, "reportHash": hash}));
+    hold("run_a");
+    assert_eq!(state(&p.ok(decline(&c.rahul, "run_a", &hash))), "failed");
+    p.ok(work(&p, &c.rahul, &id, "failed", "queued", "h2"));
+    hold("run_b");
+    assert_eq!(decline(&c.rahul, "run_a", &hash).0, 409);
+    assert_eq!(decline(&c.rahul, "run_b", &"a".repeat(64)).0, 409);
+    assert!(matches!(decline(&c.priya, "run_b", &hash).0, 403 | 404));
+    let waiting = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul));
+    assert_eq!(waiting["task"]["work"]["held"], json!({"run": "run_b", "hash": hash, "body": body}));
+    let declined = p.ok(decline(&c.rahul, "run_b", &hash));
+    assert_eq!(declined["task"]["work"]["errorCode"], "declined");
+    assert!(declined["task"]["work"]["held"].is_null());
+    assert_eq!(decline(&c.rahul, "run_b", &hash).0, 409);
+    assert_eq!(p.ok(p.get(&format!("/tasks/{id}/comments"), &c.rahul))["comments"], json!([]));
+}
+
 /// A report that waits for its owner is kept on the portal with its run and hash, so any of the owner's devices shows, edits and
 /// posts it; only the owner's work view reads it: not the board's readers, not an org admin, not events or the audit. Turning
 /// it down, letting it go or reassigning the task deletes it.

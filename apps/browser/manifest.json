@@ -2114,6 +2114,13 @@
       "title": "Labs: Downloads land",
       "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsTypeset",
+      "type": "boolean",
+      "title": "Labs: Typeset Reader",
+      "description": "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes in the margin, its figures kept, and your highlights and margin notes beside the text, kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

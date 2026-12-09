@@ -31,3 +31,20 @@ export function callLine(action: Pick<ActionInfo, "id">, fields: readonly Field[
   const input = placeholderInput(fields);
   return `mini call ${shellWord(action.id)}${input ? ` ${shellWord(input)}` : ""}`;
 }
+
+/**
+ * The `mini call` line for a control outside the palette (a top-bar button, a "More actions" item): exactly the input the
+ * control sends, as its app declared it (`fixed`, never anything typed), plus a placeholder for each required field the
+ * control does not give. A control that sends nothing gets the bare line. Unlike `callLine`, optional fields stay out:
+ * the control does not send them, so the line would not be the same call.
+ */
+export function controlCallLine(actionId: string, fields: readonly Field[], fixed?: unknown): string {
+  const given = fixed && typeof fixed === "object" && !Array.isArray(fixed) ? (fixed as Record<string, unknown>) : {};
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(given)) {
+    const json = JSON.stringify(v);
+    if (json !== undefined) parts.push(`${JSON.stringify(k)}:${json}`);
+  }
+  for (const f of fields) if (f.required && !(f.key in given)) parts.push(`${JSON.stringify(f.key)}:${placeholder(f)}`);
+  return `mini call ${shellWord(actionId)}${parts.length ? ` ${shellWord(`{${parts.join(",")}}`)}` : ""}`;
+}

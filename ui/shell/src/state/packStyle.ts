@@ -25,6 +25,10 @@ export const PACK_PARTS: Readonly<Record<string, string>> = {
   note: ".flk",
   "note-badge": ".flk .flk-badge",
   "note-button": ".flk .flk-btn",
+  // Rehearsal's getting-started list (frame/Rehearse.tsx) and the see-through ghosts it lays over the screen.
+  welcome: ".rh-list",
+  "welcome-step": ".rh-list .rh-step",
+  ghost: ".rh-ghost",
 };
 
 /** The states a part can be in, per part: what `[data-state~="…"]` becomes. A state a part does not have is an error. */
@@ -35,6 +39,7 @@ export const PACK_STATES: Readonly<Record<string, Readonly<Record<string, string
   item: { current: ".sel" },
   pane: { current: '[data-focus="1"]', working: "[data-working]" },
   "palette-item": { current: '[aria-selected="true"]' },
+  "welcome-step": { current: '[aria-current="step"]', done: "[data-done]" },
 };
 
 const PSEUDOS = [":hover", ":active", ":focus-visible"] as const;

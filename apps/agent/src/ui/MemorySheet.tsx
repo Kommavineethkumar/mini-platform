@@ -10,6 +10,7 @@ import { broughtWords } from "../core/memory/customs";
 import { scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { plural, type Controller, type UiState } from "./controller";
+import { StainSent } from "./StainSent";
 
 type Tab = "items" | "suggested" | "tasks" | "faded" | "files" | "history";
 
@@ -315,6 +316,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
             <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
           </div>
           {list(live, "Remembered", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
+          <StainSent c={c} />
         </>
       ) : tab === "suggested" ? (
         list(proposed, "Suggested", { title: "Nothing waiting", sub: "When the agent is not sure it should keep something, it asks here first." })

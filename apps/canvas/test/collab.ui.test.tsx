@@ -14,11 +14,11 @@ import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocArr
 
 // `activeInterval` as the SDK's with `resume: "always"`: a timer only while `mocks.active`, and one run at once on show.
 type Ticker = { fn: () => void; ms: number; t: ReturnType<typeof setInterval> | undefined; runs: number };
-const mocks = vi.hoisted(() => ({ workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>() }));
+const mocks = vi.hoisted(() => ({ workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>(), settings: {} as Record<string, unknown> }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
-    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() },
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, get settings() { return mocks.settings; }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() },
     activeInterval(fn: () => void, ms: number) {
       const k: Ticker = { fn: () => { k.runs++; fn(); }, ms, t: undefined, runs: 0 };
       if (mocks.active) k.t = setInterval(k.fn, ms);
@@ -91,7 +91,7 @@ function relay(name = "canvas") {
   const other = (room: string): OtherRoom => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
   const entries = new Map<string, Stored>();
   const arrangement = new Map<string, Stored>();
-  const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
+  const members = new Set<{ user: string; session?: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
   const log: WireOp[] = [];
   const waiting: (() => void)[] = [];
   const net = {
@@ -102,6 +102,8 @@ function relay(name = "canvas") {
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
     status(status: "live" | "offline") { for (const m of members) m.deliver({ k: "status", status }); },
+    /** `user` leaves the room: everyone else hears their goodbye, as the portal sends one. */
+    leave(user: string) { for (const m of [...members]) if (m.user === user) { members.delete(m); for (const x of members) x.deliver({ k: "bye", session: m.session } as CollabDriverEvent); } },
     /** Requests wait at the portal's door: `step` lets the oldest one in, `resume` all of them. */
     pause() { paused = true; },
     step() { waiting.shift()?.(); },
@@ -112,7 +114,7 @@ function relay(name = "canvas") {
     driver: (ctx: CollabDriverContext): CollabDriver => {
       if (ctx.room !== name) return other(ctx.room).driver(ctx);
       const listeners = new Set<(m: CollabDriverEvent) => void>();
-      const me = { user: ctx.scope.self?.id ?? "", deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
+      const me = { user: ctx.scope.self?.id ?? "", session: ctx.session, deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
       members.add(me);
       const others = (m: CollabDriverEvent) => { for (const x of members) if (x !== me) (x.held ? x.held.push(m) : x.deliver(m)); };
       return {
@@ -195,7 +197,7 @@ document.body.append(host);
 const opened: { close(): void }[] = [];
 let net: ReturnType<typeof relay>;
 beforeEach(() => { net = relay(); drawn.length = 0; });
-afterEach(() => { render(null, host); opened.splice(0).forEach((r) => { r.close(); }); mocks.collab = undefined; mocks.kv = undefined; mocks.messages = undefined; mocks.active = true; vi.restoreAllMocks(); });
+afterEach(() => { render(null, host); opened.splice(0).forEach((r) => { r.close(); }); mocks.collab = undefined; mocks.kv = undefined; mocks.messages = undefined; mocks.active = true; mocks.settings = {}; vi.restoreAllMocks(); });
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const mount = async (scope: CollabScope) => {
@@ -285,6 +287,34 @@ describe("Canvas in a team workspace", () => {
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 0, y: 0 });
     await click(button("Redo"));
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 50, y: 10 });
+  });
+
+  it("Doorway (Labs): teammates step into the people here, their pointer glides in, and a ghost stays when they go", async () => {
+    mocks.settings = { labsDoorway: true };
+    await mount(teamScope("member"));
+    expect(host.querySelector(".door-stack")).toBeNull(); // nobody else here yet
+    const asha = await teammate();
+    asha.setPresence({ cursor: { x: 10, y: 20 } });
+    await tick(150);
+    const chip = host.querySelector('.door-stack > li[data-door="enter"] .peer-chip');
+    expect(chip?.getAttribute("aria-label")).toBe("Asha (member)");
+    expect(host.querySelector(".door-wrap [role=\"status\"]")?.textContent).toBe("Asha joined.");
+    const cursor = host.querySelector<HTMLElement>(".door-cursor");
+    expect(cursor?.textContent).toContain("Asha");
+    net.leave("usr_asha");
+    await tick(150);
+    expect(host.querySelector('.door-stack > li[data-door="leaving"]')?.getAttribute("aria-hidden")).toBe("true");
+    expect(host.querySelector(".door-wrap [role=\"status\"]")?.textContent).toBe("Asha left.");
+    expect(host.querySelector(".presence-stack:not(.door-stack)")).toBeNull();
+  });
+
+  it("Doorway switched off: the stack and pointers are the ones from before", async () => {
+    await mount(teamScope("member"));
+    const asha = await teammate();
+    asha.setPresence({ cursor: { x: 10, y: 20 } });
+    await tick(150);
+    expect(host.querySelector(".door-stack, .door-cursor")).toBeNull();
+    expect(host.querySelector(".presence-stack")?.textContent).toContain("A");
   });
 
   it("a long drag writes at most every 250 ms, as one undo step", async () => {
@@ -1767,6 +1797,33 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toHaveLength(1);
   });
 
+  it("retries the failed second page of private removed-frame drafts without changing them", async () => {
+    const local = fakeKv();
+    const self = teamScope("member");
+    mocks.kv = local;
+    const draftKey = (i: number) => "canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]);
+    for (let i = 1; i <= 25; i++) await local.set(draftKey(i), { text: `Private removed draft ${i}` });
+    const notes = await notesOf();
+    await mount(self);
+    await tick(40);
+    await click(button("Comments"));
+    await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+    await click(button("View drafts for removed frames"));
+    await vi.waitFor(() => expect(button("More removed-frame drafts")).toBeTruthy());
+    const before = [...local.store.entries()];
+    const calls = vi.spyOn(local, "list").mockRejectedValueOnce(new Error("Fixture folder read failed"));
+    try {
+      await click(button("More removed-frame drafts"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Mini could not read your saved drafts"));
+      await click(button("Retry reading removed-frame drafts"));
+      await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Private removed draft 25"));
+      expect(host.querySelectorAll('textarea[aria-label="Saved comment for a removed frame"]')).toHaveLength(1);
+      expect(calls).toHaveBeenCalledTimes(2);
+      expect([...local.store.entries()]).toEqual(before);
+      expect(notes.entries()).toEqual([]);
+    } finally { calls.mockRestore(); }
+  });
+
   it("lets only the author copy a private draft after its frame is removed and Canvas reopens", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -2484,6 +2541,37 @@ describe("Comments on frames", () => {
       await send(1);
       await vi.waitFor(() => expect(host.textContent).toContain("The portal refused these ops."));
       expect(notes.entries()).toEqual([]);
+    } finally { room.refuseAfter(Infinity); }
+  });
+
+  it("keeps a delayed Resolve refusal off a different frame", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const id = noteId("t");
+    await notes.update(id, newThread("asha1:1", ASHA, "Review the original frame", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await vi.waitFor(() => expect(pins()).toHaveLength(1));
+    await click(need(pins()[0], "feedback pin"));
+    await vi.waitFor(() => expect(button("Resolve")?.disabled).toBe(false));
+    const room = net.room(FEEDBACK_ROOM);
+    room.pause(); room.refuseAfter(0);
+    try {
+      await click(button("Resolve"));
+      expect(room.waiting).toBe(1);
+      await pickFrame(2);
+      await vi.waitFor(() => expect(field("Comment on Frame 2")).not.toBeNull());
+    } finally { room.resume(); }
+    await tick(60);
+    expect(host.textContent).not.toContain("The portal refused these ops.");
+    expect(notes.get(id)?.value).toMatchObject({ resolved: null });
+    await pickFrame(1);
+    await vi.waitFor(() => expect(button("Resolve")?.disabled).toBe(false));
+    try {
+      await click(button("Resolve"));
+      await vi.waitFor(() => expect(host.textContent).toContain("The portal refused these ops."));
+      expect(notes.get(id)?.value).toMatchObject({ resolved: null });
     } finally { room.refuseAfter(Infinity); }
   });
 
