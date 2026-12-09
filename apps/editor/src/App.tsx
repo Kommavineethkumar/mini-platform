@@ -197,6 +197,11 @@ export function App() {
 
   // The view is made with the first buffer (activate), not at mount: an Editor with no file open never loads CodeMirror.
   // On the way out the front buffer goes back to `states` first, so the draft flush that follows still reads the latest text.
+  // A tab opened or picked from outside the strip (Quick Open, the tree) must not hide off its edge.
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>(".ed .tabs .tab[aria-selected=\"true\"]");
+    el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [active, tabs.length]);
   useEffect(() => () => { mounted.current = false; stash(); view.current?.destroy(); view.current = null; }, []);
 
   /** `late`: the result of something begun earlier (a restore, an open that was overtaken) rather than what was asked for just now, so it does not count as a newer wish. */
@@ -871,7 +876,7 @@ export function App() {
           <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} class="tab" role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
-                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} />{t.name}{t.dirty && <span class="dirty" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
