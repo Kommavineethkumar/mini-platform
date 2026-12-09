@@ -22,7 +22,7 @@ import { ConfirmDialog, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import {
   EXACT_KINDS, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, detailRows, disconnectTarget, emptyLineForm, endLabel, endText, endTone,
-  expiredWhileStruck, exportCsv, exportJson, exportName, groupLines, hasLiveTwin, hostLedgerLines, isHarnessLine, isLegacyLine, keepBody, keptMessage, ledgerLines,
+  expiredWhileStruck, exportCsv, exportJson, exportName, groupCount, groupLines, hasLiveTwin, hostLedgerLines, isHarnessLine, isLegacyLine, keepBody, keptMessage, ledgerLines,
   leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk, mismatchSentence, parseStruck, proposalFor, renewDays, renewForm, renewRuleBody, renewWay, restoreBody,
   restoreRefusal, sameLine, showsNoEnd, struckMessage, summary, typedBack, viewLines, wasShortened,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
@@ -251,7 +251,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
         <div class="tl-groups">
           {groups.map((g) => (
             <section key={g.who} aria-label={g.who}>
-              <h4 class="tl-who">{g.who} <span class="muted">{g.lines.length}</span></h4>
+              <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
               <ul class="tl-list">
                 {g.lines.map((l) => { const lr = leashRow(l, now); return (
                   <li key={l.id} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}`}>

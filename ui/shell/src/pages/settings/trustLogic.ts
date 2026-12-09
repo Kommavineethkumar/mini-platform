@@ -72,6 +72,14 @@ export function groupLines(lines: TrustLine[]): LedgerGroup[] {
   return out;
 }
 
+/** A group's count beside its name, agreeing with the summary: struck lines are not counted as yeses ("1 · 1 struck"). */
+export function groupCount(lines: TrustLine[]): string {
+  const struck = lines.filter((l) => l.status === "revoked").length;
+  const live = lines.length - struck;
+  if (!struck) return String(live);
+  return live ? `${live} · ${struck} struck` : `${struck} struck`;
+}
+
 /** "12 yeses, 3 end this week, 2 show no end" (spec 6.11 Many). */
 export function summary(lines: TrustLine[], now: number): string {
   const yes = lines.filter((l) => l.decision === "allow" && l.status !== "revoked");
