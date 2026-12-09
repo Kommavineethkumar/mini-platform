@@ -46,6 +46,14 @@ describe("sentences", () => {
     expect(s.some((x) => x.id === "agent.highRisk")).toBe(false);
   });
 
+  it("text from web pages reads as who decides, and member is Mini's default", () => {
+    const stain = (v: unknown) => sentencesFor("agent", { stain: v }).find((x) => x.id === "agent.stain");
+    expect(stain(undefined)).toMatchObject({ text: "When the agent wants to send text it took from a web page, you decide each time.", isDefault: true, locks: false, enforcer: "host" });
+    expect(stain("admin")).toMatchObject({ text: "When the agent wants to send text it took from a web page, an approver must approve it first.", locks: true });
+    expect(stain("blocked")).toMatchObject({ text: "The agent can't send text it took from a web page.", locks: true });
+    expect(stain("sometimes")?.isDefault).toBe(true);
+  });
+
   it("an empty rule list says your own settings decide", () => {
     expect(sentencesFor("agent", {}).find((x) => x.id === "agent.highRisk")?.text).toContain("your own settings decide");
   });
@@ -121,6 +129,14 @@ describe("the admin's draft, against the version in force", () => {
     expect(full.sentence.text).toBe("You may use the agent's Full mode, where it acts on its own inside the grants you gave it.");
     expect(diff.find((d) => d.sentence.id === "agent.allowRead")?.change).toBe("tighter");
     expect(tally(diff)).toEqual({ tighter: 1, looser: 1, changed: 0 });
+  });
+
+  it("text from web pages tightens from member to admin to blocked", () => {
+    const base = defaultValues("agent");
+    const change = (before: string, after: string) => readDraft("agent", { stain: before }, { ...base, stain: after }).find((d) => d.sentence.id === "agent.stain")?.change;
+    expect(change("member", "admin")).toBe("tighter");
+    expect(change("admin", "blocked")).toBe("tighter");
+    expect(change("blocked", "member")).toBe("looser");
   });
 
   it("a removed rule stays visible as a looser line instead of quietly disappearing", () => {
