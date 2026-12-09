@@ -222,6 +222,12 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     await send({ slot: "window", params: { tabId: "window" } });
     expect(popup).toHaveBeenCalled();
     expect(layout.value.items).toHaveLength(3);
+    // Kin: a hand-off's source is the calling app's own row; the shell names the caller, whatever app the params claimed.
+    await send({ instance: "b", params: { tabId: "kin", kinFrom: { id: "t7", appId: "dev.mini.agent" } } });
+    expect(registrations[1].ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ name: "view.params", args: expect.objectContaining({ tabId: "kin", kinFrom: { id: "t7", appId } }) }), "*");
+    const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
+    await send({ app: "dev.mini.editor", params: { path: "a.ts", kinFrom: "t7" } });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", expect.objectContaining({ appId: "dev.mini.editor", params: { path: "a.ts", kinFrom: { id: "t7", appId } } })));
   } finally {
     vi.unstubAllGlobals();
     render(null, root);

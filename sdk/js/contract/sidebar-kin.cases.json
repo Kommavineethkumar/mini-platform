@@ -40,6 +40,7 @@
     {"name": "an Agent row found by its own chat keeps the link without an appId", "entry": {"id": "found:r1:p0", "kind": "item", "title": "Durable queues", "parentId": "c1", "from": [{"rel": "found", "id": "c1"}]}, "expect": {"ok": true, "from": [{"rel": "found", "id": "c1"}]}},
     {"name": "a note citing two notes keeps both in the order written", "entry": {"id": "plan", "kind": "item", "title": "Plan", "from": [{"rel": "cites", "id": "dq"}, {"rel": "cites", "id": "rb"}]}, "expect": {"ok": true, "from": [{"rel": "cites", "id": "dq"}, {"rel": "cites", "id": "rb"}]}},
     {"name": "a note citing itself keeps nothing", "entry": {"id": "plan", "kind": "item", "title": "Plan", "from": [{"rel": "cites", "id": "plan"}]}, "expect": {"ok": true}},
-    {"name": "the same id under two relations is two links", "entry": {"id": "x", "kind": "item", "title": "X", "from": [{"rel": "found", "id": "c1"}, {"rel": "cites", "id": "c1"}]}, "expect": {"ok": true, "from": [{"rel": "found", "id": "c1"}, {"rel": "cites", "id": "c1"}]}}
+    {"name": "the same id under two relations is two links", "entry": {"id": "x", "kind": "item", "title": "X", "from": [{"rel": "found", "id": "c1"}, {"rel": "cites", "id": "c1"}]}, "expect": {"ok": true, "from": [{"rel": "found", "id": "c1"}, {"rel": "cites", "id": "c1"}]}},
+    {"name": "an opened link may name the app it was opened from (a file opened from an Agent chat)", "entry": {"id": "src/queue.ts", "kind": "item", "title": "queue.ts", "from": [{"rel": "opened", "id": "c1", "appId": "dev.mini.agent"}]}, "expect": {"ok": true, "from": [{"rel": "opened", "id": "c1", "appId": "dev.mini.agent"}]}}
   ]
 }

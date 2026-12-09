@@ -11,7 +11,7 @@ import { hostPath } from "./policy";
 import type { ReaderSession } from "./session";
 import type { PageScrollerHandle } from "./view/PageScroller";
 import {
-  loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withoutPin, withoutSpot, withPin,
+  OpenedFrom, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withoutPin, withoutSpot, withPin,
   type PinStatus, type Places, type PdfSpot,
 } from "./place";
 
@@ -54,6 +54,8 @@ export function usePlaces(d: PlacesDeps) {
   const turn = useRef<Promise<unknown>>(Promise.resolve());
   /** Only the newest sidebar publish is sent: an older one that finishes late is dropped. */
   const publishSeq = useRef(0);
+  /** Kin: the other apps' rows PDFs were opened from this session, for the workspace they were opened in. */
+  const kin = useRef<{ ws: string | undefined; from: OpenedFrom }>({ ws: undefined, from: new OpenedFrom() });
 
   const inTurn = <T,>(fn: () => Promise<T>): Promise<T> => { const run = turn.current.then(fn, fn); turn.current = run.catch(() => {}); return run; };
 
@@ -73,7 +75,8 @@ export function usePlaces(d: PlacesDeps) {
     const status = new Map<string, PinStatus>();
     await Promise.all(places.pins.map(async (p) => { status.set(p.path, await statusOf(p.path, p.spot)); }));
     if (mine !== publishSeq.current || workspaceNow() !== ws) return;
-    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null)); } catch { /* the next change publishes again */ }
+    const from = kin.current.ws === ws ? kin.current.from.of : undefined;
+    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, from)); } catch { /* the next change publishes again */ }
   };
 
   /** Read this workspace's places, show which PDFs are pinned, and publish them (only once something was ever pinned here). */
@@ -218,6 +221,17 @@ export function usePlaces(d: PlacesDeps) {
     return { done: false };
   };
 
+  /**
+   * Kin: `path` was just opened from another app's row (a hand-off that named it, its sender stamped by Mini). Remembered for
+   * this session; a pinned PDF's row carries it at once.
+   */
+  const openedFrom = (path: string, link: { rel: string; id: string; appId?: string }) => {
+    const ws = workspaceNow();
+    if (!ws) return;
+    if (kin.current.ws !== ws) kin.current = { ws, from: new OpenedFrom() };
+    if (kin.current.from.note(path, link) && pinsRef.current.has(path)) void refresh();
+  };
+
   const acts = useRef({ refresh, openPlace, placeAction });
   acts.current = { refresh, openPlace, placeAction };
   useEffect(() => {
@@ -241,5 +255,6 @@ export function usePlaces(d: PlacesDeps) {
     pinned: !!pdf && pins.has(pdf.path),
     togglePin,
     rememberSpot,
+    openedFrom,
   };
 }

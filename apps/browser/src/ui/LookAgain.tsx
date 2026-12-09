@@ -16,13 +16,18 @@
 // reading it reads "Look again" (a small dot on the reload icon says it is not a plain reload) and its press reloads and then shows
 // what changed; Option-click only reloads. While the page is read again, and when there was nothing to show, a short status
 // stands where the chip would be.
+//
+// On the way back to a place (src/lookAgainPlace.ts): after going back to a pinned tab's place, the chip says "Changed since you
+// were here: 2 passages" and a Show changes button beside it marks the changed passages in the page and puts focus on the step
+// controls; with nothing changed, a short status says so where the chip would be, with Dismiss.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
 import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
 import { markablePassages, stepLine } from "../core/lookAgainMarks";
+import { returnLabel, returnQuietText, returnTitle } from "../core/lookAgainPlace";
 import {
-  changePanel, closeChanges, hasKeptReading, keepSiteAgain, lookingAgainFor, marksFor, neverKeepSite, neverNotice, noteFor, openChanges,
-  type LookingAgain, type PageMarks,
+  changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, keepSiteAgain, lookingAgainFor, marksFor, neverKeepSite, neverNotice, noteFor,
+  openChanges, placeReturnFor, type LookingAgain, type PageMarks, type PlaceReturn,
 } from "../lookAgain";
 import { clearMarks, showMarks, stepMarks } from "../lookAgainMarks";
 import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
@@ -71,6 +76,17 @@ function LookingStatus({ tabId, look, now }: { tabId: string; look: LookingAgain
     <span class="la-done la-looking" role="status">
       <span class="la-done-t" title={text}>{text}</span>
       {look.state !== "reading" && <IconButton icon="x" label="Dismiss" onClick={() => dismissLookAgain(tabId)} />}
+    </span>
+  );
+}
+
+/** After going back to a place with nothing to show: the same text, or a page that changes on every visit. */
+function ReturnStatus({ tabId, ret, now }: { tabId: string; ret: PlaceReturn; now: number }) {
+  const text = returnQuietText(ret.state === "churn" ? "churn" : "same", ret.since, now);
+  return (
+    <span class="la-done la-looking la-return" role="status">
+      <span class="la-done-t" title={text}>{text}</span>
+      <IconButton icon="x" label="Dismiss" onClick={() => dismissPlaceReturn(tabId)} />
     </span>
   );
 }
@@ -159,8 +175,13 @@ export function LookAgainChip({ tab, now = Date.now }: { tab: PageTab; now?: () 
   if (tab && done && done.tabId === tab.id && siteOf(tab.url) === done.host) return <NeverDone tabId={tab.id} host={done.host} />;
   const look = lookingAgainFor(tab);
   if (tab && look) return <LookingStatus tabId={tab.id} look={look} now={now()} />;
+  const ret = placeReturnFor(tab);
+  if (tab && ret && ret.state !== "changed") return <ReturnStatus tabId={tab.id} ret={ret} now={now()} />;
   if (!note || !tab) return null;
-  const label = changeLabel(note, now());
+  // Back at a place: the chip says it in the place's words, and Show changes stands beside it until the marks are up.
+  const back = !!ret;
+  const label = back ? returnLabel(note) : changeLabel(note, now());
+  const title = back ? returnTitle(note, now()) : label;
   const open = changePanel.value === tab.id;
   const marks = marksFor(tab);
   return (
@@ -169,9 +190,13 @@ export function LookAgainChip({ tab, now = Date.now }: { tab: PageTab; now?: () 
       if (open) { e.preventDefault(); e.stopPropagation(); closeChanges(); }
       else if (marks) { e.preventDefault(); e.stopPropagation(); endMarks(tab.id, "chip"); }
     }}>
-      <Chip class="la-chip" size="sm" icon="eye" label={label} title={label} expanded={open} onClick={() => (open ? closeChanges() : openChanges(tab.id))}>{label}</Chip>
+      <Chip class="la-chip" size="sm" icon="eye" label={label} title={title} expanded={open} onClick={() => (open ? closeChanges() : openChanges(tab.id))}>{label}</Chip>
       {!open && marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="chip" /> : <MarkSteps tabId={tab.id} marks={marks} where="chip" />)}
-      {!open && !marks && hasMarkable(note.entries) && (
+      {!open && !marks && back && (
+        <span class="la-show"><Button size="sm" kind="ghost" title="Mark the changes in the page and step through them"
+          onClick={() => (hasMarkable(note.entries) ? startMarks(tab.id, "chip") : openChanges(tab.id))}>Show changes</Button></span>
+      )}
+      {!open && !marks && !back && hasMarkable(note.entries) && (
         <span class="la-show"><IconButton icon="pin" label="Show changes in the page" onClick={() => startMarks(tab.id, "chip")} /></span>
       )}
     </span>
