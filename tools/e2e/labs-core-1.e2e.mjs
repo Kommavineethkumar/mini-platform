@@ -3,8 +3,9 @@
 // says, shown gone when it is off, and shown to keep its switch over a reload. Build the shell and the apps first, then:
 // MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome \
 // node tools/e2e/labs-core-1.e2e.mjs --binary target/debug/mini --packages-dir packages
-// LABS=kin,bar runs only those labs.
+// LABS=kin,bar runs only those labs. Kin also needs packages/dev.mini.engine.chromium.minipkg.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
@@ -17,6 +18,19 @@ const wants = (id) => !only.length || only.includes(id);
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 /** The ten labs of this group and the state a fresh profile starts them in. */
 const DEFAULTS = { kin: true, point: true, paper: false, customs: false, touch: true, bar: true, premended: true, recall: false, seams: false, gravity: true };
+
+// The Chromium engine the Browser draws pages with (kin's "opened from" needs a real page with a real link).
+process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= process.env.CHROME || chromePath();
+/** Two pages on this machine: the first is one large link to the second. */
+const site = createServer((req, res) => {
+  const path = new URL(req.url ?? "/", "http://x").pathname;
+  res.setHeader("content-type", "text/html");
+  if (path === "/start") res.end('<!doctype html><title>Harbour start</title><body style="margin:0"><a href="/second" style="display:block;width:100vw;height:100vh;font-size:80px">Go to the second page</a>');
+  else if (path === "/second") res.end("<!doctype html><title>Second quay</title><h1>Second quay</h1>");
+  else { res.statusCode = 404; res.end("no"); }
+});
+await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
+const siteUrl = `http://localhost:${site.address().port}`;
 
 const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")), packages);
 const api = async (method, path, body) => {
@@ -503,6 +517,69 @@ try {
     });
   }
 
+  // ---------------------------------------------------------------- kin, opened from
+  // Last, because it installs the Browser, which the touch section installs by hand through the Library.
+  if (wants("kin")) {
+    const second = page.locator("nav.sb-scroll button.sb-r", { hasText: "Second quay" }).first();
+    const related = page.getByRole("region", { name: "Related to Second quay" });
+    await check("kin on: a tab opened from a page's link says where it was opened from, and K lists the opener", async () => {
+      await install("dev.mini.engine.chromium");
+      await install("dev.mini.browser");
+      await api("PUT", "/api/v1/settings", { "browser.engine": "dev.mini.engine.chromium" });
+      await page.reload();
+      await boot();
+      await onePane();
+      await openApp("Browser");
+      const frame = page.frames().find((f) => f.url().includes("dev.mini.browser"));
+      assert.ok(frame, "the Browser's frame is open");
+      const address = frame.locator("form.start-search input").first();
+      await address.click();
+      await address.fill(`${siteUrl}/start`);
+      await address.press("Enter");
+      const canvas = frame.locator('canvas[data-testid="page"]').first();
+      await canvas.waitFor({ timeout: 20000 });
+      await page.locator("aside.sidebar button.sb-r", { hasText: "Harbour start" }).first().waitFor({ timeout: 20000 });
+      const box = await canvas.boundingBox();
+      assert.ok(box, "the page is drawn");
+      const openLink = frame.getByRole("menuitem", { name: "Open Link in New Tab" });
+      // The engine answers the hit test a moment after the page paints: ask again until the link is under the pointer.
+      for (let i = 0; i < 6 && !await openLink.count(); i++) {
+        await page.keyboard.press("Escape");
+        await settle(700);
+        await page.mouse.click(box.x + 200, box.y + 200, { button: "right" });
+        await settle(900);
+      }
+      await openLink.click();
+      await sidebarLayout(/^Rooms/);
+      await second.waitFor({ timeout: 20000 });
+      assert.match(await second.getAttribute("aria-label") ?? "", /Opened from Harbour start$/);
+      await second.focus();
+      await page.keyboard.press("k");
+      await related.waitFor();
+      assert.equal(await related.getByRole("button", { name: "Harbour start, opened it" }).count(), 1);
+      assert.equal(await related.getByRole("button", { name: "Open Harbour start beside Second quay" }).count(), 1, "the opener can be put beside it");
+      await snap(page, "labs-core-1-kin-opened-on");
+      await page.keyboard.press("Escape");
+      await related.waitFor({ state: "detached" });
+    });
+    await check("kin off: the opened tab is an ordinary row, and the relation is back when the lab is", async () => {
+      await setLab("kin", false);
+      await openApp("Browser");
+      await second.waitFor();
+      assert.doesNotMatch(await second.getAttribute("aria-label") ?? "", /Opened from|related/);
+      await second.focus();
+      await page.keyboard.press("k");
+      await settle(500);
+      assert.equal(await related.count(), 0, "K lists nothing");
+      await snap(page, "labs-core-1-kin-opened-off");
+      await setLab("kin", true);
+      await openApp("Browser");
+      await second.waitFor();
+      assert.match(await second.getAttribute("aria-label") ?? "", /Opened from Harbour start$/, "the relation was kept, not lost, while the lab was off");
+      await sidebarLayout(/^Classic/);
+    });
+  }
+
   await check("every lab of the group is back where a fresh profile starts", async () => {
     await openLabs();
     for (const [id, on] of Object.entries(DEFAULTS)) assert.equal(await labSwitch(id).getAttribute("aria-checked"), String(on), id);
@@ -512,5 +589,6 @@ try {
 } finally {
   await browser?.close().catch(() => undefined);
   await host.close();
+  site.close();
 }
 done(errors);
