@@ -50,8 +50,6 @@ export const SWALLOW_CLICK_MS = 450;
 
 interface Entry extends PopupSpec { trigger: FocusableLike | null; closedBy?: PopupReason }
 
-/** What Tab stops at inside a pop-up. */
-const TAB_STOPS = ["a[href]", "button:not([disabled])", "input:not([disabled])", "select:not([disabled])", "textarea:not([disabled])", "[tabindex]"].map((x) => `${x}:not([tabindex="-1"])`).join(",");
 const INTERACTIVE = 'button,a[href],[role="button"],[role="menuitem"],input,select,textarea,[tabindex]';
 /** Focus moving into an app's frame this soon after a Tab in the shell is the keyboard's doing. */
 export const TAB_MOVE_MS = 1000;
@@ -99,23 +97,8 @@ export function createPopupManager(env: PopupEnv) {
   function closeAll(reason: PopupReason) { for (const e of [...entries].reverse()) finish(e, reason); }
 
   // ---- listeners (attached only while something is open)
-  // Tab on the last stop of a menu (Shift+Tab on the first) would carry focus out of it: to the top of the page, or out of the
-  // window. Focus goes to the opener first, which closes the menu (focus left it), and the same Tab then moves on from there, as
-  // it does from a native menu button.
-  const leaveByTab = (k: KeyboardEvent) => {
-    const top = entries[entries.length - 1];
-    const el = top?.el as (NodeLike & { querySelectorAll?(sel: string): ArrayLike<unknown> }) | undefined;
-    const t = top?.trigger;
-    if (!el?.querySelectorAll || !t?.focus || t.isConnected === false) return;
-    const a = env.doc.activeElement;
-    if (!el.contains(a)) return;
-    const stops = Array.from(el.querySelectorAll(TAB_STOPS)).filter((x) => (x as { offsetParent?: unknown }).offsetParent !== null);
-    if (a !== (k.shiftKey ? stops[0] : stops[stops.length - 1])) return;
-    t.focus({ preventScroll: true });
-  };
   const onKey = (ev: Event) => {
     const k = ev as KeyboardEvent;
-    if (k.key === "Tab" && entries.length && !k.altKey && !k.ctrlKey && !k.metaKey) { leaveByTab(k); return; }
     if (k.key !== "Escape" || !entries.length) return;
     // Before any dialog or page handler: Escape closes the menu on top and nothing else.
     k.preventDefault(); k.stopPropagation();
