@@ -51,3 +51,6 @@ export const labRim = signal(false);
 
 /** Rehearsal: the getting-started list that shows each step done on your screen first (labs.rehearse). */
 export const labRehearse = signal(false);
+
+/** Intent tiling: say what you are doing and the panes arrange themselves, with a because line (labs.intenttile). */
+export const labIntentTile = signal(false);
