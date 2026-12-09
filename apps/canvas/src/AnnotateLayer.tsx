@@ -2,19 +2,27 @@
 // "N annotations" pill and its tray. The rules (keys, labels, hand-off params, the queue) are in annotate.ts; App.tsx says
 // which shape to comment on, where shapes are, and places the pins on every paint so they follow drags, pans and zooms.
 import type { Ref } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type Kv } from "@mini/sdk";
-import { Button, Checkbox, IconButton, Kbd, formatShortcut } from "@mini/kit";
+import { Button, Checkbox, Icon, IconButton, Kbd, formatShortcut } from "@mini/kit";
+import { AgentReplies, readSent, sentByShape, sentLine, storedSent, type Sent, type SentState } from "./agentReplies";
 import {
   MAX_ANNOTATION, MAX_QUEUE, enqueue, keyAction, launchChat, launchNow, launchQueued, readQueue, removeIds, storedQueue, toggle,
-  type Action, type AgentLaunch, type Annotation, type Target,
+  type Action, type AgentLaunch, type Annotation, type Picture, type Target,
 } from "./annotate";
 import type { ShapeId } from "./model";
 import type { Viewport } from "./tools";
 
-export interface AnnotateStorage { kv: Kv; workspace: string; key: string }
+/** `key` holds the queue; `sent` (when given) the comments already sent, whose pins follow the Agent's answer. */
+export interface AnnotateStorage { kv: Kv; workspace: string; key: string; sent?: string }
 
 const COMPOSER_W = 280;
+const ANSWER_W = 320;
+/** A sent comment's pin: what its newest send is doing, as an icon. */
+const SENT_ICON: Record<SentState, string> = { finding: "agent", working: "agent", waiting: "shield", answered: "check", stopped: "warn", unknown: "agent" };
+const agentCall = (): ((action: string, input: unknown) => Promise<unknown>) | undefined => {
+  try { const c = (mini as { call?: (a: string, i?: unknown) => Promise<unknown> }).call; return typeof c === "function" ? (a, i) => c(a, i) : undefined; } catch { return undefined; }
+};
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const count = (n: number) => `${n} ${n === 1 ? "annotation" : "annotations"}`;
 let seq = 0;
@@ -28,7 +36,7 @@ function handOff(launch: AgentLaunch, done: string, onError: (msg: string) => vo
   return true;
 }
 
-export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, vp, stageWidth, pinsRef, placePins, onError }: {
+export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, picture, vp, stageWidth, pinsRef, placePins, onError }: {
   /** Where this person's queue for this board is kept; without it the queue lives only as long as the view. */
   storage?: AnnotateStorage;
   /** The shape the composer is open for, or null. */
@@ -36,6 +44,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
   onComposeClose: () => void;
   /** The shape as it is now (label, kind, canvas bounds), or null once it is gone. */
   describe: (id: ShapeId) => Target | null;
+  /** A picture of the board around these shapes, each marked with its number, or null when none can be drawn. */
+  picture?: (marks: readonly { n: number; shape: ShapeId }[]) => Picture | null;
   vp: Viewport;
   stageWidth: () => number;
   /** The pins' box: App moves each pin onto its shape's top-left corner whenever it paints. */
@@ -45,6 +55,26 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
 }) {
   const [queue, setQueueState] = useState<Annotation[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
+  /** The shape whose sent comments and the Agent's answers are shown beside it, or null. */
+  const [answerFor, setAnswerFor] = useState<ShapeId | null>(null);
+  const [, bump] = useState(0);
+  const sentWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const replies = useMemo(() => new AgentReplies({
+    call: agentCall(), now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    save: (list) => {
+      if (!storage?.sent) return;
+      const { kv, sent, workspace } = storage;
+      sentWrites.current = sentWrites.current.then(() => kv.set(sent, storedSent(list), workspace)).catch(() => onError("This device could not keep the Agent's answers."));
+    },
+  }), []);
+  useEffect(() => {
+    const off = replies.onChange(() => bump((n) => n + 1));
+    let live = true;
+    if (storage?.sent) {
+      storage.kv.get<unknown>(storage.sent, storage.workspace).then((raw) => { if (live) replies.load(readSent(raw, Date.now())); }, () => {});
+    }
+    return () => { live = false; off(); replies.close(); };
+  }, []);
   const [draft, setDraft] = useState("");
   const queueRef = useRef<Annotation[]>([]);
   const loaded = useRef(!storage);
@@ -73,20 +103,25 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
     writes.current = writes.current.then(() => kv.set(key, storedQueue(next), workspace)).catch(() => onError("This device could not keep your queued comments."));
   };
 
+  const sent = sentByShape(replies.list);
   // A pin just rendered is placed before it is shown.
-  useLayoutEffect(() => placePins(), [queue]);
+  useLayoutEffect(() => placePins(), [queue, replies.list]);
 
-  // The composer opens empty for each shape.
-  useEffect(() => setDraft(""), [composeFor]);
+  // The composer opens empty for each shape, and an answer card gives way to it.
+  useEffect(() => { setDraft(""); if (composeFor !== null) setAnswerFor(null); }, [composeFor]);
   useEffect(() => {
-    if (composeFor === null && !trayOpen) return;
+    if (composeFor === null && !trayOpen && answerFor === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (composeFor !== null) onComposeClose(); else setTrayOpen(false);
+      if (composeFor !== null) onComposeClose(); else if (answerFor !== null) setAnswerFor(null); else setTrayOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [composeFor, trayOpen]);
+  }, [composeFor, trayOpen, answerFor]);
+  const openAnswers = (shape: ShapeId) => { onComposeClose(); setTrayOpen(false); setAnswerFor(answerFor === shape ? null : shape); };
+  const openAgent = () => {
+    try { mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }); } catch (e) { onError(`Could not open the Agent: ${explain(e)}`); }
+  };
   useEffect(() => { if (!queue.length) setTrayOpen(false); }, [queue.length]);
 
   const run = (action: Action) => {
@@ -98,8 +133,11 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
       const next = enqueue(queueRef.current, t, text, newId(), Date.now());
       if (!next) { onError(`You can queue up to ${MAX_QUEUE} comments. Send or remove some first.`); return; }
       setQueue(next);
-    } else if (!handOff(action === "now" ? launchNow(t, text) : launchChat(t, text), action === "now" ? "Sent to the Agent" : "Added to the Agent chat", onError)) {
-      return; // the comment stays in the composer
+    } else {
+      const launch = (action === "now" ? launchNow : launchChat)(t, text, picture?.([{ n: 1, shape: t.shape }]));
+      if (!handOff(launch, action === "now" ? "Sent to the Agent" : "Added to the Agent chat", onError)) return; // the comment stays in the composer
+      // Sent now: its pin stays and brings the Agent's answer back. Added to the chat, nothing was sent yet.
+      if (launch.params.prompt) replies.add({ id: newId(), items: [{ shape: t.shape, label: t.label, text }], prompt: launch.params.prompt, sentAt: Date.now() });
     }
     setDraft("");
     onComposeClose();
@@ -111,14 +149,24 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
     // A shape still on the canvas is described as it is now; a removed one as it was when queued.
     const items = picked.map((a) => {
       const now = describe(a.shape);
-      return now ? { ...a, label: now.label, kind: now.kind, rect: now.rect, shapeText: now.text } : a;
+      return now ? { ...a, label: now.label, kind: now.kind, rect: now.rect, shapeText: now.text, frame: now.frame } : a;
     });
     const n = items.length;
-    if (!handOff(launchQueued(items), `Sent ${n} ${n === 1 ? "comment" : "comments"} to the Agent`, onError)) return;
+    // The picture's numbers are the message's: 1, 2, 3 in the order sent, whatever the pins said.
+    const image = picture?.(items.map((a, i) => ({ n: i + 1, shape: a.shape })));
+    const launch = launchQueued(items, image);
+    if (!handOff(launch, `Sent ${n} ${n === 1 ? "comment" : "comments"} to the Agent`, onError)) return;
     setQueue(removeIds(queueRef.current, picked.map((a) => a.id)));
+    if (launch.params.prompt) replies.add({ id: newId(), items: items.map((a) => ({ shape: a.shape, label: a.label, text: a.text })), prompt: launch.params.prompt, sentAt: Date.now() });
   };
 
   const at = composeFor !== null ? describe(composeFor) : null;
+  const shown = answerFor !== null ? describe(answerFor) : null;
+  const answers = answerFor !== null ? sent.get(answerFor) ?? [] : [];
+  const cardPos = shown && {
+    left: Math.max(8, Math.min((shown.rect.x + shown.rect.w - vp.x) * vp.zoom + 12, stageWidth() - ANSWER_W - 8)),
+    top: Math.max(8, (shown.rect.y - vp.y) * vp.zoom),
+  };
   const checked = queue.filter((a) => a.checked).length;
   const pos = at && {
     left: Math.max(8, Math.min((at.rect.x + at.rect.w - vp.x) * vp.zoom + 12, stageWidth() - COMPOSER_W - 8)),
@@ -130,6 +178,16 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
         {queue.map((a) => (
           <button key={a.id} type="button" class="annot-pin" data-shape={a.shape} aria-label={`Annotation #${a.n}: ${a.text}`} onClick={() => setTrayOpen(true)}>{a.n}</button>
         ))}
+        {[...sent].map(([shape, list]) => {
+          const newest = list[0] as Sent;
+          const label = newest.items.find((i) => i.shape === shape)?.label ?? "this shape";
+          return (
+            <button key={`sent:${shape}`} type="button" class="annot-sent" data-shape={shape} data-state={newest.state} aria-expanded={answerFor === shape}
+              aria-label={`The Agent on ${label}: ${sentLine(newest)}`} title={sentLine(newest)} onClick={() => openAnswers(shape)}>
+              <Icon name={SENT_ICON[newest.state]} size={14} />
+            </button>
+          );
+        })}
       </div>
       {queue.length > 0 && (
         <div class="annot-dock">
@@ -157,6 +215,32 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, v
             </section>
           )}
         </div>
+      )}
+      {shown && cardPos && answers.length > 0 && answerFor !== null && (
+        <section key={answerFor} class="annot-answer" role="dialog" aria-label={`The Agent on ${shown.label}`} style={{ left: cardPos.left, top: cardPos.top, width: ANSWER_W }}>
+          <header class="annot-head">
+            <span>The Agent on {shown.label}</span>
+            <IconButton icon="x" label="Close the Agent's answers" onClick={() => setAnswerFor(null)} />
+          </header>
+          <ol class="annot-answers" aria-label="Comments you sent about this shape">
+            {answers.slice(0, 3).map((s) => {
+              const mine = s.items.filter((i) => i.shape === answerFor);
+              const others = s.items.length - mine.length;
+              return (
+                <li key={s.id} class="annot-sent-item" data-state={s.state}>
+                  {mine.map((i, k) => <p key={k} class="annot-said"><span class="annot-who">You</span> {i.text}</p>)}
+                  {others > 0 && <p class="annot-hint">Sent together with {others} more {others === 1 ? "comment" : "comments"}.</p>}
+                  <p class="annot-state" role="status">{sentLine(s)}</p>
+                  {s.answer && <p class="annot-reply">{s.answer}</p>}
+                </li>
+              );
+            })}
+          </ol>
+          <div class="annot-actions">
+            <Button size="sm" kind="ghost" label={`Clear the Agent's answers on ${shown.label}`} onClick={() => { replies.forget(answerFor); setAnswerFor(null); }}>Clear</Button>
+            <Button size="sm" kind="ghost" icon="agent" onClick={openAgent}>Open the Agent</Button>
+          </div>
+        </section>
       )}
       {at && pos && (
         <div key={composeFor} class="annot-composer" role="dialog" aria-label={`Comment for the Agent on ${at.label}`} style={{ left: pos.left, top: pos.top, width: COMPOSER_W }}>

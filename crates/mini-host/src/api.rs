@@ -103,6 +103,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/policy", get(get_policy))
         .route("/policy/refresh", post(refresh_policy))
         .route("/mcp/servers", get(mcp_list))
+        .route("/mcp/agent-ids", get(wag_get).put(wag_put))
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
@@ -1552,6 +1553,18 @@ async fn refresh_policy(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
 async fn mcp_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     ok(s.mcp.servers_json(&s))
+}
+
+/// Agent IDs (Labs): the issuer, the documents to publish and the recent grants.
+async fn wag_get(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(crate::wag::status_json(&s)?)
+}
+
+async fn wag_put(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    crate::wag::set_issuer(&s, b.get("issuer").and_then(Value::as_str))?;
+    ok(crate::wag::status_json(&s)?)
 }
 
 async fn mcp_put(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {

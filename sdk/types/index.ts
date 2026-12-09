@@ -68,6 +68,9 @@ export interface ActionDef {
   reads?: "sealed";
   /** Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. */
   card?: ActionCardHint;
+  /** What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed
+   *  (never by running the app). Optional; invalid ones are ignored. See `./actionPreview` and CONTRACT § 3 "Action previews". */
+  preview?: ActionPreview;
 }
 /** An action's hints for its approval card (TRUST-SPEC.md 5.8): the kind, how it is undone, what it costs, extra place keys. */
 export interface ActionCardHint {
@@ -140,9 +143,19 @@ export interface Manifest {
   surfaces?: SurfaceDef[];
   /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
   topbar?: TopbarBlock;
+  /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
+  intro?: IntroBlock;
   /** Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
   engine?: Record<string, unknown>;
 }
+
+/**
+ * Labs: First look. One to three notes shown as steps the first time a person opens this version. Plain text, never markup or
+ * links: `title` 1 to 60 characters, `body` 1 to 200, `badge` 1 to 12 (for example "New"). `view`: the note shows only while that
+ * view is open; without it, on any view of the app.
+ */
+export interface IntroBlock { badge?: string; notes: IntroNote[] }
+export interface IntroNote { title: string; body: string; view?: string }
 
 /** Data classes an app can declare; the same ones the person sets in Settings, Privacy and data. Audit rows belong to the host. */
 export type RetentionClass = "transcripts" | "history";
@@ -697,6 +710,9 @@ export type BridgeMessage =
   | { mini: 1; type: "occlude"; on: boolean }
   // App → shell: the text selected in the app and where it is, in the app viewport's CSS pixels (`mini.ui.reportSelection`, CONTRACT § 5). Empty text: cleared; `private`: never carries text.
   | { mini: 1; type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  // App → shell: something was pasted or dropped into the app from outside it (`mini.seam.crossed`, `./seam`, CONTRACT § 5 "Seam crossings").
+  // Kinds only, never the content; at most one a second per frame; ignored unless the Living seams lab is on. The shell answers nothing.
+  | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop" }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
   // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.
@@ -794,6 +810,8 @@ export interface MetricsSnapshot {
 export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }
 
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
+import type { ActionPreview } from "./actionPreview";
+export { PREVIEW_MAX_KEYS, PREVIEW_TEMPLATE_MAX, PREVIEW_VALUE_MAX, actionPreviewOf, checkActionPreview, fillPreview, previewValue, type ActionPreview, type ActionPreviewCheck, type ActionPreviewText, type FilledPreview, type PreviewPart } from "./actionPreview"; // an action's preview hint (LABS-BUILT.md "The bar knows the pane")
 export { KIN_RELS, MAX_KIN_LINKS, checkEntryKin, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)
 export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragState } from "./ui";
 

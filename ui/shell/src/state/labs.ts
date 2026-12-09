@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideLine, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labGlide, labAgentIds, labReel } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tideline" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "glide" | "firstlook" | "agentids" | "reel";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -30,6 +30,9 @@ export interface Lab {
 export const AGENT_APP = "dev.mini.agent";
 export const BROWSER_APP = "dev.mini.browser";
 export const CANVAS_APP = "dev.mini.canvas";
+export const BUILDER_APP = "dev.mini.builder";
+/** Builder's id under the name First look uses (FirstLook.tsx). */
+export const BUILDER_LAB_APP = BUILDER_APP;
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
 export const LABS: readonly Lab[] = [
@@ -153,6 +156,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.tide" },
   },
   {
+    id: "tideline",
+    name: "Missed notices",
+    sentence: "Notices that run out while you are away collect in a thin line at the bottom of the window, so you can catch up on them.",
+    where: "Bottom edge of the window",
+    switch: { kind: "core", key: "labs.tideline" },
+  },
+  {
     id: "copycall",
     name: "Copy as call",
     sentence: "Hold Option in the command bar to see the command line behind each action, ready to copy.",
@@ -199,14 +209,14 @@ export const LABS: readonly Lab[] = [
   {
     id: "stream",
     name: "Stream",
-    sentence: "Everything you jot down in Notes shows as one timeline, grouped by day, with your #tags as lists you can filter by.",
+    sentence: "Everything you jot down in Notes shows as one timeline with your #tags as lists; read-only companions reply under an entry and link back to what you wrote before, and any entry can come back to you later.",
     where: "Agent › Stream",
     switch: { kind: "app", app: AGENT_APP, key: "labsStream" },
   },
   {
     id: "gathered",
     name: "Gathered highlights",
-    sentence: "Mark passages while you read an article in Reader, and they gather beside it as small snippets to copy, share, send to Notes or jump back to.",
+    sentence: "Mark passages while you read in Reader and add a thought to any of them. They gather beside the article and across everything you read, to copy, send to Notes, ask the Agent about or jump back to.",
     where: "Browser, in Reader",
     switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
   },
@@ -242,7 +252,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "shades",
     name: "Shades",
-    sentence: "The Agent's message box changes with the run: a live line of what it is doing, a request waiting for you docked on top, dictation, and your tools as chips.",
+    sentence: "The Agent's message box changes with the run: a live line of what it is doing and how it ended, a request or short question waiting for you docked on top, dictation, and your tools as chips.",
     where: "Agent, the message box",
     switch: { kind: "app", app: AGENT_APP, key: "labsShades" },
   },
@@ -250,7 +260,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "tagbots",
     name: "Tag a bot on the board",
-    sentence: "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and answers there, for everyone on the board to read. Only comments you write start your bots.",
+    sentence: "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and what is in the frame, and answers there, for everyone on the board to read. Only comments you write start your bots.",
     where: "Canvas › Comments",
     switch: { kind: "app", app: CANVAS_APP, key: "labsTagBots" },
   },
@@ -265,7 +275,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "annotate",
     name: "Comments to the Agent",
-    sentence: "Comment on a shape in Canvas and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat.",
+    sentence: "Comment on a shape in Canvas and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. A picture of that part of the board goes with it, and the answer comes back to a pin on the shape.",
     where: "Canvas toolbar: \"Comment for the Agent\"",
     switch: { kind: "app", app: CANVAS_APP, key: "labsAnnotate" },
   },
@@ -273,8 +283,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "wipe",
     name: "Theme wipe",
-    sentence: "Switching between light and dark sweeps a line across the window that wipes in the new theme. Hold both Shift keys to flip the theme, and let go before the line reaches the edge to keep the old one.",
-    where: "Settings › Appearance › Theme, the Look panel, or both Shift keys held",
+    sentence: "Changing the theme sweeps a line across the window that wipes in the new one, for light and dark and for every theme pack, your own and installed ones too. A pack can choose how it arrives. Hold both Shift keys to bring back the theme you used before, and keep holding to go further back; let go before the line lands to stay where you are.",
+    where: "Settings › Appearance, the Themes gallery, the Look panel, or both Shift keys held",
     switch: { kind: "core", key: "labs.wipe" },
   },
   // Not from the hub's ranking: a post about a team reviewing a live prototype together on one canvas.
@@ -302,6 +312,54 @@ export const LABS: readonly Lab[] = [
     where: "Settings › Agent and access, Trust, and Requests",
     switch: { kind: "core", key: "labs.leash" },
   },
+  // Not from the hub's ranking: a design post of glowing grain lit by a moving light, parting round a logomark.
+  {
+    id: "backdrop",
+    name: "Theme backdrop",
+    sentence: "Setup draws a moving background in your theme: fine particles lit by a slow light, with a shadow passing over, that move away from your pointer. Pick your look on setup's first screen and the background turns into it. Each theme pack sets its own, and you can change it.",
+    where: "Setup, and Settings › Appearance › Theme pack › Background",
+    switch: { kind: "core", key: "labs.backdrop" },
+  },
+  // Not from the hub's ranking: a design post's "Set up with Agent" (a chat that fills a live, editable form beside it).
+  {
+    id: "setuptalk",
+    name: "Set up by talking",
+    sentence: "Start a new app in Builder with a short conversation: it asks one thing at a time, a card beside it fills in as you answer and every field stays yours to change, and nothing changes until you press Create app.",
+    where: "Builder: \"Set up by talking\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSetupTalk" },
+  },
+  // Not from the hub's ranking: a post about a window manager whose windows stand on one canvas you glide across.
+  {
+    id: "glide",
+    name: "Glide",
+    sentence: "Hold Control and tap Tab to pull back from the app you are in: your open views stand on one canvas, the camera glides to the next on a spring, and letting go of Control lands you there.",
+    where: "Control-Tab (Ctrl+Tab off a Mac), or the palette: \"Glide between apps\"",
+    switch: { kind: "core", key: "labs.glide" },
+  },
+  // Not from the hub's ranking: a post of a "New" callout an app shows once; here an app published to the organisation introduces itself.
+  {
+    id: "firstlook",
+    name: "First look",
+    sentence: "Apps your organisation publishes can introduce themselves with a short note the first time you open each new version, and Builder lets you write one.",
+    where: "Opening a new app; Builder › Ship and Workshop",
+    switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsFirstLook" },
+  },
+  // Not from the hub's ranking: Workload Authorization Grants (an open OAuth profile Anthropic co-authored).
+  {
+    id: "agentids",
+    name: "Agent IDs",
+    sentence: "Each agent signs in to an MCP server with its own short-lived ID that Mini signs, instead of one shared key, so the server can see which agent is calling and grant it only what it needs.",
+    where: "Settings › MCP servers",
+    switch: { kind: "core", key: "labs.agentids" },
+  },
+  // Not from the hub's ranking: a motion post (a search line whose one word rolls to pick where to look).
+  {
+    id: "reel",
+    name: "Reel",
+    sentence: "In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; Return keeps one.",
+    where: "Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word",
+    switch: { kind: "core", key: "labs.reel" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -310,9 +368,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideLine, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labGlide, labAgentIds, labReel };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tideline: labTideLine, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, glide: labGlide, agentids: labAgentIds, reel: labReel };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

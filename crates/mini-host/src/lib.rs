@@ -82,6 +82,7 @@ pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPE
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
 pub mod updates;
+pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
 pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;

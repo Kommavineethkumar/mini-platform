@@ -149,4 +149,30 @@ describe("Talk and point in Voice", () => {
     await flush();
     expect(r.launches[1]?.params.prompt).toBe("this one");
   });
+
+  it("sends marked words to the Agent pane the shell named, keeping the side panel as the fallback", async () => {
+    const r = rig({ engine: "server", transcript: "what is this", headless: true });
+    await r.ctl.start("button");
+    await flush();
+    r.ctl.setMarks(parseTalkMarks({ since: 10_000, to: { instance: "ag1", view: "panel" }, marks: [mark(1, 10_400, { picture: PIC, spot: { x: 0.5, y: 0.5 } })] }));
+    await r.ctl.stop();
+    await flush();
+    const l = r.launches[0];
+    expect(l).toMatchObject({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", instance: "ag1" });
+    expect(l?.params.prompt).toBe('what is this\n\nMarks:\n[1] pin on Notes, 0.4 s into the sentence, picture attached as "Mark 1" with the pin 50% across and 50% down');
+    expect(l?.params.attachments).toEqual([{ kind: "image", title: "Mark 1", mediaType: "image/png", data: "AAAA" }]);
+  });
+
+  it("a named pane is used only with marks: undone to none, the words go as before, and the next sentence starts without it", async () => {
+    const r = rig({ engine: "server", transcript: "open it" });
+    await r.ctl.start("button");
+    await flush();
+    r.ctl.setMarks(parseTalkMarks({ since: 10_000, to: { instance: "ag1", view: "panel" }, marks: [mark(1, 10_400)] }));
+    r.ctl.setMarks(parseTalkMarks({ since: 10_000, to: { instance: "ag1", view: "panel" }, marks: [] }));
+    await r.ctl.stop();
+    await flush();
+    expect(r.launches[0]).toEqual(agentLaunch("open it"));
+    expect(r.launches[0]).not.toHaveProperty("instance");
+    expect(agentLaunch("x", [], { instance: "ag2", view: "panel" }).instance).toBe("ag2");
+  });
 });

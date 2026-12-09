@@ -294,6 +294,12 @@ export interface UiState {
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not.
    */
   customs?: Record<string, { state: "bringing" | "brought" | "failed"; text?: string }>;
+  /**
+   * Customs (labs), the crossing: the customs note the person opened from a stop's "Ask in … instead", one at a time.
+   * `text` starts as only their own question and is theirs to edit; `copied` once their press put it on the clipboard for
+   * the other Room (the shell has no call to switch Rooms), `failed` when the copy did not work. Nothing comes back.
+   */
+  customsCrossing?: CustomsCrossing;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
@@ -388,4 +394,16 @@ export function usageLast7Days(runs: readonly RunSummary[], now: number): { days
     totals.output += r.tokens.outputTokens;
   }
   return { days, totals };
+}
+
+/** The customs note being written for another Room (Customs, labs; see `UiState.customsCrossing`). */
+export interface CustomsCrossing {
+  runId: string;
+  stepId: string;
+  /** The other Room: where the question is to be asked. */
+  room: string;
+  roomName?: string;
+  text: string;
+  state: "editing" | "copied" | "failed";
+  error?: string;
 }

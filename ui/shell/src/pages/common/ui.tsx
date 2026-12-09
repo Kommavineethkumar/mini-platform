@@ -5,7 +5,7 @@ import { Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textP
 import { api } from "../../api/client";
 import { labPremended } from "../../state/labSignals";
 import { humanError } from "./errors";
-import type { StagedFix } from "./fixPlanners";
+import { failureNote, reconnectDelay, type StagedFix } from "./fixPlanners";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
 /** Root of a page: fills the pane, positions sheets. */
@@ -76,13 +76,56 @@ export function useStagedFix(plan: StagedFix | undefined, message: string | unde
   };
 }
 
+/** Runs `retry` again by itself while it is given: after `reconnectDelay` (2 s, doubling to 30 s) each time the last try
+ *  settled, and at once when the browser comes back online. `now` tries at once and starts the waits over. Stops when
+ *  `retry` is taken away or the card goes (a retry that worked removes the card). */
+function useRetryUntilBack(retry: (() => unknown) | undefined): { busy: boolean; now: () => void } {
+  const [busy, setBusy] = useState(false);
+  const latest = useRef(retry);
+  latest.current = retry;
+  const tryNow = useRef<(() => void) | undefined>(undefined);
+  const on = !!retry;
+  useEffect(() => {
+    if (!on) return undefined;
+    let live = true, running = false, attempt = 0, waiting = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(run, reconnectDelay(attempt++)); };
+    function run() {
+      if (!live || running || !latest.current) return;
+      // No reloads while the window is hidden: the try waits until it is shown again.
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") { waiting = true; return; }
+      clearTimeout(timer);
+      running = true;
+      setBusy(true);
+      let out: unknown;
+      try { out = latest.current(); } catch { /* a throwing retry is one more failed try */ }
+      void Promise.resolve(out).catch(() => {}).then(() => {
+        running = false;
+        if (!live) return;
+        setBusy(false);
+        schedule();
+      });
+    }
+    const again = () => { attempt = 0; run(); };
+    tryNow.current = again;
+    const shown = () => { if (waiting && document.visibilityState !== "hidden") { waiting = false; run(); } };
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", shown);
+    schedule();
+    return () => { live = false; clearTimeout(timer); window.removeEventListener("online", again); document.removeEventListener("visibilitychange", shown); tryNow.current = undefined; };
+  }, [on]);
+  return { busy: on && busy, now: () => tryNow.current?.() };
+}
+
 /** X1 "Page failed to load": icon tile, what happened, one sentence of why, one primary action.
  *  With the Pre-mended lab on (labs.premended), the kit's three-part ErrorCard instead: What happened (`error`), What is safe
  *  (`safe`, drawn only when the caller passes it, because only the caller knows it is true) and One thing to do (`todo`, or
  *  "Try again." when there is a retry), with Try again as its one action and `details` behind Details. Given `fix` (a
  *  planner's staged fix, from `useStagedFix`), ③ is the staged fix and its diff, the action is "Fix it", and once it ran the
- *  card says what changed and offers Undo. With the lab off the markup is exactly the old state; `safe`, `todo`, `details`
- *  and `fix` are not drawn. */
+ *  card says what changed and offers Undo. With no fix, a host or network it cannot reach or a full disk gets the words of
+ *  `failureNote` where the caller gave none, and for the first the card tries `onRetry` again by itself until it works (so
+ *  `onRetry` must be a reload of what failed to load, as it is for every caller). With the lab off the markup is exactly
+ *  the old state; `safe`, `todo`, `details` and `fix` are not drawn, and nothing is retried. */
 export function ErrorState({ error, onRetry, title = "Mini cannot load this", safe, todo, details, fix }: {
   error: string;
   onRetry?: () => void;
@@ -96,6 +139,10 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this", sa
   /** Pre-mended: the staged fix, from `useStagedFix`. Only drawn with the lab on. */
   fix?: HeldFix;
 }) {
+  // Pre-mended: a host or network it cannot reach, or a full disk, gets true words from `failureNote` (no fix exists); for the
+  // first, this card tries again by itself, which is what lets it say so. Only with the lab on.
+  const note = labPremended.value && !fix ? failureNote(error, { canRetry: !!onRetry }) : undefined;
+  const auto = useRetryUntilBack(note?.retries ? onRetry : undefined);
   if (labPremended.value) {
     const ran = fix && (fix.phase === "applied" || fix.phase === "undoing");
     const busy = fix && (fix.phase === "applying" || fix.phase === "undoing");
@@ -120,10 +167,13 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this", sa
             <ErrorCard
               title={title}
               happened={error}
-              safe={safe}
-              todo={todo ?? (onRetry ? "Try again." : undefined)}
-              action={onRetry && { label: "Try again", icon: "refresh", onClick: onRetry }}
+              safe={note?.retries && safe ? <>{safe} {note.also}</> : safe ?? note?.safe}
+              todo={todo ?? note?.todo ?? (onRetry ? "Try again." : undefined)}
+              action={onRetry && (note?.retries
+                ? { label: auto.busy ? "Trying again…" : "Try again", icon: "refresh", onClick: auto.now, disabled: auto.busy }
+                : { label: "Try again", icon: "refresh", onClick: onRetry })}
               details={details}
+              attrs={note ? { "data-failure": note.kind } : undefined}
             />
           )}
         </div>

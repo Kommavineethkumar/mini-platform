@@ -129,7 +129,9 @@ Anything else in the file is an error, and every error is listed.
 
 The stylesheet dialect:
 
-- Parts: `sidebar`, `app`, `item`, `topbar`, `pane`, `pane-head`, `palette`, `palette-item`, written `[data-part="pane"]`.
+- Parts: `sidebar`, `app`, `item`, `topbar`, `pane`, `pane-head`, `palette`, `palette-item`, `note`, `note-badge`, `note-button`,
+  written `[data-part="pane"]`. `note` is First look's card (an app's note the first time a version is opened): its arrow takes the
+  card's background, and the badge tint and the focus ring take its text colour, so setting `background` and `color` on `note` is enough.
 - State: `[data-state~="current"]` on `app`, `item`, `pane` and `palette-item`. Also `:hover`, `:active`, `:focus-visible`.
 - Properties: colour, background, borders, radius, shadow, type, padding, gap and transition.
 - Not allowed: at-rules, `url()`, backslashes, `!important`, any other selector, and any property that hides, moves or
@@ -221,3 +223,24 @@ someone hosts) and be installed, updated and removed like any other package.
 
 `apps/theme-dusk` is the worked example (`dev.mini.theme-dusk`, in the bundled catalogue). A package from another
 publisher must use its own id prefix: the host turns off a `dev.mini.*` package that did not come from Mini.
+
+### Added: `wipe`, how a pack arrives
+
+With the Theme wipe lab on (`labs.wipe`), choosing a pack sweeps it across the window behind a line. A pack can say how,
+in an optional block. Every key is optional; a pack with no `wipe` arrives Mini's way (from the right, an `ink` line,
+a square knob).
+
+```json
+"wipe": { "from": "left", "line": "x-rule", "handle": "none" }
+```
+
+| Field | What it does |
+|---|---|
+| `from` | `right`, `left`, `top`, `bottom`: the side the new look comes in from. `point`: a circle that opens from where the person clicked, or from the middle. |
+| `line` | The line's colour, as a token: `ink`, `muted`, `faint`, `accent`, or one of the pack's own `x-` tokens that both modes give. Never a colour or CSS. |
+| `handle` | `square`, `round` or `none` (the line alone). |
+
+Anything else in the block is an error, as everywhere in the file. The incoming pack's `wipe` is used; switching light and
+dark uses the `wipe` of the pack in use. `packFile` writes it back, so Export and a person's saved packs keep it, and a mod
+made with `extends` inherits it unless it gives its own. Pencil, Poster and Shapes ship with one
+(`state/themeWipe.ts`, `state/themePack.ts`).

@@ -23,9 +23,16 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
 | Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
+| Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off: Undo is not offered in the line yet, and native pages can cover it |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
-| Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
+| Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
+| Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent, or the same from the icon's or tab's menu; tap the tab in front; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
+| Reel | Core setting `labs.reel` | ⌘K: the rolling first word (⌥↑ ⌥↓, click or wheel) | Off: the motion has not been seen in a running Mini |
+
+| Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
+| Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
+| First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -152,6 +159,11 @@ From a design post: drag from the tab in front onto another one to open a split,
 - Tab onto tab: the middle third of another Browser tab's row splits the two tabs into two Browser panes; the dragged tab moves to a new Browser view with the Panes tab drop's params (`tabAdoptParams` in `state/tabDrop.ts`) unless the two are already in different views. The edges of the row still reorder.
 - Tab onto the Agent's icon: the Agent opens beside the Browser pane showing that tab, handed `{ page: { url, title }, source: "pair" }` (a context chip; no prompt, nothing sent, no mode).
 - Not checked: native drags between a Browser page's own tab strip and the sidebar, and whether the Browser selects the tab it adopts, need a running Mini.
+- Second step: the tap and the keyboard.
+  - Tap the tab in front, as in the design post: in a Pair split, a click on the sidebar row of the tab the focused pane shows gives that pane the whole window (`tapPairTab` in `state/pair.ts`, wired in `frame/sidebar/rows.tsx`). In one pane, a click on a tab of the pane out of sight brings that pane back to the front and shows the tab there; before, it was activated in whichever Browser view was in front. Any other row click is today's activate. This is what makes two-tab pairs tappable, since both members share the Browser's icon.
+  - Pair was drag only. With the lab on, an app icon's menu (right-click or the context-menu key) lists "Side by side with" the pairable apps open now, those on screen first, at most six; on a pair member it offers "Fill the window" or "Restore Pair split". A Browser tab's row menu offers "Split with" the tab the focused Browser pane shows, and "Ask the Agent beside it", the keyboard form of the drop on the Agent's icon.
+  - A private tab is never handed to the Agent: the drop on the Agent's icon refuses it and its menu leaves the item out (Kin never links to or from one either).
+  - A tab handed to the Agent opens the Agent's compact `panel` view when no Agent view is open yet (an open one is still moved, not duplicated). It is the chat made for beside a page, and the view Talk and point's marked words go to (below).
 
 ## Round four
 
@@ -164,7 +176,7 @@ From a design post: drag from the tab in front onto another one to open a split,
 ### Tide (queue row 18)
 
 - The kit's toast stack can now time its own toasts (`ui/kit/src/toasts.tsx`): `pauseOnHover` waits while the pointer is over a toast or focus is in it, `countdown` draws a thin bar of the time left (still under reduced motion), and `undoWindowMs` keeps a toast with an action up at least 8 seconds. The shell's toast host passes them with the lab on; approval requests are never timed. On by default.
-- Not built: the rising line, triage, pausing while the window is hidden.
+- Not built: triage. Round six added pausing while the window is hidden and the rising line (its own switch, Missed notices).
 
 ### Copy as call (queue row 20)
 
@@ -180,7 +192,24 @@ The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the 
 - Spec: `docs/superpowers/specs/2026-12-09-talk-and-point-design.md`. While Voice listens, a click drops a numbered pin and a loop drawn with the mouse marks an area in red ink, with a picture of it from the frame under it through Lasso's capture path (the Browser answers; never a private tab). Esc takes the last mark back. A region with no picture keeps a quiet note on the mark, never a toast.
 - The shell keeps the marks (`ui/shell/src/state/talkPoint.ts`, `talkPointLive.ts`, the layer `frame/TalkPointOverlay.tsx`) and follows Voice's published `voice.session` through the link broker's new `onState`. It tells Voice the marks with `command voice.marks` on every change; Voice sends the words to the Agent's panel with the marks' numbers placed in the sentence (when the browser's recognition gives timing), a "Marks:" list and the pictures attached. The shape and the message builder are shared in `@mini/types/talkPoint`. With no marks Voice hands off exactly as before.
 - Off by default: it takes clicks in Mini's window while Voice listens, and the occlusion hold and capture have not been seen in a running Mini.
+- Second step: pins that show what they point at, and words to the Agent beside you.
+  - A pin was only a name ("pin on Browser, example.com"), so "what does this mean [1]" left the Agent guessing. Now a pin over a frame that shares pictures asks for the area around it (320 by 200 px, moved to stay inside the frame; `pinView` in `state/talkPoint.ts`) and the Marks line says where the pin sits in it: `[1] pin on Browser, example.com, 0.9 s into the sentence, picture attached as "Mark 1" with the pin 50% across and 40% down`. A pin with a picture gets a second ring; one without stays a plain pin and nothing is said (no note, no tag). Never from a private tab.
+  - Areas come first: when the four pictures are full, an area's picture takes the places of the newest pins' pictures (`makeRoom`), and those pins stay with a note. A pin never takes another mark's place.
+  - When an Agent `panel` view is on screen as a column, marked words go to it instead of opening the side panel: the Agent of a Pair split first, else the focused one, else the only one (`agentTarget`, the `talkTarget` signal). The shell names it in `voice.marks` (`to: {instance, view: "panel"}`, checked by `checkTalkTarget`); Voice opens the same `panel` view with that `instance`, so the shell hands the open Agent the words (`view.params`, which it already takes) and, if that pane has closed meanwhile, the open falls back to the side panel exactly as before. The hint says so: "Goes to the Agent pane". Words with no marks still go as they always did.
+  - Together with Pair: drop a tab on the Agent's icon, then talk and point at the page. The words, the marks and their pictures land in the chat that already has the page attached, beside it, instead of a second Agent in the side panel.
 - Not built: pop-out windows and the top band, pictures from apps other than the Browser, a marked sentence to a named bot.
+
+### Shades (from a reference, not in the hub's queue)
+
+From a design post ("50 shades of composer"): one message box that changes shape with what is going on, instead of status, requests and tools living elsewhere. Agent app setting `labsShades`, off by default. Pure part `apps/agent/src/ui/shades.ts`, view `apps/agent/src/ui/Shades.tsx`.
+
+- First round (PR 24): a live line over the box with what the run is doing and for how long, a request waiting for you docked there (Review opens the shell's review, as from the card), what came of it for a moment after, dictation where the device has speech recognition, Research and Ensemble as removable chips, and the workspace and branch under the box.
+- Second round: the box covers the whole run, not only its middle.
+  - How it ended. A run that failed, was stopped or was cut off stays on the line in words ("The run failed: …") with Send again (the same `retryRun` as the thread's retry) and a dismiss, until a new run starts. A run you watched finish says "Done in 1m 05s · 6 steps · you allowed 2" for a moment; one that hit its step or token limit says which. A chat opened after its run finished says nothing.
+  - A short question answered on the line. When the agent asks something with up to four choices, the choices sit on the line and a press answers through the shell (`question.answer`), exactly as the card in the thread does; a typed answer, several questions or a hand-off still go to the card (More / Answer).
+  - With Crew on too, a split across sub-agents shows on the line as a dot per sub-agent in its crew colour (beating while it works) and the count in words ("Crew: 2 working, 1 waiting, 1 returned"), with Show to bring the crew card into view. When Porthole is on its card already says this, so the line leaves it to Porthole.
+- Nothing here answers a request: requests are still reviewed in the shell. Tests: `apps/agent/test/shades.test.tsx`, `apps/agent/test/shades-round2.test.tsx`.
+- Not built: typing a question's answer in the box itself, and the line's look in a running Mini.
 
 ### Crew (from a reference, not in the hub's queue)
 
@@ -189,6 +218,7 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - `apps/agent/src/core/crew.ts` is the pure model: each child's phase (waiting for a slot, working, trying again, returned, failed, stopped), what the lead is doing (N working, writing summary, done), the summary (the lead's next words after the fan-out step), and tokens, cost, wall time against one-after-another time with the speed-up.
 - `apps/agent/src/ui/CrewCard.tsx` replaces the fan-out grid while the lab is on: the lead's plan with one colour per sub-agent, rails down to a card per sub-agent (model, time, short title, latest step, result, tokens and cost, details and its trace), rails back into the summary, the four figures, "N× faster than one after another" and Copy summary. Stop stops the lead run.
 - "At once 1 2 3 4" on the card saves the app setting `crewConcurrency`. With the lab on, the loop runs at most that many children of one call at once, counting the ones that take turns (`Slots` in `core/subagents.ts`); it only narrows today's limit of 4, never widens it, and with the lab off nothing changes. A change takes effect on the next split.
+- With Shades on too, the crew also shows in the message box's live line: a dot per sub-agent in its colour and the count in words, with Show to bring this card into view (see Shades).
 - Not built: a "Run again" button (re-sending a turn takes the earlier answer out of the chat), and the card's look in a running Mini.
 
 ### Theme wipe (from a reference, not in the hub's queue)
@@ -198,7 +228,129 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - The easter egg: hold both Shift keys for half a second and the line starts (1.1 s). Hold until it reaches the left edge to keep the other theme; let go earlier and it runs back at twice the speed and nothing is saved. One sweep per hold; typing a key while both Shifts are down, leaving the window or recording a shortcut stops it.
 - How: a view transition. The old window is a still picture, the new one is live and clipped to the right of the line (`::view-transition-new(root)`), and the handle has its own `view-transition-name` so it rides on top. The theme is set in the window only while the line moves and saved with `setTheme` when it ends on the new side. Reduced motion, or an engine without view transitions, switches at once.
 - Off by default: not seen in a running Mini. Keys reach the shell only while it has focus (sidebar, top band, a shell page), not while an app pane has it. Native pages the desktop layer draws over a pane are not in the picture, so they change at once.
-- Not built: dragging the handle to compare, sweeping between theme packs.
+- Round two, every theme: choosing a theme pack sweeps it in too, whether it ships with Mini, came from the portal or is your own (the Theme pack row in Settings › Appearance, adding a theme file, and the Themes gallery's Use and light/dark buttons). The pack is put on in the window while the line moves (`themePackPref`, nothing saved) and chosen for good with `choosePack`, layout and all, when it lands.
+- A pack says how it arrives: an optional `wipe` block in its `theme.json` (`ui/mock/THEME-FORMAT.md`), with `from` (right, left, top, bottom, or point: a circle that opens from where you clicked, or the middle), `line` (one of `ink`, `muted`, `faint`, `accent` or the pack's own `x-` token), and `handle` (square, round or none). Words and token names only, checked by type like the rest of the file, kept on export. The incoming pack decides; a light/dark flip arrives the way the pack in use does. Pencil rules its line in from the left with no knob, Poster drops in from the top in its first poster colour, Shapes opens a circle with a round knob.
+- The easter egg became ⌘-Tab for the way Mini looks: holding both Shift keys sweeps in the theme you used before this one, with its name and a swatch of its accent on its ground beside the knob. Hold on after it lands and, after a short pause, the one before that follows, back through the last six themes you used (kept on this device as `mini.themeWipe.recent`); let go mid-sweep and you stay on the last one that landed. With no other theme used yet it is still the light/dark flip.
+- Why not cycle through every pack: Mini ships nine and a portal can add many more, so holding through all of them is slow and mostly passes ones you don't use. The ones you used last are the ones you are comparing, and the first step is nearly always the one you want.
+- Not built: dragging the handle to compare.
+
+### Reel (from a reference, not in the hub's queue)
+
+- From a motion post: a search line whose one word rolls like a slot reel to pick where to look, turns into a "Searching…" pill, then lands its finds as cards that each name who they came from.
+- `ui/shell/src/frame/palette/reel.ts` (pure) and `reel.css`: in ⌘K's All scope, a word before the field shows where the search looks (Everywhere, then Tabs, Notes, Files, Chats, Tasks, Recipes, each only when an installed app answers for it), with its neighbours blurred above and below. ⌥↑ / ⌥↓ in the field, a click (Shift+click back) or the scroll wheel roll it, and the new word rolls in from the side it came from.
+- On a stop, only that place's apps are asked (`searchWorkspace(…, kinds)` skips the other sources), a pill says "Searching Notes…" with a spinner and then "3 found in Notes" or "Nothing in Notes", and the finds land one after another as cards, each under its app's icon and name. Apps, actions and views step aside; "Ask the agent" stays. Everywhere is the palette as before, with the pill only while it searches.
+- Themes stop (the step past the reference): roll the word to Themes and every theme is a card with its colours as a swatch and where it comes from (Mini's own, Ships with Mini, Installed, Yours). Moving the selection tries that theme on the whole window a moment later, through a cross-fade where the browser has view transitions; the pill says "Trying Night · ↵ keep · esc put back". Return keeps it (the same path as the Themes gallery's Use, layout included); Escape, closing the bar or rolling away puts the theme in use back. Only colours are tried on: the window keeps the frame it is drawn in now, since the frame is drawn by the shell and changes only when a theme is kept. Mini's own look can be tried on only from Mini's own frame; elsewhere its card says to press Return. The floating palette leaves Themes out, as it is a window of its own.
+- With Theme wipe on as well, Return plays the wipe between the two themes by the same path as the Themes gallery: the window goes back to the theme in use, the line sweeps across in the kept pack's own reveal with its name riding the handle, and the kept theme comes in behind it whole, frame and layout included, then is saved when the line lands. It joins the recent themes that holding both Shift keys walks back through. Reduced motion, no view transitions, or a sweep already on screen make it a plain switch. Both labs stay off by default.
+- Reduced motion (Mini's setting or the system's) drops the roll, the pill's entrance and the cards' landing, and slows the spinner.
+- Not built: rolling the word by voice, a stop per app beyond the built-in sources, stacking the cards as a fanned deck, trying a theme's whole frame on before it is kept.
+
+### Glide (not from the hub's ranking)
+
+From a design post: a window manager whose windows stand on one canvas, with an app switcher that glides the camera between them on a spring. Off by default.
+
+- Hold Control and tap Tab (Ctrl+Tab off a Mac; never with ⌘ or Alt, so the system switchers and the Theme wipe's two Shift keys are untouched): the view in front shrinks back to 78% onto a canvas where every open view in a column (shown, or kept running behind) stands, stacked most recent first, over the window blurred behind. Tab glides to the next (Shift back, arrows and the wheel too), Space pulls back to the whole canvas, N glides to the next view that needs you, letting go of Control lands, Escape goes back. The palette's "Glide between apps" opens it without a held key (Return lands).
+- Mini's own part: each card and rail tile carries the app's live line from the island (Needs you, Working with its progress, Listening), so a glide past the Agent shows what it is doing.
+- The camera is three springs (`ui/kit/src/spring.ts`, shared: `springAnimator`, `SPRINGS.glide`); a quick tap arcs back out while it travels and in once it is most of the way there. The cards are see-through while a view fills the panes and solid once pulled back (`--glide-p`), so the live view is what you see at both ends. Reduced motion jumps.
+- Cards, not the apps: no iframe is moved or resized (the frame layer keeps every frame where it is). Landing on a view kept behind swaps it into the focused column through `replaceLayout` (Undo layout change steps back); nothing closes.
+- Themes: every colour, radius and shadow is a token, so a theme pack restyles it; a pack's own token `x-glide` colours the backdrop.
+- Not built: the chord inside an app frame (keys there do not reach the shell; the palette works from anywhere), and live pictures of the apps on their cards.
+- Files: `ui/shell/src/state/glide.ts` (pure), `state/glideStore.ts`, `frame/Glide.tsx`, `frame/glide.css`, `frame/glideCommands.ts`; tests `state/glide.test.ts`, `frame/glide.ui.test.ts`, `ui/kit/src/spring.test.ts`.
+
+## Round six
+
+### Pre-mended (rank 9), third step
+
+- A task routed to a provider with no key is now planned on the Models page (`pages/common/fixPlanners.ts`, `models.key`): the card says which task has no key, stages a move to a provider that is set up, and Fix it saves the route with Undo next to it. No key is ever shown.
+- A host Mini cannot reach gets a card that really tries again: by itself after 2, 4, 8 and 16 seconds and then every 30, at once on Try again, and when the browser comes back online. It waits while the window is hidden and tries once it is shown. A full disk gets the one thing to do and no tries of its own.
+
+### Living seams (queue row 10), crossings
+
+- The seam's badge and ledger are counted as overlays, so a native page under a pane lifts out of the way while you read them (`state/seamsOcclusion.ts`, `state/occlusion.ts`), and a seam that cannot lift says so.
+- Apps can now tell Mini what crossed: `mini.seam.crossed({ kind, via })` (SDK `sdk/js/src/seam.ts`, types `sdk/types/seam.ts`, CONTRACT.md). The shell records it on the right seam (`state/seamsCrossed.ts`). Off by default: no app calls it yet.
+
+### Customs (rank 7), the crossing
+
+- When the wall stops a memory, "Ask in <room> instead" opens a short note (`apps/agent/src/ui/CustomsNote.tsx`): the question as it would be asked there, cleaned and kept short, for you to edit and copy. It copies the note only; Mini has no bridge call that lets an app switch Room, so nothing is moved for you.
+
+### Replay (queue row 17), the scrubber
+
+- `ReplayScrubber.tsx` with `replayTurns` and `replayAt` in `core/replay.ts`: a strip over the chat's turns; moving along it shows what rewinding to that point would take back before you choose "Rewind to here". It changes nothing by itself.
+
+### Tide (queue row 18), the rising line
+
+- The kit's toasts can pause while the window is hidden (`pauseWhenHidden`) and report why each one went (`onDismiss(id, reason)`). With Tide on, notices pause while the window is hidden.
+- With the separate switch Missed notices (`labs.tideline`, off), a notice that runs out while you are away collects in a thin line at the bottom of the window (`frame/TideLine.tsx`); it rises as more collect, and you can open it to read them or clear it. Approval requests and notices already shown on the page never collect. Off by default: Undo is not offered in the line yet, and a native page can cover it.
+
+### The bar knows the pane (rank 10), app previews
+
+- An app's action can carry a `preview` (`sdk/types/actionPreview.ts`, contract cases in `sdk/js/contract/action-preview.cases.json`, CONTRACT.md "Action previews"); ⌘K shows it under the row (`frame/palette/appPreview.ts`). Notes declares previews on create, search and update. The Rust host drops `preview` for now, so a running Mini shows it only once crates' manifest types carry it.
+- Not built: Copy as call on Settings rows (Mini has no settings command line to show).
+
+### Gathered highlights (from a reference, not in the hub's queue)
+
+From a mymind post on highlights that gather next to your notes (PR 18). Browser app setting `labsGathered`, off by default.
+
+- The first step: select text in Reader and pick a colour. The passage is marked and gathers in a rail beside the article, to jump back to (it glows), copy, share, remove, or send to Notes as one note that cites the page. Pressing a mark recolours or removes it. Kept in the Browser's `storage.kv` (`browser.highlights`) by address without its fragment, found again when the article changed, never from a private tab. The pure rules are `apps/browser/src/core/highlights.ts`, the store `src/highlights.ts`, the view `src/ui/Highlights.tsx`.
+- A thought beside a highlight: "Add a thought" writes a few lines under the passage in the rail (Enter saves, Escape keeps it as it was). It goes under its quote when copied, shared to Notes or handed to the Agent, and marking the passage again moves the thought to the new mark instead of losing it.
+- Across your reading: the rail's "All reading" lists every page's highlights, the page marked most recently first, with a search over passages, thoughts, titles and sites (so `#queue` finds the thoughts tagged with it). What it finds can be copied or sent to Notes as one note, each page under its title and address.
+- From your other reading: under this page's highlights, up to three passages kept on other pages that this article touches. They must share three uncommon words, or two when the article keeps coming back to one; rarer words across everything kept count for more, and at most two come from one page. Each says which words it shares. Worked out on this device; nothing is sent anywhere to find them.
+- Jump back across pages: pressing a passage kept on another page opens that page in the tab that already shows it, or a new tab beside this one; once it loads, Reader opens there and scrolls to the passage. Moving to another tab first calls it off; a passage the article no longer has says so.
+- Ask the agent: "Ask the agent about your highlights" opens the Agent beside the article with the highlights and thoughts attached, the article as the page, and a question waiting in the composer, not sent. From "All reading" it hands over what the search found, each passage with its source, up to about 36,000 characters, and says how many did not fit. It is the same hand-off as Reader's "Ask the agent about this article", so the Agent gets no new action or permission, and a private tab hands nothing over.
+- Notes and Stream: a note of highlights ends with `#highlights`. Notes reads tags and Stream shows each tag as a list, so everything sent from the rail also gathers in Stream's "highlights" list, and #tags written in thoughts become lists there too, with no new link between the apps.
+- Every Browser view shows the same marks: a change made in another pane or window is read again when the store changes.
+- Defaults taken: echoes match words, not meaning (no model is asked); the `#highlights` tag is added to every note sent from the rail; highlights are kept per address, not per project profile, so "All reading" lists pages from every profile.
+- Not built: marks on live pages (an engine draws those), Stain marks on passages the Agent read, Kin (where a page came from) on the gathered pages, a Rooms or Voice view of highlights, recolouring a mark from the keyboard (the rail's buttons cover everything else).
+- Checked: Browser `pnpm typecheck` passes and its tests pass (1561, 4 skipped), with new cases in `core/highlights.test.ts`, `ui/Highlights.test.tsx` and `ui/Main.gathered.test.ts`; `lint:style` passes. Not looked at in a running Mini.
+
+### Stream (from a reference, not in the hub's queue)
+
+From Distill v3, a personal stream with AI companions. Agent app setting `labsStream`, off by default; design in `docs/design/stream.md`.
+
+- Part 1 (PR 19): every note in the workspace as one timeline by day, a box that posts to Notes, link cards (nothing fetched), and #tags as lists that filter. Part 2 (PR 22): companions, Read mode bots limited to `notes.list.v1` and `notes.search.v1`, reply under an entry only when they have something to say; the Agent wakes them itself after a post and on its own 5 minute schedule, and keeps their final answers.
+- The stream remembers, both ways. Echoes: a companion points back at earlier notes by id (or quotes them word for word), and Stream links to the real entry in its own words; the earlier entry says it came up again; either jumps to the other. Nothing is drawn for a note the stream does not have. Come back to it: a clock beside each entry sends it forward; it is back by the box when its time comes (Mark done, Later again, Go to entry). A companion may suggest the time with a `Follow up:` line, shown as one button the person may press.
+- No new action, permission or capability: companions stay read-only, replies and times live in the Agent's own storage, and nothing is sent or notified.
+- Not built: speaking an entry with Voice, Gathered highlights landing in the stream, a stream per Room, replying to a companion, and an entry coming back while Stream is closed.
+
+### First look (from the owner, not in the hub's queue)
+
+- An author who builds an app with Builder and publishes it to their organisation through the Workshop can attach a short coachmark: up to three notes, each a title of at most 60 characters and one line of at most 200, an optional badge such as "New", and optionally the view a note belongs to. Members see it once, the first time they open each version, as a blue card with an arrow under the pane's header: badge, bold title, text, "1 of 3" and Next, then "Got it".
+- The manifest field is `intro` (`crates/mini-contract` `IntroBlock`, checked at install with the same limits; in the JSON Schema, the TS types and the shell's slim manifest). Plain text only: the shell draws text nodes and never a link or markup.
+- Shell: `ui/shell/src/state/firstLook.ts` (which notes show for the open view, what was seen, kept on the device under `mini.firstLook.seen` per app and version as the indexes of the notes seen, so a view-only note still shows later), `frame/FirstLook.tsx` (the card, mounted once in the main window; holds occlusion while up, takes focus, Escape or Got it close it and give focus back). Never over a sidebar panel, a pop-out window, a drag or the command bar.
+- Builder: `src/core/intro.ts` (the draft's `intro`, written to the manifest only once a note is complete; checks in plain words), `src/ui/FirstLook.tsx` (the editor and a live preview, in Ship and in the Workshop's author view with the switch on), and the Workshop review shows the note with a new, changed, unchanged or removed marker.
+- Off by default: it has not been seen in a running Mini. Its switch is an app setting of Builder, so on a Mini without Builder installed it stays off.
+- Not built: the SDK's own `checkManifest` does not check `intro` (the host and Builder do); a note per member role; showing it again on request.
+
+### Tag a bot on the board (from a reference, not in the hub's queue)
+
+From a post about agents that subscribe to a shared board and answer when they are tagged in a comment. Canvas setting `labsTagBots`, off by default.
+
+- First step (PR 25): Comments gets "Bots on this board", where the person adds some of their own bots, each with an optional purpose so one bot can sit on a board twice. Typing `@` in a frame comment or reply offers them; when the comment is stored, Canvas fires that bot's mention trigger (`agent.bot.trigger.v1`) with the thread as untrusted data and posts its answer as a reply in the thread. Only a comment the person wrote, after the switch came on, for a bot they added, ever fires; each comment and bot fires once (`apps/canvas/src/boardBots.ts`, `useBoardBots.ts`, `BoardBotsBar.tsx`).
+- The bot sees the board (round five): the payload carries what is in the thread's frame (every shape inside it, nested frames too, measured from the frame's corner, in reading order, at most 40, text cut to 200 characters) and, for a comment pinned to a shape with Review round, which shape it is about (`frameBoard`). Before, the bot read only the words, so "is this button clear?" reached it without the button.
+- It always fits: the Agent refuses a trigger payload over 16 KB, and a long thread in a script with multi-byte characters used to be refused. `mentionPayload` now gives up older notes first, then loose shapes, then the rest of the thread but the last note, and last cuts the comment; the pinned shape stays.
+- Several bots in one thread: each tagged bot keeps its own status line (reading, waiting for your OK, answered, or why not); before, the later one overwrote the earlier. A rate-limited bot says when it can answer again, and a failed run says when the Agent kept it to try again. A reply from one of your own bots is marked "Your bot", a teammate's "Bot".
+- Nothing new is allowed: the bot runs in its own mode with its own approvals, and the frame's contents go to the same Agent the thread already went to.
+- Not built: tagging from Inspect's own comment box (a typed `@Name` there fires, but there is no list), bots a teammate can see on the board, a bot's suggested change drawn on the board.
+
+### Comments to the Agent (from a reference, not in the hub's queue)
+
+From a design post about commenting on a canvas to instruct an agent. Canvas setting `labsAnnotate`, off by default.
+
+- First step (PR 27): "Comment for the Agent" in the toolbar, then a click on a shape (or C on one selected shape) opens a composer. Enter sends it now to the Agent's panel in the sidebar, ⌘Enter queues it as a numbered pin (the "N annotations" pill and tray send the checked ones as one message), ⇧⌘Enter adds it to the Agent's chat as a chip. No hand-off carries a mode (`annotate.ts`, `AnnotateLayer.tsx`).
+- A picture of the board goes with it (round five): every hand-off attaches a picture of the board around the shapes, drawn with Canvas's own renderer (`boardPicture.ts`), each shape outlined and, when several go together, marked with the number its comment has in the message, like Talk and point's marked areas. Only shapes are drawn: no cursors, selections or names. It uses the Agent's existing picture hand-off (`{kind: "image"}`), checked as base64 PNG under its 4 MB limit; when no picture can be drawn the hand-off is exactly as before. A shape's details also say which frame it sits in.
+- The answer comes back to the shape (round five): after a send, a small pin stays on each shape and follows the run the Agent started for it: waiting to start, working, waiting for your OK (amber), answered, or stopped with the Agent's reason. Pressing it opens a card beside the shape with what you said, the Agent's answer, Open the Agent and Clear (`agentReplies.ts`).
+- How the run is found: the hand-off returns no run id, so Canvas reads the Agent's recent runs (`agent.runs.list.v1`, the read Voice uses) for a person's run, with no trigger and no parent, started just after the send, whose title is the one the Agent gives a chat that starts with these words; then it reads that run (`agent.run.get.v1`) every 4 seconds for up to 15 minutes. Both are reads through the `actions.invoke` capability Canvas already declares; its reason now says so. When no run turns up, the pin says the answer is in the Agent.
+- Sends and answers stay on this device, per board and person (20, for a week), never in the board's shared rooms. Add to chat sends nothing, so it leaves no pin.
+- Not built: a comment on several shapes or an area at once, an answer that edits the board, the answer card's look in a running Mini.
+
+### Agent IDs (from a reference, not in the hub's queue)
+
+- The reference: Workload Authorization Grants (WAG), an open OAuth profile Anthropic co-authored (IETF draft-carleton-workload-authz-grant). An agent platform signs each agent a short-lived grant; the agent presents it at a system's token endpoint with the JWT bearer grant (RFC 7523) and gets a token for that agent alone. No shared API key or client secret.
+- Mini is the agent platform. `crates/mini-host/src/wag.rs` keeps an Ed25519 issuer key in `<profile>/wag/issuer.key` (0600), signs `EdDSA` grants (`typ: oauth-wag+jwt`, 45 seconds, unique `jti`, `sub` = `wimse://<issuer host>/agent/<agent>`), records each one (who, server, scope, workspace, when; never the grant) and exchanges it at the server's token address.
+- An MCP server entry takes `"wag": { "tokenUrl", "audience", "scope"?, "workspaces"? }` (https only; not with OAuth or an Authorization header). Each agent gets its own connection with its own token and session; Mini itself (listing tools, the person's own calls) signs in as `agent/mini`.
+- The Mini twist: the workspace fence. Claude Tag lets admins pick which Slack channels may reach a system; here a server can be limited to the workspaces whose agents may get an ID, and every grant names the workspace it was made in. The fence only narrows: an agent outside it gets no ID; the person is not fenced.
+- Settings › MCP servers › Agent IDs: the issuer address, the discovery document and public keys to publish there (a Mac's loopback address can't serve them), badges for the IDs alive now that empty and fade as they run out, and recent IDs by agent.
+- Off by default (`labs.agentids`): it needs an issuer address the person publishes and a server whose sign-in service trusts it, and it has not been tried against a real WAG server.
+- Not built: key rotation, ES256 keys (some sign-in services may accept only ES256), publishing the documents through the org portal, Agent IDs on approval cards and in the Trust ledger.
 
 ## Checked, and not checked
 
@@ -210,5 +362,10 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - Round four (Talk and point): `pnpm typecheck`, `lint:style` and `check:case` pass; Shell tests pass except the same `storeRemoteLayout.test.ts` failure, Voice tests all pass.
 - Crew: agent `pnpm typecheck`, `lint:style` and `check:case` pass; the new tests (`crew.test.ts`, `crew-card.test.tsx`) and the Shell Labs tests pass.
 - Round five: `pnpm typecheck` and `lint:style` pass. Shell 3990 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1572 and SDK 1332 pass; Agent 3007 pass with the same `bot-face-sites.test.tsx` failure; the Rust `kin_tests` pass on the shared cases.
+- Reel: `pnpm typecheck`, `lint:style` and the Biome counts match main; Shell tests pass except the same `storeRemoteLayout.test.ts` failure.
+
+- Round six: `pnpm typecheck` and `lint:style` pass. Shell 4196 pass with the same `storeRemoteLayout.test.ts` failure; Kit 810, Browser 1583 and SDK 1374 pass; Agent 3107 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
+- Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.
+- Round five (Tag a bot on the board, Comments to the Agent): Canvas `typecheck` passes and its tests pass (256, 8 host-binary tests skipped as before); Shell `typecheck` and the Labs and Settings search tests pass; `lint:style` passes. The Agent round trips (the bot trigger, the run search and the run reads) and the picture were tested with fakes, not in a running Mini.

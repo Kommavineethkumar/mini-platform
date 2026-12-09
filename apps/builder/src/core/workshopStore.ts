@@ -13,6 +13,7 @@ import {
   bootFixtureConfig,
   compareVersions,
   diffCapabilities,
+  diffIntro,
   runFixtureSteps,
   sha256Hex,
   type ApproveInput,
@@ -269,7 +270,7 @@ interface PortalCatalogItem {
   version: string;
   name: string;
   sha256: string;
-  manifest?: { capabilities?: unknown };
+  manifest?: { capabilities?: unknown; intro?: unknown };
   publisher?: { id?: string; name?: string | null };
   scopeKind?: string;
   scopeId?: string | null;
@@ -403,6 +404,7 @@ export class PortalWorkshopStore implements WorkshopStore {
     const { files, manifest } = pkg;
     const approved = (await this.approvedItems()).find((i) => i.packageId === l.packageId);
     const { lines, removed } = diffCapabilities(capsOf(manifest.capabilities), approved ? capsOf(approved.manifest?.capabilities) : null);
+    const intro = diffIntro(manifest.intro, approved?.manifest?.intro);
     const fixture = this.opts.fixtures?.(l.packageId);
     const fixtureRun = fixture
       ? await replay(await packagePreviewConfig(pkg, fixture), fixture)
@@ -414,6 +416,7 @@ export class PortalWorkshopStore implements WorkshopStore {
       totalBytes: bytes.length, capabilities: lines, removed,
       mustAcknowledge: lines.filter((c) => c.change !== "unchanged").map((c) => c.id), fixtureRun,
       readiness: fixtureRun.passed ? { score: 100, label: "Fixture passed" } : { score: 0, label: "Not re-run here" },
+      ...(intro ? { intro } : {}),
     };
   }
 
@@ -475,7 +478,7 @@ async function readPackage(bytes: Uint8Array) {
   const files = indexZip(bytes);
   const entry = files.get("manifest.json") ?? fail("invalid", "The package has no manifest.json at its root.");
   if (entry.size > 1024 * 1024) fail("invalid", "The package manifest.json is too large.");
-  const manifest: Partial<Pick<Manifest, "id" | "version" | "entry" | "actions" | "capabilities">> = JSON.parse(await entry.text());
+  const manifest: Partial<Pick<Manifest, "id" | "version" | "entry" | "actions" | "capabilities" | "intro">> = JSON.parse(await entry.text());
   return { files, manifest };
 }
 

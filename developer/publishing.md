@@ -85,6 +85,8 @@ What happens next:
 4. An approver sees the listing in **Pending approvals** with the manifest, your reasons and the scan, and chooses **Approve**, **Reject** (with a note) or **Block**. Blocking applies to that listing only; only the portal operator can block a version everywhere.
 5. Approved listings appear in the Library for people in that scope. If it is `required`, it installs for them.
 
+**First look (Labs, off by default).** An app published to an organisation can carry an `intro`: a short note each member sees once, the first time they open that version (see [the manifest reference](manifest.md#intro-labs-first-look)). With **Labs › First look** on, Builder has an editor for it in **Ship** and in the **Workshop**, with a preview of the card, and the Workshop review shows the note to the maintainer as new, changed or unchanged against the approved version (or removed). The note grants nothing, so it needs no acknowledgement, but it is part of the approved package: changing it means a new version and a new review.
+
 A package id belongs to its **first publisher**: nobody else can publish a version of it or list it elsewhere. If the first listing was in an organisation, the package is organisation-owned, and any active member with publish rights can publish new versions, with the usual approval for each scope. Organisations can restrict publishing to the `developer` role and above. Only members, not guests, can submit.
 
 ## Updates

@@ -2,6 +2,9 @@
    between two columns) and lets presses through to the grip, except on its count button. At rest a seam with history is
    a quietly tinted hairline; a new crossing glows once. Under reduced motion the tint stays and nothing animates. */
 .seam-mark { position: relative; pointer-events: none; z-index: 7; /* style-ok: one above the grip (z 6, styles.css) so the count shows over its hairline */ }
+/* While the mark holds occlusion (over a native page) it draws above the pictures that stand in for the pages (z 20,
+   native.css), still under drop zones, menus and dialogs. */
+.seam-mark[data-over-pages] { z-index: 21; /* style-ok: one above the occlusion pictures (native.css z 20) */ }
 .seam-line { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; pointer-events: none; background: color-mix(in srgb, var(--sys-accent) 55%, var(--line)); }
 @keyframes seam-glow {
   from { background: var(--sys-accent); box-shadow: 0 0 10px var(--sys-accent); /* style-ok: the seam glow from mock 56 (.grip.v.glow); no kit glow token */ }

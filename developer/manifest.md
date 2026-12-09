@@ -128,6 +128,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `background?` | `BackgroundBlock` | Services and background work: triggers, budgets, consent (AK11; `./background`). |
 | `surfaces?` | `SurfaceDef[]` | Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). |
 | `topbar?` | `TopbarBlock` | Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). |
+| `intro?` | `IntroBlock` | A short note shown once to each person the first time they open this version (Labs: First look; plain text only). |
 | `engine?` | `Record<string, unknown>` | Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
 <!-- sdk:end -->
 
@@ -382,6 +383,33 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 
 `topbar.activities` (AK18) declares up to 8 alerts that Mini starts from a trigger (your app's own event, one of its schedules, or an allowed host event) under the person's consent, Do Not Disturb, mute and rate limits. The guide is [Alerts in the top bar](activities.md).
 
+## intro (Labs: First look)
+
+**Labs, off by default.** An app can introduce itself, or what changed, with a short note that each person sees once, the first time they open each new version: a small blue card over the app's pane with a badge, a bold title, one line of text and **Got it**. People see it only with **Labs › First look** turned on (Builder's `labsFirstLook` setting, also in Settings › Labs); with it off nothing is drawn and the field is ignored.
+
+```json
+"intro": {
+  "badge": "New",
+  "notes": [
+    { "title": "Notes has a pane", "body": "Open it beside your mail to keep notes while you read." },
+    { "title": "Tags", "body": "Tag a note from the list to find it later.", "view": "list" }
+  ]
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `notes` | yes | 1 to 3 notes, shown as steps ("1 of 2", **Next**, then **Got it**) |
+| `notes[].title` | yes | 1 to 60 characters, one line |
+| `notes[].body` | yes | 1 to 200 characters, one paragraph |
+| `notes[].view` | no | One of your `views`: the note shows only while that view is open. Absent: any view |
+| `badge` | no | 1 to 12 characters, for example `New` |
+
+- Every field is **plain text**: no Markdown, HTML or links, and no control characters (line breaks or tabs). Mini draws it as text and never follows or runs anything in it. Lengths count characters, not bytes.
+- What was seen is kept on the person's device, per app and version. A new `version` shows the note again, so change the note when you change what it says; leave `intro` out of a version that has nothing new to say. A note for a view the person has not opened yet still shows when they first open it.
+- **Got it** or Escape closes it. It never shows over a sidebar panel or a pop-out window, or while the command bar is open.
+- In an organisation, the reviewer sees the note, marked new, changed or unchanged, before approving the version (see [Packaging and publishing](publishing.md#publish-to-an-organisation-or-the-public)).
+
 ## surfaces
 
 **New** (CONTRACT § 3.14; the full guide is [Surfaces](surfaces.md)). A surface is a place your app shows up in Mini besides its own views: a one-line status in the sidebar footer, a page inside Settings. The person switches each one on or off, and each gets a token that can use only what its `needs` lists.
@@ -480,6 +508,7 @@ Browser engine packs carry an engine block (protocol `mini.webview/1`, per-platf
 | An action id that is not `name.verb.vN`, or appears twice | Build and install |
 | An action `view` that is not one of your views, or set on a worker action | Install |
 | An unknown capability id | Install |
+| An `intro` with no notes or more than 3, an empty or too long title, text or badge, a control character in one, or a note `view` that is not one of your views | Install |
 | A kind problem: a plugin with a view, nothing contributed, a declared `kind` that disagrees, a pack with a worker, a bad `pack` or `extends` | Build, `mini app check` and install |
 | A `skills` path that leaves the package (`..`, absolute, drive or backslash) | Install |
 | `minHost` newer than this Mini, or `maxHost` older than it | Install, update and developer-mode link |

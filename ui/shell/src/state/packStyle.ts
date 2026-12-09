@@ -20,6 +20,11 @@ export const PACK_PARTS: Readonly<Record<string, string>> = {
   "pane-head": ".phead",
   palette: ".palette",
   "palette-item": ".palette .pal-item",
+  // First look's card (frame/FirstLook.tsx): its arrow takes the card's background, and the badge tint and the focus ring
+  // take the card's text colour, so a note restyled here stays one piece.
+  note: ".flk",
+  "note-badge": ".flk .flk-badge",
+  "note-button": ".flk .flk-btn",
 };
 
 /** The states a part can be in, per part: what `[data-state~="…"]` becomes. A state a part does not have is an error. */

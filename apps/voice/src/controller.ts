@@ -12,7 +12,7 @@ import { toSpeakable } from "./core/speechText";
 import { NoiseGate } from "./core/gate";
 import { acknowledgement, echoesSpoken, isNonSpeech, type Spoken } from "./core/narration";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
-import { talkPointMessage, type HeardSample, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
+import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
 import type { Tts } from "./platform/tts";
 import type { RecognitionCtor, WebSession } from "./platform/webspeech";
@@ -109,6 +109,8 @@ export class VoiceController {
   private turnAt = 0;
   private samples: HeardSample[] = [];
   private marks: TalkMark[] = [];
+  /** The Agent pane on screen the shell named for this turn's marked words (else they go to the side panel). */
+  private marksTo: TalkAgentTarget | undefined;
   /** The line Mini says while the agent works, for presenters that want to show it too. */
   narrationSink: ((line: string) => void) | null = null;
 
@@ -258,6 +260,7 @@ export class VoiceController {
       this.turnAt = p.now();
       this.samples = [];
       this.marks = [];
+      this.marksTo = undefined;
       const onLevel = (v: number) => this.onLevel(v, mine);
       const onRaw = (v: number) => this.onRaw(v, mine);
       if (this.choice.engine === "server") {
@@ -378,10 +381,11 @@ export class VoiceController {
     this.dispatch({ type: "heard", text });
     this.narrate(text);
     // Talk and point: with marks the words go to the Agent's panel with them (the headless ask takes no pictures); without, as always.
+    const to = this.marksTo;
     const marks = this.takeMarks();
     if (marks.length) {
       const m = talkPointMessage(text, marks, this.samples);
-      return this.handOffToPanel(agentLaunch(m.prompt, m.attachments), mine, SAY.marked);
+      return this.handOffToPanel(agentLaunch(m.prompt, m.attachments, to), mine, SAY.marked);
     }
     if (this.p.ask && this.p.bots && this.p.getRun && this.p.target) return this.deliverAnswer(text, mine);
     return this.handOffToPanel(agentLaunch(text), mine, SAY.sent);
@@ -411,12 +415,14 @@ export class VoiceController {
     const ph = this.s.phase;
     if (ph !== "listening" && ph !== "thinking") return;
     this.marks = msg ? msg.marks.filter((m) => m.at >= this.turnAt) : [];
+    this.marksTo = this.marks.length ? msg?.to : undefined;
   }
 
   /** The marks to send with this turn's words, timed from when Voice itself started listening; the next turn starts with none. */
   private takeMarks(): TalkMark[] {
     const out = this.marks.map((m) => ({ ...m, ms: Math.max(0, m.at - this.turnAt) }));
     this.marks = [];
+    this.marksTo = undefined;
     return out;
   }
 

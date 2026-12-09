@@ -5,7 +5,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { replayScope } from "../src/core/replay";
+import { replayAt, replayScope, replayTurns } from "../src/core/replay";
 import { readSettings } from "../src/core/settings";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
@@ -209,5 +209,116 @@ describe("Replay: rewind to here", () => {
     expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Wait for the run to finish first." });
     expect(files.get("src/a.ts")).toBe("v2");
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+});
+
+describe("Replay: the scrubber", () => {
+  const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
+  const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  const dimmed = () => [...root.querySelectorAll<HTMLElement>("[data-replay-later]")].map((e) => e.dataset.item);
+  const openScrubber = async () => { await click(btn("Replay")); await settleUntil(() => !!slider()); };
+
+  it("reads each file as it was at a turn and what later turns did outside Mini", () => {
+    const snap = (path: string, before: string, after: string, at: number, existed = true) => ({ action: "editor.write.v1", app: "dev.mini.editor", path, existed, beforeContent: before, afterContent: after, at });
+    const conv = chat({
+      items: [user("m1", "Start the doc"), runItem("i1", "r1"), user("m2", "Rewrite it"), runItem("i2", "r2"), user("m3", "Tidy up"), runItem("i3", "r3")],
+      checkpoints: [
+        { id: "cp_1", runId: "r1", label: "1", itemCount: 1, historyLength: 0, createdAt: 1, files: [snap("src/b.ts", "", "b1", 5, false)] },
+        { id: "cp_2", runId: "r2", label: "2", itemCount: 3, historyLength: 2, createdAt: 2, files: [snap("src/a.ts", "v1", "v2", 10)] },
+        { id: "cp_3", runId: "r3", label: "3", itemCount: 5, historyLength: 4, createdAt: 3, files: [snap("src/a.ts", "v2", "v3", 20), snap("src/c.ts", "", "c1", 21, false)] },
+      ],
+    });
+    const all = Object.fromEntries([...runs(), run("r3")].map((r) => [r.id, r]));
+    expect(replayTurns(conv).map((t) => [t.itemId, t.runIds])).toEqual([["m1", ["r1"]], ["m2", ["r2"]], ["m3", ["r3"]]]);
+    const first = replayAt(conv, all, 1);
+    expect(first).toMatchObject({ turn: 1, total: 3, rewindItemId: "m2", laterTurns: 2, outside: ["Send mail to Dana"] });
+    expect(first.files.map((f) => `${f.label} — ${f.summary}`)).toEqual([
+      "src/a.ts — as it was before this chat, changed 1 turn later",
+      "src/c.ts — not made yet, made 2 turns later",
+      "src/b.ts — v1 here, as the chat left it",
+    ]);
+    const second = replayAt(conv, all, 2);
+    expect(second).toMatchObject({ rewindItemId: "m3", laterTurns: 1, outside: [] });
+    expect(second.files.find((f) => f.label === "src/a.ts")!.summary).toBe("v1 here, changed 1 turn later");
+    const now = replayAt(conv, all, 3);
+    expect(now.rewindItemId).toBeUndefined();
+    expect(now.files.find((f) => f.label === "src/a.ts")!.summary).toBe("v2 here, as the chat left it");
+  });
+
+  it("off: no Replay control", async () => {
+    const { c } = await setup({});
+    await show(c);
+    expect(btn("Replay")).toBeUndefined();
+  });
+
+  it("previews a turn read only: later items dimmed, files as they were, nothing changed; Escape closes", async () => {
+    const { c, files, writes } = await setup();
+    const rewind = c.rewindToMessage.bind(c);
+    const calls: string[] = [];
+    c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
+    await show(c);
+    await openScrubber();
+    const sl = slider()!;
+    expect(sl.getAttribute("aria-valuetext")).toBe("Turn 2 of 2: ‘Rewrite it’");
+    expect(document.activeElement).toBe(sl);
+    expect(dimmed()).toEqual([]);
+    await key(sl, "ArrowLeft");
+    expect(slider()!.getAttribute("aria-valuetext")).toBe("Turn 1 of 2: ‘Start the doc’");
+    expect(slider()!.getAttribute("aria-valuenow")).toBe("0");
+    expect(dimmed()).toEqual(["m2", "i2"]);
+    const side = root.querySelector<HTMLElement>(".ag-replay-side")!;
+    expect([...side.querySelectorAll('[aria-label="Files as they were"] li')].map((li) => li.textContent)).toEqual(["src/a.ts — as it was before this chat, changed 1 turn later"]);
+    expect(side.querySelector('[role="note"]')!.textContent).toContain("Can't be taken back after this point: Send mail to Dana.");
+    expect(root.querySelector(".ag-replay-scrub [role=status]")!.textContent).toBe("Rewind to here keeps turn 1 and sets aside 1 later turn; 1 file goes back.");
+    // Previewing changed nothing.
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(writes).toEqual([]);
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    expect(calls).toEqual([]);
+    expect((await c.store.getConversation("conv_1"))!.branches).toBeUndefined();
+    await key(sl, "End");
+    expect(dimmed()).toEqual([]);
+    await key(slider()!, "Home");
+    expect(dimmed()).toEqual(["m2", "i2"]);
+    await key(slider()!, "Escape");
+    expect(slider()).toBeNull();
+    expect(dimmed()).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(calls).toEqual([]);
+  });
+
+  it("Rewind to here takes the existing rewind path, keeping the previewed turn", async () => {
+    const { c, files } = await setup();
+    const rewind = c.rewindToMessage.bind(c);
+    const calls: string[] = [];
+    c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
+    await show(c);
+    await openScrubber();
+    expect(btn("Current")!.disabled).toBe(true);
+    await key(slider()!, "ArrowLeft");
+    await click(btn("Rewind to here"));
+    await settleUntil(() => files.get("src/a.ts") === "v1" && !!document.querySelector(".mini-toasts .mini-toast"));
+    expect(calls).toEqual(["m2"]);
+    expect(files.get("src/a.ts")).toBe("v1");
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    expect(slider()).toBeNull();
+    expect(document.querySelector(".mini-toasts .mini-toast")!.textContent).toContain("Rewound to before “Rewrite it”");
+  });
+
+  it("is disabled while a run is in progress, and closes when one starts", async () => {
+    const { c } = await setup();
+    await show(c);
+    await openScrubber();
+    await key(slider()!, "ArrowLeft");
+    expect(dimmed()).toEqual(["m2", "i2"]);
+    await act(() => { c.set({ sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: true, queue: [] } } }); });
+    await settle();
+    expect(slider()).toBeNull();
+    expect(dimmed()).toEqual([]);
+    expect(btn("Replay")!.disabled).toBe(true);
+    await act(() => { c.set({ sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: false, queue: [] } } }); });
+    await settle();
+    expect(slider()).toBeNull();
+    expect(btn("Replay")!.disabled).toBe(false);
   });
 });

@@ -137,3 +137,15 @@ With a recording transcribed at the end (no interim words) the numbers are not p
 - A marked sentence to a named bot, and a spoken answer for it (the panel runs it).
 - Whether the Browser's capture answers while its native page is swapped for a picture by the occlusion hold was not
   checked in a running Mini; if it does not, regions arrive with the "could not share a picture" note.
+
+## Second step (9 Dec 2026)
+
+- Pins show what they point at: a pin over a frame that shares pictures asks for a 320 × 200 px area around it, moved to stay
+  inside the frame, and the mark carries `spot` (the pin's place in the picture, as fractions). The Marks line says
+  `picture attached as "Mark n" with the pin 50% across and 40% down`. A pin without a picture says nothing about it.
+- Areas come first: an area that finds the four pictures full takes the newest pins' places; the pins stay with a note.
+- `to: {instance, view: "panel"}` on `voice.marks` names an Agent `panel` view on screen (a Pair split's Agent first, else the
+  focused one, else the only one). Voice opens its usual `panel` / `sidebar-panel` view with that `instance`, so the shell
+  delivers the words to the open view and falls back to the side panel when it is gone. Only with marks.
+- Still no new bridge message, permission or host capability: `instance` is an existing `openView` field.
+
