@@ -2,7 +2,7 @@
 import { wireLabs } from "../state/labs";
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, useExit } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, openCore, paletteOpen,
@@ -46,7 +46,7 @@ import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
-import { sidebarResizing } from "../state/store";
+import { sidebarResizing, layout as layoutState } from "../state/store";
 import { arrange } from "./Panes";
 import { SkinExit } from "./SkinExit";
 import { MagnetOverlay } from "./MagnetOverlay";
@@ -231,6 +231,13 @@ function useGlobalKeys() {
 }
 
 export { Overlays };
+/** The dimmed layer behind the sidebar sheet. Its own component so it fades out when the sheet closes (kit exit.ts). */
+function SidebarScrim() {
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div ref={ref} class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />;
+}
+
 export function Frame() {
   useGlobalKeys();
   useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); }, []);
@@ -282,6 +289,15 @@ export function Frame() {
     if (!desktop || !traffic) return;
     pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, shellAppActions.value);
   }, [f?.id, f?.appId, apps.value]);
+  // A full-window core page (Themes) stands over the whole shell: what it hides must not stay reachable by Tab or a screen reader.
+  useEffect(() => effect(() => {
+    const over = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
+    const root = shell.current;
+    if (!root) return;
+    const covered = root.querySelectorAll<HTMLElement>(":scope > .skip, :scope > .sidebar, :scope > .topband, :scope > .sb-edge, :scope > .sb-scrim, :scope > .main > .resume-strip, :scope > .main > .banddock, :scope > .main .phead");
+    for (const el of covered) el.toggleAttribute("inert", over);
+    root.classList.toggle("is-covered", over);
+  }), []);
   // Keep document.title reactive in a signal effect so tab title / terminal cwd updates never re-render <Frame>.
   useEffect(() => effect(() => {
     const cur = focused.value;
@@ -306,7 +322,7 @@ export function Frame() {
       <FrameLayer />
       {!def && sidebarSheet.value && (mode !== "full") && (
         <>
-          {!peek && <div class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />}
+          {!peek && <SidebarScrim />}
           <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
         </>
       )}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
@@ -146,8 +146,8 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled }: {
   else if (f.kind === "select") control = <Select label="" width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
   else if (f.kind === "number") control = (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}>
-      <input class="inp num" type="number" aria-label={f.title} min={f.min} max={f.max} disabled={disabled} value={typeof value === "number" && Number.isFinite(value) ? value : ""} style={{ width: 110, boxShadow: error ? "0 0 0 1.5px var(--danger)" : undefined }}
-        onInput={(e) => { const v = (e.target as HTMLInputElement).value; onChange(v === "" ? NaN : Number(v)); }} />
+      <NumberField ariaLabel={f.title} min={f.min} max={f.max} disabled={disabled} invalid={!!error} width={110} value={typeof value === "number" && Number.isFinite(value) ? value : null}
+        onInput={(v) => onChange(v === null ? NaN : v)} />
       {f.unit && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{f.unit}</span>}
     </span>
   );
@@ -197,7 +197,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
                   <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
                   <td><Select label="" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
                   <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={[{ value: "approvers", label: "Approvers" }, { value: "admins", label: "Admins" }]} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
-                  <td>{r.decision === "admin" ? <input class="inp num" type="number" aria-label="SLA in minutes" disabled={disabled} min={1} value={r.slaMinutes} style={{ width: 80, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { slaMinutes: Number((e.target as HTMLInputElement).value) })} /> : <span class="muted">—</span>}</td>
+                  <td>{r.decision === "admin" ? <NumberField ariaLabel="SLA in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
                   <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
                 </tr>
               ))}

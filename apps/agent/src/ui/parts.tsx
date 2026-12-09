@@ -139,7 +139,7 @@ export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: 
   return (
     <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}>
       {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={11} />{label}</span>}
-      {ref && <LinkButton size="inline" haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
+      {ref && <LinkButton haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
       {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
       {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={step.title} totalChars={step.outputChars} onClose={() => setView(undefined)} />}
     </div>
@@ -569,8 +569,8 @@ function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkF
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
-      <LinkButton size="inline" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
-      {onForkFromRun && <LinkButton size="inline" onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
+      <LinkButton onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
+      {onForkFromRun && <LinkButton onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import "./tokens.css";
+import "./motion.css";
 import "./tactile.css";
 import "./keyboard.css";
 import "./flow.css";
@@ -12,6 +13,8 @@ export * from "./botAvatar";
 export * from "./toasts";
 export * from "./overlay";
 export * from "./motion";
+export * from "./exit";
+export * from "./bump";
 export * from "./platform";
 export * from "./popup";
 export * from "./tactile";

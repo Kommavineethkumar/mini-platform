@@ -59,7 +59,6 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .bar-name { color: var(--ink); font-weight: var(--fw-medium); }
 .bar-val { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); font-size: var(--fs-sm); }
 .bar-track { height: 6px; margin-top: 5px; border-radius: 3px; background: var(--fill2); overflow: hidden; }
-.bar-track:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .bar-fill { height: 100%; background: var(--s1); border-radius: 3px; transition: width var(--dur-layout) var(--ease); }
 .bar-fill.faint { background: var(--series-rest); }
 .bar-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-25); margin-top: 5px; font-size: var(--fs-sm); flex-wrap: wrap; }

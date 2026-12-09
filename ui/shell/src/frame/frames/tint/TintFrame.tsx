@@ -299,7 +299,7 @@ function Side() {
         <div class="tint-top window-drag-space">
           {mode === "docked" && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         </div>
-        <AccountMenuButton class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>
+        <AccountMenuButton below class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>
           <Icon name="layers" size={16} stroke={1.6} />
           <span class="tint-lb">{context || name}</span>
           <span class="tint-chev" aria-hidden="true"><Icon name="down" size={12} stroke={1.6} /></span>

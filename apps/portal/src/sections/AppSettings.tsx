@@ -1,7 +1,7 @@
 // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
 // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, NumberField, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
@@ -234,8 +234,8 @@ function SettingControl({ def, value, disabled, problem, onChange }: { def: OrgS
       return <Select<string> value={String(value ?? "")} disabled={disabled} width="100%" options={(def.options ?? []).map((o) => ({ value: o, label: o }))} onChange={onChange} />;
     case "number":
     case "integer":
-      return <input id={id} class="inp" type="number" step={def.type === "integer" ? 1 : "any"} min={def.min} max={def.max} disabled={disabled} aria-invalid={!!problem}
-        value={value === undefined || value === null ? "" : String(value)} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+      return <NumberField ariaLabel={def.title} step={def.type === "integer" ? 1 : 0.01} min={def.min} max={def.max} disabled={disabled} invalid={!!problem}
+        value={value === undefined || value === null || value === "" || Number.isNaN(Number(value)) ? null : Number(value)} onInput={(v) => onChange(v === null ? "" : String(v))} />;
     case "text":
       return <TextArea ariaLabel={def.title} value={String(value ?? "")} rows={3} disabled={disabled} onInput={onChange} />;
     case "json":

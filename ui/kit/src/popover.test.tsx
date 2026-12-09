@@ -45,6 +45,25 @@ describe("Popover in a DOM", () => {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: oldHeight });
     }
   });
+  it("grows from the point it was opened at, also when the window's edge pushed it aside", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    const oldWidth = window.innerWidth, oldHeight = window.innerHeight;
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 400 });
+      act(() => { render(<Popover x={40} y={30}><MenuItem>One</MenuItem></Popover>, root); });
+      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.transformOrigin).toBe("0px 0px");
+      act(() => { render(null, root); });
+      // Asked for at 450,380 and drawn at 292,292: it scales from where the press was, 158 px and 88 px inside it.
+      act(() => { render(<Popover x={450} y={380}><MenuItem>One</MenuItem></Popover>, root); });
+      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.transformOrigin).toBe("158px 88px");
+    } finally {
+      width.mockRestore(); height.mockRestore();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: oldWidth });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: oldHeight });
+    }
+  });
   it("positions upward menus using their measured height", () => {
     const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
     try {
@@ -235,5 +254,48 @@ describe("occlusion: every kit pop-up takes part", () => {
     opener.dispatchEvent(ev);
     expect(onClose).toHaveBeenCalled();
     expect(ev.defaultPrevented).toBe(false);
+  });
+});
+
+describe("Tab in a pop-up", () => {
+  const rects = () => vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+  function Page({ modal, onClose }: { modal?: boolean; onClose: () => void }) {
+    return (
+      <div>
+        <button id="before">Before</button>
+        <button id="opener">Open</button>
+        <button id="behind">Behind</button>
+        <Popover x={10} y={10} modal={modal} onClose={onClose} label="Panel"><MenuItem>One</MenuItem><MenuItem>Two</MenuItem></Popover>
+      </div>
+    );
+  }
+  it("closes a menu and carries on from its opener", async () => {
+    const spy = rects();
+    try {
+      let open = true;
+      const App = () => { const [o, setO] = useState(false); open = o; return <div><button id="before">Before</button><button id="opener" onClick={() => setO(true)}>Open</button><button id="behind">Behind</button>{o && <Popover x={10} y={10} onClose={() => setO(false)} label="Panel"><MenuItem>One</MenuItem><MenuItem>Two</MenuItem></Popover>}</div>; };
+      act(() => { render(<App />, root); });
+      document.getElementById("opener")!.focus();
+      act(() => { document.getElementById("opener")!.click(); });
+      const one = document.querySelector<HTMLElement>('[role="menuitem"]')!;
+      one.focus();
+      const ev = key("Tab", one);
+      expect(ev.defaultPrevented).toBe(true);
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(open).toBe(false);
+      expect(document.activeElement?.id).toBe("behind");
+    } finally { spy.mockRestore(); }
+  });
+  it("keeps Tab inside a modal panel, and brings stray focus in", () => {
+    act(() => { render(<Page modal onClose={() => {}} />, root); });
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    document.getElementById("behind")!.focus();
+    expect(key("Tab").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(items[0]);
+    items[items.length - 1]!.focus();
+    key("Tab", items[items.length - 1]);
+    expect(document.activeElement).toBe(items[0]);
+    key("Tab", items[0]);
+    expect(document.activeElement).toBe(items[0]);
   });
 });

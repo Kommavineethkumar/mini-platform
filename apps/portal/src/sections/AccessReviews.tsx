@@ -1,7 +1,7 @@
 // Access reviews (PO7): an admin starts a review of who can reach the organisation or one workspace, records keep or
 // remove for each person with a reason, and closes it. Removals are carried out by the portal when the review closes.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -75,7 +75,7 @@ function StartReview({ org, scopes, onClose, onStarted }: { org: string; scopes:
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={start}>Start review</Button></>}>
       <Select label="Review access to" value={scope} options={scopes} onChange={setScope} />
       <Field label="Name" value={title} onInput={setTitle} placeholder="Optional, for example Q4 review" />
-      <Field label="Finish by" type="date" value={due} onInput={setDue} hint="Optional." />
+      <DateField label="Finish by" value={due} onInput={setDue} hint="Optional." />
     </Dialog>
   );
 }

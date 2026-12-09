@@ -828,7 +828,7 @@ export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent:
         <button type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
         <form class="path-field" onSubmit={(e) => { e.preventDefault(); if (path.trim()) onOpen(path.trim()); }}>
           <Icon name="search" size={14} />
-          <input class="inp" value={path} onInput={(e) => setPath((e.currentTarget as HTMLInputElement).value)} placeholder="Workspace path, e.g. papers/attention.pdf" aria-label="Workspace PDF path" spellcheck={false} />
+          <input class="inp" value={path} onInput={(e) => setPath((e.currentTarget as HTMLInputElement).value)} placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
         </form>
       </div>
       {notice && <p class="err-line" role="alert">{notice}</p>}

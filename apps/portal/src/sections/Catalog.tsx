@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, Field, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -188,8 +188,7 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
       <Segmented label="How to pick the file" value={mode} onChange={setMode} items={[{ value: "file", label: "Choose a file" }, { value: "path", label: "Use a file path" }]} />
       {mode === "file" ? (
         <div>
-          <label class="lbl" for="pkg-file">Package file</label>
-          <input id="pkg-file" class="inp" type="file" accept=".minipkg,application/zip" style={{ height: "auto", padding: "var(--sp-15) var(--sp-25)" }} onChange={(e) => setFile((e.target as HTMLInputElement).files?.[0] ?? null)} />
+          <FilePicker label="Package file" accept=".minipkg,application/zip" fileNames={file ? [file.name] : []} onFiles={(fs) => setFile(fs[0] ?? null)} />
           <div class="hint">A .minipkg built with “mini app pack”.</div>
         </div>
       ) : (

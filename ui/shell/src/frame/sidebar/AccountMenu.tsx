@@ -4,7 +4,6 @@
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { askConfirm, contexts, openCore, signOut, switchContext, toast } from "../../state/store";
 
-/** `up` (the default) grows the menu upwards from `y`, as from the sidebar's account button at the bottom; false hangs it below. */
 export function AccountMenu({ x, y, up = true, onClose }: { x: number; y: number; up?: boolean; onClose: () => void }) {
   const t = contexts.value;
   const act = t?.active;

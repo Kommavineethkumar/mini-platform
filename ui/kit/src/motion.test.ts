@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyFrameHidden, applyMotion, frameHidden, getMotion, onFrameHidden, onMotion, reducedMotion, setMotion } from "./motion";
+import { applyFrameHidden, applyMotion, frameHidden, getMotion, motionLevel, onFrameHidden, onMotion, reducedMotion, setMotion } from "./motion";
 
 const attrs = new Map<string, string>();
 const g = globalThis as any;
@@ -40,6 +40,35 @@ describe("motion preference", () => {
     expect(seen).toEqual(["reduced"]);
     g.localStorage.setItem("mini.motion", "{bad");
     expect(getMotion()).toBe("system");
+  });
+});
+
+describe("motion off", () => {
+  it("is reduced with a second mark, so every reduced rule still applies", () => {
+    setMotion("off");
+    expect(getMotion()).toBe("off");
+    expect(attrs.get("data-motion")).toBe("reduced");
+    expect(attrs.has("data-motion-off")).toBe(true);
+    expect(reducedMotion()).toBe(true);
+    expect(motionLevel()).toBe("off");
+  });
+  it("leaving off takes the second mark away", () => {
+    setMotion("off");
+    setMotion("reduced");
+    expect(attrs.has("data-motion-off")).toBe(false);
+    expect(motionLevel()).toBe("reduced");
+    setMotion("off");
+    setMotion("system");
+    expect(attrs.has("data-motion")).toBe(false);
+    expect(attrs.has("data-motion-off")).toBe(false);
+    expect(motionLevel()).toBe("full");
+  });
+  it("the level follows the system when nothing was picked", () => {
+    expect(motionLevel()).toBe("full");
+    g.__osReduce = true;
+    expect(motionLevel()).toBe("reduced");
+    setMotion("full");
+    expect(motionLevel()).toBe("full");
   });
 });
 
