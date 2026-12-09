@@ -1361,6 +1361,18 @@ CASES.poster = async (page, width) => {
       return Math.round(head.getBoundingClientRect().height - content);
     });
     if (slack !== null && slack > 2) problems.push(`Poster narrow band has ${slack}px of empty space under the name at ${width}px`);
+    // The name is clipped to its box for the ellipsis; the tails of g, y and p (the text's own box, below the .86 line) must still be inside the clip.
+    const tails = await page.evaluate(() => {
+      const name = document.querySelector('.po-field .po-name');
+      if (!name || name.getClientRects().length === 0) return null;
+      // A probe copy, so the frame's own heading is never touched.
+      const copy = name.cloneNode(true); copy.setAttribute('data-lab-clone', ''); copy.querySelector('.po-nm').textContent = 'Agent gypq'; name.after(copy);
+      const range = document.createRange(); range.selectNodeContents(copy.querySelector('.po-nm'));
+      const out = Math.round(range.getBoundingClientRect().bottom - copy.getBoundingClientRect().bottom);
+      copy.remove();
+      return out;
+    });
+    if (tails !== null && tails > 1) problems.push(`Poster narrow name clips the tails of g, y and p by ${tails}px at ${width}px`);
   }
   // ── Poster: an empty pane slot wears the band's height and an ink band with its tag, so it reads as a pane waiting for an app.
   const emptyBand = await page.evaluate(() => {
