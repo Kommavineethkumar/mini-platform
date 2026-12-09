@@ -1,163 +1,335 @@
-// Labs live walk for the Browser app's nine labs (hands, lookagain, askwhere, gathered, downloads, readerzoom, typeset, xray, lens)
-// against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the Browser's own frame.
-// It prints what each step saw and takes a screenshot per lab; a step that throws is printed as "STEP FAIL" and the run exits 1.
+// Labs live check for the Browser app's nine labs (hands, lookagain, askwhere, gathered, downloads, readerzoom, typeset,
+// xray, lens) against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the
+// Browser's own frame. Every step asserts what a person would see with the switch on, and that it is gone with it off.
 // Not in gate-list.txt. Needs the built shell, the packed apps and the Chromium engine pack:
-//   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell MINI_SHOTS=.labs-live/shots \
-//     node tools/e2e/labs-app-browser.e2e.mjs --binary target/debug/mini --packages-dir .labs-live/packages
+//   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell [MINI_SHOTS=dir] \
+//   node tools/e2e/labs-app-browser.e2e.mjs --binary target/debug/mini --packages-dir packages
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
-import { mkdirSync } from "node:fs";
-
-const argOf = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
-const SHOTS = resolve(process.env.MINI_SHOTS ?? ".labs-live/shots");
-mkdirSync(SHOTS, { recursive: true });
-let failedSteps = 0;
 import { chromePath } from "../chrome-path.mjs";
+import { check, done, setup } from "./lib.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
-const { setup } = await import("./lib.mjs");
-const para = (n) => `<p>Paragraph ${n}. The harbour keeps a ledger of every tide, and the keeper reads it aloud each evening so that nobody forgets how the water moved. It is slow work and nobody is paid for it.</p>`;
+const argOf = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
+const SHOTS = process.env.MINI_SHOTS;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+const BROWSER = "dev.mini.browser";
+const LABS = {
+  labsHands: "Visible hands", labsLookAgain: "Look again", labsAskWhere: "Ask from where it asked", labsGathered: "Gathered highlights",
+  labsDownloads: "Downloads land", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "X-ray", labsLens: "Engine as a lens",
+};
+// Each switch's row on the Labs page, by the lab's id in the registry.
+const ROWS = {
+  labsHands: "hands", labsLookAgain: "lookagain", labsAskWhere: "askwhere", labsGathered: "gathered", labsDownloads: "downloads",
+  labsZoom: "readerzoom", labsTypeset: "typeset", labsXray: "xray", labsLens: "lens",
+};
+const SHORT ="The keeper reads the tide ledger aloud each evening.";
+
+// One site: an article (whose text changes with `version`), a page that asks for the location, a download, a picture from
+// another site (127.0.0.1 against localhost) for X-ray to outline, and a model that answers every request with SHORT.
 let version = 1;
-const geo = `<!doctype html><meta charset="utf-8"><title>Where am I</title><h1>Where am I</h1><p id="out">asking</p><script>navigator.geolocation.getCurrentPosition(()=>{out.textContent="allowed"},(e)=>{out.textContent="refused "+e.code})</script>`;
-const article = () => `<!doctype html><html><head><meta charset="utf-8"><title>The Tide Ledger</title></head><body><article><h1>The Tide Ledger</h1>
-<p>By A. Keeper</p>${[1, 2, 3].map(para).join("")}
-<p>The first ledger was started in 1840<sup id="r1"><a href="#fn1">1</a></sup> and has never been closed.</p>
-<figure><img src="/fig.svg" width="400" height="200" alt="A tide chart"><figcaption>Figure 1. A week of tides.</figcaption></figure>
-<h2>Why it matters</h2>${[4, 5, 6, 7, 8].map(para).join("")}${version > 1 ? "<p>The fare to cross the harbour rose to 14 dollars this week, which the keeper wrote in red ink at the very bottom of the page.</p>" : ""}
-<ol class="footnotes"><li id="fn1">The harbour office holds the original. <a href="#r1">↩</a></li></ol></article>
-<img src="http://127.0.0.1:PORT/pixel.png" width="1" height="1"><script src="http://127.0.0.1:PORT/track.js"></script>
-<a href="/report.txt" download>Download report</a></body></html>`;
-const srv = createServer((q, s) => {
-  const p = new URL(q.url, "http://x").pathname;
-  if (p === "/article") { s.setHeader("content-type", "text/html"); s.end(article().replaceAll("PORT", String(srv.address().port))); }
-  else if (p === "/geo") { s.setHeader("content-type", "text/html"); s.end(geo); }
-  else if (p === "/fig.svg") { s.setHeader("content-type", "image/svg+xml"); s.end('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#8ac"/></svg>'); }
-  else if (p === "/pixel.png") { s.setHeader("content-type", "image/png"); s.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64")); }
-  else if (p === "/track.js") { s.setHeader("content-type", "text/javascript"); s.end("document.body.dataset.tracked='1'"); }
-  else if (p === "/report.txt") { s.setHeader("content-type", "application/octet-stream"); s.setHeader("content-disposition", 'attachment; filename="report.txt"'); s.end("tide report"); }
-  else { s.statusCode = 404; s.end("no"); }
+let PORT = 0;
+const modelCalls = [];
+const para = (n) => `<p>Paragraph ${n}. The harbour keeps a ledger of every tide, and the keeper reads it aloud each evening so that nobody forgets how the water moved. It is slow work and nobody is paid for it.</p>`;
+const article = () => `<!doctype html><html><head><meta charset="utf-8"><title>The Tide Ledger</title></head><body><article><h1>The Tide Ledger</h1><p>By A. Keeper</p>${[1, 2, 3, 4, 5, 6].map(para).join("")}${version > 1 ? "<p>The fare to cross the harbour rose to 14 dollars this week, which the keeper wrote in red ink at the very bottom of the page.</p>" : ""}</article>
+<img src="http://127.0.0.1:${PORT}/big.svg" width="400" height="200" alt="A tide chart"><a href="/report.txt" download>Download report</a></body></html>`;
+const geo = `<!doctype html><html><head><meta charset="utf-8"><title>Where am I</title></head><body><h1>Where am I</h1><p id="out">asking</p><script>navigator.geolocation.getCurrentPosition(()=>{out.textContent="allowed"},(e)=>{out.textContent="refused "+e.code})</script></body></html>`;
+const srv = createServer(async (q, s) => {
+  const u = new URL(q.url, "http://x");
+  const send = (type, body, more = {}) => { s.writeHead(200, { "content-type": type, ...more }); s.end(body); };
+  if (u.pathname === "/article") return send("text/html", article());
+  if (u.pathname === "/geo") return send("text/html", geo);
+  if (u.pathname === "/big.svg") return send("image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#8ac"/></svg>');
+  if (u.pathname === "/report.txt") return send("application/octet-stream", "tide report", { "content-disposition": 'attachment; filename="report.txt"' });
+  if (u.pathname.endsWith("/models")) return send("application/json", JSON.stringify({ data: [{ id: "mock-1" }] }));
+  if (u.pathname.endsWith("/chat/completions")) {
+    let raw = ""; for await (const c of q) raw += c;
+    const body = JSON.parse(raw || "{}"); modelCalls.push(body);
+    if (!body.stream) return send("application/json", JSON.stringify({ id: "c1", object: "chat.completion", model: body.model, choices: [{ index: 0, message: { role: "assistant", content: SHORT }, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 5 } }));
+    s.writeHead(200, { "content-type": "text/event-stream" });
+    const chunk = (o) => s.write(`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: body.model, ...o })}\n\n`);
+    chunk({ choices: [{ index: 0, delta: { role: "assistant" } }] });
+    chunk({ choices: [{ index: 0, delta: { content: SHORT } }] });
+    chunk({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+    chunk({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 5 } });
+    return s.end("data: [DONE]\n\n");
+  }
+  s.statusCode = 404; s.end("no");
 });
 await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
-const site = `http://localhost:${srv.address().port}`;
+PORT = srv.address().port;
+const site = `http://localhost:${PORT}`;
 
-const t = await setup({ packageDir: resolve(argOf("packages-dir", ".labs-live/packages")) });
-const api = async (method, path, body) => { const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); const x = await r.text(); try { return JSON.parse(x); } catch { return x; } };
-const step = async (name, fn) => { try { await fn(); } catch (e) { failedSteps++; console.log(`STEP FAIL ${name}:`, String(e.message).slice(0, 700)); } };
+const t = await setup({ packageDir: resolve(argOf("packages-dir", "packages")) });
+const call = async (method, path, body, token = t.host.shellToken) => {
+  const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const x = await r.text();
+  try { return JSON.parse(x); } catch { return x; }
+};
+const saved = async () => (await call("GET", `/api/v1/apps/${BROWSER}/settings`));
+const valueOf = (all, k) => all?.[k] ?? all?.settings?.[k] ?? all?.values?.[k];
+
+// The shell's own Settings > Labs page. Before the Browser is installed it is looked at in a window of its own; after
+// that the one window holding the Browser is used, as a person would, because a second shell window mounts the Browser
+// too and the engine gives each page to one view.
+let shellPage = await t.browser.newPage({ viewport: { width: 1440, height: 960 } });
+const toLabs = async () => {
+  await shellPage.locator('.sb-foot button[aria-label="Settings"]').click({ timeout: 5000 });
+  await shellPage.getByRole("button", { name: "Labs", exact: true }).first().click();
+  await shellPage.getByRole("switch", { name: LABS.labsLens }).waitFor({ timeout: 8000 });
+};
+const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();
+const waitFor = async (what, fn, ms = 10000) => {
+  const end = Date.now() + ms;
+  for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) assert.fail(`timed out: ${what}`); await new Promise((r) => setTimeout(r, 250)); }
+};
+
 try {
-  // A: the Labs page before the Browser is installed
-  const pre = await t.browser.newPage({ viewport: { width: 1440, height: 960 } });
-  const labsPage = async (tag) => {
-    await pre.goto(t.host.url); await pre.waitForTimeout(2000);
-    await pre.getByRole("button", { name: "Skip for now" }).click({ timeout: 2500 }).catch(() => {});
-    await pre.locator('.sb-foot button[aria-label="Settings"]').click({ timeout: 5000 }); await pre.getByRole("button", { name: "Labs", exact: true }).first().click(); await pre.waitForTimeout(1500);
-    console.log(tag, "switches:", await pre.evaluate(() => [...document.querySelectorAll("[role=switch]")].filter((s) => /hands|Look again|Ask from|Gathered|Downloads land|Pinch to shorten in Reader|Typeset|X-ray|lens/i.test(s.getAttribute("aria-label"))).map((s) => `${s.getAttribute("aria-label")}=${s.getAttribute("aria-checked")}${s.disabled ? "(disabled)" : ""}`).join(" ; ")));
-    console.log(tag, "row:", await pre.evaluate(() => document.querySelector("#lab-hands")?.textContent.replace(/\n+/g, " | ").slice(0, 400) ?? "no #lab-hands"));
-    await pre.screenshot({ path: `${SHOTS}/${tag}.png` });
-  };
-  const preErr = []; pre.on("console", (m) => { if (m.type() === "error") preErr.push(m.text().slice(0, 160)); }); pre.on("response", (r) => { if (r.status() >= 400) preErr.push(`${r.status()} ${new URL(r.url()).pathname}`); });
-  await step("pre-empty", async () => { await labsPage("pre-empty"); await pre.getByRole("switch", { name: "Visible hands" }).click({ timeout: 3000 }); await pre.waitForTimeout(1000); console.log("after click:", await pre.getByRole("switch", { name: "Visible hands" }).getAttribute("aria-checked"), "toasts:", (await pre.locator("[role=status],[role=alert]").allInnerTexts()).join(" | ").slice(0, 300)); });
-  console.log("pre-empty errors:", [...new Set(preErr)].join(" ; ").slice(0, 600)); preErr.length = 0;
-  await t.host.install("dev.mini.notes");
-  await step("pre-notes", async () => { await labsPage("pre-notes"); });
-  console.log("pre-notes errors:", [...new Set(preErr)].join(" ; ").slice(0, 600)); preErr.length = 0;
-  await t.host.install("dev.mini.engine.chromium");
-  await api("PUT", "/api/v1/settings", { "browser.engine": "dev.mini.engine.chromium" });
-  const { page, frame } = await t.open("dev.mini.browser", { shell: "Browser", w: 1400, h: 800 });
-  const dump = async (tag) => { console.log(tag, "FRAME:", (await frame.locator("body").textContent()).replace(/\n+/g, " | ").slice(0, 700)); console.log(tag, "labels:", await frame.evaluate(() => [...document.querySelectorAll("button,[role=switch],[role=region],[role=group],[role=dialog],[role=alertdialog],[role=toolbar],aside,[data-testid]")].map((b) => `${b.tagName.toLowerCase()}${b.dataset.testid ? `#${b.dataset.testid}` : ""}.${String(b.className).slice(0, 24)}:${b.getAttribute("aria-label") || b.textContent?.trim().slice(0, 30)}`).join(" ; ").slice(0, 1100))); await page.screenshot({ path: `${SHOTS}/${tag}.png` }); };
-  const band = async (tag) => console.log(tag, "BAND:", await page.evaluate(() => [...document.querySelectorAll("header button, header [role=status], .topbar button, .topbar [role=status]")].map((b) => (b.getAttribute("aria-label") || b.textContent?.trim().slice(0, 40))).join(" ; ").slice(0, 900)));
-  const go = async (u) => { await page.keyboard.press("Escape"); await page.waitForTimeout(300); await page.getByRole("button", { name: /^Address|Search or type an address/ }).first().click({ timeout: 4000 }).catch(() => {}); await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.type(u); await page.keyboard.press("Enter"); await frame.waitForTimeout(3500); };
-  await step("go", async () => { const a = frame.locator("form.start-search input").first(); await a.click(); await a.fill(`${site}/article`); await a.press("Enter"); await frame.waitForTimeout(4000); });
-  await step("post", async () => { await labsPage("post"); });
-  await step("labs-ui-toggle", async () => { const sw = pre.getByRole("switch", { name: "Engine as a lens" }); console.log("lens switch before", await sw.getAttribute("aria-checked"), await sw.isDisabled()); await sw.click(); await pre.waitForTimeout(1200); console.log("lens switch after", await sw.getAttribute("aria-checked"), JSON.stringify((await api("GET", "/api/v1/apps/dev.mini.browser/settings")).labsLens)); });
+  await check("before the Browser is installed its nine switches are there, off, and cannot be turned on", async () => {
+    await shellPage.goto(t.host.url); await shellPage.waitForTimeout(2000);
+    await shellPage.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
+    await toLabs();
+    // The switches can be turned until the list of installed apps has loaded.
+    await waitFor("the switches to learn the Browser is missing", () => labSwitch("labsLens").isDisabled());
+    for (const k of Object.keys(LABS)) {
+      assert.equal(await labSwitch(k).getAttribute("aria-checked"), "false", `${k} reads off`);
+      assert.equal(await labSwitch(k).isDisabled(), true, `${k} cannot be turned on`);
+      const row = shellPage.locator(`[data-setting="lab-${ROWS[k]}"]`);
+      assert.match(await row.innerText(), /Needs Browser, which is not installed/, `${k} says why`);
+    }
+  });
+
+  for (const a of [BROWSER, "dev.mini.engine.chromium", "dev.mini.agent"]) await t.host.install(a);
+  await check("installed, every switch can be turned on and all still read off", async () => {
+    const end = Date.now() + 8000;
+    while ((await labSwitch("labsHands").isDisabled()) && Date.now() < end) await shellPage.waitForTimeout(250);
+    for (const k of Object.keys(LABS)) {
+      assert.equal(await labSwitch(k).isDisabled(), false, `${k} can be turned on`);
+      assert.equal(await labSwitch(k).getAttribute("aria-checked"), "false", `${k} reads off`);
+    }
+  });
+  await call("PUT", "/api/v1/settings", { "browser.engine": "dev.mini.engine.chromium" });
+  await call("PUT", "/api/v1/settings", { "agent.mode": "full" });
+  await call("POST", "/api/v1/rules", { actorKind: "agent", actionPattern: "browser.*", decision: "allow" });
+  await call("POST", "/api/v1/models/providers", { id: "mock", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${PORT}/v1`, models: ["mock-1"], default: true });
+  const { page, frame } = await t.open(BROWSER, { shell: "Browser", w: 1400, h: 900 });
   await page.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
-  const shellSay = async (tag) => console.log(tag, "SHELL:", await page.evaluate(() => [...document.querySelectorAll("[role=dialog],[role=alertdialog],[role=menu],[role=status],[role=alert],.toast")].map((d) => `${d.getAttribute("role") ?? d.className}:${(d.getAttribute("aria-label") ?? "")} ${d.textContent?.replace(/\n+/g, " | ").slice(0, 160)}`).filter((x) => x.length > 12).join(" ;; ").slice(0, 900)));
+  await shellPage.close(); shellPage = page;
+  const toBrowser = async () => {
+    await page.getByRole("button", { name: "Browser", exact: true }).first().click({ timeout: 5000 });
+    await page.locator('[data-testid="band-pill"]').first().waitFor({ timeout: 8000 });
+  };
+
   const tid = (id) => page.locator(`[data-testid="${id}"]`).first();
-  const set = async (k, v) => { await api("PUT", "/api/v1/apps/dev.mini.browser/settings", { [k]: v }); await frame.waitForTimeout(1200); };
-  const more = async (name) => { await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(500); const items = await page.evaluate(() => [...document.querySelectorAll("[role=menuitem],[role=menuitemcheckbox]")].map((m) => m.textContent?.trim().slice(0, 30)).join(" ; ")); if (name) await page.getByRole("menuitem", { name }).first().click({ timeout: 3000 }); else await page.keyboard.press("Escape"); return items; };
-  await band("lens-on"); await shellSay("lens-on");
-  await step("lens", async () => {
-    const pill = tid("band-pill"); const mark = tid("band-lens");
-    console.log("lens pill class:", await pill.getAttribute("class"), "| mark:", await mark.getAttribute("aria-label"), "| text:", await mark.textContent(), "| ring:", await pill.evaluate((e) => getComputedStyle(e).boxShadow), "| dot:", await mark.locator("i").evaluate((e) => getComputedStyle(e).backgroundColor));
-    await page.screenshot({ path: `${SHOTS}/lens-ring.png` });
-    await mark.click(); await frame.waitForTimeout(1200); await dump("lens-open");
-    console.log("lens panel:", (await frame.locator('[data-testid="lens-panel"]').textContent()).replace(/\n+/g, " | ").slice(0, 700));
+  const shot = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
+  const set = async (k, v) => { await call("PUT", `/api/v1/apps/${BROWSER}/settings`, { [k]: v }); await frame.waitForTimeout(1200); };
+  // Type an address into the shell's top band. The shell can still be settling its panes when the first one is typed,
+  // so a go that did not take is typed again rather than waited on.
+  const go = async (u) => {
+    const want = new URL(u).host;
+    for (let n = 0; ; n++) {
+      await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+      await page.getByRole("button", { name: /^Address|Search or type an address/ }).first().click({ timeout: 4000 });
+      const field = page.getByRole("combobox", { name: "Address and search" }).first();
+      await field.waitFor({ timeout: 4000 }); await field.fill(u); await page.waitForTimeout(400); await field.press("Enter");
+      await frame.waitForTimeout(3500);
+      if ((await page.getByRole("button", { name: new RegExp(`^Address: ${want}`) }).count()) > 0) return;
+      if (n === 2) { await shot("did-not-go"); assert.fail(`the Browser did not go to ${u}`); }
+    }
+  };
+  const more = async (name) => {
+    await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(500);
+    await page.getByRole("menuitem", { name }).first().click({ timeout: 4000 });
+  };
+  const until = waitFor;
+
+  await check("lens: the Labs switch writes the Browser's own setting, the open Browser rings the address at once, and off takes it away", async () => {
+    await go(`${site}/article`);
+    assert.equal(await tid("band-lens").count(), 0, "no lens mark with the switch off");
+    await toLabs();
+    await labSwitch("labsLens").click();
+    await until("the switch reads on", async () => (await labSwitch("labsLens").getAttribute("aria-checked")) === "true");
+    assert.equal(valueOf(await saved(), "labsLens"), true, "the Browser's own setting was written");
+    await toBrowser();
+    await until("the lens mark shows in the open Browser", async () => (await tid("band-lens").count()) === 1);
+    assert.match(await tid("band-pill").getAttribute("class"), /lens-chromium/);
+    assert.match((await tid("band-lens").getAttribute("aria-label")) ?? "", /Chromium/);
+    await tid("band-lens").click();
+    const panel = frame.locator('[data-testid="lens-panel"]');
+    await panel.waitFor({ timeout: 5000 });
+    assert.match(await panel.innerText(), /Chromium/);
+    await shot("lens");
+    await toLabs();
+    await labSwitch("labsLens").click();
+    await until("the switch reads off", async () => (await labSwitch("labsLens").getAttribute("aria-checked")) === "false");
+    assert.equal(valueOf(await saved(), "labsLens"), false);
+    await toBrowser();
+    await until("the mark and its panel go", async () => (await tid("band-lens").count()) === 0 && (await panel.count()) === 0);
+    assert.doesNotMatch(await tid("band-pill").getAttribute("class"), /lens-/);
+    // What the Browser writes for itself reads back on the Labs page.
+    await set("labsLens", true); await toLabs();
+    await until("the Labs page reads it on", async () => (await labSwitch("labsLens").getAttribute("aria-checked")) === "true");
+    await toBrowser();
     await set("labsLens", false);
-    console.log("lens off -> mark:", await mark.count(), "panel:", await frame.locator('[data-testid="lens-panel"]').count(), "pill:", await pill.getAttribute("class"));
-    await set("labsLens", true);
-    console.log("lens on again -> mark:", await mark.count());
   });
-  await step("more", async () => console.log("MORE:", await more()));
-  for (const k of ["labsHands", "labsLookAgain", "labsAskWhere", "labsGathered", "labsDownloads", "labsZoom", "labsTypeset", "labsXray"]) await api("PUT", "/api/v1/apps/dev.mini.browser/settings", { [k]: true });
-  await frame.waitForTimeout(1500);
-  await step("lookagain", async () => {
-    await band("la-before");
-    await tid("band-reload").or(page.getByRole("button", { name: /^Reload|^Look again/ })).first().click(); await frame.waitForTimeout(5000);
-    version = 2; await band("la-kept");
-    await page.getByRole("button", { name: /^Look again/ }).first().click(); await frame.waitForTimeout(6000); await band("la-after"); await shellSay("la-after");
-    const chip = tid("band-changes"); console.log("changes chip:", await chip.count(), await chip.getAttribute("aria-label").catch(() => null));
-    if (await chip.count()) { await chip.click(); await frame.waitForTimeout(1000); await dump("la-panel"); await chip.click(); }
-    await set("labsLookAgain", false); await band("la-off"); console.log("chip after off:", await chip.count()); await set("labsLookAgain", true);
+
+  await check("lookagain: a page seen before says what changed, in a chip by the address; off, Reload is plain again", async () => {
+    await set("labsLookAgain", true);
+    await go(`${site}/article`);
+    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    version = 2;
+    await page.getByRole("button", { name: /^Look again/ }).first().click();
+    await until("the change chip", async () => (await tid("band-changes").count()) === 1, 15000);
+    assert.match((await tid("band-changes").getAttribute("aria-label")) ?? "", /Changed since/);
+    await tid("band-changes").click();
+    await until("the changed paragraph is shown", async () => /14 dollars/.test((await frame.locator("body").textContent()) ?? ""));
+    await shot("lookagain");
+    await set("labsLookAgain", false);
+    assert.equal(await tid("band-changes").count(), 0, "the chip goes with the switch");
+    assert.equal(await page.getByRole("button", { name: /^Look again/ }).count(), 0, "Reload is not Look again any more");
   });
-  await step("xray", async () => {
-    await page.getByRole("button", { name: /Site information/ }).first().click(); await frame.waitForTimeout(1500); await dump("xray-site"); await page.keyboard.press("Escape");
-    await frame.waitForTimeout(400);
+
+  let paraBox;
+  await check("gathered: a passage marked in Reader gathers beside the article; off, no marks, no rail and no way to mark", async () => {
+    await set("labsGathered", true);
+    await go(`${site}/article`);
+    await more(/^Reader mode/); await frame.waitForTimeout(3500);
+    paraBox = await frame.locator(".reader p[data-b]").nth(2).boundingBox();
+    const select = async () => { await page.mouse.move(paraBox.x + 40, paraBox.y + 12); await page.mouse.down(); await page.mouse.move(paraBox.x + 380, paraBox.y + 12, { steps: 8 }); await page.mouse.up(); await frame.waitForTimeout(800); };
+    await select();
+    await frame.locator(".hl-bar .hl-dot").first().click(); await frame.waitForTimeout(1200);
+    assert.equal(await frame.locator(".reader mark.hl").count(), 1, "the passage is marked");
+    assert.equal(await frame.locator(".reader.gathered").count(), 1);
+    assert.match(await frame.locator("body").innerText(), /Paragraph 2\./);
+    await shot("gathered");
+    await set("labsGathered", false);
+    assert.equal(await frame.locator(".reader mark.hl").count(), 0, "no marks with the switch off");
+    assert.equal(await frame.locator(".reader.gathered").count(), 0);
+    await page.mouse.click(paraBox.x + 600, paraBox.y + 200); await select();
+    assert.equal(await frame.locator(".hl-bar").count(), 0, "selecting offers nothing with the switch off");
+    await set("labsGathered", true);
+    assert.equal(await frame.locator(".reader mark.hl").count(), 1, "the kept mark is back with the switch");
   });
-  await step("reader", async () => {
-    await more(/^Reader mode/); await frame.waitForTimeout(3500); await dump("reader");
-    const paras = frame.locator(".typeset p[data-b], .reader p[data-b], .reader p"); console.log("reader paras:", await paras.count());
-    const bb = await paras.nth(1).boundingBox(); console.log("p box", JSON.stringify(bb));
-    await page.mouse.move(bb.x + 40, bb.y + 12); await page.mouse.down(); await page.mouse.move(bb.x + 380, bb.y + 12, { steps: 8 }); await page.mouse.up(); await frame.waitForTimeout(800); await dump("selected");
-    await frame.locator(".hl-bar .hl-dot").first().click(); await frame.waitForTimeout(1200); await dump("highlighted");
-    await set("labsGathered", false); console.log("gathered off: marks", await frame.locator("mark").count(), "rail", await frame.locator(".hl-rail").count()); await set("labsGathered", true);
-    console.log("gathered on: marks", await frame.locator("mark").count());
-    await set("labsTypeset", false); console.log("typeset off: .typeset", await frame.locator(".typeset").count(), ".reader", await frame.locator(".reader").count()); await page.screenshot({ path: `${SHOTS}/typeset-off.png` }); await set("labsTypeset", true);
-    console.log("typeset on: .typeset", await frame.locator(".typeset").count());
+
+  await check("typeset: the open article is set as a typeset page with its mark kept, and goes back to the plain Reader", async () => {
+    await set("labsTypeset", true);
+    await until("the typeset page", async () => (await frame.locator(".typeset").count()) === 1);
+    assert.equal(await frame.locator(".typeset mark").count(), 1, "the highlight is kept in the typeset page");
+    await shot("typeset");
+    await set("labsTypeset", false);
+    assert.equal(await frame.locator(".typeset").count(), 0);
+    assert.equal(await frame.locator(".reader").count(), 1);
+    await set("labsGathered", false);
   });
-  await step("zoom", async () => {
-    console.log("zoom ctl:", await frame.evaluate(() => [...document.querySelectorAll(".ts-zoom *, .reader-zoom *")].filter((e) => /^(Full|Short|One line)$/.test(e.textContent.trim())).map((e) => `${e.tagName}[role=${e.getAttribute("role")}][aria-label=${e.getAttribute("aria-label")}][checked=${e.getAttribute("aria-checked") ?? e.getAttribute("aria-pressed")}]${e.disabled ? "(disabled)" : ""}`).join(" ; ")));
-    await frame.locator(".ts-zoom, .reader-zoom").getByText("Short", { exact: true }).first().click({ timeout: 4000 }); await frame.waitForTimeout(3500); await dump("zoom-short");
-    console.log("zoom region:", (await frame.locator(".ts-zoom, .reader-zoom").first().textContent()).replace(/\n+/g, " | ").slice(0, 300), "| words now:", (await frame.locator(".ts-in, .reader-in, .reader").first().textContent()).split(/\s+/).length);
-    await set("labsZoom", false); console.log("zoom off: control", await frame.locator(".ts-zoom, .reader-zoom").count(), "words:", (await frame.locator(".ts-in, .reader-in, .reader").first().textContent()).split(/\s+/).length); await set("labsZoom", true);
+
+  await check("readerzoom: Short asks the model once and shows its shorter text; off, the article is whole and the control is gone", async () => {
+    await set("labsZoom", true);
+    const words = async () => (await frame.locator(".reader").first().innerText()).split(/\s+/).length;
+    const full = await words();
+    const before = modelCalls.length;
+    await frame.locator(".zoom-control").getByText("Short", { exact: true }).first().click();
+    await until("the shorter text", async () => (await frame.locator(".reader").first().innerText()).includes(SHORT), 15000);
+    assert.equal(modelCalls.length, before + 1, "the model was asked once");
+    assert.ok((await words()) < full / 2, "the article got shorter");
+    assert.match(JSON.stringify(modelCalls.at(-1).messages), /Paragraph 1\./);
+    await shot("readerzoom");
+    await set("labsZoom", false);
+    assert.equal(await frame.locator(".zoom-control").count(), 0, "the control goes with the switch");
+    assert.equal(await words() >= full - 5, true, "the whole article is back");
+    assert.equal(modelCalls.length, before + 1, "nothing more was sent");
+    await more(/Leave reader mode|^Reader mode/); await frame.waitForTimeout(1500);
   });
-  await step("reader-off", async () => { await more(/^Reader mode/); await frame.waitForTimeout(800); });
-  await step("download", async () => { await go(`${site}/report.txt`); await frame.waitForTimeout(1500); await dump("download"); await shellSay("download"); await set("labsDownloads", false); console.log("downloads off: strip", await frame.locator('[data-testid="landing"], .landing, .land').count()); await set("labsDownloads", true); });
-  await step("askwhere", async () => { await go(`${site}/geo`); await frame.waitForTimeout(1500); await dump("askwhere"); await shellSay("askwhere"); await set("labsAskWhere", false); await dump("askwhere-off"); await set("labsAskWhere", true); });
-  await step("hands", async () => {
-    const act = (action, input) => api("POST", "/api/v1/actions/invoke", { action, input });
-    const o = await act("browser.open.v1", { url: `${site}/article` }); console.log("open:", JSON.stringify(o).slice(0, 300)); await frame.waitForTimeout(3500);
-    const tabId = o.output?.tabId;
-    const first = act("browser.click.v1", { tabId, text: "Paragraph 1" });
-    await frame.waitForTimeout(2500); await page.keyboard.press("Escape");
-    await frame.locator("button.btn.primary", { hasText: "Allow" }).first().click({ timeout: 4000 }).catch((e) => console.log("no allow button", String(e.message).slice(0, 120)));
-    console.log("first:", JSON.stringify(await first).slice(0, 300));
-    // Watch the layer from inside the frame, so a trail that lasts a moment is not missed between samples.
-    await frame.evaluate(() => { window.__hands = []; const see = () => { const l = document.querySelector('[data-testid="hands-layer"]'); const s = l ? [...l.querySelectorAll("*")].map((e) => `${String(e.className.baseVal ?? e.className)}${e.getAttribute("aria-label") ? `=${e.getAttribute("aria-label")}` : ""}${e.textContent && !e.children.length ? `:${e.textContent.trim().slice(0, 40)}` : ""}`).join(",") : "none"; if (window.__hands.at(-1) !== s) window.__hands.push(s); }; see(); new MutationObserver(see).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true }); });
-    const seen = async (tag) => console.log(tag, JSON.stringify(await frame.evaluate(() => window.__hands.splice(0))).slice(0, 1400));
-    await seen("hands idle");
+
+  await check("xray: holding Option outlines what the page loads from other sites until the key is let go; off, nothing", async () => {
+    await set("labsXray", true);
+    await go(`${site}/article`);
+    const box = await frame.locator("canvas.eng-canvas:visible").first().boundingBox();
+    const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
+    const look = async (name) => createHash("sha1").update(await page.screenshot({ clip, ...(SHOTS ? { path: `${SHOTS}/xray-${name}.png` } : {}) })).digest("hex");
+    await page.mouse.click(box.x + 900, box.y + 20); await frame.waitForTimeout(500);
+    const plain = await look("plain");
+    await page.keyboard.down("Alt"); await frame.waitForTimeout(1500);
+    const held = await look("held");
+    await page.keyboard.up("Alt"); await frame.waitForTimeout(1000);
+    assert.notEqual(held, plain, "the outlines show while the key is held");
+    assert.equal(await look("released"), plain, "and go when it is let go");
+    await set("labsXray", false);
+    await page.keyboard.down("Alt"); await frame.waitForTimeout(1500);
+    const off = await look("off");
+    await page.keyboard.up("Alt");
+    assert.equal(off, plain, "nothing is drawn with the switch off");
+  });
+
+  await check("askwhere: a site's request is answered in the Browser with a for-this-task choice; off, the choice is not offered", async () => {
+    await set("labsAskWhere", true);
+    await go(`${site}/geo`);
+    const forTask = frame.getByRole("button", { name: "Allow for this task" });
+    await forTask.waitFor({ timeout: 8000 });
+    assert.match(await frame.locator("body").innerText(), /localhost wants to know your location/);
+    await shot("askwhere");
+    await frame.getByRole("button", { name: "Don't allow" }).first().click(); await frame.waitForTimeout(1500);
+    assert.equal(await forTask.count(), 0, "answered, the card goes");
+    await set("labsAskWhere", false);
+    await go(`${site}/geo`);
+    await until("the plain prompt", async () => /wants to know your location/.test(await frame.locator("body").innerText()));
+    assert.equal(await forTask.count(), 0, "no for-this-task choice with the switch off");
+    await frame.getByRole("button", { name: /Don.t allow|Deny|Block/ }).first().click({ timeout: 3000 }).catch(() => {});
+  });
+
+  await check("downloads: a finished download lands as a card at the bottom of the Browser; off, the strip is gone", async () => {
+    await set("labsDownloads", true);
+    await go(`${site}/report.txt`);
+    const strip = frame.locator(".dl-land");
+    await strip.waitFor({ timeout: 10000 });
+    assert.match(await strip.innerText(), /report\.txt/);
+    assert.equal(await frame.getByRole("button", { name: "Copy the location of report.txt" }).count(), 1);
+    await shot("downloads");
+    await set("labsDownloads", false);
+    assert.equal(await strip.count(), 0);
+  });
+
+  await check("hands: the Agent's cursor and a trail of where it pointed show on its tab, a press on the cursor pauses it, and off clears the layer", async () => {
+    await set("labsHands", true);
+    const { token } = await call("POST", "/api/v1/apps/dev.mini.agent/token", {});
+    const act = (action, input) => call("POST", "/api/v1/cap/actions.invoke/invoke", { action, input, task: "run_labs_live" }, token);
+    const opened = await act("browser.open.v1", { url: `${site}/article` });
+    const tabId = opened.output?.tabId;
+    assert.ok(tabId, `the agent opened a tab: ${JSON.stringify(opened).slice(0, 200)}`);
+    await frame.waitForTimeout(3500);
     const snap = await act("browser.snapshot.v1", { tabId });
-    const flat = JSON.stringify(snap);
-    console.log("snapshot:", flat.slice(0, 500));
-    const lines = String(snap.output?.outline ?? "").split("\n").filter((l) => l.includes("[ref="));
-    console.log("outline:", lines.slice(0, 14).join(" // ").slice(0, 900));
-    const refOf = (word) => /\[ref=([^\]]+)\]/.exec(lines.find((l) => l.includes(word)) ?? "")?.[1];
-    const r1 = refOf("Download report"), r2 = refOf("Paragraph 3") ?? refOf("Download"), r3 = refOf("Paragraph 2") ?? refOf("Tide Ledger");
-    console.log("using", r2, r3, r1);
-    console.log("hover:", JSON.stringify(await act("browser.hover.v1", { tabId, ref: r2 })).slice(0, 260)); await frame.waitForTimeout(200); await seen("hands after hover");
-    console.log("hover2:", JSON.stringify(await act("browser.hover.v1", { tabId, ref: r3 })).slice(0, 260)); await frame.waitForTimeout(200); await seen("hands after hover2");
-    await page.screenshot({ path: `${SHOTS}/hands-trail.png` });
-    console.log("click2:", JSON.stringify(await act("browser.click.v1", { tabId, ref: r3 })).slice(0, 300));
-    await page.screenshot({ path: `${SHOTS}/hands-during.png` });
-    await frame.waitForTimeout(300); await seen("hands after click");
-    await dump("hands");
-    // Pause: press the agent's cursor, if it is there.
-    const cur = frame.locator('[data-testid="hands-layer"] button').first();
-    console.log("cursor button:", await cur.count(), await cur.getAttribute("aria-label").catch(() => null));
-    if (await cur.count()) { await cur.click({ timeout: 3000 }).catch((e) => console.log("cursor click failed", String(e.message).slice(0, 160))); await frame.waitForTimeout(600); await seen("hands after press"); await dump("hands-paused"); await page.screenshot({ path: `${SHOTS}/hands-paused.png` }); }
-    await set("labsHands", false); await seen("hands off"); console.log("hands off: layer", await frame.locator('[data-testid="hands-layer"]').count());
-    console.log("click3 (off):", JSON.stringify(await act("browser.click.v1", { tabId, text: "Paragraph 2" })).slice(0, 300)); await seen("hands off after click");
-    await set("labsHands", true); console.log("click4 (on again):", JSON.stringify(await act("browser.click.v1", { tabId, text: "Paragraph 1" })).slice(0, 200)); await frame.waitForTimeout(300); await seen("hands on again");
+    const lines = String(snap.output?.outline ?? "").split("\n");
+    const refOf = (w) => /\[ref=([^\]]+)\]/.exec(lines.find((l) => l.includes(w)) ?? "")?.[1];
+    for (const w of ["The Tide Ledger", "Paragraph 1", "Paragraph 3"]) {
+      const r = await act("browser.click.v1", { tabId, ref: refOf(w) });
+      assert.equal(r.output?.ok, true, `clicked ${w}: ${JSON.stringify(r).slice(0, 200)}`);
+    }
+    const layer = frame.locator('[data-testid="hands-layer"]');
+    await until("the cursor's press target", async () => (await layer.locator(".hands-grab").count()) === 1);
+    assert.ok((await layer.locator(".hands-trail").count()) >= 1, "a trail of where it just pointed");
+    await shot("hands");
+    await layer.locator(".hands-grab").click();
+    await until("the tab says the agent is paused", async () => /The agent is paused/.test(await frame.locator("body").innerText()));
+    assert.equal(await layer.locator(".hands-hint").count(), 1, "a short line says what the press did");
+    const refused = await act("browser.click.v1", { tabId, ref: refOf("Paragraph 1") });
+    assert.equal(refused.error?.code, "conflict", "the paused agent cannot act");
+    await frame.getByRole("button", { name: "Resume", exact: true }).click(); await frame.waitForTimeout(800);
+    assert.equal((await act("browser.click.v1", { tabId, ref: refOf("Paragraph 3") })).output?.ok, true);
+    await until("the cursor again", async () => (await layer.locator(".hands-grab").count()) === 1);
+    await set("labsHands", false);
+    assert.equal(await layer.locator("*").count(), 0, "nothing of it is left with the switch off");
+    assert.equal((await act("browser.click.v1", { tabId, ref: refOf("Paragraph 1") })).output?.ok, true);
+    await frame.waitForTimeout(500);
+    assert.equal(await layer.locator("*").count(), 0, "and the agent acting draws nothing");
   });
-  console.log("errors", t.errors.slice(0, 10));
-} catch (e) { failedSteps++; console.log("PROBE FAIL", e.stack, t.host.log().slice(-1500)); }
-await t.close(); srv.close();
-process.exit(failedSteps ? 1 : 0);
+} finally {
+  // The Labs page reads every app-owned switch, so apps that are not installed here answer 404 for their settings; the page
+  // that asks for the location in a frame without the permission says so on the console. Neither is the Browser's doing.
+  const mine = t.errors.filter((e) => !/Failed to load resource: the server responded with a status of 404/.test(e) && !/Permissions policy violation/.test(e));
+  await t.close();
+  srv.close();
+  done(mine);
+}
