@@ -13,6 +13,7 @@ import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
+import { makeSeam } from "./seam";
 import { Bounds, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
@@ -889,6 +890,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     glass: makeGlass({ post: (panels) => bridge?.post("glass.panels", { panels }), getDocument: () => getEnv().document }),
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
     island: makeIsland(),
+    /** Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`. CONTRACT § 5, "Seam crossings". */
+    seam: makeSeam((payload) => bridge?.post("seam.crossed", payload)),
     sidebar,
     /** Hand content to other apps: `mini.intents.send({intent: "share.url", data: {url}})`. CONTRACT § 3.8. */
     intents,

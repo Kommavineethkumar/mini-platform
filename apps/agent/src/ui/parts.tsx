@@ -15,7 +15,8 @@ import { copyText, replyText } from "./copy";
 import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
-import { customsChipText } from "../core/memory/customs";
+import { crossingLabel, customsChipText } from "../core/memory/customs";
+import { CustomsNote } from "./CustomsNote";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
@@ -374,12 +375,14 @@ function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
 
 /**
  * Customs (labs): a step the run was stopped on at the border. Says which Room keeps the note (the person's own Room;
- * never the note itself) and offers the one way across: the person's press copies that note into the run's Room.
+ * never the note itself) and offers two ways, both the person's press alone: copy that note into the run's Room, or ask
+ * in the other Room instead, through a customs note holding only their own question (CustomsNote).
  */
 function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const stop = step.customs!;
   const st = c?.state.customs?.[step.id];
   const runId = c ? Object.values(c.state.runs).find((r) => r?.steps?.some((x) => x.id === step.id))?.id : undefined;
+  const crossing = c?.state.customsCrossing?.stepId === step.id;
   return (
     <div class="step-customs" role="group" aria-label="Customs: kept in another room"
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
@@ -388,7 +391,9 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
       {st?.state === "brought"
         ? <span role="status">{st.text ?? "Copied into this room."}</span>
         : c && runId && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void c.bringAcross(runId, step.id)}>Bring it into this room</Button>}
+      {c && runId && !crossing && <Button size="sm" kind="ghost" onClick={() => void c.openCrossing(runId, step.id)}>{crossingLabel(stop)}</Button>}
       {st?.state === "failed" && <span role="status" style={{ color: "var(--danger-ink)" }}>{st.text}</span>}
+      {c && crossing && <CustomsNote c={c} />}
     </div>
   );
 }

@@ -23,6 +23,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
 | Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
+| Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off: Undo is not offered in the line yet, and native pages can cover it |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
@@ -168,7 +169,7 @@ From a design post: drag from the tab in front onto another one to open a split,
 ### Tide (queue row 18)
 
 - The kit's toast stack can now time its own toasts (`ui/kit/src/toasts.tsx`): `pauseOnHover` waits while the pointer is over a toast or focus is in it, `countdown` draws a thin bar of the time left (still under reduced motion), and `undoWindowMs` keeps a toast with an action up at least 8 seconds. The shell's toast host passes them with the lab on; approval requests are never timed. On by default.
-- Not built: the rising line, triage, pausing while the window is hidden.
+- Not built: triage. Round six added pausing while the window is hidden and the rising line (its own switch, Missed notices).
 
 ### Copy as call (queue row 20)
 
@@ -219,6 +220,36 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 - Themes: every colour, radius and shadow is a token, so a theme pack restyles it; a pack's own token `x-glide` colours the backdrop.
 - Not built: the chord inside an app frame (keys there do not reach the shell; the palette works from anywhere), and live pictures of the apps on their cards.
 - Files: `ui/shell/src/state/glide.ts` (pure), `state/glideStore.ts`, `frame/Glide.tsx`, `frame/glide.css`, `frame/glideCommands.ts`; tests `state/glide.test.ts`, `frame/glide.ui.test.ts`, `ui/kit/src/spring.test.ts`.
+
+## Round six
+
+### Pre-mended (rank 9), third step
+
+- A task routed to a provider with no key is now planned on the Models page (`pages/common/fixPlanners.ts`, `models.key`): the card says which task has no key, stages a move to a provider that is set up, and Fix it saves the route with Undo next to it. No key is ever shown.
+- A host Mini cannot reach gets a card that really tries again: by itself after 2, 4, 8 and 16 seconds and then every 30, at once on Try again, and when the browser comes back online. It waits while the window is hidden and tries once it is shown. A full disk gets the one thing to do and no tries of its own.
+
+### Living seams (queue row 10), crossings
+
+- The seam's badge and ledger are counted as overlays, so a native page under a pane lifts out of the way while you read them (`state/seamsOcclusion.ts`, `state/occlusion.ts`), and a seam that cannot lift says so.
+- Apps can now tell Mini what crossed: `mini.seam.crossed({ kind, via })` (SDK `sdk/js/src/seam.ts`, types `sdk/types/seam.ts`, CONTRACT.md). The shell records it on the right seam (`state/seamsCrossed.ts`). Off by default: no app calls it yet.
+
+### Customs (rank 7), the crossing
+
+- When the wall stops a memory, "Ask in <room> instead" opens a short note (`apps/agent/src/ui/CustomsNote.tsx`): the question as it would be asked there, cleaned and kept short, for you to edit and copy. It copies the note only; Mini has no bridge call that lets an app switch Room, so nothing is moved for you.
+
+### Replay (queue row 17), the scrubber
+
+- `ReplayScrubber.tsx` with `replayTurns` and `replayAt` in `core/replay.ts`: a strip over the chat's turns; moving along it shows what rewinding to that point would take back before you choose "Rewind to here". It changes nothing by itself.
+
+### Tide (queue row 18), the rising line
+
+- The kit's toasts can pause while the window is hidden (`pauseWhenHidden`) and report why each one went (`onDismiss(id, reason)`). With Tide on, notices pause while the window is hidden.
+- With the separate switch Missed notices (`labs.tideline`, off), a notice that runs out while you are away collects in a thin line at the bottom of the window (`frame/TideLine.tsx`); it rises as more collect, and you can open it to read them or clear it. Approval requests and notices already shown on the page never collect. Off by default: Undo is not offered in the line yet, and a native page can cover it.
+
+### The bar knows the pane (rank 10), app previews
+
+- An app's action can carry a `preview` (`sdk/types/actionPreview.ts`, contract cases in `sdk/js/contract/action-preview.cases.json`, CONTRACT.md "Action previews"); ⌘K shows it under the row (`frame/palette/appPreview.ts`). Notes declares previews on create, search and update. The Rust host drops `preview` for now, so a running Mini shows it only once crates' manifest types carry it.
+- Not built: Copy as call on Settings rows (Mini has no settings command line to show).
 
 ### Gathered highlights (from a reference, not in the hub's queue)
 
@@ -286,6 +317,7 @@ From a design post about commenting on a canvas to instruct an agent. Canvas set
 - Round four (Talk and point): `pnpm typecheck`, `lint:style` and `check:case` pass; Shell tests pass except the same `storeRemoteLayout.test.ts` failure, Voice tests all pass.
 - Crew: agent `pnpm typecheck`, `lint:style` and `check:case` pass; the new tests (`crew.test.ts`, `crew-card.test.tsx`) and the Shell Labs tests pass.
 - Round five: `pnpm typecheck` and `lint:style` pass. Shell 3990 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1572 and SDK 1332 pass; Agent 3007 pass with the same `bot-face-sites.test.tsx` failure; the Rust `kin_tests` pass on the shared cases.
+- Round six: `pnpm typecheck` and `lint:style` pass. Shell 4196 pass with the same `storeRemoteLayout.test.ts` failure; Kit 810, Browser 1583 and SDK 1374 pass; Agent 3107 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
 - Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.

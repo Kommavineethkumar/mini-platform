@@ -182,3 +182,119 @@ export async function reapplyScopeFiles(p: Pick<AgentPlatform, "invoke" | "store
   }
   return result;
 }
+
+// ---------------------------------------------------------------- The scrubber: the chat as it was at a turn
+
+/** One of the person's messages and the replies that followed it, up to their next message. */
+export interface ReplayTurn {
+  /** The message's item id. */
+  itemId: string;
+  /** Its index in `Conversation.items`. */
+  index: number;
+  text: string;
+  at: number;
+  /** The runs of this turn, oldest first. */
+  runIds: string[];
+}
+
+/** A file the chat's kept checkpoints cover, as it was at one turn. */
+export interface ReplayFileAt {
+  label: string;
+  /** Changes kept for it up to and including this turn (0: as before the chat changed it). */
+  version: number;
+  /** Changes kept for it in the whole chat. */
+  versions: number;
+  /** Turns from this one to its next change; absent when it is not changed after this turn. */
+  changedIn?: number;
+  /** False when the chat made it and it did not exist yet at this turn. */
+  exists: boolean;
+  /** "v1 here, changed 2 turns later". */
+  summary: string;
+}
+
+/** The chat as it was after turn `turn` (1-based) of `total`, read only. */
+export interface ReplayPoint {
+  turn: number;
+  total: number;
+  /**
+   * The next turn's message: the thread is shown dimmed from it on, and "Rewind to here" rewinds to just before it, so
+   * this turn is kept. Absent at the newest turn.
+   */
+  rewindItemId?: string;
+  /** Turns after this one. */
+  laterTurns: number;
+  /** Files changed later first, then the ones that stay as they are. */
+  files: ReplayFileAt[];
+  /** What the later turns did outside Mini: listed, never rewound. */
+  outside: string[];
+  /** Later runs that changed files whose copies are no longer kept. */
+  untracked: number;
+}
+
+/** The person's messages in order, each with the runs that answered it. Items before the first message belong to none. */
+export function replayTurns(conv: Conversation): ReplayTurn[] {
+  const turns: ReplayTurn[] = [];
+  conv.items.forEach((it, index) => {
+    if (it.kind === "user") turns.push({ itemId: it.id, index, text: it.text, at: it.at, runIds: [] });
+    else if (it.kind === "run") {
+      const t = turns[turns.length - 1];
+      if (t && !t.runIds.includes(it.runId)) t.runIds.push(it.runId);
+    }
+  });
+  return turns;
+}
+
+const turnsWord = (n: number) => `${n} ${n === 1 ? "turn" : "turns"}`;
+
+function fileSummary(f: Omit<ReplayFileAt, "summary" | "label">, existedFirst: boolean): string {
+  const later = f.changedIn === undefined ? undefined : `${turnsWord(f.changedIn)} later`;
+  if (f.version === 0) {
+    if (!existedFirst) return `not made yet, made ${later ?? "later"}`;
+    return `as it was before this chat, changed ${later ?? "later"}`;
+  }
+  if (!f.exists) return later ? `removed here, changed again ${later}` : "removed here";
+  return later ? `v${f.version} here, changed ${later}` : `v${f.version} here, as the chat left it`;
+}
+
+/**
+ * The chat as it was after turn `turn` (1-based): which items come later, each file the kept checkpoints cover as it was
+ * then ("v1 here, changed 2 turns later"), and what the later turns did that no rewind takes back. Pure: reads only.
+ */
+export function replayAt(conv: Conversation, runs: Readonly<Record<string, Run | undefined>>, turn: number, turns: readonly ReplayTurn[] = replayTurns(conv)): ReplayPoint {
+  const total = turns.length;
+  const k = Math.max(1, Math.min(total, Math.round(turn)));
+  const next = turns[k];
+  // Per file: the turns that changed it, oldest first, and whether it existed before the first.
+  const byFile = new Map<string, { label: string; existed: boolean; turns: number[]; lastExists: Map<number, boolean> }>();
+  turns.forEach((t, i) => {
+    for (const runId of t.runIds) {
+      const cp = findCheckpointForItem(conv, runId);
+      for (const f of [...(cp?.files ?? [])].sort((a, b) => a.at - b.at)) {
+        if (!f.id && !f.path) continue;
+        const key = fileKey(f);
+        let g = byFile.get(key);
+        if (!g) byFile.set(key, (g = { label: snapshotLabel(f), existed: f.existed, turns: [], lastExists: new Map() }));
+        if (!g.turns.includes(i + 1)) g.turns.push(i + 1);
+        // A delete leaves no file; anything else leaves one.
+        g.lastExists.set(i + 1, !/\.delete\.v\d+$/.test(f.action));
+      }
+    }
+  });
+  const files: ReplayFileAt[] = [];
+  for (const g of byFile.values()) {
+    const done = g.turns.filter((t) => t <= k);
+    const nextTurn = g.turns.find((t) => t > k);
+    const version = done.length;
+    const exists = version === 0 ? g.existed : g.lastExists.get(done[done.length - 1]!) ?? true;
+    const base = { version, versions: g.turns.length, exists, ...(nextTurn !== undefined ? { changedIn: nextTurn - k } : {}) };
+    files.push({ label: g.label, ...base, summary: fileSummary(base, g.existed) });
+  }
+  files.sort((a, b) => (a.changedIn === undefined ? 1 : 0) - (b.changedIn === undefined ? 1 : 0) || (a.changedIn ?? 0) - (b.changedIn ?? 0) || a.label.localeCompare(b.label));
+  const point: ReplayPoint = { turn: k, total, laterTurns: total - k, files, outside: [], untracked: 0 };
+  if (!next) return point;
+  // The turn's own replies stay lit; the next message and everything after it is dimmed, and is what a rewind sets aside.
+  point.rewindItemId = next.itemId;
+  const scope = replayScope(conv, next.itemId, runs);
+  if (scope.ok) { point.outside = scope.scope.outside; point.untracked = scope.scope.untracked; }
+  return point;
+}

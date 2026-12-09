@@ -4,6 +4,11 @@
 // UI shows as a "Customs" chip. Only the person's press on that chip brings the one note across, as a copy tagged with
 // Room A (`MemoryEngine.bringAcross`, author "person"); no action, tool or run can.
 //
+// Third step, the crossing: instead of copying the note, the person may ask in the other Room. From the chip they open a
+// customs note, prefilled with only their own question (`crossingQuestion`: never the other Room's note, never this
+// run's reply or tool output), edit it, and on their press it goes across (see the controller's `crossOver`). The answer
+// never comes back by itself. Nothing here starts anything: no action, tool or run reaches the crossing.
+//
 // A Room reaches a run only while the shell's Customs lab is on (core setting `labs.customs`), so with the lab off there
 // is no Room on the run and nothing here ever fires. Pure; no I/O.
 import type { MemoryItem } from "./types";
@@ -84,4 +89,40 @@ export function customsAsk(actionId: string, input: unknown): { query?: string; 
 export function broughtWords(item: Pick<MemoryItem, "brought">): string | undefined {
   if (!item.brought) return undefined;
   return item.brought.fromName ? `Brought from ${item.brought.fromName}` : "Brought from another room";
+}
+
+/** The longest customs note the person can send across, in characters. */
+export const MAX_CUSTOMS_NOTE = 4000;
+
+/** A customs note as it may cross: plain text, no control characters but line breaks and tabs, trimmed, bounded. */
+export function cleanCustomsNote(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  // eslint-disable-next-line no-control-regex
+  return raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim().slice(0, MAX_CUSTOMS_NOTE);
+}
+
+/**
+ * What the customs note starts as: the person's own question, the message they typed to start this run, and nothing else.
+ * A run the person did not start themselves (a sub-agent's, whose task the model wrote; one started by a worker, a bot
+ * trigger or a mail) starts the note empty, so the model's or a sender's words never pose as the person's.
+ */
+export function crossingQuestion(run: { prompt?: unknown; origin?: unknown; parentRunId?: unknown; mail?: unknown } | undefined): string {
+  if (!run || run.origin !== "ui" || run.parentRunId || run.mail) return "";
+  return cleanCustomsNote(run.prompt);
+}
+
+/** The chip's second button: ask in the other Room instead of bringing its note here. */
+export function crossingLabel(stop: Pick<CustomsStop, "roomName">): string {
+  return stop.roomName ? `Ask in ${stop.roomName} instead` : "Ask in that room instead";
+}
+
+/** The customs note's own press: the question is copied for the other Room (the shell has no call to switch Rooms). */
+export function crossingPressLabel(stop: Pick<CustomsStop, "roomName">): string {
+  return stop.roomName ? `Copy for ${stop.roomName}` : "Copy for that room";
+}
+
+/** What the note says once the question is copied: where to take it, and that the answer stays there. */
+export function crossingDoneText(stop: Pick<CustomsStop, "roomName">): string {
+  const where = stop.roomName ?? "that room";
+  return `Copied. Open ${where} from Rooms and paste it into a new chat there. The answer stays in ${where}; copy it back yourself if you need it.`;
 }

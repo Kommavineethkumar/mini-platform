@@ -39,7 +39,8 @@ import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { cleanRoom, roomFields, roomOfContext } from "../core/memory/rooms";
-import { cleanStop } from "../core/memory/customs";
+import { MAX_CUSTOMS_NOTE, cleanCustomsNote, cleanStop, crossingDoneText, crossingQuestion } from "../core/memory/customs";
+import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
@@ -2850,6 +2851,65 @@ export class Controller {
     } catch (e) {
       return fail(errMessage(e));
     }
+  }
+
+  /**
+   * Customs (labs), the crossing: the person's press of "Ask in Client Birch instead" on a stop. Opens a customs note for
+   * the Room the stop named, prefilled with only the person's own question (`crossingQuestion`: the message that started
+   * this run, never the other Room's note, this run's reply or what its tools read). Opens nothing else and starts nothing.
+   * Reached only from the chip (CustomsStopRow); no action, tool, command or worker path calls it.
+   */
+  async openCrossing(runId: string, stepId: string): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
+    const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
+    const here = roomOfContext(run?.context);
+    if (!run || !stop || !here || stop.room === here.id) return false;
+    this.set({ customsCrossing: { runId, stepId, room: stop.room, ...(stop.roomName ? { roomName: stop.roomName } : {}), text: crossingQuestion(run), state: "editing" } });
+    return true;
+  }
+
+  /** The person edits the customs note: it is theirs, so any text goes (bounded); an edit after a copy starts over. */
+  editCrossing(text: string) {
+    const x = this.state.customsCrossing;
+    if (!x) return;
+    this.set({ customsCrossing: { runId: x.runId, stepId: x.stepId, room: x.room, ...(x.roomName ? { roomName: x.roomName } : {}), text: text.slice(0, MAX_CUSTOMS_NOTE), state: "editing" } });
+  }
+
+  /**
+   * The person's press on the customs note: the one way across. The shell gives the Agent no call to start a run in, or
+   * switch the window to, another Room (the Room a run is in is only ever the one the shell says the window is in), so this
+   * stops at copying the edited note for the person to paste into a new chat there. Nothing else goes with it, no run
+   * starts here, and the answer never comes back: the person copies it themselves if they want it.
+   */
+  async crossOver(): Promise<boolean> {
+    const x = this.state.customsCrossing;
+    if (!x) return false;
+    const note = cleanCustomsNote(x.text);
+    const keep = (state: "copied" | "failed", error?: string) => {
+      const now = this.state.customsCrossing;
+      if (now?.stepId !== x.stepId) return; // closed or replaced meanwhile
+      const { error: _old, ...rest } = now;
+      this.set({ customsCrossing: { ...rest, state, ...(error ? { error } : {}) } });
+    };
+    if (!note) {
+      keep("failed", "Write the question to ask there first.");
+      return false;
+    }
+    const ok = await copyText(note).catch(() => false);
+    if (ok) keep("copied");
+    else keep("failed", "Could not copy. Select the text and copy it yourself.");
+    return ok;
+  }
+
+  /** Close the customs note; nothing crossed unless the person already copied it. */
+  closeCrossing() {
+    if (this.state.customsCrossing) this.set({ customsCrossing: undefined });
+  }
+
+  /** The line the customs note shows once copied (the Room named, and that the answer stays there). */
+  crossingDone(): string | undefined {
+    const x = this.state.customsCrossing;
+    return x?.state === "copied" ? crossingDoneText(x) : undefined;
   }
 
   async undoMemory() {

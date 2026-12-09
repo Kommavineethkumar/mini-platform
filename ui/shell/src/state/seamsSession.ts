@@ -4,9 +4,9 @@
 //
 // Recorded today: an intent the shell delivered from one app to another (frame/IntentChooser.tsx), kind "share", which
 // covers an app's `intent.send` and a Lasso shortcut that sends one. Pastes and drag-and-drop inside app frames are not
-// visible to the shell (the browser handles them inside the iframes), so they wait for the crossing event the design asks
-// apps to report. A Browser tab dropped onto another Browser pane is handled in frame/Panes.tsx; `tabDropSeam` is what that
-// drop would record.
+// visible to the shell (the browser handles them inside the iframes): apps report them with `seam.crossed`
+// (`mini.seam.crossed`), recorded by seamsCrossed.ts. A Browser tab dropped onto another Browser pane is handled in
+// frame/Panes.tsx; `tabDropSeam` is what that drop records.
 import { computed, signal } from "@preact/signals";
 import type { BrowserTabDrag } from "@mini/types";
 import { labSeams } from "./labs";
