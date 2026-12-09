@@ -92,7 +92,13 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     setDiscard(null);
     paintScope(next);
   };
-  const [removing, setRemoving] = useState<{ deleteBranch: boolean } | null>(null);
+  type WorktreeReview = { token: symbol; chat: string; path: string; branch: string; deleteBranch: boolean };
+  const [removing, paintRemoving] = useState<WorktreeReview | null>(null);
+  const activeRemoval = useRef<WorktreeReview | null>(null);
+  const setRemoving = (review: WorktreeReview | null) => {
+    activeRemoval.current = review;
+    paintRemoving(review);
+  };
   const [note, setNote] = useState("");
   const running = !!(conv && s.sessions[conv.id]?.running);
   const lastStatus = conv?.lastRunId ? s.runs[conv.lastRunId]?.status : undefined;
@@ -100,7 +106,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const target = { ...c.gitRepo(conv), base: wt?.baseCommit ?? wt?.base };
   const generation = useRef(0);
   const mounted = useRef(true);
-  useLayoutEffect(() => () => { mounted.current = false; activeDiscard.current = null; generation.current++; }, []);
+  useLayoutEffect(() => () => { mounted.current = false; activeDiscard.current = null; activeRemoval.current = null; generation.current++; }, []);
   const load = async () => {
     const request = ++generation.current;
     patches.current.clear();
@@ -144,6 +150,13 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     if (running || busy || currentScope.current !== "unstaged" || review.generation !== generation.current) return;
     const { file, repo } = review;
     void act(() => c.gitDiscard([file.path], file.state === "untracked", { repo }), `Discarded ${file.path}.`);
+  };
+  const confirmRemoval = (token: symbol) => {
+    const reviewed = activeRemoval.current;
+    if (!mounted.current || !reviewed || reviewed.token !== token || running ||
+        conv?.id !== reviewed.chat || wt?.path !== reviewed.path || wt.branch !== reviewed.branch) return;
+    setRemoving(null);
+    void c.removeWorktree(reviewed.chat, { deleteBranch: reviewed.deleteBranch, force: true });
   };
   const commit = async () => {
     if (!st || !canCommit || busy || running || committing.current || composing.current) return;
@@ -263,13 +276,20 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
         <div class="ag-worktree-box">
           <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
           {!removing ? (
-            <Button size="sm" kind="ghost" disabled={running} onClick={() => setRemoving({ deleteBranch: false })}>Remove worktree…</Button>
+            <Button size="sm" kind="ghost" disabled={running} onClick={() => {
+              if (mounted.current && conv && !running && !activeRemoval.current) {
+                setRemoving({ token: Symbol(), chat: conv.id, path: wt.path, branch: wt.branch, deleteBranch: false });
+              }
+            }}>Remove worktree…</Button>
           ) : (
             <div class="ag-changes-confirm" role="alertdialog" aria-label="Remove the worktree">
               <span>Remove the folder {shortPath(wt.path)}? The chat stays. Uncommitted changes there are lost.</span>
-              <Checkbox checked={removing.deleteBranch} onChange={(on) => setRemoving({ deleteBranch: on })} label={`Also delete the branch ${wt.branch}`} />
-              <Button size="sm" onClick={() => setRemoving(null)}>Cancel</Button>
-              <Button size="sm" kind="danger" onClick={() => { const o = removing; setRemoving(null); void c.removeWorktree(conv!.id, { deleteBranch: o.deleteBranch, force: true }); }}>Remove</Button>
+              <Checkbox checked={removing.deleteBranch} onChange={(on) => {
+                const review = activeRemoval.current;
+                if (review?.token === removing.token) setRemoving({ ...review, deleteBranch: on });
+              }} label={`Also delete the branch ${removing.branch}`} />
+              <Button size="sm" onClick={() => { if (activeRemoval.current?.token === removing.token) setRemoving(null); }}>Cancel</Button>
+              <Button size="sm" kind="danger" disabled={running} onClick={() => confirmRemoval(removing.token)}>Remove</Button>
             </div>
           )}
         </div>
