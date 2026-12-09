@@ -7,7 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { blendOver, contrastRatio, parseColor, type Rgb } from "@mini/kit";
 import { choosePack } from "../../state/packLayout";
-import { openCore } from "../../state/store";
+import { closeView, layout, openCore } from "../../state/store";
 import { BUILTIN_PACKS, themePackPref } from "../../state/themePack";
 import { ThemePackSetting } from "../settings/ThemePacks";
 import { ThemesPage } from "./index";
@@ -18,7 +18,7 @@ vi.mock("./FramePreview", () => ({
     h("div", { "data-preview": p.packId, "data-offset": String(p.offset), onClick: p.onPick }),
 }));
 vi.mock("../../state/packLayout", async (orig) => ({ ...(await orig<typeof import("../../state/packLayout")>()), choosePack: vi.fn(() => true) }));
-vi.mock("../../state/store", async (orig) => ({ ...(await orig<typeof import("../../state/store")>()), openCore: vi.fn() }));
+vi.mock("../../state/store", async (orig) => ({ ...(await orig<typeof import("../../state/store")>()), openCore: vi.fn(), closeView: vi.fn() }));
 
 // A lookup that must find something: the test fails on the missing element, not on a later null.
 function must<T>(v: T | null | undefined, what = "element"): T {
@@ -193,6 +193,78 @@ describe("in use", () => {
     expect(useButton().disabled).toBe(true);
     act(() => useButton().click());
     expect(choosePack).not.toHaveBeenCalled();
+  });
+});
+
+// The desk covers the whole window: the keyboard stays on it while it is open.
+describe("the keyboard on the desk", () => {
+  const stops = () => [...root.querySelectorAll<HTMLButtonElement>('.th-desk button:not([disabled]):not([tabindex="-1"])')];
+  const press = (k: string, extra: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...extra });
+    act(() => { (document.activeElement ?? document.body).dispatchEvent(e); });
+    return e;
+  };
+  let under: HTMLButtonElement;
+  beforeEach(() => {
+    under = document.createElement("button");
+    under.textContent = "Under the desk";
+    document.body.insertBefore(under, root);
+    vi.mocked(closeView).mockClear();
+  });
+  afterEach(() => under.remove());
+
+  it("takes focus on the selected tab when it opens and gives it back when it closes", () => {
+    under.focus();
+    page();
+    expect(document.activeElement).toBe(selected());
+    act(() => render(null, root));
+    expect(document.activeElement).toBe(under);
+  });
+
+  it("brings focus back when it lands on something under the desk", () => {
+    page();
+    act(() => under.focus());
+    expect(document.activeElement).toBe(selected());
+  });
+
+  it("leaves focus alone in a layer above the desk", () => {
+    page();
+    const layer = document.createElement("div");
+    layer.setAttribute("role", "dialog");
+    const inside = document.createElement("button");
+    layer.appendChild(inside);
+    document.body.appendChild(layer);
+    act(() => inside.focus());
+    expect(document.activeElement).toBe(inside);
+    expect(press("Escape").defaultPrevented).toBe(false);
+    expect(closeView).not.toHaveBeenCalled();
+    layer.remove();
+  });
+
+  it("wraps Tab from the last control to the first and back", () => {
+    page();
+    const all = stops();
+    expect(all.map((b) => b.textContent)).toEqual(["Light", "Dark", "Done", "Mini"]);
+    act(() => all[all.length - 1]!.focus());
+    expect(press("Tab").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(all[0]);
+    expect(press("Tab", { shiftKey: true }).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(all[all.length - 1]);
+    act(() => all[1]!.focus());
+    expect(press("Tab").defaultPrevented).toBe(false);
+  });
+
+  it("closes on Escape, from a control and from the page itself", () => {
+    const item = { id: "v-themes", appId: "core", viewId: "themes" };
+    const before = layout.value;
+    layout.value = { ...before, items: [...before.items, item as (typeof before.items)[number]] };
+    page();
+    expect(press("Escape").defaultPrevented).toBe(true);
+    expect(closeView).toHaveBeenCalledWith("v-themes");
+    act(() => (document.activeElement as HTMLElement).blur());
+    press("Escape");
+    expect(closeView).toHaveBeenCalledTimes(2);
+    layout.value = before;
   });
 });
 
