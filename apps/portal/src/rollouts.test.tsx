@@ -6,11 +6,11 @@ import { SessionProvider, type Session } from "./session";
 import { Rollouts, availableActions } from "./sections/Rollouts";
 import type { Rollout } from "./portal";
 
-const world = vi.hoisted(() => ({ calls: [] as unknown[][] }));
-vi.mock("./host", async (orig) => ({ ...(await orig<typeof import("./host")>()), mini: { portal: { request: async (...args: unknown[]) => { world.calls.push(args); if (args[2] === "/orgs/org%2Fone/rollouts") return { rollouts: [] }; return {}; } } } }));
+const world = vi.hoisted(() => ({ calls: [] as unknown[][], rows: [] as Rollout[] }));
+vi.mock("./host", async (orig) => ({ ...(await orig<typeof import("./host")>()), mini: { portal: { request: async (...args: unknown[]) => { world.calls.push(args); if (args[1] === "GET" && typeof args[2] === "string" && args[2].endsWith("/rollouts")) return { rollouts: world.rows }; return {}; } } } }));
 const sample: Rollout = { id: "r", subject: { kind: "app", id: "app" }, fromVersion: "1.0.0", toVersion: "2.0.0", stage: "pilot", pilots: [], readyToPromote: false, waitingOn: ["ws"], history: [] };
 const root = document.createElement("div");
-afterEach(() => { render(null, root); root.remove(); world.calls.length = 0; });
+afterEach(() => { render(null, root); root.remove(); world.calls.length = 0; world.rows = []; });
 
 describe("rollouts", () => {
   it("offers only valid stage transitions and gates promotion", () => {
@@ -41,4 +41,24 @@ describe("rollouts", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("No visible rollouts"));
     expect(root.textContent).not.toContain("Start a rollout");
   });
+});
+
+it("keeps an immediate opposing pilot report from overriding the first click", async () => {
+  const api = await import("./portal"); api.setAccount("account");
+  world.rows = [{ ...sample, pilots: [{ workspaceId: "ws", name: "Pilot", check: null }] }];
+  const session = { org: { id: "org/one", name: "Org" }, role: "member", isOperator: false } as Session;
+  document.body.append(root);
+  await act(() => render(h(SessionProvider, { session }, h(Rollouts, {})), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  await vi.waitFor(() => expect(button("Report pass")).toBeTruthy());
+  await act(() => { button("Report pass")?.click(); button("Report failure")?.click(); });
+  expect(world.calls.filter(([, method]) => method === "POST")).toEqual([
+    ["account", "POST", "/rollouts/r/checks", { workspaceId: "ws", ok: true }],
+  ]);
+  await vi.waitFor(() => expect(button("Report failure")?.disabled).toBe(false));
+  await act(() => { button("Report failure")?.click(); });
+  expect(world.calls.filter(([, method]) => method === "POST")).toEqual([
+    ["account", "POST", "/rollouts/r/checks", { workspaceId: "ws", ok: true }],
+    ["account", "POST", "/rollouts/r/checks", { workspaceId: "ws", ok: false }],
+  ]);
 });
