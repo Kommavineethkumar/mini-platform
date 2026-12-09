@@ -1857,7 +1857,13 @@ impl Native {
         }
         let Some(w) = self.win(id) else { return };
         #[cfg(target_os = "macos")]
-        crate::macos::set_appearance(&w.window, appearance);
+        {
+            crate::macos::set_appearance(&w.window, appearance);
+            // AppKit lays the title bar out again inside `setAppearance:`: its container returns to its own height while
+            // the window buttons keep the origin computed for ours, which left them flush with the window's top edge (18 pt
+            // above their row) from a light/dark change until the next resize. Put them back on their row now.
+            crate::macos::place_traffic_lights(&w.window, matches!(w.kind, WinKind::Pop(_)));
+        }
         #[cfg(windows)]
         crate::win::set_appearance(&w.window, appearance, self.backdrop);
         #[cfg(target_os = "linux")]
