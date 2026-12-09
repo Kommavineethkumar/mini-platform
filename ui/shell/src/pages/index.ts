@@ -44,5 +44,7 @@ export const PAGES: Record<string, PageEntry> = {
   themes: { title: "Themes", icon: "layers", component: lazyPage(() => import("./themes").then((m) => m.ThemesPage)), keywords: ["theme", "pack", "frame", "look", "gallery"] },
   // Moving day (a lab): opened from Settings › General and the last first-run step, so not listed in the palette.
   moving: { title: "Move in", icon: "box", component: lazyPage(() => import("./moving").then((m) => m.MovingPage)), keywords: ["import", "bookmarks", "move in", "another browser"], palette: false },
+  // Seasons (a lab): opened from the season chip, Settings › General and the palette's "Edit seasons", so not listed twice.
+  seasons: { title: "Seasons", icon: "cal", component: lazyPage(() => import("./seasons").then((m) => m.SeasonsPage)), keywords: ["season", "seasons", "work", "weekend", "schedule", "mode"], palette: false },
   map: { title: "Map", icon: "map", component: lazyPage(() => import("./map").then((m) => m.MapPage)), keywords: ["workspaces", "overview", "everything"] },
 };
