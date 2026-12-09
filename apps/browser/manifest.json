@@ -2044,6 +2044,13 @@
       "title": "Labs: Ask from where it asked",
       "description": "Answer a site's permission request under its address: allow once, allow for this task, or don't allow. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsGathered",
+      "type": "boolean",
+      "title": "Labs: Gathered highlights",
+      "description": "Mark passages while reading an article in Reader, and see them gathered beside it to copy, share, send to Notes or jump back to. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

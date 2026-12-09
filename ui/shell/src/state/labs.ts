@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "hyper" | "cairn" | "journal" | "gathered";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -155,6 +155,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts dissolve at midnight unless you keep them.",
     where: "Sidebar menu: Journal layout",
     switch: { kind: "core", key: "labs.journal" },
+  },
+  {
+    id: "gathered",
+    name: "Gathered highlights",
+    sentence: "Mark passages while you read an article in Reader, and they gather beside it as small snippets to copy, share, send to Notes or jump back to.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
   },
 ];
 
