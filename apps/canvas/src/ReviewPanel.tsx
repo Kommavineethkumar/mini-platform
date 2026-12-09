@@ -113,9 +113,17 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
         onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
         onBlur={(e) => commit(e.currentTarget as HTMLInputElement)}
         onKeyDown={(e) => {
+          if (e.isComposing || e.keyCode === 229) return;
           const el = e.currentTarget as HTMLInputElement;
-          if (e.key === "Enter") { e.preventDefault(); commit(el); }
-          if (e.key === "Escape") { e.preventDefault(); setText(String(p.value)); }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (!e.repeat) commit(el);
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            el.value = String(p.value);
+            setText(el.value);
+          }
         }} />
       <span class="review-unit" aria-hidden="true">{p.unit}</span>
     </label>

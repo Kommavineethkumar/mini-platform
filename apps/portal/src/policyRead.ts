@@ -76,6 +76,7 @@ const WRITERS: Record<string, Writer> = {
   "agent.allowFull": allow("You may use the agent's Full mode, where it acts on its own inside the grants you gave it.", "You can't use the agent's Full mode.", "The agent asks before it changes anything, or only reads."),
   "agent.allowRead": allow("You may use the agent's Read mode, where it looks but does not change anything.", "You can't use the agent's Read mode."),
   "agent.fullModeForGuests": (on: boolean) => on ? { text: "Guests may use the agent's Full mode too.", forYou: "This matters only if your role is guest." } : { text: "Guests stay in the agent's Ask or Read mode.", forYou: "This matters only if your role is guest.", locks: true },
+  "agent.stain": (v: string) => v === "blocked" ? { text: "The agent can't send text it took from a web page.", forYou: "The request is refused; nobody can approve it.", locks: true } : v === "admin" ? { text: "When the agent wants to send text it took from a web page, an approver must approve it first.", forYou: "The agent waits; the request goes to approvers, who may allow it once.", locks: true } : { text: "When the agent wants to send text it took from a web page, you decide each time." },
   "agent.domains": (xs: string[]) => xs.length ? { text: `The agent may act only on ${list(xs)}.`, forYou: "On any other site it does nothing. You can still open any site yourself.", locks: true } : { text: "The agent may act on any site you let it." },
 
   "browser.allowExtensions": allow("You may install browser extensions.", "You can't install browser extensions."),
@@ -217,6 +218,7 @@ export type Change = "added" | "removed" | "tighter" | "looser" | "changed";
 
 /** For a key, the values from loosest to strictest (selects) or which toggle value is stricter. */
 const ORDER: Record<string, string[]> = {
+  "agent.stain": ["member", "admin", "blocked"],
   "browser.downloads": ["allow", "ask", "block"],
   "devices.approval": ["auto", "if_compliant", "manual"],
   "notifications.details": ["allow", "never"],
