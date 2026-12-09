@@ -159,3 +159,41 @@ it("accepts one Weekly Check decision when Approve and Remove arrive before repa
     expect(actions()).toHaveLength(1);
   } finally { await act(async () => { finish?.({}); }); }
 });
+
+it.each([
+  ["Run this week now", "manual", { run: { status: "awaiting_approval" } }, "Digest ready. Waiting for approval before publishing."],
+  ["Run this week now", "manual", { run: null, unknown: true }, "This check no longer exists."],
+  ["Retry", "retry", { run: { status: "failed" } }, "The check failed. See the run for details."],
+  ["Retry", "retry", { run: { status: "publishing" } }, "Publication is not confirmed yet."],
+  ["Retry", "retry", { run: { status: "published", publication: { updateId: "fixture" } } }, "Published to the project."],
+] as const)("shows the worker outcome for %s: %o", async (label, trigger, result, message) => {
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : result);
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => { button(label).click(); });
+  await flush();
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.run.v1")).toEqual([
+    ["checkin.check.run.v1", { checkId: "chk1", trigger }],
+  ]);
+});
+
+it("does not offer a second recurring check until the existing check list is known", async () => {
+  let refuse!: (error: Error) => void;
+  const delayed = new Promise<never>((_, reject) => { refuse = reject; });
+  mocks.call.mockReturnValueOnce(delayed).mockResolvedValueOnce(listed);
+  try {
+    await act(() => render(<CheckPanel ctx={ctx} />, host));
+    expect(host.textContent).toContain("Checking recurring schedules");
+    expect(button("Preview")).toBeUndefined();
+    await act(async () => { refuse(new Error("Fixture list unavailable")); await delayed.catch(() => {}); });
+    expect(host.textContent).toContain("Fixture list unavailable");
+    expect(button("Preview")).toBeUndefined();
+    const retry = button("Retry loading checks");
+    await act(() => { retry.click(); retry.click(); });
+    await flush();
+    expect(host.textContent).toContain("Every Monday at 09:00");
+    expect(button("Preview")).toBeUndefined();
+    expect(mocks.call.mock.calls).toEqual([["checkin.check.list.v1", {}], ["checkin.check.list.v1", {}]]);
+  } finally { refuse(new Error("Fixture cleanup")); }
+});
