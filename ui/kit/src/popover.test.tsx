@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 // The kit's menu primitive in a real DOM: where it is drawn, what it holds, how it ends.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useState } from "preact/hooks";
@@ -297,5 +300,44 @@ describe("Tab in a pop-up", () => {
     expect(document.activeElement).toBe(items[0]);
     key("Tab", items[0]);
     expect(document.activeElement).toBe(items[0]);
+  });
+});
+
+describe("a tall menu says that more follows", () => {
+  const css = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = (selector: string) => { const c = css(); const i = c.indexOf(selector + " {"); expect(i, selector).toBeGreaterThan(-1); return c.slice(c.indexOf("{", i) + 1, c.indexOf("}", i)); };
+
+  it("scrolls its rows in an inner box that takes the fade, so the menu keeps its own shadow", () => {
+    act(() => { render(<Popover x={10} y={10} onClose={() => {}}><MenuItem>One</MenuItem><MenuItem>Two</MenuItem></Popover>, root); });
+    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    const rows = menu.querySelector<HTMLElement>(":scope > .mini-menu-rows")!;
+    expect(rows).not.toBeNull();
+    expect(rows.classList.contains("mini-scroll-fade")).toBe(true);
+    expect(menu.classList.contains("mini-scroll-fade")).toBe(false); // a mask on the menu would clip its box-shadow
+    expect([...rows.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent)).toEqual(["One", "Two"]);
+  });
+
+  it("marks the rows box with data-more while rows are hidden below, and not for a menu that fits", () => {
+    const dims = (client: number, scroll: number) => {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(client);
+      vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(scroll);
+    };
+    dims(300, 300);
+    act(() => { render(<Popover x={10} y={10}><MenuItem>One</MenuItem></Popover>, root); });
+    expect(document.querySelector(".mini-menu-rows")!.hasAttribute("data-more")).toBe(false);
+    act(() => { render(null, root); });
+    vi.restoreAllMocks(); dims(300, 640);
+    act(() => { render(<Popover x={10} y={10}><MenuItem>One</MenuItem></Popover>, root); });
+    expect((document.querySelector(".mini-menu-rows") as HTMLElement).dataset.more).toBe("below");
+    vi.restoreAllMocks();
+  });
+
+  it("the stylesheet: the menu itself clips and never scrolls or masks; the inner box scrolls", () => {
+    const menu = rule(".mini-menu");
+    expect(menu).toMatch(/overflow:\s*hidden/);
+    expect(menu).not.toMatch(/overflow-y:\s*auto/);
+    expect(menu).not.toMatch(/mask/);
+    expect(rule(".mini-menu-rows")).toMatch(/overflow-y:\s*auto/);
+    expect(css()).toMatch(/\.mini-scroll-fade\[data-more="below"\]\s*\{[^}]*mask-image/);
   });
 });

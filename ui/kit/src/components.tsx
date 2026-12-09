@@ -858,6 +858,8 @@ export function Popover(props: PopoverProps) {
 
 function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  useScrollEdges(rows);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const byPress = useRef(false);
@@ -932,7 +934,10 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     <>
       {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu" or "listbox" and both take a label; the check cannot read a role held in a variable */}
-      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}>{children}</div>
+      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}>
+        {/* The rows scroll in a box of their own, so the fade that says "more below" masks the rows and not the menu's shadow. */}
+        <div ref={rows} class="mini-menu-rows mini-scroll-fade">{children}</div>
+      </div>
     </>
   );
 }
