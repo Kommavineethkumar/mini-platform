@@ -48,6 +48,20 @@ describe("scrolling what is under the point", () => {
     top.remove();
   });
 
+  it("moves a right-to-left box sideways both ways (it starts at 0 and counts down)", () => {
+    const top = document.createElement("main");
+    const box = scroller(0);
+    box.style.direction = "rtl";
+    Object.defineProperty(box, "scrollWidth", { configurable: true, value: 400 });
+    top.append(box); document.body.append(top);
+    expect(scrollFrom(box, top, 40, 0)).toBe(false); // already at its right end
+    expect(scrollFrom(box, top, -40, 0)).toBe(true);
+    expect(box.scrollLeft).toBe(-40);
+    expect(scrollFrom(box, top, 40, 0)).toBe(true);
+    expect(box.scrollLeft).toBe(0);
+    top.remove();
+  });
+
   it("leaves a box that does not scroll on its own, and anything outside the view, alone", () => {
     const outside = scroller(500);
     const top = scroller(0, "visible");

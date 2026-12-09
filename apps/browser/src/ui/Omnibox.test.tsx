@@ -81,6 +81,27 @@ describe("Omnibox typing", () => {
     }
   });
 
+  it("completes the current query when Tab and Enter arrive before repaint", async () => {
+    const onGo = vi.fn();
+    const target = "https://example.org/docs/getting-started";
+    history.value = [...visits, { url: target, title: "Example docs", visitedAt: 2000, by: "you" }];
+    await show("https://example.com/path", onGo);
+    await act(() => input().focus());
+    await type("github.com/org/repo");
+    await act(() => { vi.advanceTimersByTime(100); });
+    const field = input();
+    let completed = "";
+    await act(() => {
+      field.value = "example.org/docs";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+      completed = field.value;
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(completed).toBe("example.org/docs/getting-started");
+    expect(onGo).toHaveBeenCalledExactlyOnceWith(target);
+  });
+
   it("goes to the pick for the text typed last, even before the list catches up", async () => {
     const onGo = vi.fn();
     await show("https://example.com/path", onGo);

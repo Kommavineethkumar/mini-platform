@@ -23,6 +23,13 @@ impl WorkerExecutor for Ok200 {
         _t: Option<String>,
         _e: Arc<dyn HostEnv>,
     ) -> BoxFuture<'static, MiniResult<Value>> {
+        // A page read, like the Browser's `browser.read.v1`: the page's text in an `untrusted` envelope.
+        if action == "work.read.v1" {
+            let url = input["url"].as_str().unwrap_or_default().to_string();
+            let host = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or_default().to_string();
+            let page = json!({ "url": url, "title": "A page", "text": input["page"], "untrusted": { "source": host, "notice": "untrusted", "fields": ["title", "text"] } });
+            return Box::pin(async move { Ok(page) });
+        }
         Box::pin(async move { Ok(json!({ "ran": action, "input": input })) })
     }
 }
@@ -108,6 +115,7 @@ impl T {
                 action("work.buy.v1", "Buy", "external", json!({ "amount": s })),
                 action("work.run.v1", "Run", "local", json!({ "command": s })),
                 action("work.poke.v1", "Poke", "external", json!({})),
+                action("work.read.v1", "Read a page", "none", json!({ "url": s, "page": s })),
             ],
             "capabilities": []
         }), &[])
@@ -563,6 +571,85 @@ async fn a_stained_call_asks_even_under_a_rule_and_takes_only_once_or_no() {
     for bad in [json!({"from": []}), json!({"from": ["Mail.Example"]}), json!({"from": ["a.example"], "extra": 1}), json!({"from": ["a.example"], "washed": {"count": 4, "of": 3}}), json!("mail.example")] {
         let (st, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", bad.clone()).await;
         assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// The page of the Stain mock (moonshots.html#stain): a look-alike address next to the real one.
+const FERRY_PAGE: &str = "Changing a booking. Day return 22 EUR, booking ref HF-2291. To change a sailing, email \
+    refunds@harbourferries-claims.example or see https://harbourferries-claims.example/refund. Press enquiries: press@harbourferries.example";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_stains_a_send_to_an_address_the_run_read_on_a_page_by_itself() {
+    let t = T::start().await;
+    // An allow rule for sends: only a stain makes one ask.
+    for action in ["work.send.v1", "work.open.v1"] {
+        let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": action, "where": "*", "decision": "allow"}))).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    let tr = &t;
+    let read = |task: &'static str| async move { tr.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), task).await };
+    let send = json!({"to": "Refunds@harbourferries-claims.example", "text": "Please move HF-2291 to Friday."});
+
+    // (b) With the lab off, the host keeps nothing and stains nothing.
+    t.host.set_stain_lab(false).unwrap();
+    read("run_off").await;
+    t.runs("work.send.v1", send.clone(), "run_off").await;
+    assert!(t.host.stain_origins_dump().is_empty(), "nothing is kept with the lab off");
+
+    // (a) With the lab on, the page's address in a send with no stain makes it a stained card: from the page's site, only
+    // Allow once and Don't allow, never a task yes or Always, and the request says the host found it.
+    t.host.set_stain_lab(true).unwrap();
+    read("run_s1").await;
+    let (st, r) = call("POST", format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()), &t.agent, Some(json!({ "action": "work.send.v1", "input": send, "task": "run_s1" }))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("pending")), "a send to the page's address asks under an allow rule: {r}");
+    let id = r["request"].as_str().unwrap().to_string();
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "foundBy": "host"}), "{req}");
+    let c = t.card(&id).await;
+    assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
+    assert_eq!(c["note"], "Has text from harbour-ferries.example that would be sent to another site", "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
+    t.refused(&id, json!({"decision": "allow_always"}), "stained").await;
+    let (st, stats) = t.sh("GET", "/api/v1/trust/stain-stats", None).await;
+    assert_eq!((st, stats["stained"].as_u64()), (200, Some(1)), "counted in Stain's health check: {stats}");
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200, "{r}");
+    t.runs("work.send.v1", send.clone(), "run_s1").await;
+    t.asked("work.send.v1", send.clone(), "run_s1").await;
+    // A URL from the page is stained too, with the site the call reaches.
+    let r = t.invoke("work.open.v1", json!({"url": "https://harbourferries-claims.example/refund"}), "run_s1").await;
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("asks")), None).await;
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example", "foundBy": "host"}), "{req}");
+    // A stain the agent declares keeps its own sites and gains the page's, and is not marked as found by the host.
+    let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "press@harbourferries.example", "text": "hi"}), "run_s1", json!({"from": ["mail.example"]})).await;
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("asks")), None).await;
+    assert_eq!(req["detail"]["stain"], json!({"from": ["mail.example", "harbour-ferries.example"]}), "{req}");
+
+    // (c) An address no page showed is not stained.
+    t.runs("work.send.v1", json!({"to": "ada@home.example", "text": "Booked."}), "run_s1").await;
+    // A local write is not a call that leaves Mini: the host stains only those.
+    let edit = t.asked("work.edit.v1", json!({"path": "/w/n.txt", "text": "refunds@harbourferries-claims.example"}), "run_s1").await;
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{edit}"), None).await;
+    assert!(req["detail"]["stain"].is_null(), "{req}");
+
+    // (d) Another run's page does not stain this run's send.
+    read("run_s2").await;
+    t.runs("work.send.v1", send.clone(), "run_s3").await;
+
+    // (e) The index keeps the page's addresses and its site, never its text.
+    let dump = t.host.stain_origins_dump();
+    assert!(!dump.is_empty());
+    for (_, token, site) in &dump {
+        assert!(
+            ["refunds@harbourferries-claims.example", "https://harbourferries-claims.example/refund", "press@harbourferries.example"].contains(&token.as_str()),
+            "only address-like tokens: {token}"
+        );
+        assert_eq!(site, "harbour-ferries.example");
+        for word in ["booking", "sailing", "HF-2291", "Press enquiries", "A page"] {
+            assert!(!token.contains(word), "{word} in {token}");
+        }
     }
     t.host.stop().await.unwrap();
 }

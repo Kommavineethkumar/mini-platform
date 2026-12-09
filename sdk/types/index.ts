@@ -361,7 +361,11 @@ export interface InvokeRequest {
  * the host's card from Mini's Agent (a vouch also leaves a one-day "Vouched by you" ledger record once the person allows the
  * send once); neither changes what the card offers.
  */
-export interface TrustStain { from: string[]; to?: string; washed?: { count: number; of: number }; vouched?: { count: number; of: number } }
+export interface TrustStain {
+  from: string[]; to?: string; washed?: { count: number; of: number }; vouched?: { count: number; of: number };
+  /** On a request's `detail.stain` only: "host" when the host found the stain by itself (Labs Stain's origin index). Never sent by a caller. */
+  foundBy?: "host";
+}
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }
   | { status: "pending"; request: string; expiresAt: number; invocation: string }

@@ -666,6 +666,7 @@ export function App() {
   // ---- trash: deleted notes wait here until they are restored or deleted for good
   const openTrash = useCallback(async () => { if (roomRef.current) return; setViewScope("trash"); setTag(null); await loadTrash(); }, [loadTrash]);
   const closeTrash = () => {
+    navigation.current++;
     setViewScope("notes");
     if (selRef.current.kind === "trash") { selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); }
   };
@@ -682,6 +683,7 @@ export function App() {
     const key = JSON.stringify([ws, id]);
     if (restoringTrash.current.has(key)) return;
     restoringTrash.current.add(key);
+    const nav = navigation.current;
     try {
       const note = await api.restore(id, ws);
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
@@ -689,9 +691,9 @@ export function App() {
       trashRequest.current++;
       setTrash((c) => (c ? c.filter((n) => n.id !== id) : c));
       if (lastTrashed.current?.id === id) lastTrashed.current = null;
-      // Show it again when nothing else is open (or it was being looked at in Trash); never over a note being written.
+      // Restore the list even after navigation, but open the note only if the user is still in the original view.
       const s = selRef.current;
-      if (s.kind === "none" || (s.kind === "trash" && s.id === id)) {
+      if (nav === navigation.current && (s.kind === "none" || (s.kind === "trash" && s.id === id))) {
         navigation.current++;
         pending.current = null; setSave("idle"); setSaveErr(null); setDraft(note.text);
         const next: Sel = { kind: "note", id }; selRef.current = next; setSel(next); setViewScope("notes");

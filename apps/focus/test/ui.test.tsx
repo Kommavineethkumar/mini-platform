@@ -419,6 +419,37 @@ it("saves the current Focus preset fields before the controls repaint", async ()
   await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.title).toBe("Design review"));
 });
 
+it("keeps the next custom preset draft after an earlier save finishes", async () => {
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  mocks.savingPreset = held;
+  await mount();
+  const name = host.querySelector<HTMLInputElement>('.custom input[placeholder]');
+  const minutes = host.querySelector<HTMLInputElement>('.custom input[type="number"]');
+  const save = host.querySelector<HTMLButtonElement>(".custom-row button");
+  if (!name || !minutes || !save) throw new Error("Missing preset controls");
+  const fill = (field: HTMLInputElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const writes = () => mocks.inputs.filter(call => call.name === "focus.presets.save.v1");
+  await act(() => { fill(name, "First preset"); fill(minutes, "40"); });
+  await act(() => {
+    save.click();
+    fill(name, "Next preset");
+    fill(minutes, "65");
+  });
+  await act(async () => { finish(); await held; });
+  expect(name.value).toBe("Next preset");
+  expect(minutes.value).toBe("65");
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]?.input).toMatchObject({ presets: expect.arrayContaining([{ title: "First preset", minutes: 40 }]) });
+  await act(async () => { save.click(); });
+  expect(writes()[1]?.input).toMatchObject({ presets: expect.arrayContaining([
+    { title: "First preset", minutes: 40 }, { title: "Next preset", minutes: 65 },
+  ]) });
+});
+
 it.each([false, true])("uses the deliberate preset choice after a held save (new choice: %s)", async (changed) => {
   let finish!: () => void;
   const held = new Promise<void>(resolve => { finish = resolve; });

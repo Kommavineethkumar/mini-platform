@@ -1667,6 +1667,27 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
+    // Labs "Stain", found by the host (stain_origins.rs): a call that leaves Mini and carries an address the same run read on
+    // a web page is stained even when the caller declared nothing. A declared stain gains the sites the host found (at most
+    // 8 in all) and is never taken away.
+    if def.side_effect == SideEffect::External {
+        let found = crate::stain_origins::found(state, &actor, task, &req.input);
+        if !found.is_empty() {
+            match stain.as_mut() {
+                Some(st) => {
+                    for h in found {
+                        if st.from.len() < mini_contract::card::MAX_STAIN_FROM && !st.from.contains(&h) {
+                            st.from.push(h);
+                        }
+                    }
+                }
+                None => {
+                    let to = site_for_action(&def, &req.input).or_else(|| where_for_action(&def, &req.input)).filter(|h| mini_contract::card::is_lower_host(h));
+                    stain = Some(Stain { from: found, to, washed: None, vouched: None, found_by: Some(mini_contract::STAIN_FOUND_BY_HOST.into()) });
+                }
+            }
+        }
+    }
     // Earned leash: a run that made a stained call is flagged; its uses do not count towards a proposal.
     if let (Some(_), Some(t)) = (&stain, task) {
         crate::leash::flag_run(state, t);
@@ -1932,6 +1953,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
     match result {
         Ok(output) => {
+            // Labs "Stain": page content an agent run or a guest gets back (the Browser's `untrusted` envelope) is indexed by
+            // its addresses, so a later call of the same run that carries one is stained by the host (stain_origins.rs).
+            crate::stain_origins::note_action_output(state, &actor, req.task.as_deref(), &output);
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
             // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.
             let own_quiet_read = def.side_effect == SideEffect::None && matches!(&actor, Actor::App { app_id } if app_id == &app.id);
