@@ -1,5 +1,5 @@
 // "Continue a chat" routine: each run sends a prompt into an existing agent chat on a schedule.
-import { Button, Checkbox, Field, LinkButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
+import { Button, Checkbox, Field, LinkButton, Segmented, Select, Sheet, TextArea, NumberField, TimeField } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, deviceZone, describeSchedule, deviceTzOffset, defaultCatchUp, newId, parseSchedulePreset, validateSchedule, validZone, zoneOffsetAt } from "../core";
@@ -132,15 +132,15 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       {kind === "days" && <DayPicker days={days} onChange={setDays} />}
       {kind === "interval" ? (
         <div class="rc-two">
-          <Field label="Every" value={every} onInput={setEvery} type="number" />
+          <NumberField label="Every" value={every === "" ? null : Number(every)} onInput={(v) => setEvery(v == null ? "" : String(v))} steppers />
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
-      ) : kind === "cron" ? <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono /> : <Field label="At" value={at} onInput={setAt} type="time" />}
+      ) : kind === "cron" ? <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono /> : <TimeField label="At" value={at} onInput={setAt} />}
       <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
       <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
       <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this message and try again after the session ends (never past the next scheduled run). Run now always runs." />
       <EventTrigger value={trigger} onChange={setTrigger} />
-      {trigger && <Field label="Cooldown (seconds)" type="number" value={cooldown} onInput={setCooldown} />}
+      {trigger && <NumberField label="Cooldown (seconds)" value={cooldown === "" ? null : Number(cooldown)} onInput={(v) => setCooldown(v == null ? "" : String(v))} steppers />}
       <Select<Mode> label="The agent may" value={mode} onChange={setMode} options={[{ value: "read", label: "Read only (safe unattended)" }, { value: "ask", label: "Ask before acting" }]} />
       <div class="rc-sub">Ask before acting queues approvals in Needs You when allowed on the Bot.</div>
       <div class="rc-sub">Your Agent mode setting still applies: this can only lower it. After 5 failed runs in a row the routine pauses itself. If the chat is deleted it pauses too.</div>

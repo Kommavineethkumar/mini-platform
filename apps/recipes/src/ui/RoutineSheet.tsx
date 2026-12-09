@@ -1,5 +1,5 @@
 // A6 "Edit routine": name, days and time (or an interval), time zone, when done, what it may do, next runs.
-import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet } from "@mini/kit";
+import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet, NumberField, TimeField } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, setAllowedAction, validateSchedule, validZone, zoneOffsetAt } from "../core";
@@ -128,18 +128,18 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       {kind === "days" && <DayPicker days={days} onChange={setDays} />}
       {kind === "interval" ? (
         <div class="rc-two">
-          <Field label="Every" value={every} onInput={setEvery} type="number" />
+          <NumberField label="Every" value={every === "" ? null : Number(every)} onInput={(v) => setEvery(v == null ? "" : String(v))} steppers />
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
       ) : kind === "cron" ? (
         <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono />
       ) : (
-        <Field label="At" value={at} onInput={setAt} type="time" />
+        <TimeField label="At" value={at} onInput={setAt} />
       )}
       <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
       <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
       <EventTrigger value={trigger} onChange={setTrigger} />
-      {trigger && <Field label="Cooldown (seconds)" value={cooldown} onInput={setCooldown} type="number" />}
+      {trigger && <NumberField label="Cooldown (seconds)" value={cooldown === "" ? null : Number(cooldown)} onInput={(v) => setCooldown(v == null ? "" : String(v))} steppers />}
  <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this run and try again after the session ends (never past the next scheduled run). Run now always runs." />
       <div class="rc-group">
         <div class="cap">Trigger a Bot after it runs (optional)</div>
