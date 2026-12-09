@@ -101,6 +101,10 @@ describe("with the lab on", () => {
     expect(stored()).toBeNull();
     stand(split("notes", "term"));
     expect(stored()).toHaveLength(1);
+    layout.value = split("browser", "term"); // still within its dwell when the hour is forgotten
+    forgetTapeSpan("hour");
+    stand();
+    expect(stored()).toBeNull();
   });
 
   it("puts the desk back through the saved-layout path, with one undo step", () => {

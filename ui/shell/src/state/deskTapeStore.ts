@@ -113,7 +113,8 @@ export function forgetTapeSpan(kind: "hour" | "today", now = Date.now()): number
   const before = tapeRecord(now).moments.length;
   const [from, to] = forgetSpan(kind, now);
   commit(forgetBetween(deskTape.peek(), from, to));
-  // The desk on screen now was part of that time: it is noted again only once it changes.
+  // The desk on screen now was part of that time: it is noted again only once it changes (a pending note is dropped too).
+  stop();
   if (standing) standing.sig = null;
   tapePreview.value = null;
   const gone = before - deskTape.peek().moments.length;
@@ -126,6 +127,7 @@ export function forgetTape(): void {
   loaded = true;
   deskTape.value = emptyTape;
   try { localStorage.removeItem(TAPE_KEY); } catch { /* nothing stored */ }
+  stop();
   if (standing) standing.sig = null;
   tapePreview.value = null;
 }
