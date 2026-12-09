@@ -80,7 +80,7 @@ function contentChecks() {
     const cut = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2;
     if (!cut) continue;
     let tip = false;
-    for (let p = el; p && p !== document.body; p = p.parentElement) if (p.getAttribute("title") || p.getAttribute("data-tip") || p.getAttribute("aria-describedby")) { tip = true; break; }
+    for (let p = el; p && p !== document.body; p = p.parentElement) if (p.getAttribute("title") || p.getAttribute("data-tip") || p.hasAttribute("data-cut-tip") || p.getAttribute("aria-describedby")) { tip = true; break; }
     if (!tip) out.push({ kind: "truncated-no-tooltip", el: sig(el) });
   }
   for (const el of document.querySelectorAll("body *")) {

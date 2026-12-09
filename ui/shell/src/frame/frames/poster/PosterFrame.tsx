@@ -229,7 +229,7 @@ function Field() {
       <span class="po-num" aria-hidden="true">{n === null ? "" : twoDigit(n)}</span>
       <div class="po-head">
         {/* --po-len lets the narrow band fit the name to its box (poster.css): the mock's clamp alone cut "Dashboard" to "Dashb…". */}
-        <h2 class="po-name" style={{ "--po-len": String([...appName].length) }}><span class="po-nm">{appName}</span></h2>
+        <h2 class="po-name" style={{ "--po-len": String([...appName].length) }}><span class="po-nm" data-cut-tip="">{appName}</span></h2>
         <button ref={btn} type="button" class="po-lbtn" aria-expanded={narrow ? open : undefined} aria-controls={bodyId}
           aria-label={open ? "Close the lists" : "Open the lists"} onClick={() => send({ type: "toggle" })}>
           {open ? "Close" : "Lists"}

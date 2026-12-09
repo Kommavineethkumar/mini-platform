@@ -63,7 +63,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <div class="sb-onscreen" key={top?.id ?? "loose"}>
           <div class="sb-stackh">
             <Icon name="layers" size={14} />
-            <span class="nm">{top ? top.title : "Tabs"}</span>
+            <span class="nm" data-cut-tip="">{top ? top.title : "Tabs"}</span>
             <span class="sb-meta num">{topEntries.length}</span>
           </div>
           {topEntries.map((e) => <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} sibs={`pile:${top?.id ?? "loose"}`} />)}
@@ -76,7 +76,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             <button type="button" key={p.id} class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show stack`}
               {...pileDrop(p)}>
               <PileThumbs p={p} />
-              <span class="tx"><span class="nm">{p.title}</span><span class="sub">{pileSubtitle(p)}</span></span>
+              <span class="tx"><span class="nm" data-cut-tip="">{p.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(p)}</span></span>
             </button>
           ))}
         </>
