@@ -13,6 +13,7 @@ import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";
 import { WidgetsSection } from "./PrivacyWidgets";
+import { JournalSection } from "./PrivacyJournal";
 import { CLEAR_RANGES, type ClearRange, clearSince, clearTitle, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
@@ -53,6 +54,7 @@ function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
       <WidgetsSection />
       <ReleaseSection />
       <RetentionSection />
+      <JournalSection />
       <SealedSection />
       <BackupSection />
       <ExportSection />
