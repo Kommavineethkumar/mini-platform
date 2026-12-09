@@ -24,6 +24,8 @@ import { appById, focusedId, isRuntimeWindow, layout, openView, reviewRequestId,
 
 /** How long "Done" shows where the ghost was before the next one may appear: each move is its own press, never a run. */
 export const DONE_MS = 2_500;
+/** How long a press that stopped short says why, where the ghost was (or until the person's next step). */
+export const PROBLEM_MS = 8_000;
 
 /** The session's log of steps, newest last. In memory only. */
 export const deskTabLog = signal<DeskLog>(emptyLog());
@@ -119,14 +121,31 @@ function setLog(next: DeskLog): void {
   staleTimer = undefined;
   // When "just done" runs out, look again so the ghost goes by itself.
   if (next.steps.length) staleTimer = setTimeout(() => { deskTabClock.value = deps.now(); }, FRESH_MS + 50);
+  // The person moved on: why the last press stopped is no longer about what is on screen.
+  if (next.steps.length) clearProblem();
+}
+
+let problemTimer: ReturnType<typeof setTimeout> | undefined;
+function clearProblem(): void {
+  if (problemTimer) clearTimeout(problemTimer);
+  problemTimer = undefined;
+  deskTabProblem.value = null;
+}
+/** Say why the press stopped, on screen for a while: a step that did not run takes the ghost with it, and the reason must not go too. */
+function showProblem(why: string): void {
+  clearProblem();
+  deskTabProblem.value = why;
+  problemTimer = setTimeout(() => { problemTimer = undefined; deskTabProblem.value = null; }, PROBLEM_MS);
 }
 
 /** Forget the whole session's log (a step that did not finish, a secret, the lab off, a lock). */
 export function forgetDeskTab(): void {
   setLog(emptyLog());
   deskTabIgnored.value = null;
+  if (doneTimer) clearTimeout(doneTimer);
+  doneTimer = undefined;
   deskTabDone.value = null;
-  deskTabProblem.value = null;
+  clearProblem();
 }
 
 /** An action the person ran, as the shell's record hands it over. A step that did not run, or that held a secret, breaks the move. */
@@ -190,16 +209,22 @@ async function runStep(s: DeskStep): Promise<string | null> {
  * was done. A second press while one runs does nothing.
  */
 export async function finishDeskTab(): Promise<boolean> {
+  if (deskTabBusy.peek()) return false;
+  // "Just done" is judged at the press, not at the last tick of a timer the machine may have slept through.
+  deskTabClock.value = deps.now();
   const next = deskTabNext.peek();
-  if (!next || deskTabBusy.peek()) return false;
+  if (!next) return false;
   const sg = next.suggestion;
   deskTabBusy.value = true;
-  deskTabProblem.value = null;
+  clearProblem();
   try {
     for (const s of sg.steps) {
+      // The lab went off, Mini locked or presenting began while a step ran: stop there, and say nothing more.
+      if (!wanted.peek()) return false;
       const why = await runStep(s);
+      if (!wanted.peek()) return false;
       if (why) {
-        deskTabProblem.value = why;
+        showProblem(why);
         deps.announce(why);
         return false;
       }
@@ -230,6 +255,13 @@ export function wireDeskTab(): () => void {
   if (dispose) return dispose;
   if (isRuntimeWindow) return () => {};
   let offTap: (() => void) | null = null;
+  // A ghost changes what Tab does, so its arrival is said aloud, once per move.
+  let said: string | null = null;
+  const offSay = effect(() => {
+    const sg = deskTabNext.value?.suggestion ?? null;
+    if (sg && sg.id !== said) deps.announce(`Tab for the desk can do the next one: ${moveWords(sg)}. Finish and Ignore are on screen; outside a pane or a field, Tab finishes it and Escape ignores it.`);
+    said = sg?.id ?? null;
+  });
   const offGuard = effect(() => {
     const on = wanted.value;
     if (on && !offTap) {
@@ -243,11 +275,13 @@ export function wireDeskTab(): () => void {
     }
   });
   const offDesk = effect(() => {
+    // Off: the desk is not watched at all.
+    if (!wanted.value) return;
     const l = layout.value;
     const rows = entries.value;
     if (offTap) observeDeskTab(l, rows);
   });
-  dispose = () => { offDesk(); offGuard(); offTap?.(); offTap = null; dispose = null; };
+  dispose = () => { offDesk(); offGuard(); offSay(); offTap?.(); offTap = null; dispose = null; };
   return dispose;
 }
 
@@ -256,8 +290,10 @@ export function resetDeskTabForTests(): void {
   dispose?.();
   if (staleTimer) clearTimeout(staleTimer);
   if (doneTimer) clearTimeout(doneTimer);
+  if (problemTimer) clearTimeout(problemTimer);
   staleTimer = undefined;
   doneTimer = undefined;
+  problemTimer = undefined;
   watch.clear();
   deskTabLog.value = emptyLog();
   deskTabIgnored.value = null;

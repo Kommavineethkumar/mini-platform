@@ -910,7 +910,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "commons",
     name: "Standing in the Commons",
-    sentence: "See the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts you in the panes exactly as they were. This is the laptop version; there is no headset view.",
+    sentence: "See the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.",
     where: "Palette: \"Stand in the Commons\"",
     switch: { kind: "core", key: "labs.commons" },
   },
