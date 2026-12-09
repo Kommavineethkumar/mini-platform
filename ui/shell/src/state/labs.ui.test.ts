@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { AGENT_APP, CANVAS_APP, CAPITAL_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP } from "./labs";
+import { AGENT_APP, BROWSER_APP, CANVAS_APP, CAPITAL_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP } from "./labs";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
@@ -54,6 +54,10 @@ describe("labs", () => {
     if (!pond) return;
     expect(labNeeds(pond, new Set([AGENT_APP]))).toBe("System Monitor");
     expect(labNeeds(pond, new Set([SYSMON_APP]))).toBeNull();
+    // The web, rewritten for you lives in the Browser's Reader and keeps its switch there, off by default.
+    const rewrite = LABS.find((l) => l.id === "rewrite");
+    expect(rewrite?.switch).toEqual({ kind: "app", app: BROWSER_APP, key: "labsRewrite" });
+    expect(rewrite?.defaultOn).toBeUndefined();
   });
 
   it("reads core switches flat or nested", () => {
@@ -62,7 +66,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "rewrite"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });

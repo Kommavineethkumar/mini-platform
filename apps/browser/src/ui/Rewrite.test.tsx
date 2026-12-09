@@ -1,0 +1,136 @@
+// The web, rewritten for you (Labs): the rewrite view. Each sentence carries a mark naming its source, hovering or focusing it
+// lights that passage in the original, "What I dropped" restores passages in place, sentences that can't be grounded are set
+// apart, and Show original is one press away.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { CondenseRequest, CondenseResult } from "@mini/types";
+import type { Article } from "../core/reader";
+import { modelMissing, openRewrite, resetRewritesForTest, rewriteFor, setAsk } from "../rewrite";
+import { RewriteView } from "./Rewrite";
+import { DEFAULT_READER } from "./Reader";
+
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
+
+const article: Article & { url: string } = {
+  url: "https://rewrite-fixture.invalid/pasta", title: "Tomato pasta", byline: "", siteName: "", words: 80, minutes: 1, text: "",
+  blocks: [
+    { t: "p", text: "Heat the oven to 160 °C. Roast the tomatoes with garlic and oil for 55 minutes." },
+    { t: "p", text: "My grandmother made this every summer in Puglia. The whole family ate it on the terrace." },
+    { t: "p", text: "Boil the spaghetti for 9 minutes, then toss it with the tomatoes and a ladle of pasta water." },
+  ],
+};
+const condenser = (answer: string) => ({
+  text: vi.fn(async (r: CondenseRequest): Promise<CondenseResult> => ({ text: answer, level: r.level, words: 1, sourceWords: 1, unchanged: false })),
+});
+
+let root: HTMLElement;
+const show = (c: ReturnType<typeof condenser> | null, isPrivate = false) => act(async () => {
+  render(h(RewriteView, { tabId: "t1", article, prefs: DEFAULT_READER, condenser: c, isPrivate }), root);
+});
+const byText = (sel: string, text: string) => [...root.querySelectorAll<HTMLElement>(sel)].find((e) => e.textContent?.trim().startsWith(text));
+const press = (el: HTMLElement | null | undefined) => act(async () => { if (!el) throw new Error("not there"); el.click(); });
+const rewriteNow = async () => {
+  await press(byText("button", "Rewrite"));
+  await vi.waitFor(() => expect(root.querySelector(".rw-out")).not.toBeNull());
+};
+
+beforeEach(() => { resetRewritesForTest(); root = document.createElement("div"); document.body.append(root); openRewrite("t1", article, false); });
+afterEach(() => { render(null, root); root.remove(); resetRewritesForTest(); });
+
+it("asks first, then shows the model's rewrite with a source mark on every sentence, and sets apart what it can't ground", async () => {
+  const c = condenser("Heat the oven to 160 °C. This recipe won a prize in Rome. Boil the spaghetti for 9 minutes and toss it with the tomatoes.");
+  await show(c);
+  expect(c.text).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("The article goes to your model to shorten");
+  await rewriteNow();
+  const out = must(root.querySelector(".rw-out"));
+  const marks = [...out.querySelectorAll<HTMLButtonElement>(".rw-mark")];
+  expect(marks.map((m) => m.textContent)).toEqual(["¶1", "¶3"]);
+  expect(marks[0].getAttribute("aria-label")).toBe("From the original, paragraph 1: Heat the oven to 160 °C.");
+  // The ungrounded sentence is never part of the rewrite; it waits, struck through, under a plain warning.
+  const body = [...out.querySelectorAll("p")].map((p) => p.textContent).join(" ");
+  expect(body).not.toContain("prize in Rome");
+  const unchecked = must(root.querySelector(".rw-unchecked"));
+  expect(unchecked.querySelector("summary")?.textContent).toBe("1 sentence Mini couldn't find in the page");
+  expect(unchecked.querySelector("s")?.textContent).toBe("This recipe won a prize in Rome.");
+  expect(root.querySelector(".rw-by")?.textContent).toBe("By your model");
+});
+
+it("lights the source passage in the original when a sentence's mark is focused or the sentence hovered", async () => {
+  await show(condenser("Heat the oven to 160 °C. Boil the spaghetti for 9 minutes and toss it with the tomatoes."));
+  await rewriteNow();
+  const lit = () => [...root.querySelectorAll(".rw-src .lit")].map((e) => e.textContent?.trim());
+  expect(lit()).toEqual([]);
+  const mark = must(root.querySelector<HTMLButtonElement>(".rw-mark"));
+  await act(async () => { mark.dispatchEvent(new FocusEvent("focus")); });
+  expect(lit()).toEqual(["Heat the oven to 160 °C."]);
+  expect(root.querySelector(".rw-s.lit")).not.toBeNull();
+  await act(async () => { mark.dispatchEvent(new FocusEvent("blur")); });
+  expect(lit()).toEqual([]);
+  const second = root.querySelectorAll<HTMLElement>(".rw-out .rw-s")[1];
+  await act(async () => { second.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+  expect(lit()[0]).toContain("Boil the spaghetti");
+});
+
+it("lists what it dropped, restores a passage where it stood and drops it again", async () => {
+  await show(condenser("Heat the oven to 160 °C. Boil the spaghetti for 9 minutes and toss it with the tomatoes."));
+  await rewriteNow();
+  const drops = must(root.querySelector(".rw-drops"));
+  expect(drops.querySelector("h3")?.textContent).toBe("What I dropped");
+  const grandma = must([...drops.querySelectorAll("li")].find((li) => li.textContent?.includes("My grandmother")));
+  expect(grandma.textContent).toContain("Left out of the rewrite · ¶2");
+  const restore = must(grandma.querySelector<HTMLButtonElement>("button"));
+  expect(restore.getAttribute("aria-label")).toMatch(/^Restore: My grandmother/);
+  const before = root.querySelector(".rw-stat")?.textContent;
+  await press(restore);
+  const items = [...root.querySelectorAll(".rw-out > p, .rw-out > .rw-restored")];
+  const at = items.findIndex((e) => e.classList.contains("rw-restored"));
+  expect(items[at].textContent).toContain("Restored from the original");
+  expect(items[at].textContent).toContain("My grandmother made this every summer in Puglia.");
+  // Paragraph 2 of the page goes back between what came from paragraphs 1 and 3.
+  expect(items[at - 1]?.textContent).toContain("Heat the oven");
+  expect(items[at + 1]?.textContent).toContain("Boil the spaghetti");
+  expect(root.querySelector(".rw-stat")?.textContent).not.toBe(before);
+  await press(byText(".rw-restored button", "Drop again"));
+  expect(root.querySelector(".rw-out .rw-restored")).toBeNull();
+});
+
+it("keeps a local ask on this device and says so; Plainer never calls the model", async () => {
+  const c = condenser("unused");
+  await show(c);
+  await press(byText("button", "Plainer"));
+  expect(root.textContent).toContain("your model can shorten a page but not reword it");
+  await rewriteNow();
+  expect(c.text).not.toHaveBeenCalled();
+  expect(root.querySelector(".rw-by")?.textContent).toBe("On this device");
+});
+
+it("needs a goal before it rewrites for one, and keeps the goal's matching passages", async () => {
+  const c = condenser("Boil the spaghetti for 9 minutes, then toss it with the tomatoes and a ladle of pasta water.");
+  await show(c);
+  await press(byText("button", "For a goal"));
+  expect(must(byText("button", "Rewrite")).hasAttribute("disabled")).toBe(true);
+  await act(async () => { setAsk("t1", { ...must(rewriteFor("t1", article)).ask, goal: "pasta water" }); });
+  await rewriteNow();
+  expect(c.text.mock.calls[0][0].keep).toEqual(["Boil the spaghetti for 9 minutes, then toss it with the tomatoes and a ladle of pasta water."]);
+  expect(root.querySelector(".rw-out .rm")?.textContent).toContain("For a goal: pasta water");
+});
+
+it("offers only rewrites on this device once the model didn't answer, and says why", async () => {
+  modelMissing.value = "no model is set up";
+  const c = condenser("unused");
+  await show(c);
+  expect(root.textContent).toContain("Your model didn't answer last time (no model is set up)");
+  expect(root.textContent).not.toContain("Only on this device");
+  await rewriteNow();
+  expect(c.text).not.toHaveBeenCalled();
+});
+
+it("shows the original in one press, and draws nothing for a private tab", async () => {
+  await show(null);
+  await press(byText("button", "Show original"));
+  expect(rewriteFor("t1", article)?.front).toBe(false);
+  await show(null, true);
+  expect(root.innerHTML).toBe("");
+});

@@ -18,6 +18,7 @@ import { automationOf, engineById, engines as engineList, engineBusy } from "../
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
 import { quietToast } from "../live";
+import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
@@ -46,6 +47,7 @@ const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) 
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyReaderControls = lazyModule(() => import("./Reader").then((m) => m.ReaderControls));
 const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
+const LazyRewriteView = lazyModule(() => import("./Rewrite").then((m) => m.RewriteView));
 const LazyAddProfileDialog = lazyModule(() => import("./Identity").then((m) => m.AddProfileDialog));
 const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) => m.ClearProfileDialog));
 const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
@@ -153,6 +155,9 @@ export function Main() {
   const info = activeShellPage.value;
   const rd = activeReader.value;
   const internal = tab ? internalPage(tab.url) : null;
+  // The web, rewritten for you (Labs): the tab's rewrite of this very article, in memory only; never on a private tab.
+  const rewriting = settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" && !internal ? rewriteFor(tab.id, rd.article) : undefined;
+  const rewriteFront = !!rewriting?.front;
   const web = !!tab && isWebUrl(tab.url);
   const blockedInfo = activeBlocked.value;
   const covered = !!internal || !!rd;
@@ -424,7 +429,7 @@ export function Main() {
   async function toggleReader() {
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
-    if (readerFor(t.id)) { setReader(t.id, null); return; }
+    if (readerFor(t.id)) { setReader(t.id, null); closeRewrite(t.id); return; }
     const p = pages.value[t.id];
     if (p?.loading) { setNote("Wait for the page to load before opening Reader."); return; }
     const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
@@ -707,14 +712,24 @@ export function Main() {
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
-          {rd?.state === "ready" && !internal && !settings.value.labsTypeset && <LazyReaderView article={rd.article} prefs={prefs}
+          {rd?.state === "ready" && !internal && !rewriteFront && !settings.value.labsTypeset && <LazyReaderView article={rd.article} prefs={prefs}
             gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
             onOpenPage={(u, id) => void openGathered(u, id)}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
-          {rd?.state === "ready" && !internal && settings.value.labsTypeset && <LazyTypesetView article={rd.article} prefs={prefs}
+          {rd?.state === "ready" && !internal && !rewriteFront && settings.value.labsTypeset && <LazyTypesetView article={rd.article} prefs={prefs}
             page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
             gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
+          {/* The web, rewritten for you (Labs): the rewrite in front of Reader, or the way into it. The original stays as it is. */}
+          {rd?.state === "ready" && !internal && tab && rewriteFront && <LazyRewriteView tabId={tab.id} article={rd.article} prefs={prefs} condenser={mini.condense} isPrivate={!!tab.private} />}
+          {rd?.state === "ready" && !internal && tab && settings.value.labsRewrite && !rewriteFront && (
+            <div class="rw-entry">
+              <Button size="sm" icon="wand" title={tab.private ? "Mini never rewrites a private tab" : undefined}
+                onClick={() => { if (tab.private) quietToast("Mini never rewrites a private tab."); else openRewrite(tab.id, rd.article, false); }}>
+                {rewriting ? "Show rewrite" : "Rewrite for me"}
+              </Button>
+            </div>
+          )}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
@@ -856,7 +871,8 @@ export function Main() {
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "reader" && (
         <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
-          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset} onChange={setPrefs} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
+          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset} onChange={setPrefs}
+            onRewrite={settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" ? () => { setMenu(null); openRewrite(tab.id, rd.article, false); } : undefined} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
         </Popup>
       )}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
