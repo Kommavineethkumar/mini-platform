@@ -41,8 +41,11 @@ export function useScrollEdges(ref: { current: HTMLElement | null }, key?: unkno
     mark();
     el.addEventListener("scroll", mark, { passive: true });
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(mark) : null;
-    ro?.observe(el);
-    for (const c of Array.from(el.children)) ro?.observe(c);
-    return () => { el.removeEventListener("scroll", mark); ro?.disconnect(); };
+    const watch = () => { ro?.disconnect(); ro?.observe(el); for (const c of Array.from(el.children)) ro?.observe(c); };
+    watch();
+    // Children that come and go without `key` changing (a dialog's body) are picked up too.
+    const mo = typeof MutationObserver === "function" ? new MutationObserver(() => { watch(); mark(); }) : null;
+    mo?.observe(el, { childList: true });
+    return () => { el.removeEventListener("scroll", mark); ro?.disconnect(); mo?.disconnect(); };
   }, [ref, key, axis]);
 }

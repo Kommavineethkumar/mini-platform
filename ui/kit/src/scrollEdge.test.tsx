@@ -4,7 +4,7 @@ import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
-import { Tabs, markScrollEdges, markScrollEdgesX, scrollEdges, tabScrollLeft, useScrollEdges } from "./index";
+import { Dialog, Sheet, Tabs, markScrollEdges, markScrollEdgesX, scrollEdges, tabScrollLeft, useScrollEdges } from "./index";
 
 describe("scrollEdges", () => {
   it("names the edges that hide content", () => {
@@ -100,5 +100,30 @@ describe("a tab strip with more tabs than fit", () => {
     const long = "Customer Research Interviews Synthesis v2";
     act(() => { render(<Tabs label="Files" value="a" onChange={() => {}} items={[{ value: "a", label: long }, { value: "b", label: "Notes" }]} />, root); });
     expect([...root.querySelectorAll("[role=tab]")].map((b) => b.getAttribute("title"))).toEqual([long, null]);
+  });
+});
+
+describe("a dialog or sheet whose body is taller than it", () => {
+  let root: HTMLElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+  const tall = (el: HTMLElement) => {
+    Object.defineProperty(el, "clientHeight", { configurable: true, value: 300 });
+    Object.defineProperty(el, "scrollHeight", { configurable: true, value: 900 });
+  };
+
+  it("has a body that can fade its cut edge, and marks it once rows arrive", async () => {
+    act(() => { render(<Dialog title="Keyboard shortcuts" onClose={() => {}}><p>one</p></Dialog>, root); });
+    const body = document.querySelector<HTMLElement>(".mini-dialog .db")!;
+    expect(body.classList.contains("mini-scroll-fade")).toBe(true);
+    expect(body.dataset.more).toBeUndefined();
+    tall(body);
+    body.appendChild(document.createElement("p"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(body.dataset.more).toBe("below");
+  });
+  it("a sheet's body does the same", () => {
+    act(() => { render(<Sheet title="Details" onClose={() => {}}><p>one</p></Sheet>, root); });
+    expect(document.querySelector(".mini-sheet .db")!.classList.contains("mini-scroll-fade")).toBe(true);
   });
 });

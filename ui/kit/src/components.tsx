@@ -674,6 +674,9 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   const subId = useFieldId("dlg");
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
   useOverlayHold("dialog");
+  // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
+  const body = useRef<HTMLDivElement>(null);
+  useScrollEdges(body);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
   const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: "mini-dialog", style: { width } };
   const inner = (
@@ -684,7 +687,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
           {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
         </div>
       )}
-      <div class="db">{children}</div>
+      <div ref={body} class="db mini-scroll-fade">{children}</div>
       {footer && <div class="df">{footer}</div>}
     </>
   );
@@ -706,6 +709,8 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const subId = useFieldId("sheet");
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
   useOverlayHold("sheet");
+  const body = useRef<HTMLDivElement>(null);
+  useScrollEdges(body);
   return (
     <>
       {scrim && <div class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
@@ -716,7 +721,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
             {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
           </div>
         )}
-        <div class="db">{children}</div>
+        <div ref={body} class="db mini-scroll-fade">{children}</div>
         {footer && <div class="df">{footer}</div>}
       </aside>
     </>
