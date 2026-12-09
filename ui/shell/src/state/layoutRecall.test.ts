@@ -6,6 +6,7 @@ import type { ShellLayout, ViewItem } from "./layout";
 import {
   NOT_IT_MAX, RECALL_DAYS, RECALL_MAX, RECALL_MERGE_GAP_MS, captureRecall, cluesFromQuery, emptyRecall, entryInTime, isPrivateView, markNotIt, noteRecall,
   parseNotIt, parseRecall, parseTimeWords, pruneRecall, rankRecall, recallChoices, recallParams, recallToSaved, recallWhen, searchRecall, touchRecall, whenFit,
+  clueKey, clueLevel, clueLine, pruneClueLevels, setClueLevel,
   type RecallEntry, type RecallRecord,
 } from "./layoutRecall";
 
@@ -223,17 +224,51 @@ describe("the clue form: chips and fuzzy ranking", () => {
     expect(rankRecall(rec(), { apps: [] }, NOW).map(apps)).toEqual(["browser", "browser+notes", "term+notes", "browser+atlas"]);
   });
 
-  it("ranks by how many clues fit, keeps near misses lower, and says why", () => {
+  it("ranks by how many maybe clues fit, keeps near misses lower, and says why", () => {
     const r = rankRecall(rec(), { apps: ["browser", "notes"], when: "yesterday" }, NOW);
-    expect(r.map(apps)).toEqual(["browser+notes", "term+notes", "browser"]);
-    expect(r[0]).toMatchObject({ fit: 1, fits: ["Browser and Notes", "yesterday"], misses: [] });
+    // Maybe clues only rank: the layout from Tuesday 1 Dec (half the apps, not yesterday) stays, last.
+    expect(r.map(apps)).toEqual(["browser+notes", "term+notes", "browser", "browser+atlas"]);
+    expect(r[0]).toMatchObject({ fit: 1, fits: ["Browser and Notes", "yesterday"], misses: [], sure: [], maybeFits: ["Browser and Notes", "yesterday"] });
     // term+notes: half the apps, the right day: 0.75. The Browser alone today: half the apps, a day off: 0.5.
     expect(r[1]!.fit).toBeCloseTo(0.75);
     expect(r[1]!.misses).toEqual(["no Browser"]);
     expect(r[2]!.fit).toBeCloseTo(0.5);
     expect(r[2]!.misses).toEqual(["no Notes", "a day off yesterday"]);
-    // A room clue: only the layout in that room fits fully; one with no other clue matching drops out.
-    expect(rankRecall(rec(), { apps: [], room: "Write" }, NOW).map(apps)).toEqual(["term+notes"]);
+    expect(r[3]!.fit).toBeCloseTo(0.25);
+    // A maybe room puts the layout in that room first and keeps the rest; a sure room leaves only it.
+    expect(rankRecall(rec(), { apps: [], room: "Write" }, NOW).map(apps)[0]).toBe("term+notes");
+    expect(rankRecall(rec(), { apps: [], room: "Write" }, NOW)).toHaveLength(4);
+    expect(rankRecall(rec(), { apps: [], room: "Write", sure: ["room"] }, NOW).map(apps)).toEqual(["term+notes"]);
+  });
+
+  it("how sure: a sure clue filters, a maybe clue only ranks, and each result says which", () => {
+    // Sure of the Browser, maybe yesterday: every layout without the Browser leaves; yesterday's split leads.
+    const r = rankRecall(rec(), { apps: ["browser"], when: "yesterday", sure: [clueKey.app("browser")] }, NOW);
+    expect(r.map(apps)).toEqual(["browser+notes", "browser", "browser+atlas"]);
+    expect(r[0]).toMatchObject({ sure: ["Browser"], maybeFits: ["yesterday"], maybeMisses: [] });
+    expect(clueLine(r[0]!)).toBe("Sure: Browser. Maybe, fits: yesterday.");
+    expect(clueLine(r[1]!)).toBe("Sure: Browser. Maybe, missed: a day off yesterday.");
+    expect(clueLine(r[2]!)).toBe("Sure: Browser. Maybe, missed: not yesterday.");
+    // Sure of yesterday too: a day off is no longer close enough.
+    const both = rankRecall(rec(), { apps: ["browser"], when: "yesterday", sure: [clueKey.app("browser"), clueKey.when] }, NOW);
+    expect(both.map(apps)).toEqual(["browser+notes"]);
+    expect(clueLine(both[0]!)).toBe("Sure: Browser, yesterday.");
+    // Sure of one app, maybe another: the sure one must be there, the maybe one only ranks.
+    const mixed = rankRecall(rec(), { apps: ["notes", "term"], sure: [clueKey.app("notes")] }, NOW);
+    expect(mixed.map(apps)).toEqual(["term+notes", "browser+notes"]);
+    expect(clueLine(mixed[1]!)).toBe("Sure: Notes. Maybe, missed: no Terminal.");
+    // Nothing fits a sure clue: an empty list, not a near miss.
+    expect(rankRecall(rec(), { apps: [], when: "today", room: "Write", sure: ["when", "room"] }, NOW)).toEqual([]);
+  });
+
+  it("keeps levels only for picked clues", () => {
+    const c = setClueLevel({ apps: ["browser"], when: "today" }, clueKey.app("browser"), "sure");
+    expect(clueLevel(c, clueKey.app("browser"))).toBe("sure");
+    expect(clueLevel(c, clueKey.when)).toBe("maybe");
+    expect(setClueLevel(c, clueKey.app("browser"), "maybe")).toEqual({ apps: ["browser"], when: "today" });
+    // Unpicking the Browser forgets that it was sure.
+    expect(pruneClueLevels({ ...c, apps: [] })).toEqual({ apps: [], when: "today" });
+    expect(pruneClueLevels(c)).toBe(c);
   });
 
   it("hides what was marked Not it in this search, and ranks earlier marks lower", () => {
@@ -244,7 +279,7 @@ describe("the clue form: chips and fuzzy ranking", () => {
     expect(rankRecall(r0, clues, NOW, { hidden: new Set([top.entry.sig]) }).map(apps)).not.toContain("browser+notes");
     const marks = markNotIt({}, top.entry.sig, NOW);
     const next = rankRecall(r0, clues, NOW, { notIt: marks });
-    expect(next.map(apps)).toEqual(["term+notes", "browser+notes"]); // lower, not gone
+    expect(next.map(apps).slice(0, 2)).toEqual(["term+notes", "browser+notes"]); // lower, not gone
     expect(next[1]).toMatchObject({ notIt: 1 });
     expect(next[1]!.fit).toBeCloseTo(0.6);
   });

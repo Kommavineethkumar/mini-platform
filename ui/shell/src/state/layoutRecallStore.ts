@@ -4,7 +4,8 @@
 // applies it through the same path as a saved layout (`replaceLayout`, which records an undo step first). With the lab
 // off nothing is recorded, read or searched, and the 20-step undo (state/layoutHistory.ts) is untouched either way.
 import { effect, signal } from "@preact/signals";
-import { labRecall } from "./labs";
+import { api } from "../api/client";
+import { coreLabsFrom, labRecall } from "./labs";
 import type { ShellLayout } from "./layout";
 import {
   NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallToSaved,
@@ -178,7 +179,11 @@ export function wireLayoutRecall(): () => void {
     void activeWorkspaceId.value; // a workspace switch is a new place even when the arrangement matches
     onLayout(on, l, Date.now());
   });
-  const onStorage = (e: StorageEvent) => { if (e.key === RECALL_KEY && loaded) layoutRecall.value = read(); };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === RECALL_KEY && loaded) layoutRecall.value = read();
+    // "Not it" said in the floating palette (a window of its own on the same device) ranks lower here too.
+    if (e.key === NOT_IT_KEY && notItLoaded) { notItLoaded = false; ensureNotIt(); }
+  };
   if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
   dispose = () => {
     off();
@@ -188,6 +193,22 @@ export function wireLayoutRecall(): () => void {
     dispose = null;
   };
   return dispose;
+}
+
+// ------------------------------------------------------------------ the floating palette
+
+/**
+ * The floating palette (`?palette=1`, a window of its own that stays alive while hidden) neither records nor follows
+ * every lab: each time it is shown it reads the `labs.recall` switch from the core settings and the record and "Not it"
+ * marks again from this device's storage, which the main window keeps current. Resolves once read; a failed read leaves
+ * the switch as it was (off at start).
+ */
+export async function refreshRecallForFloating(now = Date.now()): Promise<void> {
+  try { labRecall.value = coreLabsFrom((await api.coreSettings()) as Record<string, unknown>).recall === true; }
+  catch { /* offline or an older host: the switch stays as it is */ }
+  loaded = false;
+  notItLoaded = false;
+  if (labRecall.peek()) { ensureLoaded(now); ensureNotIt(); }
 }
 
 /** Tests: forget what this module holds in memory (not localStorage). */

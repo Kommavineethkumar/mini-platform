@@ -18,6 +18,8 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, api: { ...m.api, actions: async () => [], coreSettings: async () => ({}), invoke: async () => ({ status: "ok", invocation: "i", output: {} }), usage: async () => ({ enabled: false, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "" } };
 });
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
+// The floating palette hands picks to the main window through the desktop; here the hand-off is only watched.
+vi.mock("../state/desktopBridge", async (orig) => ({ ...(await orig<typeof import("../state/desktopBridge")>()), dispatchPalettePayload: vi.fn(), closeFloatingPalette: vi.fn() }));
 
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
 const yesterday = (() => { const d = new Date(); d.setDate(d.getDate() - 1); d.setHours(10, 0, 0, 0); return d.getTime(); })();
@@ -112,13 +114,14 @@ describe("Layouts I had…: the clue form", () => {
     await act(async () => { row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
     await key(field(), "Tab");
     expect(form()).not.toBeNull();
-    expect(results()).toEqual(["Browser, Notes"]); // seeded with Browser: the other layout has none of the chosen apps
+    // Seeded with Browser as a maybe: it leads, and the layout without it stays, lower (a maybe only ranks).
+    expect(results()).toEqual(["Browser, Notes", "Terminal, Notes"]);
     await act(async () => { chip("rcl-apps", "Browser").click(); }); // unpick: no clue, the newest first
     expect(results()).toEqual(["Terminal, Notes", "Browser, Notes"]);
     await act(async () => { chip("rcl-when", "Yesterday").click(); });
     // Yesterday fits the split from yesterday fully; today's is a day off, so it stays, lower.
     expect(results()).toEqual(["Browser, Notes", "Terminal, Notes"]);
-    expect(root.querySelector(".rcl-opt .why")!.textContent).toBe("Fits: yesterday.");
+    expect(root.querySelector(".rcl-opt .why")!.textContent).toBe("Maybe, fits: yesterday.");
     // Adding the room: today's layout in Write (room fits, a day off) now leads yesterday's (day fits, no room).
     await act(async () => { chip("rcl-room", "Write").click(); });
     expect(results()).toEqual(["Terminal, Notes", "Browser, Notes"]);
@@ -194,5 +197,73 @@ describe("Half-remembered, round six: fuzzy clues and a partial restore", () => 
     expect(toasts.value.at(-1)?.action).toBe("Undo");
     expect(undoLayout()).toBe(true);
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.term"]);
+  });
+});
+
+describe("Half-remembered, round ten: how sure, and the floating palette", () => {
+  const chip = (group: string, text: string) => [...root.querySelectorAll<HTMLButtonElement>(`[data-group="${group}"] .rcl-chip`)].find((b) => b.textContent?.startsWith(text))!;
+  const results = () => [...root.querySelectorAll<HTMLElement>(".rcl-opt")].map((o) => o.querySelector(".a")!.textContent);
+  const whys = () => [...root.querySelectorAll<HTMLElement>(".rcl-opt")].map((o) => o.querySelector(".why")?.textContent ?? "");
+  const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  beforeEach(() => { localStorage.clear(); __resetRecallForTests(); seed(true); labRecall.value = true; });
+
+  it("a picked chip starts as a maybe; marking it sure filters, and each result says which", async () => {
+    await open("notes");
+    await act(async () => { option("Layouts I had…")!.click(); });
+    await act(async () => { chip("rcl-when", "Yesterday").click(); });
+    // Two maybes: both layouts stay, ranked; the How sure row lists both clues.
+    expect(results()).toEqual(["Browser, Notes", "Terminal, Notes"]);
+    expect([...root.querySelectorAll('[data-group="rcl-sure"] .rcl-chip')].map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-pressed")]))
+      .toEqual([["Sure about Notes", "false"], ["Sure about Yesterday", "false"]]);
+    expect(chip("rcl-when", "Yesterday").dataset.level).toBe("maybe");
+    expect(whys()).toEqual(["Maybe, fits: Notes, yesterday.", "Maybe, fits: Notes. Maybe, missed: a day off yesterday."]);
+    expect(root.querySelector(".rcl-count")!.textContent).toBe("2 layouts, best fit first. Maybe clues only change the order.");
+    // Sure of yesterday: the layout from today leaves the list.
+    await act(async () => { chip("rcl-sure", "Yesterday").click(); });
+    expect(results()).toEqual(["Browser, Notes"]);
+    expect(whys()).toEqual(["Sure: yesterday. Maybe, fits: Notes."]);
+    expect(chip("rcl-when", "Yesterday").dataset.level).toBe("sure");
+    expect(chip("rcl-sure", "Yesterday").getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector(".rcl-count")!.textContent).toBe("1 layout with what you are sure of, best fit first.");
+    // S on a picked chip flips it back to a maybe from the keyboard.
+    chip("rcl-when", "Yesterday").focus();
+    await key(chip("rcl-when", "Yesterday"), "s");
+    expect(results()).toEqual(["Browser, Notes", "Terminal, Notes"]);
+    // Sure of the room too, which yesterday's layout was not in: nothing fits, and the form says what to do.
+    await key(chip("rcl-when", "Yesterday"), "s");
+    await act(async () => { chip("rcl-room", "Write").click(); });
+    await act(async () => { chip("rcl-sure", "Room Write").click(); });
+    expect(results()).toEqual([]);
+    expect(root.querySelector(".rcl-count")!.textContent).toBe("Nothing fits what you are sure of.");
+    expect(root.querySelector(".rcl-empty")!.textContent).toMatch(/^Mark a clue maybe, or remove it/);
+    // Unpicking the room forgets that it was sure.
+    await act(async () => { chip("rcl-room", "Write").click(); });
+    expect(results()).toEqual(["Browser, Notes"]);
+    expect([...root.querySelectorAll('[data-group="rcl-sure"] .rcl-chip')]).toHaveLength(2);
+  });
+
+  it("opens from the floating palette, reads the switch there, and restores in the main window", async () => {
+    // The floating palette's window starts with the switch off and reads it from the core settings when shown.
+    labRecall.value = false;
+    const client = await import("../api/client");
+    const settings = vi.spyOn(client.api, "coreSettings").mockResolvedValue({ labs: { recall: true } } as never);
+    act(() => render(h(Palette, { standalone: true }), root));
+    await flush();
+    expect(settings).toHaveBeenCalled();
+    expect(labRecall.value).toBe(true);
+    await type("notes");
+    await flush();
+    await act(async () => { option("Layouts I had…")!.click(); });
+    expect(root.querySelector(".rcl")).not.toBeNull();
+    await act(async () => { chip("rcl-sure", "Notes").click(); });
+    expect(results()).toEqual(["Terminal, Notes", "Browser, Notes"]);
+    await key(root.querySelector(".rcl-list")!, "Enter");
+    await flush();
+    // Nothing changed in this window: the main window is asked to run the restore through its own undoable path.
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.term"]);
+    const bridge = await import("../state/desktopBridge");
+    expect(bridge.dispatchPalettePayload).toHaveBeenCalledWith({ kind: "command", command: "recall:rc2" });
+    expect(bridge.closeFloatingPalette).toHaveBeenCalled();
+    settings.mockRestore();
   });
 });
