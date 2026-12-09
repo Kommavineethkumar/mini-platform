@@ -5,7 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { askWhereOn, forgetTaskAnswer, noteTaskAnswer, taskAnswersOf } from "../askWhere";
-import { ASK_ANCHOR_FRESH_MS, anchorLine, anchorTip, cardAt, clearScript, locateScript, permissionsOfKey, readAnchor, type AskAnchor } from "../core/askAnchor";
+import { ASK_ANCHOR_FRESH_MS, anchorLine, anchorTip, cardAt, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, type AskAnchor } from "../core/askAnchor";
+import { keepPageMark, keptPageMark } from "../askPageMarks";
 import { authHost } from "../core/url";
 import { grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv } from "../webview";
@@ -78,10 +79,12 @@ function useAddressAnchor(ref: { current: HTMLElement | null }) {
 export type PageEval = (script: string) => Promise<unknown>;
 
 /**
- * Where the request came from on the page (core/askAnchor.ts): looked for once, when the card appears, through the tab's page script.
- * A control is named only for a fresh request; an embedded frame whenever exactly one on the page loads from the asking origin. The
- * thing found is outlined in the page until the card goes, and `place` puts the card's pointer above it. With no answer (an engine
- * that can't run page scripts, a script asking on load, a page that hides it), the card stays under the address as before.
+ * Where the request came from on the page (core/askAnchor.ts): looked for once, when the card first appears, through the tab's page
+ * script. A control is named only for a fresh request; an embedded frame whenever exactly one on the page loads from the asking
+ * origin. The thing found is outlined in the page until the request is answered or dropped (askPageMarks.ts), also while its tab is
+ * in the background; when the card comes back it measures that outline again rather than looking anew. `place` puts the card's
+ * pointer above it. With no answer (an engine that can't run page scripts, a script asking on load, a page that hides it), the card
+ * stays under the address as before.
  */
 function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionPrompt, evalPage?: PageEval) {
   const [anchor, setAnchor] = useState<AskAnchor | null>(null);
@@ -90,10 +93,8 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
     if (!evalPage) return;
     let live = true;
     const run = evalPage;
-    const gesture = Date.now() - prompt.at <= ASK_ANCHOR_FRESH_MS;
-    run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true })).then((raw) => {
+    const show = (a: AskAnchor | null) => {
       if (!live) return;
-      const a = readAnchor(raw);
       setAnchor(a);
       const el = ref.current;
       const frame = el?.parentElement;
@@ -102,9 +103,23 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
       const f = frame.getBoundingClientRect(), r = page.getBoundingClientRect();
       const tip = anchorTip(a, { left: r.left - f.left, width: r.width });
       if (tip !== null) setPlace(cardAt(tip, f.width, el.offsetWidth || 440));
-    }).catch(() => {});
-    // The outline goes with the card: answered, dropped when the engine gave up, or another tab shown.
-    return () => { live = false; void run(clearScript(prompt.requestId)).catch(() => {}); };
+    };
+    const prior = keptPageMark(prompt.requestId);
+    if (prior?.anchor) {
+      const found = prior.anchor;
+      run(measureScript(prompt.requestId)).then((raw) => show(readMeasured(raw, found))).catch(() => {});
+    } else {
+      // A card drawn again with nothing found the first time looks only for an embedded frame: the gesture is past.
+      const gesture = !prior && Date.now() - prompt.at <= ASK_ANCHOR_FRESH_MS;
+      run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true })).then((raw) => {
+        const a = readAnchor(raw);
+        keepPageMark(prompt.requestId, a, run);
+        show(a);
+      }).catch(() => {});
+    }
+    // The outline is not cleared here: it goes with the request (askPageMarks.ts), not with the card, so a card hidden behind
+    // another tab still has its button marked when the person comes back.
+    return () => { live = false; };
   }, []);
   return { anchor, place };
 }
@@ -123,7 +138,7 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
  * names both sites and makes no answer the primary one: the page you are on is not the one asking. When one request covers
  * several permissions (camera and microphone), the card names them all, because the answer applies to all of them.
  * Second step: where the page can tell (usePageAnchor), the card points at what asked, the control just used or the embedded
- * frame, which is outlined on the page while the card is up; the answers stay exactly the same.
+ * frame, which is outlined on the page while the request waits; the answers stay exactly the same.
  */
 export function AskWhere({ prompt, extra, tab, evalPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; evalPage?: PageEval }) {
   const ref = useRef<HTMLDivElement>(null);

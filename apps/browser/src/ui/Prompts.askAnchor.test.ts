@@ -126,6 +126,56 @@ describe("the card asks the page what raised the request", () => {
   });
 });
 
+describe("the mark on the page's own button lasts as long as the request, round thirteen", () => {
+  const kept = { kind: "kept", box: { x: 380, y: 300, w: 140, h: 36 }, vw: 1000, vh: 580 };
+
+  it("stays while the card is hidden behind another tab, is measured when it comes back, and goes when the request is dropped", async () => {
+    const scripts: string[] = [];
+    const evalPage = vi.fn(async (s: string) => { scripts.push(s); return s.includes("WANT=") ? element : s.includes("__miniAsk") ? kept : 1; });
+    const p = ask({ requestId: "k1" });
+    let col = frame();
+    await act(() => { render(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), evalPage }), col); });
+    await tick(); await tick();
+    expect(scripts).toHaveLength(1);
+    // Another tab is shown: the card goes, the request still waits, so the outline is not cleared.
+    await act(() => { render(null, col); });
+    expect(scripts).toHaveLength(1);
+    // Back on the tab: the card measures the kept outline instead of looking again (the gesture is long past) and points at it.
+    root.innerHTML = ""; col = frame();
+    await act(() => { render(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), evalPage }), col); });
+    await tick(); await tick();
+    expect(scripts[1]).toContain("__miniAsk");
+    expect(scripts[1]).not.toContain("WANT=");
+    expect(col.querySelector(".ask-from")?.textContent).toBe("Asked right after you used “Join with camera”, outlined on the page.");
+    expect((col.querySelector(".ask-where") as HTMLElement).classList.contains("at-page")).toBe(true);
+    await act(() => { render(null, col); });
+    // The tab navigated (or closed): the request is dropped with no card drawn, and the outline is cleared all the same.
+    await act(() => { Live.dropTabPrompts("t1"); });
+    expect(scripts[2]).toContain('var ID="k1"');
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+  });
+
+  it("a card that comes back after finding nothing looks only for an embedded frame", async () => {
+    const evalPage = vi.fn(async (_s: string) => ({ kind: "none", vw: 1000, vh: 580 }));
+    const p = ask({ requestId: "k2" });
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), evalPage }));
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), evalPage }));
+    expect(evalPage.mock.calls[0]![0]).toContain("GESTURE=true");
+    expect(evalPage.mock.calls[1]![0]).toContain("GESTURE=false");
+  });
+
+  it("turning the switch off clears it, and nothing is answered", async () => {
+    const scripts: string[] = [];
+    const evalPage = vi.fn(async (s: string) => { scripts.push(s); return s.includes("WANT=") ? element : 1; });
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "k3" }), extra: 0, privateTab: false, tab: tab(), evalPage }));
+    await act(() => { settings.value = { ...DEFAULT_SETTINGS }; });
+    expect(scripts.some((x) => x.includes('var ID="k3"') && !x.includes("WANT="))).toBe(true);
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+    expect(Live.prompts.value.map((x) => x.requestId)).toEqual(["k3"]);
+  });
+});
+
 describe("the mark in the address", () => {
   it("shows what this tab's task allows and opens site information; nothing for a no, another tab, or the switch off", async () => {
     const onOpen = vi.fn();

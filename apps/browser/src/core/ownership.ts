@@ -11,6 +11,8 @@ import type { TabMuteStatus } from "./sidebar";
 export interface Owner { instance: string; at: number; wvId?: string; engine?: string; adapter?: "native" | "offscreen"; loading?: boolean; audible?: boolean;
   /** The holder's unsettled mute request for the page (only the holder knows it): other views show it, not their own guess. */
   mute?: TabMuteStatus;
+  /** Labs, Ask from where it asked: the holder's sentence for a permission card waiting for the person (core/askPulse.ts). */
+  asking?: string;
   transferring?: boolean; epoch?: number }
 
 /** May a write backed by record epoch `gen` replace `tabId`'s entry for `instance`? (Its own, unstamped, or older.) */
