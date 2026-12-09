@@ -155,6 +155,7 @@ export function startFocus(o: StartFocus = {}): boolean {
   seen = new Set(before);
   dropped = 0;
   focusLog.value = [];
+  focusDigestOpen.value = false;
   focusHeldRequests.value = new Set();
   const endsAt = now + minutes * 60_000;
   focusRun.value = { startedAt: now, endsAt, minutes, lit, litName: nameOf(lit), scrim: clampScrim(p.scrim), onePaneLit: p.onePaneLit, from, before };
@@ -190,6 +191,8 @@ export async function endFocus(by: FocusEnd): Promise<FocusDigest | null> {
   const now = Date.now();
   const entries = focusLog.peek();
   const lost = dropped;
+  // The log belongs to the block that just ended: clear it now, so a block started while the awaits below settle keeps its own.
+  focusLog.value = [];
   focusRun.value = null;
   focusDimActive.value = false;
   focusHeldRequests.value = new Set();
@@ -207,8 +210,8 @@ export async function endFocus(by: FocusEnd): Promise<FocusDigest | null> {
   const focusAppNote = await note;
   if (focusAppNote) digest.focusAppNote = focusAppNote;
   focusDigest.value = digest;
-  focusLog.value = [];
-  focusDigestOpen.value = true;
+  // Only open it while it is still the last word: not over a block started meanwhile, nor once the lab is off.
+  focusDigestOpen.value = !focusRun.peek() && labFocusDim.peek();
   return digest;
 }
 
@@ -292,7 +295,13 @@ export function wireFocusDim(): void {
     focusDimmed.value = run ? dimmedIds(items, run.lit) : new Set();
   }));
   unwire.push(effect(() => { islands.value; labFocusDim.value; followFocusApp(); }));
-  unwire.push(effect(() => { if (!labFocusDim.value && focusRun.peek()) void endFocus("lab-off"); }));
+  unwire.push(effect(() => {
+    if (labFocusDim.value) return;
+    // Off: nothing of it stays open, so turning it back on does not bring an old sheet or digest back.
+    focusSheetOpen.value = false;
+    focusDigestOpen.value = false;
+    if (focusRun.peek()) void endFocus("lab-off");
+  }));
   unwire.push(visibleInterval(() => {
     focusNow.value = Date.now();
     const run = focusRun.peek();

@@ -157,7 +157,7 @@ function Section({ title, items, d, close, empty }: { title: string; items: Focu
 /** The digest of the last block, opened when it ends (and again from the Controls menu or the command bar). */
 export function FocusDigestMount() {
   const d = focusDigest.value;
-  if (!d || !focusDigestOpen.value) return null;
+  if (!d || !focusDigestOpen.value || !labFocusDim.value) return null;
   const close = () => { focusDigestOpen.value = false; };
   const waited = d.entries.filter((e) => e.outcome === "dot");
   const held = d.entries.filter((e) => e.outcome === "held");

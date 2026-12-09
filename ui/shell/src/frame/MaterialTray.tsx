@@ -93,6 +93,13 @@ export function MaterialSection() {
     requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
   };
 
+  // Undo takes its own row away. Focus goes to the tray first: left on a removed button it falls to the page, which
+  // the panel reads as the person leaving and closes.
+  const putBack = () => {
+    ref.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')?.focus({ preventScroll: true });
+    undoMaterial();
+  };
+
   return (
     <section ref={ref} class="qs-sec mt" aria-labelledby="qs-h-material">
       <h3 class="qs-h" id="qs-h-material">Material</h3>
@@ -120,7 +127,7 @@ export function MaterialSection() {
       {undo && (
         <div class="mt-undo" role="status">
           <span class="mt-undo-t">{undo.label}</span>
-          <button type="button" class="qs-btn" onClick={() => undoMaterial()}>Undo</button>
+          <button type="button" class="qs-btn" onClick={putBack}>Undo</button>
         </div>
       )}
       <button type="button" class="qs-btn mt-photo-b" aria-expanded={photoOpen} aria-controls="mt-photo" onClick={() => setPhotoOpen(!photoOpen)}>Theme from a photo…</button>
