@@ -1,6 +1,6 @@
 // The phone remote: a status bar, the selected tab, the Touch Bar strip at thumb reach, and a tab bar.
 import { LiveOutput } from "./LiveOutput";
-import { useState } from "preact/hooks";
+import { useCallback, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { LinkSource } from "../client";
 import { AppGlyph, ConnBanner, ConnPill } from "./bits";
@@ -8,9 +8,12 @@ import { ActionsList, AppOptions, AppRail, FocusedApp } from "./Deck";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList, alertCount } from "./Topbar";
+import { Capture } from "./Capture";
+import { sessionOf, useSayLand } from "./sayLandQueue";
+import { wireCommand, type SayWire } from "../sayland";
 import { TouchBar } from "./TouchBar";
 
-type Tab = "controls" | "needs" | "topbar" | "apps";
+type Tab = "controls" | "needs" | "topbar" | "apps" | "capture";
 
 export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void }) {
   const [tab, setTab] = useState<Tab>("controls");
@@ -20,6 +23,14 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   const needs = s.requests.length;
   const alerts = ctl.settings.showTopbarActivities ? alertCount(s) : 0;
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
+  // Say it, land it (labs.sayland): only on a paired phone, and only once the Mac publishes its Rooms (or captures wait here).
+  const phone = ctl.via !== "mini";
+  const sendSay = useCallback((params: SayWire) => ctl.source.send(wireCommand(params), null), [ctl.source]);
+  const land = useSayLand({
+    sessionId: sessionOf(ctl.source), digest: phone ? (s.sayland ?? null) : null,
+    online: phone && ctl.conn === "live" && s.hostOnline !== false, send: sendSay, say: ctl.say,
+  });
+  const capture = phone && (land.on || land.queue.some((x) => x.state === "waiting" || x.state === "sent" || x.state === "parked"));
   const sys = (op: "set_dnd" | "set_presenting") => {
     ctl.haptic();
     const on = op === "set_dnd" ? !s.shell.dnd.enabled : !s.shell.presenting;
@@ -31,7 +42,9 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
     { id: "needs", label: "Needs You", icon: "bell", badge: needs },
     { id: "topbar", label: "Topbar", icon: "zap", badge: alerts },
     { id: "apps", label: "Apps", icon: "grid" },
+    ...(capture ? [{ id: "capture" as const, label: "Capture", icon: "mic", badge: land.queue.filter((x) => x.state === "waiting").length }] : []),
   ];
+  const shownTab: Tab = tab === "capture" && !capture ? "controls" : tab;
   return (
     <div class="mobile">
       <header class="m-top">
@@ -45,8 +58,8 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
       </header>
       {ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void ctl.source.refresh()} />}
 
-      <main class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)!.label}>
-        {tab === "controls" && (
+      <main class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === shownTab)!.label}>
+        {shownTab === "controls" && (
           <>
             <FocusedApp ctl={ctl} />
             <LiveOutput ctl={ctl} />
@@ -55,9 +68,10 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
             {(ctl.target.app?.settingsSchema.length ?? 0) > 0 && <><h2 class="m-h">Options</h2><AppOptions ctl={ctl} /></>}
           </>
         )}
-        {tab === "needs" && <NeedsList ctl={ctl} />}
-        {tab === "topbar" && <TopbarList ctl={ctl} />}
-        {tab === "apps" && (
+        {shownTab === "needs" && <NeedsList ctl={ctl} />}
+        {shownTab === "topbar" && <TopbarList ctl={ctl} />}
+        {shownTab === "capture" && <Capture land={land} say={ctl.say} haptic={ctl.haptic} />}
+        {shownTab === "apps" && (
           <>
             <AppRail ctl={ctl} />
             {ctl.via !== "mini" && (
@@ -71,7 +85,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
 
       <nav class="m-tabs" role="tablist" aria-label="Remote">
         {tabs.map((t) => (
-          <button type="button" role="tab" aria-selected={tab === t.id} class={tab === t.id ? "on" : ""} onClick={() => pick(t.id)}>
+          <button type="button" role="tab" aria-selected={shownTab === t.id} class={shownTab === t.id ? "on" : ""} onClick={() => pick(t.id)}>
             <span class="m-tab-ic"><Icon name={t.icon} size={18} />{t.badge ? <span class="m-badge num">{t.badge}</span> : null}</span>
             <span>{t.label}</span>
           </button>

@@ -99,3 +99,6 @@ export const labSurface = signal(false);
 
 /** Fork the moment, desk scope (labs.fork): "Fork from here" in Rewind the desk opens a new Room laid out as the desk was. Needs labs.tape. */
 export const labFork = signal(false);
+
+/** Say it, land it (labs.sayland): a thought said or typed on the paired phone lands in the right Room's Notes (or as an Agent draft), settled on the phone first. */
+export const labSayLand = signal(false);

@@ -7,7 +7,10 @@ import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext as audience, lockedNow, presenting, setPresenting } from "./audience";
 import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
 import { buildRemoteState, parseShellRemoteCommand, remoteStateSignature } from "./remoteSyncModel";
+import { SAYLAND_VIEW } from "../../../../apps/remote/src/sayland";
+import { sayDigest, takeFromPhone, wireSayLand } from "./saylandStore";
 import { statusView, wireStatus } from "./status";
+import { CORE } from "./layout";
 import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWindow, layout, openView, popMode, relayFollowHostApps, relaySessionId, setRelayFollowHostApps, titles } from "./store";
 
 let wired = false;
@@ -16,6 +19,7 @@ export function wireRemoteSync(): void {
   if (isRuntimeWindow || popMode || wired) return;
   wired = true;
   wireStatus();
+  wireSayLand();
   let lastActiveAppId: string | null = null;
   let lastPushed: string | undefined;
   let pending: ShellRemoteStatePayload | undefined;
@@ -52,7 +56,7 @@ export function wireRemoteSync(): void {
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : {}),
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -70,6 +74,11 @@ export function wireRemoteSync(): void {
     };
     switch (cmd.op) {
       case "focus_app": {
+        // Say it, land it (labs.sayland): a capture from the paired phone, for the desktop shell only. It opens nothing.
+        if (cmd.appId === CORE && cmd.viewId === SAYLAND_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession) takeFromPhone(cmd.params);
+          break;
+        }
         if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;
         const existing = layout.value.items.find((item) => item.appId === cmd.appId && (!cmd.viewId || item.viewId === cmd.viewId));
         if (existing && !cmd.slot && cmd.params === undefined) focusView(existing.id);

@@ -1256,3 +1256,40 @@ change to that spec, previewed on the same value the Tools surface already previ
   ui/Reader.tsx (`onRewrite`); setting in core/types.ts, state.ts and manifest.json; Labs entry in ui/shell/src/state/labs.ts.
   Tests: core/rewrite.test.ts, rewrite.test.ts, ui/Rewrite.test.tsx, ui/Main.rewrite.test.ts, settings.rewrite.test.ts,
   ui/shell/src/state/labs.ui.test.ts.
+
+## Say it, land it (`mobile.html`, Companion; core Labs `sayland`, off by default)
+- Switch: core lab `labs.sayland` (signal `labSayLand`, Settings › Labs › Say it, land it), off by default. It gates both ends:
+  with it off the Mac publishes no Room digest, so the phone shows no Capture tab (only a note saying where to turn it on, while
+  older captures still wait), and a capture that reaches the Mac anyway is ignored.
+- Phone (apps/remote): a Capture tab beside the controls when the phone is paired. The person types, or presses Speak when the
+  browser offers on-device speech (`processLocally`, checked with `SpeechRecognition.available`); speech that might go to a
+  provider is never used, and the source tag says which ("Speech: on this phone" or "Typing (your keyboard's mic works too)").
+  What Mini understood shows as chips: Heard (only when speech was unsure and offered alternatives), Where (a Room, or "What is
+  open on the Mac"), To ("A line in Notes", or "A draft question for the Agent" when the words say ask or compare), When (today,
+  tomorrow, a weekday). An unsure chip is marked and must be settled before "Send to the Mac" wakes up; a line under the chips
+  says where it will land and why ("Will land in Garden › Notes, because you said “garden”", or "“seeds” is in its recent items").
+- Room matching is local (`sayland.ts` `scoreRooms`): words against Room names (whole name 1, part of it by share) and the titles
+  of each Room's recent items (0.1 a word, at most 0.3); a match is sure at 0.5 with a 0.25 lead. No network call is made.
+- Queue: every capture is kept on the phone (`mini.remote.<session>.sayland`, at most 20, never dropping one still to land). The
+  link tag says "offline: captures wait here"; each item reads Waiting, Sent, Waiting for <Room>, Landed, Held (with the Mac's
+  reason) or Undone, with Undo and Clear. Waiting items go when the link is live; a Sent item not acknowledged in 30 s goes again
+  and the Mac drops the repeat by id.
+- Wire: the only path is the existing relay link. The Mac publishes a small digest (`core.sayland` status item: Room names, the
+  current Room, up to 30 recent-item words a Room, results of the last 12 captures; no words while the Mac is locked, private
+  entries never). The phone sends a core `focus_app` command (`viewId: "sayland"`, `openIfClosed: false`), which the host already
+  passes to the shell as `remote.command` without opening anything. No Rust changes.
+- Mac (ui/shell `saylandStore.ts`): a capture for the Room that is open lands at once; one for another Room waits in an inbox and
+  says so in a toast with "Go to <Room>", landing when that Room is entered. Landing uses the patch-cable call `cable.in` on the
+  Room's Notes (a line appended; Notes refuses in a team workspace, a view-only note, Trash or a conflict, and the reason goes back
+  to the phone) or the Agent (the text is put in the composer as a draft and never sent; no run starts). The pane glows for 2.4 s
+  (`data-sayland`, outline, still under reduced motion), a toast offers Undo (`cable.undo`), and the result shows on the phone.
+- Defaults taken: Notes unless ask or compare is said; the date lands as "(Fri, Dec 11)" after the line; a Room matched by recent
+  words alone is unsure. Not built: widget, share sheet and lock-screen entries; the hub's Who chip (no contacts store); a Mac-side
+  list of waiting lines beyond the toast; the "Say it, see it" chip code is shell-only, so the phone has its own small chip model.
+  Not yet tried on a real phone against a running Mini.
+- Code: apps/remote/src/sayland.ts (digest, understanding, chips, queue, wire), src/ui/speech.ts, src/ui/sayLandQueue.ts,
+  src/ui/Capture.tsx, src/ui/Mobile.tsx (tab), src/model.ts and protocol.ts (digest from status items), the `.sl-*` rules in
+  src/styles.css; ui/shell/src/state/sayland.ts (inbox, results, parse), saylandStore.ts, remoteSyncModel.ts and remoteSync.ts
+  (publish, route), frame/Panes.tsx and frame/sayland.css (glow); Labs entry in state/labs.ts, labSignals.ts, settings search.
+  Tests: apps/remote/test/sayland.test.ts, capture.test.tsx, ui.test.tsx; ui/shell/src/state/sayland.test.ts,
+  saylandStore.ui.test.ts, remoteSync.test.ts, labs.ui.test.ts.
