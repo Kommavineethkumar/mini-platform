@@ -12,6 +12,7 @@ import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, Occlusio
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
 import { PassingPaperMount } from "./PassingPaper";
 import { CairnMount } from "./Cairn";
+import { RewindDeskMount, TapePreviewMount } from "./DeskTape";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -50,6 +51,8 @@ export function Overlays() {
       <ShareLayoutDialog />
       <PassingPaperMount />
       <CairnMount />
+      <TapePreviewMount />
+      <RewindDeskMount />
       {confirmDlg.value && <ConfirmDialog />}
       <BuilderDialog />
       <QuickStyleMount />

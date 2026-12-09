@@ -44,6 +44,26 @@ shell test suite.
   queue and Agent activity as sources, opening at a position inside a pane (ROOMS-SPEC G2), and the Dashboard as a surface.
 - Code: ui/shell/src/state/mise.ts, miseStore.ts, frame/MiseCard.tsx, frame/miseCommands.ts.
 
+## Rewind the desk, and Tape with the time ribbon as its folded form (`shell.html#rewind-desk`, `sidebar.html#tape`)
+- Switch: Settings › Labs › Tape (`labs.tape`), off by default. Its own record, not Half-remembered's: Tape keeps each
+  pane's address and has its own retention and redaction rule (PRODUCT.md, "Stored history raises privacy cost").
+- A moment is structure, never pixels: the split, which app and view stood in each column and the dock, and each pane's
+  address (scheme, host and path; no sign-in, query or fragment). Noted once the desk has stood 5 s; a title change is
+  not a new moment, an address change is. Kept on this device for 30 days, at most 600. A private pane is a blank; while
+  Mini is locked or Presenting every pane is a blank and the room and workspace names are left off. Forget this hour and
+  Forget today (palette, Tape, Rewind the desk, Settings › Privacy and data), and Forget the tape.
+- Rewind the desk (palette): the kit's RewindScrubber over the last day's moments and the desk now, opened one step back,
+  with the moment drawn as a diagram (panes and addresses). "Put the desk back like this" applies it through the
+  saved-layout path with one undo step; blanks stay empty. It says it is not a time machine for documents.
+- Tape (a sidebar layout under Labs): the film, newest first, with the legend of what is and is not on it. Hover or Enter
+  turns the panes into a diagram of that moment, Enter again puts the desk back, Escape comes back, arrows move. Fold to
+  ribbon goes back to the layout you had; the time ribbon at the sidebar foot (today's hours, a mark per moment) unfolds it.
+- Missing: scroll and selection inside a pane (the shell does not know them), reloading each page at its address on
+  step in (open views keep their own page), pinned-page pixels, scrubbing by dragging the ribbon, pop-out positions, the
+  run and everything scopes of Fork the moment.
+- Code: ui/shell/src/state/deskTape.ts, deskTapeStore.ts, frame/DeskTape.tsx, frame/sidebar/Tape.tsx, frame/tapeCommands.ts,
+  pages/settings/PrivacyTape.tsx.
+
 ## Shortcuts page and the Hyper key (`settings.html#hyper`, SET-04)
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
   resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
