@@ -4,6 +4,11 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { SaveTemplateDialog } from "../src/Templates";
 
+const need = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
+
 vi.mock("@mini/sdk", () => ({ mini: { ui: { toast: vi.fn() } } }));
 const root = document.createElement("div");
 afterEach(() => { act(() => render(null, root)); root.remove(); });
@@ -16,9 +21,9 @@ it("saves the finished organisation template once and keeps it on refusal", asyn
   document.body.append(root);
   await act(() => { render(<SaveTemplateDialog api={{ saveTemplate } as never}
     board={{ workspaceId: "fixture-ws", projectId: "fixture-p" } as never} onClose={onClose} />, root); });
-  const name = document.querySelector<HTMLInputElement>("#tpl-name") as HTMLInputElement;
-  const desc = document.querySelector<HTMLInputElement>("#tpl-desc") as HTMLInputElement;
-  const button = (label: string) => [...document.querySelectorAll("button")].find(b => b.textContent === label) as HTMLButtonElement;
+  const name = need(document.querySelector<HTMLInputElement>("#tpl-name"), "name");
+  const desc = need(document.querySelector<HTMLInputElement>("#tpl-desc"), "desc");
+  const button = (label: string) => need([...document.querySelectorAll("button")].find(b => b.textContent === label), "button");
   const type = (el: HTMLInputElement, value: string) => {
     el.value = value;
     el.dispatchEvent(new Event("input", { bubbles: true }));

@@ -58,6 +58,7 @@ impl Core {
             }
             AutoOp::Origins { id } => self.registry.with_logs(&id, |l| l.sites_result()).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Stored { id } => self.stored(&id).await,
+            AutoOp::DocCache { id } => self.registry.with_logs(&id, |l| l.doc_cache_result()).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Answer(a) => self.send(NativeCmd::Answer(a), native).await,
             AutoOp::Hold { id, request_id } => self.send(NativeCmd::Hold { id, request_id }, native).await,
             AutoOp::Inspect { id, developer_mode, mode, point } => {

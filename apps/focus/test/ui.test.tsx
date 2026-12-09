@@ -34,6 +34,11 @@ vi.mock("@mini/sdk", async (orig) => {
 });
 import { App, focusTitle } from "../src/App";
 
+const need = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
+
 const host = document.createElement("div"); document.body.append(host);
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
@@ -399,9 +404,9 @@ it("preserves the custom preset if another view changed the saved list", async (
 
 it("saves the current Focus preset fields before the controls repaint", async () => {
   await mount();
-  const name = host.querySelector<HTMLInputElement>('.custom input[placeholder]') as HTMLInputElement;
-  const minutes = host.querySelector<HTMLInputElement>('.custom input[type="number"]') as HTMLInputElement;
-  const save = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save") as HTMLButtonElement;
+  const name = need(host.querySelector<HTMLInputElement>('.custom input[placeholder]'), "name");
+  const minutes = need(host.querySelector<HTMLInputElement>('.custom input[type="number"]'), "minutes");
+  const save = need([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"), "save");
   const fill = (el: HTMLInputElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
   await act(() => { fill(name, "Old draft"); fill(minutes, "25"); });
   await act(() => { fill(name, "Design review"); fill(minutes, "55"); save.click(); save.click(); });
