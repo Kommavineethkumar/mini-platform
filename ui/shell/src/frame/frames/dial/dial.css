@@ -47,7 +47,7 @@
 
 /* the ring: one tick per tab and chat, the current ones long and in the accent; it turns while an app works */
 :root[data-frame="dial"] .dl-ring { position: absolute; z-index: 2; left: -34px; top: -34px; width: 68px; height: 68px; overflow: visible; pointer-events: none; }
-:root[data-frame="dial"] .dl-glass { position: absolute; z-index: 1; left: -34px; top: -34px; width: 68px; height: 68px; border-radius: var(--r-round); pointer-events: none; }
+:root[data-frame="dial"] .dl-glass { position: absolute; left: -34px; top: -34px; width: 68px; height: 68px; border-radius: var(--r-round); pointer-events: none; }
 :root[data-frame="dial"] .dl-rim { fill: none; stroke: var(--hair); stroke-width: .6; }
 :root[data-frame="dial"] .dl-tk { stroke: var(--faint); stroke-width: .9; stroke-linecap: round; }
 :root[data-frame="dial"] .dl-tk[data-on] { stroke: var(--sys-accent); stroke-width: 1.8; }
