@@ -1033,8 +1033,12 @@ export function App() {
           footer={<Button onClick={() => setDiskReview(null)}>Back to draft</Button>}>
           <p>These are the two versions as read for this comparison. Nothing has been changed.</p>
           <div class="ed-cmp">
-            <section aria-label="Disk version"><h3>On disk</h3><pre tabIndex={0}>{diskReview.disk}</pre></section>
-            <section aria-label="Your draft"><h3>Your draft</h3><pre tabIndex={0}>{diskReview.draft}</pre></section>
+            <section aria-label="Disk version"><h3>On disk</h3>
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
+              <pre tabIndex={0}>{diskReview.disk}</pre></section>
+            <section aria-label="Your draft"><h3>Your draft</h3>
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
+              <pre tabIndex={0}>{diskReview.draft}</pre></section>
           </div>
         </Dialog>
       )}

@@ -9,6 +9,12 @@ import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { Dialog, MenuItem, OVERLAY_READY_CAP_MS, Popover, Sheet, closeAllPopups, setOverlayHold, setOverlayReady } from "./index";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 let root: HTMLElement;
 let tick = 0;
 // The window's manager is shared by the tests of this file: a press that closed a menu swallows a click for a moment, so each test gets its own second.
@@ -21,7 +27,7 @@ const press = (target: EventTarget) => target.dispatchEvent(new MouseEvent("poin
 function Host({ open, onClose, label = "Menu" }: { open: boolean; onClose: () => void; label?: string }) {
   return (
     <div id="sidebar" style={{ position: "absolute", zIndex: 6 }}>
-      <button id="opener">Open</button>
+      <button type="button" id="opener">Open</button>
       {open && <Popover x={10} y={10} onClose={onClose} label={label}><MenuItem onClick={onClose}>One</MenuItem><MenuItem>Two</MenuItem></Popover>}
     </div>
   );
@@ -44,7 +50,7 @@ describe("Popover in a DOM", () => {
       const restore = size(240, 780);
       try {
         act(() => { render(<Popover x={56} y={8}><MenuItem>One</MenuItem></Popover>, root); });
-        const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+        const menu = present(document.querySelector<HTMLElement>('[role="menu"]'));
         expect(Number.parseFloat(menu.style.top)).toBeGreaterThanOrEqual(40);
         expect(menu.style.top).toBe("48px");
         expect(menu.style.maxHeight).toBe("744px");
@@ -55,12 +61,12 @@ describe("Popover in a DOM", () => {
       const restore = size(240, 780);
       try {
         act(() => { render(<Popover x={56} y={8}><MenuItem>One</MenuItem></Popover>, root); });
-        let menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+        let menu = present(document.querySelector<HTMLElement>('[role="menu"]'));
         expect([menu.style.top, menu.style.maxHeight]).toEqual(["8px", ""]);
         act(() => { render(null, root); });
         document.documentElement.setAttribute("data-traffic-room", "");
         act(() => { render(<Popover x={300} y={8}><MenuItem>One</MenuItem></Popover>, root); });
-        menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+        menu = present(document.querySelector<HTMLElement>('[role="menu"]'));
         expect([menu.style.top, menu.style.maxHeight]).toEqual(["8px", ""]);
       } finally { restore(); }
     });
@@ -77,7 +83,7 @@ describe("Popover in a DOM", () => {
       const restore = size(200, 100);
       try {
         act(() => { render(<Popover x={20} y={10}><MenuItem>One</MenuItem></Popover>, root); });
-        const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+        const menu = present(document.querySelector<HTMLElement>('[role="menu"]'));
         expect([menu.style.top, menu.style.maxHeight]).toEqual(["48px", ""]);
       } finally { restore(); }
     });
@@ -90,7 +96,7 @@ describe("Popover in a DOM", () => {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
       Object.defineProperty(window, "innerHeight", { configurable: true, value: 400 });
       act(() => { render(<Popover x={450} y={380}><MenuItem>One</MenuItem></Popover>, root); });
-      const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+      const menu = present(document.querySelector<HTMLElement>('[role="menu"]'));
       expect([menu.style.left, menu.style.top]).toEqual(["292px", "292px"]);
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 300 });
       Object.defineProperty(window, "innerHeight", { configurable: true, value: 250 });
@@ -110,11 +116,11 @@ describe("Popover in a DOM", () => {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
       Object.defineProperty(window, "innerHeight", { configurable: true, value: 400 });
       act(() => { render(<Popover x={40} y={30}><MenuItem>One</MenuItem></Popover>, root); });
-      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.transformOrigin).toBe("0px 0px");
+      expect(present(document.querySelector<HTMLElement>('[role="menu"]')).style.transformOrigin).toBe("0px 0px");
       act(() => { render(null, root); });
       // Asked for at 450,380 and drawn at 292,292: it scales from where the press was, 158 px and 88 px inside it.
       act(() => { render(<Popover x={450} y={380}><MenuItem>One</MenuItem></Popover>, root); });
-      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.transformOrigin).toBe("158px 88px");
+      expect(present(document.querySelector<HTMLElement>('[role="menu"]')).style.transformOrigin).toBe("158px 88px");
     } finally {
       width.mockRestore(); height.mockRestore();
       Object.defineProperty(window, "innerWidth", { configurable: true, value: oldWidth });
@@ -125,9 +131,9 @@ describe("Popover in a DOM", () => {
     const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
     try {
       act(() => { render(<Popover x={20} y={150} up><MenuItem>One</MenuItem></Popover>, root); });
-      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.top).toBe("50px");
+      expect(present(document.querySelector<HTMLElement>('[role="menu"]')).style.top).toBe("50px");
       act(() => { render(<Popover x={20} y={30} up><MenuItem>One</MenuItem></Popover>, root); });
-      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.top).toBe("8px");
+      expect(present(document.querySelector<HTMLElement>('[role="menu"]')).style.top).toBe("8px");
     } finally { height.mockRestore(); }
   });
 
@@ -142,7 +148,7 @@ describe("Popover in a DOM", () => {
     const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
     try {
       act(() => { render(<Popover x={20} y={150} up><MenuItem>One</MenuItem></Popover>, root); });
-      const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+      const menu = present(document.querySelector<HTMLElement>('[role="menu"]'));
       expect(menu.style.top).toBe("50px");
       height.mockReturnValue(120);
       act(() => { notify(); });
@@ -161,10 +167,10 @@ describe("Popover in a DOM", () => {
 
   it("is drawn in the overlay root, not inside the place that opened it", () => {
     act(() => { render(<Host open onClose={() => {}} />, root); });
-    const menu = document.querySelector('[role="menu"]')!;
+    const menu = present(document.querySelector('[role="menu"]'));
     expect(menu).toBeTruthy();
     expect(root.contains(menu)).toBe(false);
-    expect(document.getElementById("mini-overlay-root")!.contains(menu)).toBe(true);
+    expect(present(document.getElementById("mini-overlay-root")).contains(menu)).toBe(true);
     expect(document.querySelector("#sidebar [role=menu]")).toBeNull();
   });
 
@@ -183,9 +189,9 @@ describe("Popover in a DOM", () => {
   it("closes on a press outside and not on a press on an item", () => {
     const onClose = vi.fn();
     act(() => { render(<Host open onClose={onClose} />, root); });
-    act(() => { press(document.querySelector('[role="menuitem"]')!); });
+    act(() => { press(present(document.querySelector('[role="menuitem"]'))); });
     expect(onClose).not.toHaveBeenCalled();
-    act(() => { press(document.querySelector("[data-mini-backdrop]")!); });
+    act(() => { press(present(document.querySelector("[data-mini-backdrop]"))); });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -214,10 +220,10 @@ describe("Popover in a DOM", () => {
   it("puts focus on the first item and gives it back to the opener when it ends", () => {
     function Stateful() {
       const [open, setOpen] = useState(false);
-      return <div><button id="opener" onClick={() => setOpen(true)}>Open</button>{open && <Popover x={0} y={0} onClose={() => setOpen(false)}><MenuItem>One</MenuItem></Popover>}</div>;
+      return <div><button type="button" id="opener" onClick={() => setOpen(true)}>Open</button>{open && <Popover x={0} y={0} onClose={() => setOpen(false)}><MenuItem>One</MenuItem></Popover>}</div>;
     }
     act(() => { render(<Stateful />, root); });
-    const opener = document.getElementById("opener")!;
+    const opener = present(document.getElementById("opener"));
     act(() => { press(opener); opener.click(); }); // WebKit does not focus a button when it is pressed
     expect(document.activeElement).toBe(document.querySelector('[role="menuitem"]'));
     act(() => { key("Escape"); });
@@ -229,17 +235,17 @@ describe("Popover in a DOM", () => {
     const onClose = vi.fn();
     function Stateful() {
       const [open, setOpen] = useState(false);
-      return <div><button id="opener" onClick={() => setOpen(true)}>Open</button>{open && <Popover x={0} y={0} onClose={() => { onClose(); setOpen(false); }}><MenuItem>One</MenuItem></Popover>}</div>;
+      return <div><button type="button" id="opener" onClick={() => setOpen(true)}>Open</button>{open && <Popover x={0} y={0} onClose={() => { onClose(); setOpen(false); }}><MenuItem>One</MenuItem></Popover>}</div>;
     }
     act(() => { render(<Stateful />, root); });
-    const opener = document.getElementById("opener")!;
+    const opener = present(document.getElementById("opener"));
     act(() => { press(opener); opener.click(); });
-    act(() => { press(document.querySelector("[data-mini-backdrop]")!); });
+    act(() => { press(present(document.querySelector("[data-mini-backdrop]"))); });
     expect(onClose).toHaveBeenCalledTimes(1);
     const shields = document.querySelectorAll("#mini-overlay-root > .mini-menu-backdrop");
     expect(shields.length).toBe(1); // nothing under the pointer gets this press
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
-    document.getElementById("mini-overlay-root")!.dispatchEvent(down);
+    present(document.getElementById("mini-overlay-root")).dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true); // so it cannot move focus to <body>
     act(() => { window.dispatchEvent(new MouseEvent("pointerup")); });
   });
@@ -276,10 +282,10 @@ describe("occlusion: every kit pop-up takes part", () => {
     let done!: () => void;
     setOverlayReady(() => new Promise<void>((ok) => { done = ok; }));
     act(() => { render(<Host open onClose={() => {}} />, root); });
-    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    const menu = present(document.querySelector<HTMLElement>('[role="menu"]'));
     expect(menu.dataset.ready).toBe("0");
     // Present, but it lets presses through while invisible (tokens.css), so nothing is swallowed.
-    expect(document.querySelector<HTMLElement>("[data-mini-backdrop]")!.dataset.ready).toBe("0");
+    expect(present(document.querySelector<HTMLElement>("[data-mini-backdrop]")).dataset.ready).toBe("0");
     expect(document.activeElement).toBe(menu.querySelector('[role="menuitem"]'));
     await act(async () => { done(); await Promise.resolve(); });
     expect(menu.dataset.ready).toBe("1");
@@ -288,25 +294,25 @@ describe("occlusion: every kit pop-up takes part", () => {
   it("with nothing to wait for the menu is shown at once", () => {
     setOverlayReady(() => null);
     act(() => { render(<Host open onClose={() => {}} />, root); });
-    expect(document.querySelector<HTMLElement>('[role="menu"]')!.dataset.ready).toBe("1");
+    expect(present(document.querySelector<HTMLElement>('[role="menu"]')).dataset.ready).toBe("1");
   });
 
   it("a slow host cannot keep a menu invisible past the cap", async () => {
     vi.useRealTimers();
     setOverlayReady(() => new Promise<void>(() => {}));
     act(() => { render(<Host open onClose={() => {}} />, root); });
-    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    const menu = present(document.querySelector<HTMLElement>('[role="menu"]'));
     expect(menu.dataset.ready).toBe("0");
     await act(async () => { await new Promise((ok) => setTimeout(ok, OVERLAY_READY_CAP_MS + 20)); });
     expect(menu.dataset.ready).toBe("1");
-    expect(document.querySelector<HTMLElement>("[data-mini-backdrop]")!.dataset.ready).toBe("1");
+    expect(present(document.querySelector<HTMLElement>("[data-mini-backdrop]")).dataset.ready).toBe("1");
   });
 
   it("a press elsewhere while the menu is still invisible closes it and is not eaten", () => {
     setOverlayReady(() => new Promise<void>(() => {}));
     const onClose = vi.fn();
     act(() => { render(<Host open onClose={onClose} />, root); });
-    const opener = document.getElementById("opener")!;
+    const opener = present(document.getElementById("opener"));
     const ev = new MouseEvent("pointerdown", { bubbles: true, cancelable: true });
     opener.dispatchEvent(ev);
     expect(onClose).toHaveBeenCalled();
@@ -319,9 +325,9 @@ describe("Tab in a pop-up", () => {
   function Page({ modal, onClose }: { modal?: boolean; onClose: () => void }) {
     return (
       <div>
-        <button id="before">Before</button>
-        <button id="opener">Open</button>
-        <button id="behind">Behind</button>
+        <button type="button" id="before">Before</button>
+        <button type="button" id="opener">Open</button>
+        <button type="button" id="behind">Behind</button>
         <Popover x={10} y={10} modal={modal} onClose={onClose} label="Panel"><MenuItem>One</MenuItem><MenuItem>Two</MenuItem></Popover>
       </div>
     );
@@ -330,11 +336,11 @@ describe("Tab in a pop-up", () => {
     const spy = rects();
     try {
       let open = true;
-      const App = () => { const [o, setO] = useState(false); open = o; return <div><button id="before">Before</button><button id="opener" onClick={() => setO(true)}>Open</button><button id="behind">Behind</button>{o && <Popover x={10} y={10} onClose={() => setO(false)} label="Panel"><MenuItem>One</MenuItem><MenuItem>Two</MenuItem></Popover>}</div>; };
+      const App = () => { const [o, setO] = useState(false); open = o; return <div><button type="button" id="before">Before</button><button type="button" id="opener" onClick={() => setO(true)}>Open</button><button type="button" id="behind">Behind</button>{o && <Popover x={10} y={10} onClose={() => setO(false)} label="Panel"><MenuItem>One</MenuItem><MenuItem>Two</MenuItem></Popover>}</div>; };
       act(() => { render(<App />, root); });
-      document.getElementById("opener")!.focus();
-      act(() => { document.getElementById("opener")!.click(); });
-      const one = document.querySelector<HTMLElement>('[role="menuitem"]')!;
+      present(document.getElementById("opener")).focus();
+      act(() => { present(document.getElementById("opener")).click(); });
+      const one = present(document.querySelector<HTMLElement>('[role="menuitem"]'));
       one.focus();
       const ev = key("Tab", one);
       expect(ev.defaultPrevented).toBe(true);
@@ -346,10 +352,10 @@ describe("Tab in a pop-up", () => {
   it("keeps Tab inside a modal panel, and brings stray focus in", () => {
     act(() => { render(<Page modal onClose={() => {}} />, root); });
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    document.getElementById("behind")!.focus();
+    present(document.getElementById("behind")).focus();
     expect(key("Tab").defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(items[0]);
-    items[items.length - 1]!.focus();
+    present(items[items.length - 1]).focus();
     key("Tab", items[items.length - 1]);
     expect(document.activeElement).toBe(items[0]);
     key("Tab", items[0]);
@@ -359,12 +365,12 @@ describe("Tab in a pop-up", () => {
 
 describe("a tall menu says that more follows", () => {
   const css = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const rule = (selector: string) => { const c = css(); const i = c.indexOf(selector + " {"); expect(i, selector).toBeGreaterThan(-1); return c.slice(c.indexOf("{", i) + 1, c.indexOf("}", i)); };
+  const rule = (selector: string) => { const c = css(); const i = c.indexOf(`${selector} {`); expect(i, selector).toBeGreaterThan(-1); return c.slice(c.indexOf("{", i) + 1, c.indexOf("}", i)); };
 
   it("scrolls its rows in an inner box that takes the fade, so the menu keeps its own shadow", () => {
     act(() => { render(<Popover x={10} y={10} onClose={() => {}}><MenuItem>One</MenuItem><MenuItem>Two</MenuItem></Popover>, root); });
-    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
-    const rows = menu.querySelector<HTMLElement>(":scope > .mini-menu-rows")!;
+    const menu = present(document.querySelector<HTMLElement>('[role="menu"]'));
+    const rows = present(menu.querySelector<HTMLElement>(":scope > .mini-menu-rows"));
     expect(rows).not.toBeNull();
     expect(rows.classList.contains("mini-scroll-fade")).toBe(true);
     expect(menu.classList.contains("mini-scroll-fade")).toBe(false); // a mask on the menu would clip its box-shadow
@@ -378,7 +384,7 @@ describe("a tall menu says that more follows", () => {
     };
     dims(300, 300);
     act(() => { render(<Popover x={10} y={10}><MenuItem>One</MenuItem></Popover>, root); });
-    expect(document.querySelector(".mini-menu-rows")!.hasAttribute("data-more")).toBe(false);
+    expect(present(document.querySelector(".mini-menu-rows")).hasAttribute("data-more")).toBe(false);
     act(() => { render(null, root); });
     vi.restoreAllMocks(); dims(300, 640);
     act(() => { render(<Popover x={10} y={10}><MenuItem>One</MenuItem></Popover>, root); });

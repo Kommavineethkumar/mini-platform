@@ -58,7 +58,7 @@ async function visit(browser, pack, theme, os) {
     let release; const held = new Promise((r) => { release = r; });
     await page.route('**/assets/index-*.js', async (route) => { await held; await route.continue(); });
     await page.routeWebSocket('**/*', (ws) => ws.close());
-    await page.goto(BASE + '/', { waitUntil: 'commit' });
+    await page.goto(`${BASE}/`, { waitUntil: 'commit' });
     // The stylesheet blocks the first paint: once the body has its colour the page has been painted without the bundle.
     await page.waitForFunction(() => !!document.body && getComputedStyle(document.body).backgroundColor !== 'rgba(0, 0, 0, 0)', null, { timeout: 8000 });
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -98,5 +98,5 @@ for (const pack of PACKS) {
 }
 await server.close();
 rmSync(OUT, { recursive: true, force: true });
-if (failures.length) { console.error(`\n${failures.length} failure(s):\n` + failures.map((f) => '  - ' + f).join('\n')); process.exit(1); }
+if (failures.length) { console.error(`\n${failures.length} failure(s):\n${failures.map((f) => `  - ${f}`).join('\n')}`); process.exit(1); }
 console.log(`first paint: ${PACKS.length * 3} cases ok`);

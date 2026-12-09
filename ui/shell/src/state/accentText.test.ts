@@ -12,18 +12,19 @@ import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } fro
 import { ACCENTS } from "./appearance";
 import { ACCENT_TINT, accentText, accentTextBound, fromOklab } from "./accentText";
 import { BUILTIN_PACKS, packTokens, themePackCss, type PackMode, type PackPalette } from "./themePack";
+import { must } from "../testSupport";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(join(here, "../../../kit/src/tokens.css"), "utf8");
-const rgb = (c: string): Rgb => parseColor(c)!.rgb;
+const rgb = (c: string): Rgb => must(parseColor(c)).rgb;
 const show = (c: Rgb) => c.map((n) => Math.round(n * 255)).join(",");
 
 // Classic's bounds, the fill's target luminance and the light-accent cut, read from the stylesheet so the test and the CSS
 // cannot drift apart.
-const CLASSIC_MAX = Number(/--accent-text-max:\s*([\d.]+)/.exec(css)![1]);
-const CLASSIC_MIN = Number(/--accent-text-min:\s*([\d.]+)/.exec(css)![1]);
-const TARGET = Number(/min\(1, ([\d.]+) \/ max\(\.2126 \* r/.exec(css)![1]);
-const LIGHT = Number(/\(\.2126 \* r \+ \.7152 \* g \+ \.0722 \* b\) - ([\d.]+)\) \* 1000000/.exec(css)![1]);
+const CLASSIC_MAX = Number(must(/--accent-text-max:\s*([\d.]+)/.exec(css))[1]);
+const CLASSIC_MIN = Number(must(/--accent-text-min:\s*([\d.]+)/.exec(css))[1]);
+const TARGET = Number(must(/min\(1, ([\d.]+) \/ max\(\.2126 \* r/.exec(css))[1]);
+const LIGHT = Number(must(/\(\.2126 \* r \+ \.7152 \* g \+ \.0722 \* b\) - ([\d.]+)\) \* 1000000/.exec(css))[1]);
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const gam = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 const isLight = (a: Rgb) => relativeLuminance(a) > LIGHT;
@@ -37,7 +38,7 @@ const onAccent = (a: Rgb): Rgb => (isLight(a) ? [0, 0, 0] : [1, 1, 1]);
 function classicSurfaces(mode: PackMode): string[] {
   const start = mode === "light" ? css.indexOf(":root, .mini {") : css.indexOf(".dark, .mini.dark {");
   const body = css.slice(start, css.indexOf("}", start));
-  return ["desk", "side", "field", "ground", "raised", "raised2", "wash"].map((k) => new RegExp(`--${k}:\\s*(#[0-9a-f]{6})`, "i").exec(body)![1]!);
+  return ["desk", "side", "field", "ground", "raised", "raised2", "wash"].map((k) => must(must(new RegExp(`--${k}:\\s*(#[0-9a-f]{6})`, "i").exec(body))[1]));
 }
 const packSurfaces = (p: PackPalette) => [p.ground, p.raised, p.raised2, p.desk, p.side, p.wash, p.field];
 interface Look { name: string; mode: PackMode; surfaces: string[]; accent: string | null; bound: number }
@@ -89,9 +90,9 @@ describe("--on-accent on --accent-fill", () => {
 
   it("keeps the hue: the fill's linear channels are the accent's, scaled", () => {
     for (const a of CUSTOM.filter((c) => !isLight(c) && relativeLuminance(c) > TARGET)) {
-      const f = accentFill(a), [r, g, b] = a.map(lin), [fr, fg, fb] = f.map(lin);
-      const k = (fr! + fg! + fb!) / (r! + g! + b!);
-      expect(Math.abs(fr! - r! * k) + Math.abs(fg! - g! * k) + Math.abs(fb! - b! * k)).toBeLessThan(0.002);
+      const f = accentFill(a), [r = 0, g = 0, b = 0] = a.map(lin), [fr = 0, fg = 0, fb = 0] = f.map(lin);
+      const k = (fr + fg + fb) / (r + g + b);
+      expect(Math.abs(fr - r * k) + Math.abs(fg - g * k) + Math.abs(fb - b * k)).toBeLessThan(0.002);
     }
   });
 
@@ -139,7 +140,7 @@ describe("--accent-text", () => {
   });
 
   it("the audit's measured cases pass: Night dark pink nav text, and every dark accent on the dark ground", () => {
-    const night = looks.find((l) => l.name === "night" && l.mode === "dark")!;
+    const night = must(looks.find((l) => l.name === "night" && l.mode === "dark"));
     expect(contrastRatio(accentText(rgb("#cc3579"), "dark", night.bound), rgb("#1e2538"))).toBeGreaterThanOrEqual(4.5); // was 2.94:1
     for (const a of ACCENTS) if (a.dark.startsWith("#")) expect(contrastRatio(accentText(rgb(a.dark), "dark", CLASSIC_MIN), rgb("#0c0c0e")), a.id).toBeGreaterThanOrEqual(4.5); // were 3.99-4.34
   });

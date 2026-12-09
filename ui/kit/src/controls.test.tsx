@@ -9,6 +9,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Checkbox, ColorField, DateField, FilePicker, NumberField, Range, Select, TextArea, TimeField, rangePercent, stepNumber } from "./index";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(join(here, "controls.css"), "utf8");
 const tokens = readFileSync(join(here, "tokens.css"), "utf8");
@@ -210,7 +216,7 @@ describe("Checkbox as a field's control", () => {
     const root = document.createElement("div"); document.body.appendChild(root);
     let got: HTMLInputElement | null = null;
     act(() => { render(<Checkbox id="pf_x" inputRef={(el) => { got = el; }} checked={false} onChange={() => {}} label="Yes" />, root); });
-    const input = root.querySelector<HTMLInputElement>("input")!;
+    const input = present(root.querySelector<HTMLInputElement>("input"));
     expect(input.id).toBe("pf_x");
     expect(got).toBe(input);
     root.remove();

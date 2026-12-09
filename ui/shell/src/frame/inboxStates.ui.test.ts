@@ -10,6 +10,7 @@ import { inboxError, inboxItems, inboxLoading, inboxOpen } from "../state/inbox"
 import { toItems } from "../state/inboxLogic";
 import { contexts } from "../state/store";
 import { FrameInbox } from "./Inbox";
+import { must } from "../testSupport";
 
 vi.mock("../state/inbox", async (orig) => ({ ...(await orig<typeof import("../state/inbox")>()), wireInbox: vi.fn(), refreshInbox: vi.fn(async () => {}) }));
 
@@ -18,7 +19,7 @@ const team = () => { contexts.value = { local: [], accounts: [{ id: "acct_1", po
 const note = (i: number): OrgNotification => ({ id: `n${i}`, kind: "message", conversationId: `c${i}`, messageId: `m${i}`, body: "hello", title: "A conversation with a very long title that will not fit on one line of the panel", sender: "Asha", workspaceId: "acct_1/ws_1", projectId: null, createdAt: Date.now() - i * 60_000, readAt: null });
 
 let root: HTMLElement;
-const open = () => { act(() => render(h(FrameInbox, {}), root)); act(() => { inboxOpen.value = true; }); return document.querySelector<HTMLElement>('[role="dialog"][aria-label="Inbox"]')!; };
+const open = () => { act(() => render(h(FrameInbox, {}), root)); act(() => { inboxOpen.value = true; }); return must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Inbox"]')); };
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); inboxOpen.value = false; inboxItems.value = []; inboxError.value = null; inboxLoading.value = false; contexts.value = null; });
 afterEach(() => { act(() => { inboxOpen.value = false; render(null, root); }); root.remove(); contexts.value = null; inboxItems.value = []; inboxError.value = null; inboxLoading.value = false; });
 
@@ -38,7 +39,7 @@ it("while the first read is under way, shows a loading panel, not the last error
 it("a failed read says why and offers Try again", () => {
   team(); inboxError.value = "The portal did not answer.";
   const panel = open();
-  const err = panel.querySelector('.flow-state[data-kind="error"]')!;
+  const err = must(panel.querySelector('.flow-state[data-kind="error"]'));
   expect(err.getAttribute("role")).toBe("alert");
   expect(err.textContent).toContain("The portal did not answer.");
   expect(err.querySelector("button")?.textContent).toBe("Try again");
@@ -52,12 +53,12 @@ it("an empty inbox says so with the kit's empty state", () => {
 it("keeps the header outside the scrolling rows, and names what a cut line says", () => {
   team(); inboxItems.value = toItems("acct_1", "org_1", LONG_ORG, Array.from({ length: 30 }, (_, i) => note(i)));
   const panel = open();
-  const body = panel.querySelector<HTMLElement>(".inbox-body")!;
+  const body = must(panel.querySelector<HTMLElement>(".inbox-body"));
   expect(body.classList.contains("mini-scroll-fade")).toBe(true);
   expect(body.contains(panel.querySelector(".inbox-head"))).toBe(false);
   expect(body.querySelectorAll("[data-inbox-row]").length).toBe(30);
   expect(panel.querySelector(".inbox-org")?.getAttribute("title")).toBe(LONG_ORG);
-  const line = body.querySelector<HTMLElement>(".inbox-line")!;
+  const line = must(body.querySelector<HTMLElement>(".inbox-line"));
   expect(line.getAttribute("title")).toContain("A conversation with a very long title");
   expect(body.querySelector(".inbox-meta")?.getAttribute("title")).toBeTruthy();
 });

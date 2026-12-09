@@ -18,6 +18,7 @@ const MEDIA = "img,svg,canvas,video,audio,iframe,object,embed,input,textarea,sel
 export function isBlankPage(doc: Document): boolean {
   const body = doc.body;
   if (!body) return true;
+  // biome-ignore lint/performance/useDomNodeTextContent: innerText is the rendered text, so a body whose only text is hidden still counts as blank; textContent would not
   const text = (body as HTMLElement).innerText ?? body.textContent ?? "";
   if (text.trim()) return false;
   return !body.querySelector(MEDIA);

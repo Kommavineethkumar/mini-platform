@@ -4,7 +4,7 @@
 import { Button, Sheet, Spinner } from "@mini/kit";
 import type { Conversation } from "../../core/types";
 import { BotFace } from "../BotFace";
-import { toast, toastError } from "../common";
+import { toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { PastChats } from "./PastChats";
 import { errText } from "./actions";

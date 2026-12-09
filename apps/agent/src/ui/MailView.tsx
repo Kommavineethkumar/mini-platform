@@ -6,7 +6,7 @@ import { BotFaceOf } from "./BotFace";
 import { useEffect, useState } from "preact/hooks";
 import { MAIL_OFF_TEXT, mailRecordLine, parseMailAllow, type BotMailRecord } from "../core/mail";
 import type { Controller, UiState } from "./controller";
-import { toast, toastError } from "./common";
+import { toastError } from "./common";
 import { copyText } from "./copy";
 
 /** A bot's mail address with a copy button, or why it has none here; and who besides its owner it takes mail from. */

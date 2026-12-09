@@ -6,6 +6,12 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { Markdown } from "../src/ui/markdown";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 const css = readFileSync("src/ui/agent.css", "utf8");
 const rule = (selector: string) => {
   const at = css.indexOf(`${selector} {`);
@@ -19,12 +25,12 @@ afterEach(() => render(null, root));
 describe("code blocks", () => {
   it("keeps the language badge and the copy button in their own gutter, not over the code that scrolls under them", async () => {
     await act(() => { render(<Markdown text={"```ts\nconst a = 1;\n```"} />, root); });
-    const wrap = root.querySelector(".md-pre-wrap")!;
-    const tools = wrap.querySelector(".md-pre-tools")!;
+    const wrap = present(root.querySelector(".md-pre-wrap"));
+    const tools = present(wrap.querySelector(".md-pre-tools"));
     expect(tools.querySelector(".md-lang")?.textContent).toBe("ts");
     expect(tools.querySelector(".md-copy")).not.toBeNull();
     expect(tools.parentElement).toBe(wrap);
-    expect(wrap.querySelector("pre")!.contains(tools)).toBe(false);
+    expect(present(wrap.querySelector("pre")).contains(tools)).toBe(false);
     expect(rule(".md-pre-wrap")).toContain("display: flex");
     expect(rule(".md-pre")).toContain("min-width: 0");
   });

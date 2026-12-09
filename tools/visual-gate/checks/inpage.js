@@ -19,8 +19,8 @@
   }
   function part(el) {
     let s = el.tagName.toLowerCase();
-    const c = stableClasses(el); if (c.length) s += "." + c.join(".");
-    const role = el.getAttribute && el.getAttribute("role"); if (role) s += `[role=${role}]`;
+    const c = stableClasses(el); if (c.length) s += `.${c.join(".")}`;
+    const role = el.getAttribute?.("role"); if (role) s += `[role=${role}]`;
     return s;
   }
   function label(el) {
@@ -138,7 +138,7 @@
     const seen = new Set();
     for (const el of document.querySelectorAll(OVERLAY)) {
       if (el.tagName === "SELECT" || !visible(el, { allowInert: true })) continue;
-      const parentOv = el.parentElement && el.parentElement.closest(OVERLAY); if (parentOv && seen.has(parentOv)) continue;
+      const parentOv = el.parentElement?.closest(OVERLAY); if (parentOv && seen.has(parentOv)) continue;
       seen.add(el);
       const r = el.getBoundingClientRect();
       if (r.width >= W() - 1 && r.height >= H() - 1) continue; // a scrim or full-window sheet
@@ -181,7 +181,7 @@
   function visuallyHidden(el, s) {
     const r = el.getBoundingClientRect();
     if (r.width <= 2 || r.height <= 2) return true;
-    if (/rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)|inset\(50%\)/.test(s.clip + " " + s.clipPath)) return true;
+    if (/rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)|inset\(50%\)/.test(`${s.clip} ${s.clipPath}`)) return true;
     return el.classList.contains("sr-only") || el.classList.contains("visually-hidden");
   }
   function checkClip() {
@@ -235,11 +235,10 @@
         if (vScroll && cr.top < edgeY - 2 && cr.bottom > edgeY + 2) { straddler = c; break; }
         if (hScroll && cr.left < edgeX - 2 && cr.right > edgeX + 2 && cr.top >= r.top && cr.bottom <= r.bottom) { straddler = c; break; }
       }
-      let beyond = 0;
       if (!straddler) for (const c of el.querySelectorAll("*")) {
         if (!(ownText(c) || c.matches(INTERACTIVE))) continue;
         const cr = c.getBoundingClientRect(); if (cr.height < 6 || cr.width < 6) continue;
-        if ((vScroll && cr.top >= edgeY - 1) || (hScroll && cr.left >= edgeX - 1)) { straddler = straddler || c; beyond++; }
+        if ((vScroll && cr.top >= edgeY - 1) || (hScroll && cr.left >= edgeX - 1)) { straddler = straddler || c; }
       }
       if (!straddler) continue;
       // sideways scrolling in a box that scrolls both ways (overflow:auto) is content too wide for it, not a designed scroller
@@ -285,7 +284,7 @@
 
   // ---------- 4. text + icon boxes for pixel contrast (computed in Node)
   function parseColor(c) {
-    const m = c && c.match(/rgba?\(([^)]+)\)/); if (!m) { const n = c && c.match(/color\(srgb ([^)]+)\)/); if (!n) return null; const p = n[1].split(/[\s/]+/).map(Number); return [p[0] * 255, p[1] * 255, p[2] * 255, p[3] === undefined || Number.isNaN(p[3]) ? 1 : p[3]]; }
+    const m = c?.match(/rgba?\(([^)]+)\)/); if (!m) { const n = c?.match(/color\(srgb ([^)]+)\)/); if (!n) return null; const p = n[1].split(/[\s/]+/).map(Number); return [p[0] * 255, p[1] * 255, p[2] * 255, p[3] === undefined || Number.isNaN(p[3]) ? 1 : p[3]]; }
     const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p[3] === undefined ? 1 : p[3]];
   }
   function collectText({ max = 600 } = {}) {
@@ -315,7 +314,7 @@
       const host = svg.closest(INTERACTIVE); if (!host) continue;
       const hit = topAt(r.left + r.width / 2, r.top + r.height / 2); if (!related(hit, svg) && !related(hit, host)) continue;
       const disabled = !!svg.closest(":disabled, [aria-disabled=true]");
-      items.push({ kind: "icon", sig: sig(host) + " svg", sel: sel(svg), rect: rectOf(r), color: parseColor(cs(svg).color), large: true, disabled, text: label(host) });
+      items.push({ kind: "icon", sig: `${sig(host)} svg`, sel: sel(svg), rect: rectOf(r), color: parseColor(cs(svg).color), large: true, disabled, text: label(host) });
     }
     return items;
   }
@@ -373,12 +372,6 @@
   }
 
   // ---------- 6. alignment within rows
-  function inkBox(el) {
-    const rs = textRects(el); if (rs.length === 1) return R(rs[0]);
-    const svg = el.tagName === "svg" ? el : (el.children.length === 1 && el.firstElementChild.tagName === "svg" ? el.firstElementChild : null);
-    if (svg) return R(svg.getBoundingClientRect());
-    return R(el.getBoundingClientRect());
-  }
   const kindOf = (el) => part(el) + (el.matches(INTERACTIVE) ? "!" : "");
   function checkAlign() {
     const out = [];
@@ -399,7 +392,7 @@
           out.push(v(6, "row-centres", "S3", row, `children's vertical centres differ by ${r2(dev)}px in a centred row (worst: ${part(worst)})`, { dev: r2(dev) }));
         }
         const groups = {};
-        for (const b of boxes) if (b.k.matches(INTERACTIVE)) (groups[kindOf(b.k)] ||= []).push(b);
+        for (const b of boxes) if (b.k.matches(INTERACTIVE)) { const kind = kindOf(b.k); groups[kind] ||= []; groups[kind].push(b); }
         for (const [k, g] of Object.entries(groups)) {
           if (g.length < 2) continue;
           const hs = g.map((b) => b.r.height); const d = Math.max(...hs) - Math.min(...hs);
@@ -413,7 +406,7 @@
       }
       if (isCol && kids.length >= 3 && s.alignItems !== "center" && s.textAlign !== "center") {
         const groups = {};
-        for (const k of kids) if ((k.textContent || "").trim()) (groups[kindOf(k)] ||= []).push(k);
+        for (const k of kids) if ((k.textContent || "").trim()) { const kind = kindOf(k); groups[kind] ||= []; groups[kind].push(k); }
         for (const [k, g] of Object.entries(groups)) {
           if (g.length < 3) continue;
           const ls = g.map((x) => x.getBoundingClientRect().left); const d = Math.max(...ls) - Math.min(...ls);
@@ -478,8 +471,7 @@
       if (el.tagName === "SUMMARY") {
         const m = cs(el, "::marker"); const disp = s.display;
         const markerShown = disp === "list-item" && s.listStyleType !== "none" && (m.content !== "none" && m.content !== '""') && parseFloat(m.fontSize || "1") > 0;
-        const wk = cs(el, "::-webkit-details-marker"); const wkShown = wk && wk.display !== "none" && disp !== "list-item" ? false : false;
-        if (markerShown || wkShown) out.push(v(7, "ua-details-marker", "S2", el, "default disclosure triangle on <summary> (display:list-item, marker not hidden)", { display: disp, listStyleType: s.listStyleType }));
+                if (markerShown) out.push(v(7, "ua-details-marker", "S2", el, "default disclosure triangle on <summary> (display:list-item, marker not hidden)", { display: disp, listStyleType: s.listStyleType }));
       }
       if (el.tagName === "BUTTON" && /outset|inset/.test(s.borderTopStyle) && parseFloat(s.borderTopWidth) >= 1) out.push(v(7, "ua-button", "S2", el, `default button border (${s.borderTopStyle} ${s.borderTopWidth})`));
       if (el.tagName === "BUTTON" && /rgb\((239|240), (239|240), (239|240)\)/.test(s.backgroundColor) && /rgb\(0, 0, 0\)|rgb\(118, 118, 118\)/.test(s.borderTopColor) && parseFloat(s.borderTopWidth) >= 1) out.push(v(7, "ua-button", "S2", el, "default ButtonFace button background/border"));
@@ -581,9 +573,9 @@
     if (reduced && document.getAnimations) {
       for (const a of document.getAnimations()) {
         if (a.playState !== "running") continue;
-        const t = a.effect && a.effect.getTiming ? a.effect.getTiming() : {}; const dur = typeof t.duration === "number" ? t.duration : 0;
+        const t = a.effect?.getTiming ? a.effect.getTiming() : {}; const dur = typeof t.duration === "number" ? t.duration : 0;
         if (dur <= 1) continue;
-        const target = a.effect && a.effect.target;
+        const target = a.effect?.target;
         if (target && !visible(target, { allowInert: true })) continue;
         out.push(v(12, "running-animation", "S3", target || null, `animation "${a.animationName || a.transitionProperty || a.id || "?"}" (${dur}ms${t.iterations === Infinity ? ", infinite" : ""}) still running with reduced motion`, { name: a.animationName || a.transitionProperty || "", dur, infinite: t.iterations === Infinity }));
       }
@@ -614,7 +606,7 @@
     const which = opts.checks || [1, 2, 3, 5, 6, 7, 8, 12];
     const res = { violations: [], errors: [] };
     const table = { 1: checkOverflow, 2: checkClip, 3: checkTraffic, 5: checkOverlap, 6: checkAlign, 7: () => checkRender(opts.dsf || devicePixelRatio || 1), 8: checkTargets, 12: () => checkMotion({ reduced: !!opts.reduced }) };
-    for (const c of which) { if (!table[c]) continue; try { res.violations.push(...table[c]()); } catch (e) { res.errors.push(`check ${c}: ${String(e && e.stack || e).slice(0, 300)}`); } }
+    for (const c of which) { if (!table[c]) continue; try { res.violations.push(...table[c]()); } catch (e) { res.errors.push(`check ${c}: ${String(e?.stack || e).slice(0, 300)}`); } }
     return res;
   }
   window.__gate = { run, collectText, palette, tokens, focusState, state, sig, sel, trafficZone, OVERLAY, INTERACTIVE };

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installFocusKeeper } from "./focusKeeper";
 import { holdFocus, releaseFocus } from "./focusReturn";
+import { must } from "../testSupport";
 
 let stop: () => void;
 let shell: HTMLElement;
@@ -18,13 +19,13 @@ beforeEach(() => {
   document.body.appendChild(shell);
   stop = installFocusKeeper(shell);
 });
-afterEach(() => { stop(); shell.remove(); document.querySelectorAll("[data-test-layer]").forEach((n) => n.remove()); });
-const byId = (id: string) => document.getElementById(id)!;
+afterEach(() => { stop(); shell.remove(); document.querySelectorAll("[data-test-layer]").forEach((n) => { n.remove(); }); });
+const byId = (id: string) => must(document.getElementById(id));
 
 describe("focus keeper", () => {
   it("keeps focus in the sidebar when the sidebar control that had it is removed", async () => {
     byId("close-tab").focus();
-    shell.querySelector(".row")!.remove();
+    must(shell.querySelector(".row")).remove();
     await settle();
     expect(document.activeElement).toBe(byId("ws"));
   });
@@ -56,7 +57,7 @@ describe("focus keeper", () => {
 
   it("goes to the view in front when the whole sidebar goes away", async () => {
     byId("search").focus();
-    shell.querySelector(".sidebar")!.remove();
+    must(shell.querySelector(".sidebar")).remove();
     await settle();
     expect(document.activeElement).toBe(byId("pane-a"));
   });
@@ -64,7 +65,7 @@ describe("focus keeper", () => {
   it("leaves focus on the page when the person put it there: the control is still showing", async () => {
     byId("search").focus();
     byId("search").blur();
-    shell.querySelector(".row")!.remove();
+    must(shell.querySelector(".row")).remove();
     await settle();
     expect(document.activeElement).toBe(document.body);
   });
@@ -73,7 +74,7 @@ describe("focus keeper", () => {
     const layer = el('<div role="dialog" aria-modal="true" data-test-layer></div>');
     document.body.appendChild(layer);
     byId("close-tab").focus();
-    shell.querySelector(".row")!.remove();
+    must(shell.querySelector(".row")).remove();
     await settle();
     expect(document.activeElement).toBe(document.body);
   });
@@ -86,10 +87,10 @@ describe("focus keeper", () => {
     byId("item").focus();
     holdFocus();
     menu.remove();
-    shell.querySelector(".sidebar")!.setAttribute("inert", "");
+    must(shell.querySelector(".sidebar")).setAttribute("inert", "");
     expect(releaseFocus()).toBe(false);
     holdFocus();
-    shell.querySelector(".sidebar")!.removeAttribute("inert");
+    must(shell.querySelector(".sidebar")).removeAttribute("inert");
     expect(releaseFocus()).toBe(true);
     expect(document.activeElement).toBe(byId("search"));
     expect(releaseFocus()).toBe(false);
@@ -97,7 +98,7 @@ describe("focus keeper", () => {
 
   it("holds nothing when the place is gone", () => {
     byId("close-tab").focus();
-    shell.querySelector(".row")!.remove();
+    must(shell.querySelector(".row")).remove();
     holdFocus();
     expect(releaseFocus()).toBe(false);
   });
@@ -105,7 +106,7 @@ describe("focus keeper", () => {
   it("does nothing after it is stopped", async () => {
     byId("close-tab").focus();
     stop();
-    shell.querySelector(".row")!.remove();
+    must(shell.querySelector(".row")).remove();
     await settle();
     expect(document.activeElement).toBe(document.body);
   });

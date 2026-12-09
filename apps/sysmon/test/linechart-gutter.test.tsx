@@ -5,6 +5,12 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { LineChart } from "../src/ui/LineChart";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 const proto = Object.getPrototypeOf(document.createElementNS("http://www.w3.org/2000/svg", "text")) as { getComputedTextLength?: () => number };
 
 describe("LineChart value axis", () => {
@@ -17,13 +23,13 @@ describe("LineChart value axis", () => {
     host = document.createElement("div");
     document.body.append(host);
     await act(() => {
-      render(<LineChart times={[0, 1000, 2000]} series={[{ id: "m", label: "Memory", slot: 1, values: [10, 60, 95] } as never]} format={(v) => `${v.toFixed(1)} MB`} floor={1} label="Memory" />, host!);
+      render(<LineChart times={[0, 1000, 2000]} series={[{ id: "m", label: "Memory", slot: 1, values: [10, 60, 95] } as never]} format={(v) => `${v.toFixed(1)} MB`} floor={1} label="Memory" />, present(host));
     });
     const labels = [...host.querySelectorAll("text.axis.y")];
     expect(labels.length).toBeGreaterThan(0);
     const widest = Math.max(...labels.map((t) => (t.textContent ?? "").length * 7));
     // Each label ends 8px left of the plot, which starts at the widest label plus 12px: the label's start stays inside the chart.
-    const x = Number(labels[0]!.getAttribute("x"));
+    const x = Number(present(labels[0]).getAttribute("x"));
     expect(x).toBe(Math.max(44, widest + 12) - 8);
     expect(x - widest).toBeGreaterThanOrEqual(0);
   });

@@ -230,7 +230,7 @@ export function weights(cols: ViewItem[]): number[] {
  */
 export function resizePair(widths: number[], i: number, delta: number, min = MIN_PANE): number[] {
   if (i < 0 || i >= widths.length - 1) return widths;
-  const a = widths[i]!, b = widths[i + 1]!;
+  const a = widths[i] ?? 0, b = widths[i + 1] ?? 0;
   const total = a + b;
   const lower = Math.min(min, total / 2);
   const na = Math.max(lower, Math.min(total - lower, a + delta));

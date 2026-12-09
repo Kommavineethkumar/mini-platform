@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { blendOver, contrastRatio } from "@mini/kit";
 import { GLASS_KEY_ATTR, syncGlassKey, TINT_FLOOR, TINT_FLOOR_DENSE } from "./glassBridge";
+import { must } from "../testSupport";
 
 const css = readFileSync(resolve(process.cwd(), "src/frame/liquid.css"), "utf8");
 const tokens = readFileSync(resolve(process.cwd(), "../kit/src/tokens.css"), "utf8");
@@ -15,10 +16,10 @@ const tokens = readFileSync(resolve(process.cwd(), "../kit/src/tokens.css"), "ut
 function rule(src: string, selector: string): string {
   let out = "", from = 0;
   for (;;) {
-    const i = src.indexOf(selector + " {", from);
+    const i = src.indexOf(`${selector} {`, from);
     if (i < 0) break;
     const start = src.indexOf("{", i) + 1;
-    out += src.slice(start, src.indexOf("}", i)) + ";";
+    out += `${src.slice(start, src.indexOf("}", i))};`;
     from = start;
   }
   if (!out) throw new Error(`no rule ${selector}`);
@@ -185,7 +186,7 @@ describe("every frame's chrome region has a floor under Liquid Glass", () => {
       return /--frame-ground:\s*transparent/.test(css);
     }).sort();
     expect(transparent.length).toBeGreaterThan(0);
-    const rules = [...css.matchAll(/([^{}]+)\{\s*background-color: var\(--lg-scrim-content\);\s*\}/g)].map((m) => m[1]!);
+    const rules = [...css.matchAll(/([^{}]+)\{\s*background-color: var\(--lg-scrim-content\);\s*\}/g)].map((m) => must(m[1]));
     const listed = rules.flatMap((r) => r.split(",")).map((x) => /\[data-glass-key="off"\]\[data-frame="([a-z]+)"\] body \.shell \.main\[data-glass\]\[data-glass-tint="content"\]/.exec(x.trim())?.[1]).filter((x): x is string => !!x).sort();
     expect(listed).toEqual(transparent);
   });

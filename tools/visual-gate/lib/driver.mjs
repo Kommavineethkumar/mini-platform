@@ -23,7 +23,7 @@ export async function guardContext(ctx, { port, log }) {
 const DENY_COMMANDS = new Set(["lockMini", "closeWindow", "closeView", "detachPane", "publishKit", "voice", "openWindows"]);
 
 export async function dispatch(page, payload) {
-  return page.evaluate((p) => { const s = window.__MINI_SHELL__; if (!s || !s.paletteDispatch) return false; return s.paletteDispatch(p); }, payload);
+  return page.evaluate((p) => { const s = window.__MINI_SHELL__; if (!s?.paletteDispatch) return false; return s.paletteDispatch(p); }, payload);
 }
 const PRESET = { 1: "solo", 2: "split-even", 3: "triple-even" };
 export async function command(page, name) {
@@ -84,7 +84,7 @@ export async function onScreen(loc) {
 }
 
 /** Run one manifest step. Returns a short note. */
-export async function step(page, s, ctx) {
+export async function step(page, s) {
   if (s.route) { const ok = await dispatch(page, { kind: "route", route: s.route }); if (!ok) throw new Error(`route ${s.route} not dispatched`); await page.waitForTimeout(s.wait ?? 700); return `route ${s.route}`; }
   if (s.view) { const ok = await dispatch(page, { kind: "view", appId: s.view, ...(s.viewId ? { viewId: s.viewId } : {}) }); if (!ok) throw new Error(`view ${s.view} not dispatched`); await page.waitForTimeout(s.wait ?? 2500); return `view ${s.view}`; }
   if (s.command) { await command(page, s.command); await page.waitForTimeout(s.wait ?? 600); return `command ${s.command}`; }

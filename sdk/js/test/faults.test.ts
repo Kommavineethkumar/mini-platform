@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFaultReporter, isBlankPage } from "../src/faults";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 const page = (text: string, media = false) => ({ body: { innerText: text, textContent: text, querySelector: () => (media ? {} : null) } }) as unknown as Document;
 
 describe("isBlankPage", () => {
@@ -16,11 +22,11 @@ describe("isBlankPage", () => {
 });
 
 describe("installFaultReporter", () => {
-  let handlers: Map<string, (e: any) => void>;
+  let handlers: Map<string, (e: Record<string, unknown>) => void>;
   let posts: { type: string; payload: Record<string, unknown> }[];
   let text = "Notes";
   const doc = () => ({
-    defaultView: { addEventListener: (t: string, f: any) => handlers.set(t, f), removeEventListener: (t: string) => handlers.delete(t) },
+    defaultView: { addEventListener: (t: string, f: (e: Record<string, unknown>) => void) => handlers.set(t, f), removeEventListener: (t: string) => handlers.delete(t) },
     body: { get innerText() { return text; }, querySelector: () => null },
   }) as unknown as Document;
   const start = () => installFaultReporter({ post: (type, payload) => posts.push({ type, payload }) }, doc());
@@ -29,7 +35,7 @@ describe("installFaultReporter", () => {
 
   it("reports an uncaught error a moment later, with the page still usable", () => {
     start();
-    handlers.get("error")!({ error: new TypeError("x is not a function"), message: "Script error." });
+    present(handlers.get("error"))({ error: new TypeError("x is not a function"), message: "Script error." });
     expect(posts).toEqual([]);
     vi.advanceTimersByTime(300);
     expect(posts).toEqual([{ type: "app.error", payload: { kind: "error", blank: false, message: "x is not a function" } }]);
@@ -37,25 +43,25 @@ describe("installFaultReporter", () => {
 
   it("says the page is blank when the error emptied it", () => {
     start();
-    handlers.get("unhandledrejection")!({ reason: new Error("render failed") });
+    present(handlers.get("unhandledrejection"))({ reason: new Error("render failed") });
     text = ""; // the throw unmounted the app's root before the report went out
     vi.advanceTimersByTime(300);
-    expect(posts[0]!.payload).toEqual({ kind: "rejection", blank: true, message: "render failed" });
+    expect(present(posts[0]).payload).toEqual({ kind: "rejection", blank: true, message: "render failed" });
   });
 
   it("sends a message once, at most three reports, and keeps to a short plain message", () => {
     start();
-    for (let i = 0; i < 6; i++) handlers.get("error")!({ error: new Error("same") });
-    for (let i = 0; i < 6; i++) handlers.get("unhandledrejection")!({ reason: `other ${i}\n\n ${"y".repeat(400)}` });
+    for (let i = 0; i < 6; i++) present(handlers.get("error"))({ error: new Error("same") });
+    for (let i = 0; i < 6; i++) present(handlers.get("unhandledrejection"))({ reason: `other ${i}\n\n ${"y".repeat(400)}` });
     vi.advanceTimersByTime(1000);
     expect(posts).toHaveLength(3);
-    expect((posts[1]!.payload.message as string).length).toBeLessThanOrEqual(160);
-    expect(posts[1]!.payload.message).not.toMatch(/\n/);
+    expect((present(posts[1]).payload.message as string).length).toBeLessThanOrEqual(160);
+    expect(present(posts[1]).payload.message).not.toMatch(/\n/);
   });
 
   it("stops listening, and drops a report still waiting, when it is stopped", () => {
     const stop = start();
-    handlers.get("error")!({ error: new Error("late") });
+    present(handlers.get("error"))({ error: new Error("late") });
     stop();
     vi.advanceTimersByTime(1000);
     expect(posts).toEqual([]);

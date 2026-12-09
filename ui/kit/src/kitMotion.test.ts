@@ -3,6 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 // docs/design/design-system/motion.md §2: reduced motion (Mini's own setting or the system's) allows fades and colour changes
 // and nothing that travels. Every kit rule whose transition moves something needs a reduced entry, in both forms.
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -17,9 +23,9 @@ const commas = (s: string) => s.split(/,(?![^()]*\))/).map((x) => x.trim()).filt
 function expand(sel: string): string[] {
   const m = /:is\(([^()]*)\)/.exec(sel);
   if (!m) return [sel.trim()];
-  return commas(m[1]!).flatMap((p) => expand(sel.replace(m[0], p)));
+  return commas(present(m[1])).flatMap((p) => expand(sel.replace(m[0], p)));
 }
-const rules = css.flatMap(({ f, text }) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ f, sel: m[1]!.trim(), body: m[2]! })));
+const rules = css.flatMap(({ f, text }) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ f, sel: present(m[1]).trim(), body: present(m[2]) })));
 
 /** Selectors that have a reduced entry touching `transition`, per form. */
 const covered = (form: string) => new Set(rules.filter((r) => r.sel.includes(form.trim()) && /transition/.test(r.body)).flatMap((r) => commas(r.sel).flatMap((s) => s.startsWith(form) ? expand(s.slice(form.length)) : [])));
@@ -27,7 +33,7 @@ const covered = (form: string) => new Set(rules.filter((r) => r.sel.includes(for
 describe("the kit's transitions under reduced motion", () => {
   const moving = rules.filter((r) => !r.sel.includes("data-motion") && !r.sel.startsWith("@")).flatMap((r) =>
     [...r.body.matchAll(/(?<![-\w])transition(?:-property)?\s*:\s*([^;]+)/g)].flatMap((d) => {
-      const props = d[1]!.split(/,(?![^()]*\))/).map((x) => x.trim().split(/\s+/)[0]!);
+      const props = present(d[1]).split(/,(?![^()]*\))/).map((x) => present(x.trim().split(/\s+/)[0]));
       return props.some((p) => MOVES.has(p)) ? commas(r.sel).map((s) => ({ f: r.f, sel: s })) : [];
     }));
 

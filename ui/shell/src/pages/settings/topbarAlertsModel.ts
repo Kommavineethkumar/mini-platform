@@ -9,5 +9,5 @@ import type { ActivityRow } from "../../state/proactiveModel";
 export function activityLabel(x: Pick<ActivityRow, "id" | "title">): string {
   if (x.title.trim() && !/\{[^}]*\}/.test(x.title)) return x.title;
   const words = x.id.replace(/[._-]+/g, " ").trim();
-  return words ? words[0]!.toUpperCase() + words.slice(1) : x.title.replace(/\{[^}]*\}\s*/g, "").trim() || "Alert";
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : x.title.replace(/\{[^}]*\}\s*/g, "").trim() || "Alert";
 }

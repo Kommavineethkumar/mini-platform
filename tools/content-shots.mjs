@@ -47,7 +47,7 @@ const shellDo = (page, payload) => page.evaluate((p) => window.__MINI_SHELL__?.p
 const command = (page, name) => page.evaluate((n) => window.__MINI_SHELL__?.command?.(n) ?? false, name);
 const route = async (page, r, wait = 1100) => { await shellDo(page, { kind: "route", route: r }); await page.waitForTimeout(wait); };
 const view = async (page, appId, wait = 1500) => { await shellDo(page, { kind: "view", appId }); await page.waitForTimeout(wait); };
-const escape = async (page, n = 2) => { for (let i = 0; i < n; i++) { await page.keyboard.press("Escape").catch(() => {}); await page.waitForTimeout(80); } };
+const pressEscape = async (page, n = 2) => { for (let i = 0; i < n; i++) { await page.keyboard.press("Escape").catch(() => {}); await page.waitForTimeout(80); } };
 const park = (page) => page.mouse.move(-10, 450).catch(() => {});
 const reload = async (page, wait = 1500) => { await page.reload({ waitUntil: "domcontentloaded" }); await page.waitForFunction(() => !!window.__MINI_SHELL__?.paletteDispatch, null, { timeout: 20000 }).catch(() => {}); await page.waitForTimeout(wait); };
 
@@ -70,7 +70,8 @@ async function hostFault(page, re, { status = 500, delay = 0, offline = false } 
 /** Names cut with an ellipsis that carry no tooltip of their own or on an ancestor control, and scroll boxes whose last row is cut. */
 function contentChecks() {
   const out = [];
-  const sig = (el) => `${el.tagName.toLowerCase()}${typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : ""} "${(el.innerText || "").trim().slice(0, 40)}"`;
+  // biome-ignore lint/performance/useDomNodeTextContent: the signature quotes the rendered text a reader sees, which innerText gives and textContent does not
+  const sig = (el) => `${el.tagName.toLowerCase()}${typeof el.className === "string" && el.className ? `.${el.className.trim().split(/\s+/).slice(0, 2).join(".")}` : ""} "${(el.innerText || "").trim().slice(0, 40)}"`;
   const vis = (el) => { const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) return null; const s = getComputedStyle(el); return s.visibility === "hidden" || s.display === "none" ? null : r; };
   for (const el of document.querySelectorAll("body *")) {
     if (!el.firstChild || el.children.length > 2) continue;
@@ -100,7 +101,9 @@ async function fakeTeam(page) {
     if (r.request().method() !== "GET") return r.fulfill({ status: 200, contentType: "application/json", body: "{}" });
     const res = await r.fetch(); const body = await res.json();
     // The first paint reads the tree from the bootstrap bundle; later reads ask for it alone.
-    const tree = new URL(r.request().url()).pathname.endsWith("/bootstrap") ? (body.contexts ??= {}) : body;
+    const isBootstrap = new URL(r.request().url()).pathname.endsWith("/bootstrap");
+    if (isBootstrap) body.contexts ??= {};
+    const tree = isBootstrap ? body.contexts : body;
     tree.accounts = [{ id: FAKE.account, portalUrl: "https://portal.example", status: "connected", user: { id: "u1", email: "someone.with.a.very.long.address@a-long-company-name.example", name: NAMES.long.slice(0, 60) },
       orgs: [{ id: FAKE.org, name: NAMES.long.slice(0, 80), role: "admin", workspaces: [{ id: FAKE.ws, name: NAMES.cjk, role: "admin", projects: [{ id: "p1", name: NAMES.rtl, role: "admin" }] }] }] }];
     tree.active = { account: FAKE.account, org: FAKE.org, workspace: FAKE.ws };
@@ -122,7 +125,7 @@ function inboxNotes(n) {
 // Each scene gets (page, s) where s.shot(name) saves a screenshot and runs the checks. `home` says which seed it is for.
 const LONGQ = "a";
 export const SCENES = [
-  { id: "home", home: "awkward", run: async (page, s) => { await s.shot(); } },
+  { id: "home", home: "awkward", run: async (_page, s) => { await s.shot(); } },
   { id: "sidebar-scrolled", home: "awkward", run: async (page, s) => {
     await page.evaluate(() => { for (const el of document.querySelectorAll("aside.sidebar *, [class*=sidebar] *")) { if (el.scrollHeight > el.clientHeight + 20 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight; } });
     await page.waitForTimeout(300); await s.shot();
@@ -130,20 +133,20 @@ export const SCENES = [
   { id: "workspace-menu", home: "awkward", run: async (page, s) => {
     const btn = page.locator('button.ctx-btn:visible, [aria-label^="Switch workspace"]:visible, [aria-label^="Workspace"]:visible').first();
     if (!(await btn.count())) { if (!(await command(page, "switchWorkspace"))) return s.skip("no workspace switcher here"); } else await btn.click({ timeout: 3000 }).catch(() => {});
-    await page.waitForTimeout(700); await s.shot(); await escape(page);
+    await page.waitForTimeout(700); await s.shot(); await pressEscape(page);
   } },
   { id: "all-apps", home: "awkward", run: async (page, s) => {
     await command(page, "openApps");
-    await page.waitForTimeout(900); await s.shot(); await escape(page);
+    await page.waitForTimeout(900); await s.shot(); await pressEscape(page);
   } },
   { id: "palette-results", home: "awkward", run: async (page, s) => {
     await command(page, "openPalette"); await page.waitForTimeout(700); await page.keyboard.type(LONGQ, { delay: 10 }); await page.waitForTimeout(900); await s.shot();
     for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowDown"); await page.waitForTimeout(300); await s.shot("down40");
     await page.evaluate(() => { const l = document.getElementById("pal-list"); if (l) l.scrollTop = l.scrollHeight; }); await page.waitForTimeout(300); await s.shot("end");
-    await escape(page);
+    await pressEscape(page);
   } },
-  { id: "palette-none", home: "any", run: async (page, s) => { await command(page, "openPalette"); await page.waitForTimeout(700); await page.keyboard.type("zzqqxv no such thing whatsoever", { delay: 5 }); await page.waitForTimeout(900); await s.shot(); await escape(page); } },
-  { id: "palette-empty", home: "any", run: async (page, s) => { await command(page, "openPalette"); await page.waitForTimeout(900); await s.shot(); await escape(page); } },
+  { id: "palette-none", home: "any", run: async (page, s) => { await command(page, "openPalette"); await page.waitForTimeout(700); await page.keyboard.type("zzqqxv no such thing whatsoever", { delay: 5 }); await page.waitForTimeout(900); await s.shot(); await pressEscape(page); } },
+  { id: "palette-empty", home: "any", run: async (page, s) => { await command(page, "openPalette"); await page.waitForTimeout(900); await s.shot(); await pressEscape(page); } },
   { id: "library", home: "any", run: async (page, s) => {
     await route(page, "library", 1500); await s.shot();
     for (const tab of ["Installed", "Updates"]) { const t = page.getByRole("tab", { name: new RegExp(`^${tab}`) }).first(); if (await t.count()) { await t.click().catch(() => {}); await page.waitForTimeout(700); await s.shot(tab.toLowerCase()); } }
@@ -185,7 +188,7 @@ export const SCENES = [
     await route(page, "library", 1500);
     for (const name of ["Installed", "Updates"]) { const tab = page.getByRole("tab", { name: new RegExp(name) }).first(); if (await tab.count()) { await tab.click().catch(() => {}); await page.waitForTimeout(800); await s.shot(name.toLowerCase()); } }
   } },
-  { id: "inbox-no-team", home: "any", run: async (page, s) => { await command(page, "openInbox"); await page.waitForTimeout(800); await s.shot(); await escape(page); } },
+  { id: "inbox-no-team", home: "any", run: async (page, s) => { await command(page, "openInbox"); await page.waitForTimeout(800); await s.shot(); await pressEscape(page); } },
   // The inbox reads a team's notifications through the host's portal proxy. No portal runs here, so the contexts tree
   // gains one made-up team and the proxy's answers are written in the browser: many rows, none, slow, and failing.
   { id: "inbox", home: "any", reload: true, run: async (page, s) => {
@@ -198,7 +201,7 @@ export const SCENES = [
     for (const m of ["rows", "none", "fail", "slow"]) {
       mode = m; await page.evaluate(() => window.__MINI_SHELL__.command("openInbox")); await page.waitForTimeout(m === "slow" ? 700 : 1200); await s.shot(m);
       if (m === "rows") { await page.evaluate(() => { const el = document.querySelector(".inbox")?.closest(".mini-menu") ?? document.querySelector(".inbox"); for (let p = document.querySelector(".inbox-row"); p; p = p.parentElement) if (p.scrollHeight > p.clientHeight + 20) { p.scrollTop = p.scrollHeight; break; } void el; }); await page.waitForTimeout(300); await s.shot("rows-end"); }
-      await escape(page); await page.waitForTimeout(250);
+      await pressEscape(page); await page.waitForTimeout(250);
       if (m === "rows") await page.evaluate(() => { try { window.__MINI_SHELL__.resetInbox?.(); } catch {} });
     }
     await page.unroute("**/api/v1/portal/acct_fake/**/notifications*", h); await offTeam();
@@ -210,14 +213,14 @@ export const SCENES = [
     // The install started outside this window, so the shell offers it as a toast with a Review button.
     const t = page.locator(".mini-toast").first(); await t.hover({ force: true }).catch(() => {}); await page.waitForTimeout(400);
     const b = page.locator(".mini-toast button", { hasText: /^Review$/ }).first(); if (!(await b.count())) return s.skip("no Review toast");
-    await b.click({ force: true }).catch(() => {}); await page.waitForTimeout(1200); await s.shot(); await escape(page);
+    await b.click({ force: true }).catch(() => {}); await page.waitForTimeout(1200); await s.shot(); await pressEscape(page);
   } },
   { id: "request-detail", home: "awkward", run: async (page, s) => { await route(page, "requests", 1300); const row = page.locator('[class*=req] [role=option]:visible, [class*=req] li button:visible, .req-row:visible').first(); if (await row.count()) await row.click().catch(() => {}); await page.waitForTimeout(600); await s.shot(); } },
   // ---- more failures: the palette's sources, everything after the first paint, and the first paint itself
   { id: "err-palette", home: "any", run: async (page, s) => {
     const off = await hostFault(page, /^\/api\/v1\/(?!bootstrap|events)/);
     await command(page, "openPalette"); await page.waitForTimeout(500); await page.keyboard.type("a", { delay: 40 }); await page.waitForTimeout(1500); await s.shot();
-    await escape(page); await off();
+    await pressEscape(page); await off();
   } },
   { id: "err-after-boot", home: "any", run: async (page, s) => {
     const off = await hostFault(page, /^\/api\/v1\/(?!bootstrap|events)/);
@@ -239,9 +242,9 @@ export const SCENES = [
   { id: "updates", home: "awkward", run: async (page, s) => {
     const policy = { value: "click", source: "person", locked: false };
     const offers = [
-      { appId: "dev.awkward.tabs", name: NAMES.long, installedVersion: "1.0.0", version: "1.1.0", permissionsAdded: [], whatsNew: "Fixes a crash when a workspace name is longer than the window. " + LONG_TOAST, policy },
+      { appId: "dev.awkward.tabs", name: NAMES.long, installedVersion: "1.0.0", version: "1.1.0", permissionsAdded: [], whatsNew: `Fixes a crash when a workspace name is longer than the window. ${LONG_TOAST}`, policy },
       { appId: "dev.awkward.feed", name: NAMES.word, installedVersion: "1.0.0", version: "2.0.0-beta.12+build.20261209", permissionsAdded: [{ id: "net.fetch", label: "Reach the internet", reason: NAMES.long, change: "new" }, { id: "host.fs", label: "Read and change files", reason: NAMES.path, change: "wider" }], whatsNew: null, policy },
-      { appId: "dev.awkward.n-emoji", name: NAMES.emoji, installedVersion: "1.0.0", version: "1.0.1", permissionsAdded: [], whatsNew: NAMES.rtl, policy, error: { message: "The download stopped half-way: " + NAMES.path, at: Date.now() - 60000, version: "1.0.1" } },
+      { appId: "dev.awkward.n-emoji", name: NAMES.emoji, installedVersion: "1.0.0", version: "1.0.1", permissionsAdded: [], whatsNew: NAMES.rtl, policy, error: { message: `The download stopped half-way: ${NAMES.path}`, at: Date.now() - 60000, version: "1.0.1" } },
       { appId: "dev.awkward.n-cjk", name: NAMES.cjk, installedVersion: "1.0.0", version: "1.0.1", permissionsAdded: [], whatsNew: NAMES.han, policy: { value: "auto-safe", source: "org", locked: true } },
     ];
     const h = (r) => new URL(r.request().url()).pathname === "/api/v1/updates" && r.request().method() === "GET" ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ updates: offers, probation: [], checkedAt: Date.now() }) }) : r.fallback();
@@ -261,7 +264,7 @@ export const SCENES = [
     await page.route("**/api/v1/data-protection/status*", h);
     await reload(page, 2000); await s.shot();
     const f = page.locator('[data-testid=lock-screen] input:visible').first();
-    if (await f.count()) { const off = await hostFault(page, /\/data-protection\/unlock/, { status: 403 }); await f.fill("not the passphrase " + NAMES.word).catch(() => {}); await page.keyboard.press("Enter"); await page.waitForTimeout(1200); await s.shot("wrong"); await off(); }
+    if (await f.count()) { const off = await hostFault(page, /\/data-protection\/unlock/, { status: 403 }); await f.fill(`not the passphrase ${NAMES.word}`).catch(() => {}); await page.keyboard.press("Enter"); await page.waitForTimeout(1200); await s.shot("wrong"); await off(); }
     await page.unroute("**/api/v1/data-protection/status*", h); await reload(page);
   } },
   // ---- first run, from a profile and a browser that have never seen Mini: every step up to (not including) the one that installs
@@ -276,7 +279,7 @@ export const SCENES = [
       await s.shot(`${i}-step`);
     }
   } },
-  { id: "sidebar-row-menu", home: "awkward", run: async (page, s) => { const row = page.locator(".sb-item .sb-r:visible").first(); if (!(await row.count())) return s.skip("no sidebar rows on screen"); await row.click({ button: "right" }).catch(() => {}); await page.waitForTimeout(600); await s.shot(); await escape(page); } },
+  { id: "sidebar-row-menu", home: "awkward", run: async (page, s) => { const row = page.locator(".sb-item .sb-r:visible").first(); if (!(await row.count())) return s.skip("no sidebar rows on screen"); await row.click({ button: "right" }).catch(() => {}); await page.waitForTimeout(600); await s.shot(); await pressEscape(page); } },
 ];
 
 // ---------------------------------------------------------------- run
@@ -289,7 +292,7 @@ async function runCell(browser, rt, c, scenes, findings) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message).slice(0, 200)));
   try {
-    await page.goto(rt.base + "/", { waitUntil: "domcontentloaded" });
+    await page.goto(`${rt.base}/`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!window.__MINI_SHELL__?.paletteDispatch, null, { timeout: 20000 });
     await page.waitForTimeout(1500);
     // Agent-connect requests expire after ten minutes: file them again for this cell (the seed tops up to twelve).
@@ -303,14 +306,14 @@ async function runCell(browser, rt, c, scenes, findings) {
         own = await newContext(browser, rt, { w: c.w, h: HEIGHT[c.w] ?? 800, scheme: c.scheme, ls: { "mini.themePack": JSON.stringify(c.pack), "mini.theme": c.scheme } });
         if (!args["embedded-kit"]) await serveKitFromDisk(own);
         pg = await own.newPage();
-        await pg.goto(rt.base + "/", { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(2500);
+        await pg.goto(`${rt.base}/`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(2500);
       }
       const s = {
         skip: (why) => { findings.push({ scene: sc.id, cell: cellName(c), kind: "skipped", detail: why }); },
         api: async (method, p, body) => { const r = await fetch(rt.base + p, { method, headers: { "content-type": "application/json", authorization: `Bearer ${rt.shellToken}` }, body: body ? JSON.stringify(body) : undefined }); return r.json().catch(() => null); },
         fireToasts: async () => { const { execFileSync } = await import("node:child_process"); execFileSync(process.execPath, [path.join(HERE, "seed-awkward-home.mjs"), "--rt", args.rt, "--toasts"], { stdio: "ignore" }); },
         shot: async (sub) => {
-          const file = path.join(dir, `${cellName(c)}${sub ? "." + sub : ""}.png`);
+          const file = path.join(dir, `${cellName(c)}${sub ? `.${sub}` : ""}.png`);
           await pg.waitForTimeout(150);
           await pg.screenshot({ path: file });
           n++;
@@ -322,7 +325,7 @@ async function runCell(browser, rt, c, scenes, findings) {
         },
       };
       try { await sc.run(pg, s); } catch (e) { findings.push({ scene: sc.id, cell: cellName(c), kind: "scene-error", detail: String(e.message).split("\n")[0].slice(0, 200) }); }
-      if (own) await own.close(); else { await escape(page); await park(page); }
+      if (own) await own.close(); else { await pressEscape(page); await park(page); }
       void n;
     }
   } finally {
@@ -341,12 +344,12 @@ async function sheets(browser) {
     const subs = [...new Set(files.map((f) => f.split(".").slice(1, -1).join(".")))];
     for (const w of WIDTHS) for (const sub of subs) {
       const cells = [];
-      for (const scheme of ["light", "dark"]) for (const pack of M.packs) { const f = `${pack}-${scheme}-${w}${sub ? "." + sub : ""}.png`; if (files.includes(f)) cells.push({ f, label: `${pack} ${scheme}` }); }
+      for (const scheme of ["light", "dark"]) for (const pack of M.packs) { const f = `${pack}-${scheme}-${w}${sub ? `.${sub}` : ""}.png`; if (files.includes(f)) cells.push({ f, label: `${pack} ${scheme}` }); }
       if (!cells.length) continue;
       const cols = Math.min(5, cells.length), tw = w >= 1000 ? 470 : w >= 700 ? 380 : 230;
-      const html = `<body style="margin:0;background:#888;font:11px system-ui"><div style="display:grid;grid-template-columns:repeat(${cols},${tw}px);gap:6px;padding:6px">${cells.map((c) => `<figure style="margin:0"><img src="data:image/png;base64,${fs.readFileSync(path.join(OUT, scene, c.f)).toString("base64")}" style="width:${tw}px;display:block"><figcaption style="background:#222;color:#fff;padding:1px 4px">${scene}${sub ? " · " + sub : ""} · ${c.label} · ${w}</figcaption></figure>`).join("")}</div></body>`;
+      const html = `<body style="margin:0;background:#888;font:11px system-ui"><div style="display:grid;grid-template-columns:repeat(${cols},${tw}px);gap:6px;padding:6px">${cells.map((c) => `<figure style="margin:0"><img src="data:image/png;base64,${fs.readFileSync(path.join(OUT, scene, c.f)).toString("base64")}" style="width:${tw}px;display:block"><figcaption style="background:#222;color:#fff;padding:1px 4px">${scene}${sub ? ` · ${sub}` : ""} · ${c.label} · ${w}</figcaption></figure>`).join("")}</div></body>`;
       await page.setContent(html, { waitUntil: "load" });
-      await page.locator("body > div").screenshot({ path: path.join(dir, `${scene}${sub ? "." + sub : ""}-${w}.png`) });
+      await page.locator("body > div").screenshot({ path: path.join(dir, `${scene}${sub ? `.${sub}` : ""}-${w}.png`) });
     }
   }
   await ctx.close();
@@ -365,9 +368,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const par = Number(args.jobs || 3);
     let next = 0;
     await Promise.all(Array.from({ length: par }, async () => { while (next < cells.length) { const c = cells[next++]; const t0 = Date.now(); await runCell(browser, rt, c, scenes, findings).catch((e) => findings.push({ scene: "*", cell: cellName(c), kind: "cell-error", detail: String(e.message).slice(0, 200) })); console.log(`${cellName(c)} ${((Date.now() - t0) / 1000).toFixed(0)}s`); } }));
-    const fpath = path.join(OUT, `findings${args.scene ? "-" + args.scene.replace(/\W+/g, "_") : ""}.json`);
+    const fpath = path.join(OUT, `findings${args.scene ? `-${args.scene.replace(/\W+/g, "_")}` : ""}.json`);
     fs.writeFileSync(fpath, JSON.stringify(findings, null, 1));
-    const by = {}; for (const f of findings) { const k = `${f.kind} | ${f.scene} | ${f.el ?? f.detail ?? ""}`; (by[k] ??= new Set()).add(f.cell); }
+    const by = {}; for (const f of findings) { const k = `${f.kind} | ${f.scene} | ${f.el ?? f.detail ?? ""}`; by[k] ??= new Set(); by[k].add(f.cell); }
     for (const [k, v] of Object.entries(by).sort((a, b) => b[1].size - a[1].size).slice(0, 80)) console.log(`${String(v.size).padStart(3)}  ${k.slice(0, 200)}`);
   }
   await sheets(browser);

@@ -7,12 +7,13 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bootTable, type PackModule } from "../../bootPacks";
 import * as themePack from "./themePack";
+import { must } from "../testSupport";
 import { PACK_BOOT_LS, PACK_STYLE_ID, applyThemePack, packById, BUILTIN_PACKS } from "./themePack";
 
 const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../index.html"), "utf8");
 const TOKEN = "/*__MINI_BOOT_PACKS__*/{}";
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-const head = scripts[0]!; // the one in <head>: scheme, accent, pack
+const head = must(scripts[0]); // the one in <head>: scheme, accent, pack
 const table = bootTable(themePack as unknown as PackModule);
 
 /** Run index.html's head script as the browser would, with the build's table in it. */
@@ -68,7 +69,7 @@ describe("index.html first paint", () => {
 
   it("applyThemePack keeps the sheet and marks for the next launch, and drops them with the pack", () => {
     applyThemePack(packById("dial"));
-    const kept = JSON.parse(localStorage.getItem(PACK_BOOT_LS)!);
+    const kept = JSON.parse(must(localStorage.getItem(PACK_BOOT_LS)));
     expect(kept.id).toBe("dial");
     expect(kept.css).toBe(sheet());
     expect(kept.attrs).toMatchObject({ "data-theme-pack": "dial", "data-frame": "dial" });

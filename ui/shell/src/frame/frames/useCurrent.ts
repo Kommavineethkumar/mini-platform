@@ -42,9 +42,10 @@ export function storeCurrent(rows: readonly SbEntry[], appId: string | null, onS
   const selected = rows.find((e) => e.selected);
   if (selected || !appId) return selected;
   const mine = onScreen.filter((it) => it.appId === appId);
-  if (mine.length !== 1) return undefined;
+  const only = mine[0];
+  if (mine.length !== 1 || !only) return undefined;
   const ids = new Set(onScreen.map((it) => it.id));
-  return rows.find((e) => e.appId === appId && e.state?.active && (!e.ownerInstance || e.ownerInstance === mine[0]!.id || !ids.has(e.ownerInstance)));
+  return rows.find((e) => e.appId === appId && e.state?.active && (!e.ownerInstance || e.ownerInstance === only.id || !ids.has(e.ownerInstance)));
 }
 
 const onScreenItems = (): { id: string; appId: string }[] => {

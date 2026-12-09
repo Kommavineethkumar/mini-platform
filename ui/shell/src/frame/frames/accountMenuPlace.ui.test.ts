@@ -7,6 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { closeAllPopups } from "@mini/kit";
 import { AccountMenuButton } from "./actions";
+import { must } from "../../testSupport";
 
 let root: HTMLElement;
 let tick = 0;
@@ -15,10 +16,10 @@ afterEach(() => { vi.useRealTimers(); act(() => { closeAllPopups(); render(null,
 
 const menuStyle = (top: number, height: number) => {
   act(() => { render(h(AccountMenuButton, { class: "x", label: "Account", children: "You" }), root); });
-  const btn = root.querySelector("button")!;
+  const btn = must(root.querySelector("button"));
   btn.getBoundingClientRect = () => ({ left: 20, top, right: 120, bottom: top + height, width: 100, height, x: 20, y: top, toJSON: () => ({}) }) as DOMRect;
   act(() => { btn.click(); });
-  const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+  const menu = must(document.querySelector<HTMLElement>('[role="menu"]'));
   expect(menu).not.toBeNull();
   return menu;
 };

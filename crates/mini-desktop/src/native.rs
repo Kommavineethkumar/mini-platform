@@ -974,7 +974,7 @@ impl Native {
         let mut bridges = crate::ipc::Bridges::default();
         let main_sender = bridges.issue(MAIN_WINDOW, binding.env);
         let spec = ShellSpec {
-            ground: ground,
+            ground,
             window_id: MAIN_WINDOW.to_string(),
             env: binding.env,
             url: binding.url.clone(),

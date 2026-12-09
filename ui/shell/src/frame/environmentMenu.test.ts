@@ -39,6 +39,7 @@ vi.mock("../state/store", () => ({ askConfirm: state.askConfirm, toast: state.to
 
 import { EnvironmentBadge, EnvironmentList } from "./EnvironmentMenu";
 import * as envState from "../state/environments";
+import { must } from "../testSupport";
 
 const mock = envState as unknown as {
   environments: { value: EnvironmentView[] };
@@ -243,7 +244,7 @@ describe("EnvironmentBadge", () => {
     act(() => { render(null, root); });
     mount(h(EnvironmentBadge, { rail: false }));
     expect(root.textContent).toContain("Studio runs an older Mini.");
-    expect(root.querySelector<HTMLElement>(".sb-env")!.title).toBe("");
+    expect(must(root.querySelector<HTMLElement>(".sb-env")).title).toBe("");
   });
 });
 

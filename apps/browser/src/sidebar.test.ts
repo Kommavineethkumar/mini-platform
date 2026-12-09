@@ -278,9 +278,9 @@ describe("copying a tab's link from the sidebar", () => {
   const withClipboard = async (write: () => Promise<void>) => {
     const old = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
-    const oldExec = (document as any).execCommand;
-    (document as any).execCommand = () => false;
-    try { await cmd("sidebar.action", { id: "a", action: "copyLink" }); } finally { (document as any).execCommand = oldExec; if (old) Object.defineProperty(navigator, "clipboard", old); else delete (navigator as any).clipboard; }
+    const oldExec = document.execCommand;
+    document.execCommand = () => false;
+    try { await cmd("sidebar.action", { id: "a", action: "copyLink" }); } finally { document.execCommand = oldExec; if (old) Object.defineProperty(navigator, "clipboard", old); else delete (navigator as { clipboard?: unknown }).clipboard; }
   };
   it("says so with a plain toast when it copied", async () => {
     await open("a");

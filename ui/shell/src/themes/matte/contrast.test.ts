@@ -3,29 +3,31 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import pack from "./theme.json";
+import { must } from "../../testSupport";
 
 const lum = (hex: string) => {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+  return 0.2126 * must(c[0]) + 0.7152 * must(c[1]) + 0.0722 * must(c[2]);
 };
 const ratio = (a: string, b: string) => {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-  return (hi! + 0.05) / (lo! + 0.05);
+  return (must(hi) + 0.05) / (must(lo) + 0.05);
 };
 
 describe.each(["light", "dark"] as const)("matte %s", (mode) => {
   const t = pack.theme.tokens[mode] as Record<string, string>;
-  it("text on the lit key is 4.5:1", () => expect(ratio(t["on-accent"]!, t["x-lit"]!)).toBeGreaterThanOrEqual(4.5));
+  const tk = (k: string): string => must(t[k]);
+  it("text on the lit key is 4.5:1", () => expect(ratio(tk("on-accent"), tk("x-lit"))).toBeGreaterThanOrEqual(4.5));
   it("the lit key stands 3:1 off the desk and the ground", () => {
-    expect(ratio(t["x-lit"]!, t.desk!)).toBeGreaterThanOrEqual(3);
-    expect(ratio(t["x-lit"]!, t.ground!)).toBeGreaterThanOrEqual(3);
+    expect(ratio(tk("x-lit"), tk("desk"))).toBeGreaterThanOrEqual(3);
+    expect(ratio(tk("x-lit"), tk("ground"))).toBeGreaterThanOrEqual(3);
   });
   it("muted and faint ink are 4.5:1 on the ground, raised, field and desk", () => {
-    for (const ink of ["muted", "faint"]) for (const s of ["ground", "raised", "field", "desk"]) expect(ratio(t[ink]!, t[s]!), `${ink} on ${s}`).toBeGreaterThanOrEqual(4.5);
+    for (const ink of ["muted", "faint"]) for (const s of ["ground", "raised", "field", "desk"]) expect(ratio(tk(ink), tk(s)), `${ink} on ${s}`).toBeGreaterThanOrEqual(4.5);
   });
   // The gate measured the segmented control's unselected label (muted ink) on the track's fill, #3c3e3f in dark, at 4.46:1 as drawn.
   it("muted ink clears 4.6:1 (4.5 plus the anti-aliasing margin) on the kit's segmented-control track", () => {
-    if (mode === "dark") expect(ratio(t.muted!, "#3c3e3f")).toBeGreaterThanOrEqual(4.6);
+    if (mode === "dark") expect(ratio(tk("muted"), "#3c3e3f")).toBeGreaterThanOrEqual(4.6);
   });
 });
 
@@ -34,19 +36,20 @@ describe.each(["light", "dark"] as const)("matte %s", (mode) => {
 // (`x-*-ink`, which sheet.css maps onto the kit's names) and every one is measured here on the tint over each Matte surface.
 const kitTokens = readFileSync(new URL("../../../../kit/src/tokens.css", import.meta.url), "utf8");
 const washOf = (name: string, mode: "light" | "dark"): [number, number, number, number] => {
-  const found = [...kitTokens.matchAll(new RegExp(`--${name}-wash:rgba\\((\\d+),(\\d+),(\\d+),([.\\d]+)\\)`, "g"))][mode === "light" ? 0 : 1]!;
+  const found = must([...kitTokens.matchAll(new RegExp(`--${name}-wash:rgba\\((\\d+),(\\d+),(\\d+),([.\\d]+)\\)`, "g"))][mode === "light" ? 0 : 1]);
   return [Number(found[1]), Number(found[2]), Number(found[3]), Number(found[4])];
 };
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const hexOf = (c: number[]) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
-const tint = (w: [number, number, number, number], under: string) => hexOf(rgb(under).map((v, i) => w[i]! * w[3] + v * (1 - w[3])));
+const tint = (w: [number, number, number, number], under: string) => hexOf(rgb(under).map((v, i) => must(w[i]) * w[3] + v * (1 - w[3])));
 describe.each(["light", "dark"] as const)("matte %s status pills", (mode) => {
   const t = pack.theme.tokens[mode] as Record<string, string>;
+  const tk = (k: string): string => must(t[k]);
   for (const kind of ["ok", "agent", "warn", "danger", "progress"]) {
     it(`${kind}-ink is 4.5:1 on its tint over the ground, raised, field, desk and side`, () => {
       const ink = t[`x-${kind}-ink`];
       expect(ink, `x-${kind}-ink`).toBeTruthy();
-      for (const s of ["ground", "raised", "field", "desk", "side"]) expect(ratio(ink!, tint(washOf(kind, mode), t[s]!)), `${kind}-ink on ${s}`).toBeGreaterThanOrEqual(4.5);
+      for (const s of ["ground", "raised", "field", "desk", "side"]) expect(ratio(must(ink), tint(washOf(kind, mode), tk(s))), `${kind}-ink on ${s}`).toBeGreaterThanOrEqual(4.5);
     });
   }
 });

@@ -245,12 +245,12 @@ describe("the keyboard on the desk", () => {
     page();
     const all = stops();
     expect(all.map((b) => b.textContent)).toEqual(["Light", "Dark", "Done", "Mini"]);
-    act(() => all[all.length - 1]!.focus());
+    act(() => must(all[all.length - 1]).focus());
     expect(press("Tab").defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(all[0]);
     expect(press("Tab", { shiftKey: true }).defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(all[all.length - 1]);
-    act(() => all[1]!.focus());
+    act(() => must(all[1]).focus());
     expect(press("Tab").defaultPrevented).toBe(false);
   });
 

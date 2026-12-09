@@ -108,7 +108,7 @@ function syntheticManifest({ id, name, mode, description, n, review }) {
       { id: "storage.kv", reason: NAMES.endA },
       // `review`: permissions a person has to accept, so installing stops at the review dialog.
       ...(review ? [
-        { id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: `Read and write files. ${NAMES.long}` },
+        { id: "host.fs", roots: [`\${workspace}`], mode: "rw", reason: `Read and write files. ${NAMES.long}` },
         { id: "net.fetch", reason: NAMES.word, hosts: ["a-really-long-subdomain-name.of-a-very-long-domain-name-indeed.example.co.uk", "api.example.com"] },
         { id: "vault", reason: NAMES.endB },
       ] : []),

@@ -6,6 +6,12 @@ import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { applyMotion, clearGhosts, ghostCount, leaveGhost, useExit } from "./index";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 interface FakeAnim { frames: Keyframe[]; opts: KeyframeAnimationOptions; onfinish: (() => void) | null; oncancel: (() => void) | null }
 let anims: FakeAnim[] = [];
 let root: HTMLElement;
@@ -37,7 +43,7 @@ function overlay(extra: Record<string, string> = {}): HTMLElement {
 describe("leaveGhost", () => {
   it("leaves a copy that cannot be pressed, focused, read aloud or found by id", () => {
     const el = overlay();
-    const ghost = leaveGhost(el)!;
+    const ghost = present(leaveGhost(el));
     expect(ghost).not.toBeNull();
     expect(ghost.previousSibling).toBe(el);
     expect(ghost.hasAttribute("data-exit")).toBe(true);
@@ -47,30 +53,30 @@ describe("leaveGhost", () => {
     expect(ghost.style.getPropertyPriority("pointer-events")).toBe("important");
     expect(ghost.id).toBe("");
     expect(ghost.querySelector("[id], [name], [autofocus], [data-testid]")).toBeNull();
-    expect(ghost.querySelector("iframe")!.hasAttribute("src")).toBe(false);
+    expect(present(ghost.querySelector("iframe")).hasAttribute("src")).toBe(false);
     expect(document.querySelectorAll("#dlg").length).toBe(1);
   });
 
   it("fades to nothing with the surface's own distance and scale, and its entrance does not start again", () => {
     const el = overlay({ "--exit-y": "-4px", "--exit-scale": ".98", "--exit-dur": "80ms", "--exit-ease": "linear" });
-    const ghost = leaveGhost(el)!;
+    const ghost = present(leaveGhost(el));
     expect(ghost.style.getPropertyValue("animation")).toContain("none");
-    const a = anims[0]!;
+    const a = present(anims[0]);
     expect(a.opts).toMatchObject({ duration: 80, easing: "linear", fill: "forwards" });
-    expect(a.frames[1]!.opacity).toBe("0");
-    expect(String(a.frames[1]!.transform)).toContain("translate(0px, -4px) scale(.98)");
+    expect(present(a.frames[1]).opacity).toBe("0");
+    expect(String(present(a.frames[1]).transform)).toContain("translate(0px, -4px) scale(.98)");
   });
 
   it("removes the copy when the animation ends", () => {
-    const ghost = leaveGhost(overlay())!;
+    const ghost = present(leaveGhost(overlay()));
     expect(ghostCount()).toBe(1);
-    anims[0]!.onfinish!();
+    present(present(anims[0]).onfinish)();
     expect(ghost.isConnected).toBe(false);
     expect(ghostCount()).toBe(0);
   });
 
   it("removes the copy by timer when the animation never reports back (a hidden window)", () => {
-    const ghost = leaveGhost(overlay({ "--exit-dur": "100ms" }))!;
+    const ghost = present(leaveGhost(overlay({ "--exit-dur": "100ms" })));
     vi.advanceTimersByTime(99);
     expect(ghost.isConnected).toBe(true);
     vi.advanceTimersByTime(200);
@@ -79,7 +85,7 @@ describe("leaveGhost", () => {
   });
 
   it("removes every copy when the window is hidden", () => {
-    const ghost = leaveGhost(overlay())!;
+    const ghost = present(leaveGhost(overlay()));
     const vis = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     try {
       document.dispatchEvent(new Event("visibilitychange"));
@@ -91,10 +97,10 @@ describe("leaveGhost", () => {
   it("reduced motion keeps the fade and drops the movement", () => {
     applyMotion("reduced");
     leaveGhost(overlay({ "--exit-y": "-4px", "--exit-scale": ".98" }));
-    const a = anims[0]!;
-    expect(a.frames[1]!.opacity).toBe("0");
-    expect(String(a.frames[1]!.transform)).not.toContain("scale");
-    expect(String(a.frames[1]!.transform)).not.toContain("translate");
+    const a = present(anims[0]);
+    expect(present(a.frames[1]).opacity).toBe("0");
+    expect(String(present(a.frames[1]).transform)).not.toContain("scale");
+    expect(String(present(a.frames[1]).transform)).not.toContain("translate");
   });
 
   it("motion off leaves nothing behind", () => {
@@ -140,8 +146,8 @@ describe("useExit", () => {
     act(() => { render(null, root); });
     const left = root.querySelectorAll<HTMLElement>(".box");
     expect(left.length).toBe(1);
-    expect(left[0]!.hasAttribute("data-exit")).toBe(true);
-    anims[0]!.onfinish!();
+    expect(present(left[0]).hasAttribute("data-exit")).toBe(true);
+    present(present(anims[0]).onfinish)();
     expect(root.querySelectorAll(".box").length).toBe(0);
   });
   it("with motion off the component simply goes", () => {

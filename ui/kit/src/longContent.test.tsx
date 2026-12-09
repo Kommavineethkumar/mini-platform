@@ -8,6 +8,12 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { MenuItem, Table, ToastStack, clampedTitle, longTip, plainLabel } from "./index";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 const tokens = readFileSync("src/tokens.css", "utf8");
 const flow = readFileSync("src/flow.css", "utf8");
 /** The declarations of the first rule whose selector list contains `sel`. */
@@ -107,7 +113,7 @@ describe("a table wider than its place", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(378);
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(820);
     act(() => { render(table, root); });
-    expect(root.querySelector(".tbl-fit")!.hasAttribute("data-wide")).toBe(true);
+    expect(present(root.querySelector(".tbl-fit")).hasAttribute("data-wide")).toBe(true);
     const css = readFileSync("src/tokens.css", "utf8");
     expect(css).toMatch(/\.tbl-fit\[data-wide\]\{[^}]*overflow-x:auto/);
   });
@@ -116,7 +122,7 @@ describe("a table wider than its place", () => {
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(820);
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(820);
     act(() => { render(table, root); });
-    expect(root.querySelector<HTMLElement>(".tbl-fit")!.dataset.moreX).toBe("end");
+    expect(present(root.querySelector<HTMLElement>(".tbl-fit")).dataset.moreX).toBe("end");
     const css = readFileSync("src/tokens.css", "utf8");
     expect(css).toMatch(/\.tbl-fit\[data-more-x="end"\]\{[^}]*mask-image/);
     expect(css).toMatch(/\[data-contrast="more"\] \.tbl-fit\[data-more-x\]\{[^}]*mask-image:none/);
@@ -125,7 +131,7 @@ describe("a table wider than its place", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(820);
     act(() => { render(table, root); });
-    expect(root.querySelector(".tbl-fit")!.hasAttribute("data-wide")).toBe(false);
+    expect(present(root.querySelector(".tbl-fit")).hasAttribute("data-wide")).toBe(false);
     expect(readFileSync("src/tokens.css", "utf8")).toMatch(/\.tbl-fit\{display:contents\}/);
   });
 });
@@ -136,7 +142,7 @@ describe("a fanned-out toast stack", () => {
   afterEach(() => { act(() => { render(null, root); }); root.remove(); });
   const toasts = (ids: number[]) => ids.map((id) => ({ id, text: `Toast ${id}` }));
   const show = (ids: number[]) => act(() => { render(<ToastStack items={toasts(ids)} onDismiss={() => {}} />, root); });
-  const stack = () => root.querySelector<HTMLElement>(".mini-toasts")!;
+  const stack = () => present(root.querySelector<HTMLElement>(".mini-toasts"));
 
   it("folds back when a toast goes and neither the pointer nor the focus is in the stack", () => {
     show([1, 2, 3]);
@@ -147,7 +153,7 @@ describe("a fanned-out toast stack", () => {
   });
   it("stays open while the focus is still in it", () => {
     show([1, 2, 3]);
-    act(() => { root.querySelector<HTMLElement>(".mini-toast")!.focus(); });
+    act(() => { present(root.querySelector<HTMLElement>(".mini-toast")).focus(); });
     expect(stack().classList.contains("open")).toBe(true);
     show([2, 3, 4]);
     if (stack().contains(document.activeElement)) expect(stack().classList.contains("open")).toBe(true);

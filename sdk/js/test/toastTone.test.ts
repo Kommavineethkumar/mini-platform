@@ -4,7 +4,7 @@ import { makeUi } from "../src/ui";
 
 describe("mini.ui.toast and mini.ui.toastError", () => {
   it("toast stays plain; toastError tells the shell this is a failure", () => {
-    const sent: any[] = [];
+    const sent: unknown[] = [];
     const env: BridgeEnv = { parent: { postMessage: (m) => { sent.push(m); } }, isTop: false, listen: () => () => {} };
     const ui = makeUi(new Bridge(env));
     ui.toast("Link copied");

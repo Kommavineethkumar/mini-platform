@@ -2,6 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CUT_TIP, installCutTips, syncCutTip } from "./cutTip";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 let host: HTMLElement;
 let stop: () => void;
 /** happy-dom lays nothing out: give an element the widths a browser would measure. */
@@ -38,10 +44,10 @@ describe("tooltip only when cut", () => {
   });
   it("finds the marked element from one of its children, and on focus", () => {
     const el = name("x"); el.innerHTML = "<b>Pneumonoultramicroscopicsilicovolcanoconiosis</b>"; size(el, 300, 100);
-    over(el.firstElementChild!);
+    over(present(el.firstElementChild));
     expect(el.title).toBe("Pneumonoultramicroscopicsilicovolcanoconiosis");
     el.removeAttribute("title");
-    el.firstElementChild!.dispatchEvent(new Event("focusin", { bubbles: true }));
+    present(el.firstElementChild).dispatchEvent(new Event("focusin", { bubbles: true }));
     expect(el.title).not.toBe("");
   });
   it("ignores elements that are not marked, and stops when told to", () => {

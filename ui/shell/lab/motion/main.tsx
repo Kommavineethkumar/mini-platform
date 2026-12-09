@@ -94,5 +94,7 @@ html, body { margin: 0; height: 100%; background: var(--ground); color: var(--in
 .lab-badge { min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--r-md); background: var(--danger); color: var(--on-badge, #fff); font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 `;
 document.head.appendChild(style);
-render(<Lab />, document.getElementById("root")!);
+const mount = document.getElementById("root");
+if (!mount) throw new Error("#root missing");
+render(<Lab />, mount);
 (window as unknown as { __ready: boolean }).__ready = true;

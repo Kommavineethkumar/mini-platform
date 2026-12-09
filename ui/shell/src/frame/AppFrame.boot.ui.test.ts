@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { withBoot } from "./AppFrame";
 import { themePackPref, setInstalledPacks } from "../state/themePack";
 import { themePref } from "../state/store";
+import { must } from "../testSupport";
 
-const mbOf = (url: string) => JSON.parse(new URL(url).searchParams.get("mb")!);
+const mbOf = (url: string) => JSON.parse(must(new URL(url).searchParams.get("mb")));
 
 describe("withBoot (the scheme and pack an app frame opens in)", () => {
   it("names the scheme and no tokens for Classic", () => {

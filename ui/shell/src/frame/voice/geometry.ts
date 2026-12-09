@@ -100,8 +100,8 @@ export function dockRect(slot: { left: number; width: number; height?: number } 
   const w = Math.max(0, Math.min(want.w, winWidth - 16, fit));
   const centre = slot ? slot.left + slot.width / 2 : g.bar.x + g.bar.w / 2;
   // Centred where it fits; otherwise it starts where the room does (never under the buttons before it).
-  const lo = Number.isFinite(fit) ? Math.max(8, room!.left) : 8;
-  const hi = Number.isFinite(fit) ? Math.max(lo, Math.min(room!.right, winWidth - 8) - w) : winWidth - 8 - w;
+  const lo = room && Number.isFinite(fit) ? Math.max(8, room.left) : 8;
+  const hi = room && Number.isFinite(fit) ? Math.max(lo, Math.min(room.right, winWidth - 8) - w) : winWidth - 8 - w;
   const x = Math.max(lo, Math.min(centre - w / 2, hi));
   // The pill is centred in the band whatever its height (30 px with a mouse, 44 under a finger: --isl-h); the slot has that height.
   const pill = slot?.height && slot.height > 0 && slot.height < g.bar.h ? slot.height : 30;

@@ -44,7 +44,7 @@ try {
   console.log('ok   sidebar: the loose-tabs button and Tidy are at least 24px tall in every row density');
 
   await page.setViewportSize({ width: 900, height: 400 });
-  const grips = (cls, hit) => `<style>${css} .grip:is(:hover,:focus-visible,.on)::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 36px; margin: -18px 0 0 -2px; background: #888; }</style>
+  const grips = (cls) => `<style>${css} .grip:is(:hover,:focus-visible,.on)::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 36px; margin: -18px 0 0 -2px; background: #888; }</style>
     <div class="shell"><div class="main" style="position:absolute;inset:0"><div class="panes" style="display:grid;grid-template-columns:1fr 1px 1fr;height:300px"><div class="pane" style="background:#eee"></div>
     <div class="grip ${cls}" role="separator" tabindex="0"><span class="grip-hit" aria-hidden="true"></span></div><div class="pane" style="background:#ddd"></div></div></div></div>`;
   await page.setContent(grips('v'));
@@ -60,7 +60,7 @@ try {
   assert.ok(m2.wide >= 24, `grip hit area while hovered (a theme's own ::after handle showing) is ${m2.wide}px, under 24px`);
   // a real pointer drag that starts in the strip, outside the 11px track, reaches the grip
   await page.mouse.move(m2.mx - 10, m2.my);
-  const got = await page.evaluate(() => { window.__d = 0; document.querySelector('.grip').addEventListener('pointerdown', () => { window.__d++; }); });
+  await page.evaluate(() => { window.__d = 0; document.querySelector('.grip').addEventListener('pointerdown', () => { window.__d++; }); });
   await page.mouse.down(); await page.mouse.up();
   assert.equal(await page.evaluate(() => window.__d), 1, 'a press 10px left of the grip centre should reach the grip');
   console.log(`ok   panes: the ${Math.round(m2.track)}px grip takes a ${m2.wide}px press area at rest and while hovered; a press in the strip reaches it`);

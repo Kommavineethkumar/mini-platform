@@ -74,7 +74,7 @@ for (const engine of engines) {
         for (const [rule, sub] of EXPECT[c]) ok(vs.some((v) => v.rule === rule && (`${v.sig} ${v.msg}`).includes(sub)), `check ${c} catches ${rule}${sub ? ` (${sub})` : ""}`);
       } else {
         const real = vs.filter((v) => v.sev !== "info");
-        ok(real.length === 0, `check ${c} passes the clean fixture${real.length ? ": " + real.map((v) => `${v.rule} ${v.sig}`).join(" | ").slice(0, 300) : ""}`);
+        ok(real.length === 0, `check ${c} passes the clean fixture${real.length ? `: ${real.map((v) => `${v.rule} ${v.sig}`).join(" | ").slice(0, 300)}` : ""}`);
       }
       await ctx.close();
     }

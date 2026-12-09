@@ -14,6 +14,7 @@ import { fullScreen, receiveFullScreen } from "../../state/fullScreen";
 import { titles } from "../../state/store";
 import { FRAMES } from "./registry";
 import type { FrameDef } from "./registry";
+import { must } from "../../testSupport";
 
 const postMessage = vi.fn();
 let root: HTMLElement | undefined;
@@ -132,21 +133,21 @@ describe("a pane head at the window's top drags from its title and between its b
     document.body.append(el);
     root = el;
     titles.value = { v1: { title: "Shopping list" } }; // a view with a name of its own, so the head draws a title
-    act(() => render(h(def.PaneHead!, { item, focusedPane: true, multi: false, pos: "first", onPointerDown: () => {} }), el));
+    act(() => render(h(must(def.PaneHead), { item, focusedPane: true, multi: false, pos: "first", onPointerDown: () => {} }), el));
     postMessage.mockClear();
     return el;
   }
 
   it.each([["tint", [".tint-start", ".tint-ttl", ".tint-tools"]], ["dial", [".dl-ttl"]]] as const)("%s", (id, boxes) => {
-    const el = mountHead(FRAMES[id]!);
+    const el = mountHead(must(FRAMES[id]));
     for (const selector of boxes) {
-      const box = el.querySelector(selector);
+      const box = must(el.querySelector(selector), selector);
       expect(box, selector).not.toBeNull();
-      expect(box!.closest("[data-window-drag]"), `${selector} inside the head's drag region`).not.toBeNull();
-      press(box!);
+      expect(box.closest("[data-window-drag]"), `${selector} inside the head's drag region`).not.toBeNull();
+      press(box);
       expect(postMessage, selector).toHaveBeenLastCalledWith(DRAG);
       postMessage.mockClear();
-      press(box!, { detail: 2 });
+      press(box, { detail: 2 });
       expect(postMessage, selector).toHaveBeenLastCalledWith(ZOOM);
       postMessage.mockClear();
     }
@@ -159,10 +160,10 @@ describe("Matte under macOS's window buttons (sheet.css)", () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "sheet", "sheet.css"), "utf8");
 
   it("drags the window from the row above the sheet, which is as tall as the room the sheet leaves", () => {
-    const el = mount(FRAMES.sheet!, { desktop: true, platform: "macos", token: "t" });
-    const row = el.querySelector(".mt-winrow");
+    const el = mount(must(FRAMES.sheet), { desktop: true, platform: "macos", token: "t" });
+    const row = must(el.querySelector(".mt-winrow"));
     expect(row?.getAttribute("data-window-drag")).toBe("");
-    press(row!);
+    press(row);
     expect(postMessage).toHaveBeenLastCalledWith(DRAG);
     expect(css).toContain(':root[data-frame="sheet"] .mt-winrow { position: absolute; top: 0; right: 0; left: var(--mt-strip); height: 0; }');
     expect(css).toContain(':root[data-frame="sheet"] .shell.traffic .mt-winrow { height: var(--mt-top); }');

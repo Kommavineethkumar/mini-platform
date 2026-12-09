@@ -37,7 +37,7 @@ for (const passId of fs.existsSync(OUT) ? fs.readdirSync(OUT) : []) {
   }
 }
 const sizeId = (s) => `${s[0]}x${s[1]}`;
-const reachedOk = (r) => r.reached && r.hasShot && !(r.mismatch && r.mismatch.length);
+const reachedOk = (r) => r.reached && r.hasShot && !(r.mismatch?.length);
 
 // ---------------------------------------------------------------- recorded-data checks
 const classicTokens = {}; // scheme|engine -> tokens
@@ -96,7 +96,7 @@ const normSig = (s, rule = "") => {
   const body = str.slice(app.length); const label = (body.match(/\s+"(.*)"\s*$/) || ["", ""])[1];
   const path = body.replace(/\s+".*$/, "").split(">").slice(-3).join(">").replace(/:nth-of-type\(\d+\)/g, "");
   const keepLabel = /^(console-|contrast-text|text-clipped|traffic-zone-text)/.test(rule);
-  return `${app}${path}${keepLabel ? " " + label.slice(0, 24) : ""}`.replace(/\d+(\.\d+)?/g, "#").replace(/\s+/g, " ").trim();
+  return `${app}${path}${keepLabel ? ` ${label.slice(0, 24)}` : ""}`.replace(/\d+(\.\d+)?/g, "#").replace(/\s+/g, " ").trim();
 };
 // An opened drawer, panel or popup is meant to sit over the page: overlap and covered-text findings that exist only
 // once it is open (not in the parent state of the same cell) are the panel doing its job. They are demoted to info
@@ -116,7 +116,7 @@ for (const r of states) {
     const v = underPanel(r, v0) ? { ...v0, sev: "info", rule: "under-opened-panel", sig: `${v0.rule}: ${v0.sig}` } : v0;
     const key = `${v.check}|${v.rule}|${normSig(v.sig, v.rule)}`;
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { key, check: v.check, rule: v.rule, sig: v.sig, sev: v.sev, n: 0, packs: new Set(), schemes: new Set(), sizes: new Set(), configs: new Set(), engines: new Set(), surfaces: new Map(), example: null, crop: null, metrics: [], inApp: v.inApp || null, synthetic: false }));
+    if (!g) { g = { key, check: v.check, rule: v.rule, sig: v.sig, sev: v.sev, n: 0, packs: new Set(), schemes: new Set(), sizes: new Set(), configs: new Set(), engines: new Set(), surfaces: new Map(), example: null, crop: null, metrics: [], inApp: v.inApp || null, synthetic: false }; groups.set(key, g); }
     g.n++; if (SEV[v.sev] > SEV[g.sev]) { g.sev = v.sev; g.example = null; }
     g.packs.add(r.cell.pack); g.schemes.add(r.cell.scheme); g.sizes.add(sizeId(r.cell.size) + (r.cell.dsf > 1 ? "@2x" : "")); g.configs.add(r.cell.config); g.engines.add(r.engine);
     g.surfaces.set(r.surface, (g.surfaces.get(r.surface) || 0) + 1);
@@ -131,7 +131,7 @@ for (const r of states) {
 for (const l of lives) for (const v of l.violations || []) {
   const key = `${v.check}|${v.rule}|${normSig(v.sig, v.rule)}`;
   let g = groups.get(key);
-  if (!g) groups.set(key, (g = { key, check: v.check, rule: v.rule, sig: v.sig, sev: v.sev, n: 0, packs: new Set(), schemes: new Set(), sizes: new Set(), configs: new Set(["default"]), engines: new Set(), surfaces: new Map([["live-switch", 0]]), example: { msg: v.msg, shot: path.join(OUT, l.pass, l.engine, l.cellId, "live.png"), cell: l.cellId, surface: "live-switch" }, crop: null, metrics: [] }));
+  if (!g) { g = { key, check: v.check, rule: v.rule, sig: v.sig, sev: v.sev, n: 0, packs: new Set(), schemes: new Set(), sizes: new Set(), configs: new Set(["default"]), engines: new Set(), surfaces: new Map([["live-switch", 0]]), example: { msg: v.msg, shot: path.join(OUT, l.pass, l.engine, l.cellId, "live.png"), cell: l.cellId, surface: "live-switch" }, crop: null, metrics: [] }; groups.set(key, g); }
   g.n++; g.packs.add(l.cell.pack); g.schemes.add(l.cell.scheme); g.sizes.add(sizeId(l.cell.size)); g.engines.add(l.engine); g.surfaces.set("live-switch", (g.surfaces.get("live-switch") || 0) + 1);
 }
 
@@ -164,7 +164,7 @@ function planCells(p) {
   const configs = p.configs === "options" ? Object.keys(M.configs).filter((c) => c !== "default" && !c.startsWith("stress-")) : p.configs || ["default"];
   const out = [];
   configs.forEach((config, k) => {
-    if (p.pairwise) packs.forEach((pack, i) => out.push({ pack, scheme: schemes[(i + k) % schemes.length], size: sizes[(Math.floor(i / schemes.length) + k) % sizes.length], config }));
+    if (p.pairwise) { for (const [i, pack] of packs.entries()) out.push({ pack, scheme: schemes[(i + k) % schemes.length], size: sizes[(Math.floor(i / schemes.length) + k) % sizes.length], config }); }
     else for (const pack of packs) for (const scheme of schemes) for (const size of sizes) out.push({ pack, scheme, size, config });
   });
   return out.map((c) => ({ ...c, scheme: M.configs[c.config]?.forceScheme || c.scheme, id: `${c.pack}-${M.configs[c.config]?.forceScheme || c.scheme}-${sizeId(c.size)}-${c.config}${p.dsf > 1 ? "@2x" : ""}` })).filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i);
@@ -228,7 +228,7 @@ const infoByRule = {}; for (const g of infos) { infoByRule[g.rule] ||= { groups:
 for (const [r, x] of Object.entries(infoByRule)) w(`- ${r}: ${x.groups} distinct elements, ${x.n} occurrences`);
 w();
 // Chromium vs WebKit (same cells: default, core surfaces)
-const chrom = real.filter((g) => g.engines.has("chromium")), wkOnlyComparable = real.filter((g) => !g.engines.has("chromium") && [...g.configs].includes("default") && ([...g.sizes].some((s) => s === "1440x900" || s === "700x800")));
+const chrom = real.filter((g) => g.engines.has("chromium"));
 w(`## Chromium (Windows webview proxy) vs WebKit`);
 w();
 const chromOnly = chrom.filter((g) => !g.engines.has("webkit"));
@@ -256,6 +256,6 @@ w(`Unsupported options (no such setting exists, so no cells): ${Object.entries(M
 w();
 w(`Console baseline ignored (check 11): ${M.consoleBaseline.map((b) => `\`${b.re}\` (${b.why})`).join("; ")}.`);
 w();
-fs.writeFileSync(REPORT, L.join("\n") + "\n");
+fs.writeFileSync(REPORT, `${L.join("\n")}\n`);
 fs.writeFileSync(path.join(path.dirname(REPORT), "groups.json"), JSON.stringify(all.map((g) => ({ ...g, packs: [...g.packs], schemes: [...g.schemes], sizes: [...g.sizes], configs: [...g.configs], engines: [...g.engines], surfaces: Object.fromEntries(g.surfaces) })), null, 1));
 console.log(`report: ${REPORT} — ${real.length} distinct (S1 ${sevCount("S1")}, S2 ${sevCount("S2")}, S3 ${sevCount("S3")}), ${fps.length} fp, ${infos.length} info; ${reachedStates.length} states reached`);

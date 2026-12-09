@@ -126,7 +126,7 @@ export function VisualStudio({
           ]}
           onChange={(id) => void openProject(id)}
         />
-        <button class="btn" onClick={() => void newProject()}>
+        <button type="button" class="btn" onClick={() => void newProject()}>
           New project
         </button>
         <Field
@@ -152,7 +152,7 @@ export function VisualStudio({
             ["bot", "Create a Bot", "Persona, triggers and handoffs"],
           ] as const
         ).map(([intent, title, sub]) => (
-          <button
+          <button type="button"
             key={intent}
             aria-pressed={visual.intent === intent}
             onClick={() => start(intent)}
@@ -206,7 +206,7 @@ export function VisualStudio({
           <h3>Templates</h3>
           {["Team dashboard", "Personal tracker", "Welcome screen"].map(
             (title, i) => (
-              <button
+              <button type="button"
                 class="studio-layer"
                 onClick={() => {
                   const blocks = [
@@ -226,7 +226,7 @@ export function VisualStudio({
           <h3>Blocks</h3>
           <div class="block-grid">
             {BLOCKS.map((kind) => (
-              <button
+              <button type="button"
                 draggable
                 onDragStart={(e) => {
                   e.dataTransfer?.setData("text/mini-block", kind);
@@ -242,7 +242,7 @@ export function VisualStudio({
           <ol class="layer-tree">
             {visual.blocks.map((b, i) => (
               <li key={b.id}>
-                <button
+                <button type="button"
                   draggable
                   aria-pressed={selected === b.id}
                   onDragStart={() => {
@@ -304,11 +304,13 @@ export function VisualStudio({
               Live interactive preview
             </ToolbarButton>
           </Toolbar>
+          {/* biome-ignore lint/a11y/useSemanticElements: a test pins the region role on this div; the label names it */}
           <div
             class={`canvas-viewport${pan ? " panning" : ""}`}
             ref={viewport}
             role="region"
             aria-label="Canvas, scrolls sideways"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard-scrollable region must be focusable so the canvas can be scrolled sideways without a pointer
             tabIndex={0}
             onPointerDown={(e) => {
               if (!pan || !viewport.current) return;
@@ -455,7 +457,7 @@ export function VisualStudio({
                     )}
                     {selected === b.id && (
                       <div class="selection-tools">
-                        <button
+                        <button type="button"
                           aria-label="Move block up"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -464,7 +466,7 @@ export function VisualStudio({
                         >
                           ↑
                         </button>
-                        <button
+                        <button type="button"
                           aria-label="Move block down"
                           onClick={(e) => {
                             e.stopPropagation();

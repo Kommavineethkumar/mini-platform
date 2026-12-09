@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { must } from "../testSupport";
 import { blendOver, contrastRatio, parseColor, type Rgb } from "@mini/kit";
 import { BUILTIN_PACKS } from "../state/themePack";
 
@@ -15,7 +16,7 @@ const styles = read("../styles.css");
 
 /** The three washes: `.shell[data-tint="blue"] … { --shell-tint: rgba(r, g, b, a); }`. */
 const washes = [...styles.matchAll(/\.shell\[data-tint="(\w+)"\][^{]*\{ --shell-tint: rgba\((\d+), (\d+), (\d+), ([\d.]+)\); \}/g)]
-  .map((m) => ({ id: m[1]!, rgb: [Number(m[2]) / 255, Number(m[3]) / 255, Number(m[4]) / 255] as Rgb, alpha: Number(m[5]) }));
+  .map((m) => ({ id: must(m[1]), rgb: [Number(m[2]) / 255, Number(m[3]) / 255, Number(m[4]) / 255] as Rgb, alpha: Number(m[5]) }));
 /** How much of each grey is kept in the step toward the ink, per mode. */
 const step = (dark: boolean) => {
   const sel = `${dark ? ".dark " : ""}.shell:is([data-tint="orange"], [data-tint="green"], [data-tint="blue"])`;
@@ -23,21 +24,21 @@ const step = (dark: boolean) => {
   const pct = (grey: string) => Number(new RegExp(`--${grey}-washed: color-mix\\(in srgb, var\\(--${grey}\\) (\\d+)%, var\\(--ink\\)\\)`).exec(line)?.[1] ?? NaN) / 100;
   return { muted: pct("muted"), faint: pct("faint") };
 };
-const rgb = (c: string): Rgb => parseColor(c)!.rgb;
+const rgb = (c: string): Rgb => must(parseColor(c)).rgb;
 /** `color-mix(in srgb, a keep, b)`. */
 const mixed = (a: string, keep: number, b: string): Rgb => blendOver(rgb(a), keep, rgb(b));
 
 /** Mini's own colours (kit tokens.css: the first block is light, the second dark). */
 const kitModes = (() => {
   const tokens = read("../../../kit/src/tokens.css");
-  const one = (name: string) => [...tokens.matchAll(new RegExp(`--${name}:(#[0-9a-f]{6});`, "g"))].slice(0, 2).map((m) => m[1]!);
+  const one = (name: string) => [...tokens.matchAll(new RegExp(`--${name}:(#[0-9a-f]{6});`, "g"))].slice(0, 2).map((m) => must(m[1]));
   const names = ["ground", "raised", "raised2", "desk", "side", "wash", "field", "ink", "muted", "faint"] as const;
   const all = Object.fromEntries(names.map((n) => [n, one(n)])) as Record<(typeof names)[number], string[]>;
-  return [0, 1].map((i) => Object.fromEntries(names.map((n) => [n, all[n][i]!])) as Record<(typeof names)[number], string>);
+  return [0, 1].map((i) => Object.fromEntries(names.map((n) => [n, must(all[n]?.[i])])) as Record<(typeof names)[number], string>);
 })();
 const SURFACES = ["ground", "raised", "raised2", "desk", "side", "wash", "field"] as const;
 const looks = [
-  { id: "classic", light: kitModes[0]!, dark: kitModes[1]! },
+  { id: "classic", light: must(kitModes[0]), dark: must(kitModes[1]) },
   ...BUILTIN_PACKS.map((p) => ({ id: p.id, light: p.light, dark: p.dark })),
 ];
 

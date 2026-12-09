@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { layout } from "../state/store";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
+import { must } from "../testSupport";
 
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null, FrameSlot: () => null }));
 vi.mock("../api/client", async (orig) => {
@@ -19,10 +20,10 @@ const themes: ViewItem = { id: "t1", appId: "core", viewId: "themes", slot: "pan
 const withItems = (...items: ViewItem[]): ShellLayout => ({ ...emptyLayout(), items });
 let root: HTMLElement;
 beforeEach(() => { vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); root = document.createElement("div"); document.body.appendChild(root); act(() => render(h(Frame, {}), root)); });
-afterEach(() => { act(() => render(null, root)); root.remove(); layout.value = emptyLayout(); document.querySelectorAll("#mini-overlay-root").forEach((n) => n.remove()); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); layout.value = emptyLayout(); document.querySelectorAll("#mini-overlay-root").forEach((n) => { n.remove(); }); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 it("makes every frame's chrome inert while Themes is open, and not the stage, frame layer or toasts", async () => {
-  const shell = root.querySelector<HTMLElement>(".shell")!;
+  const shell = must(root.querySelector<HTMLElement>(".shell"));
   // A frame's own chrome: not in any list, and one that mounts after the page opened.
   const rail = document.createElement("nav"); rail.className = "x-rail"; rail.innerHTML = "<button>Notes</button>"; shell.appendChild(rail);
   expect(rail.hasAttribute("inert")).toBe(false);
@@ -32,7 +33,7 @@ it("makes every frame's chrome inert while Themes is open, and not the stage, fr
   const late = document.createElement("header"); late.className = "x-strip"; shell.appendChild(late);
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   expect(late.hasAttribute("inert")).toBe(true);
-  expect(shell.querySelector(":scope > .topband")!.hasAttribute("inert")).toBe(true);
+  expect(must(shell.querySelector(":scope > .topband")).hasAttribute("inert")).toBe(true);
   for (const keep of [".main", ".frame-layer", ".toasts"]) { const el = shell.querySelector(`:scope > ${keep}`); if (el) expect(el.hasAttribute("inert"), keep).toBe(false); }
   act(() => { layout.value = emptyLayout(); });
   expect(shell.classList.contains("is-covered")).toBe(false);
@@ -40,7 +41,7 @@ it("makes every frame's chrome inert while Themes is open, and not the stage, fr
 });
 
 it("leaves alone what a frame made inert itself: a closed drawer stays out of reach before, under and after the page", () => {
-  const shell = root.querySelector<HTMLElement>(".shell")!;
+  const shell = must(root.querySelector<HTMLElement>(".shell"));
   const drawer = document.createElement("aside"); drawer.className = "x-drawer"; drawer.setAttribute("inert", ""); drawer.innerHTML = "<button>Account</button>"; shell.appendChild(drawer);
   const rail = document.createElement("nav"); rail.className = "x-rail"; shell.appendChild(rail);
   // Any change of layout runs the cover's rule; with no page over the shell it must take nothing away.

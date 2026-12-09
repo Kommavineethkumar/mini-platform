@@ -6,6 +6,12 @@ import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { Dialog, Tabs, markScrollEdges, markScrollEdgesX, scrollEdges, tabScrollLeft, useScrollEdges } from "./index";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 describe("scrollEdges", () => {
   it("names the edges that hide content", () => {
     expect(scrollEdges(0, 100, 100)).toBe("");
@@ -37,7 +43,7 @@ describe("useScrollEdges", () => {
 
   it("marks a list that has rows below, follows scrolling, and clears when everything fits", () => {
     act(() => { render(<List rows={10} />, root); });
-    const el = document.getElementById("list")!;
+    const el = present(document.getElementById("list"));
     expect(el.dataset.more).toBe("below");
     el.scrollTop = 120; act(() => { el.dispatchEvent(new Event("scroll")); });
     expect(el.dataset.more).toBe("both");
@@ -90,10 +96,10 @@ describe("a tab strip with more tabs than fit", () => {
     expect(tabScrollLeft(400, 300, 10, 80)).toBe(0);
   });
   it("keeps every tab on one line, ellipsizes a long label and gives it a tooltip", () => {
-    const strip = css.match(/\n\.mini-tabs \{([^}]*)\}/)![1];
+    const strip = present(css.match(/\n\.mini-tabs \{([^}]*)\}/))[1];
     expect(strip).toMatch(/overflow-x:\s*auto/);
     expect(strip).toMatch(/max-width:\s*100%/);
-    const tab = css.match(/\n\.mini-tabs > button \{([^}]*)\}/)![1];
+    const tab = present(css.match(/\n\.mini-tabs > button \{([^}]*)\}/))[1];
     expect(tab).toMatch(/flex:\s*none/);
     expect(tab).toMatch(/white-space:\s*nowrap/);
     expect(tab).toMatch(/text-overflow:\s*ellipsis/);
@@ -114,7 +120,7 @@ describe("a dialog whose body is taller than it", () => {
 
   it("has a body that can fade its cut edge, and marks it once rows arrive", async () => {
     act(() => { render(<Dialog title="Keyboard shortcuts" onClose={() => {}}><p>one</p></Dialog>, root); });
-    const body = document.querySelector<HTMLElement>(".mini-dialog .db")!;
+    const body = present(document.querySelector<HTMLElement>(".mini-dialog .db"));
     expect(body.classList.contains("mini-scroll-fade")).toBe(true);
     expect(body.dataset.more).toBeUndefined();
     tall(body);

@@ -7,13 +7,19 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Sheet } from "./components";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); });
 
 async function body(scrollHeight: number, clientHeight: number) {
   await act(() => { render(h(Sheet, { title: "App", onClose: () => {} }, h("p", null, "row")), root); });
-  const db = root.querySelector<HTMLElement>(".mini-sheet .db")!;
+  const db = present(root.querySelector<HTMLElement>(".mini-sheet .db"));
   db.style.padding = "14px 18px";
   Object.defineProperty(db, "scrollHeight", { configurable: true, value: scrollHeight });
   Object.defineProperty(db, "clientHeight", { configurable: true, value: clientHeight });

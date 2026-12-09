@@ -383,7 +383,7 @@ CASES.ruler = async (page, width) => {
   // ── Spine ── (round 2: states a press and a hover must tell apart; more Spine checks go in this block)
   problems.push(...await spinePressed(page, width));
   problems.push(...await spineAccentLabel(page, width));
-  problems.push(...await spineKeyRoom(page, width));
+  problems.push(...await spineKeyRoom(page));
   const live = await page.evaluate(() => {
     const b = document.querySelector('.ruler-in .ruler-hit');
     if (!b) return null;
@@ -504,7 +504,7 @@ async function spineAccentLabel(page, width) {
 }
 
 /** Spine: the text keys (Search, Layout) keep room round the word inside their box, so the focus ring is not a box clipped to the text. */
-async function spineKeyRoom(page, width) {
+async function spineKeyRoom(page) {
   const keys = await page.evaluate(() => [...document.querySelectorAll('.ruler-key')].map((k) => {
     const b = k.getBoundingClientRect(), l = k.querySelector('.ruler-lb')?.getBoundingClientRect();
     return l ? { name: k.getAttribute('aria-label'), room: l.left - b.left, width: b.width } : null;
@@ -523,7 +523,7 @@ async function spinePressed(page, width) {
     const t = el.querySelector(w === 'mark' ? '.ruler-mark' : '.ruler-lb');
     return w === 'mark' ? getComputedStyle(t, '::before').height : getComputedStyle(t).transform;
   }, [sel, what]);
-  for (const [sel, what, rest] of [['.ruler-hit:not([aria-current="true"])', 'mark', null], ['.ruler-key', 'lb', 'none']]) {
+  for (const [sel, what] of [['.ruler-hit:not([aria-current="true"])', 'mark', null], ['.ruler-key', 'lb', 'none']]) {
     const box = await boxOf(page, sel);
     if (!box) { problems.push(`pressed: no ${sel}`); continue; }
     await page.mouse.move(box.left + (what === 'mark' ? 40 : box.width / 2), box.top + box.height / 2);
@@ -1296,7 +1296,7 @@ CASES.poster = async (page, width) => {
     return { cut: cut.length, shown, more: run.hasAttribute('data-more'), h: Math.round(box.height) };
   });
   if (half?.cut) problems.push(`${half.cut} Tabs row(s) cut through by the More block or the list's end at ${width}px`);
-  await page.evaluate(() => { document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()); document.querySelector('.po-run')?.dispatchEvent(new Event('scroll')); });
+  await page.evaluate(() => { document.querySelectorAll('[data-lab-clone]').forEach((c) => { c.remove(); }); document.querySelector('.po-run')?.dispatchEvent(new Event('scroll')); });
   if (half?.more && half.shown === 0) problems.push(`Tabs shows no full row, only More, at ${width}px (list ${half.h}px tall)`);
   // ── Poster: the narrow band's name box is as tall as its content (the name or the Lists button), with no empty strip below it left
   // from the wide field's tall name box (a min-height in cqi that the band does not need).
@@ -1335,7 +1335,7 @@ CASES.poster = async (page, width) => {
       const box = run.getBoundingClientRect();
       const limit = box.bottom - (parseFloat(run.style.getPropertyValue('--po-more-h')) || 0);
       const shown = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= limit + 1; }).length;
-      document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove());
+      document.querySelectorAll('[data-lab-clone]').forEach((c) => { c.remove(); });
       run.dispatchEvent(new Event('scroll'));
       const foot = document.querySelector('.po-foot')?.getBoundingClientRect();
       const dock = document.querySelector('.po-dock')?.getBoundingClientRect();
@@ -1488,7 +1488,7 @@ CASES['island shelf cap'] = async (page, width) => {
 };
 
 // Pearl: a pane seam (grip) must not draw across the open shelf; the island paints above the seam.
-CASES['island shelf over seam'] = async (page, width) => {
+CASES['island shelf over seam'] = async (page) => {
   const problems = [];
   await reopen(page, { panes: 2 });
   await twoFrames(page);
@@ -1497,7 +1497,7 @@ CASES['island shelf over seam'] = async (page, width) => {
   await page.locator('.is-orb').click();
   if (!(await shelfOpened(page))) problems.push('the pearl did not open the shelf');
   await page.waitForTimeout(700);
-  const hit = await page.evaluate((x) => { const r = document.querySelector('.is-isle').getBoundingClientRect(); const y = r.top + 20; if (x < r.left || x > r.right) return 'outside'; const e = document.elementFromPoint(x, y); return e && e.closest('.is-isle') ? 'island' : (e ? e.className : 'none'); }, grip.x);
+  const hit = await page.evaluate((x) => { const r = document.querySelector('.is-isle').getBoundingClientRect(); const y = r.top + 20; if (x < r.left || x > r.right) return 'outside'; const e = document.elementFromPoint(x, y); return e?.closest('.is-isle') ? 'island' : (e ? e.className : 'none'); }, grip.x);
   if (hit !== 'island' && hit !== 'outside') problems.push(`the pane seam draws over the open shelf (element at the seam inside the shelf: ${hit})`);
   await page.keyboard.press('Escape');
   await shelfClosed(page);
@@ -2181,7 +2181,7 @@ CASES.sheet = async (page, width) => {
   // Matte: the tray (the drag handle peeking out of the bar's left end) is a button whose box never overlaps a control in the bar.
   const trayOver = await page.evaluate(() => {
     const t = document.querySelector('.mt-tray')?.getBoundingClientRect();
-    if (!t || !t.width) return [];
+    if (!t?.width) return [];
     return [...document.querySelectorAll('.mt-body button, .mt-body input, .mt-body a')].filter((el) => el.getClientRects().length > 0).filter((el) => {
       const b = el.getBoundingClientRect();
       return b.left < t.right - 0.5 && b.right > t.left + 0.5 && b.top < t.bottom - 0.5 && b.bottom > t.top + 0.5;
@@ -2202,7 +2202,7 @@ CASES.sheet = async (page, width) => {
     for (let i = 0; i < 12; i++) { const c = proto.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.parentElement.append(c); }
   });
   problems.push(...(await focusRingCut(page, '.mt-apps .mt-key, .mt-apps .mt-row, .mt-apps button')).map((m) => `focus ${m}`));
-  await page.evaluate(() => document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()));
+  await page.evaluate(() => document.querySelectorAll('[data-lab-clone]').forEach((c) => { c.remove(); }));
   // Matte: the open list's rows, close keys and add keys keep their whole focus ring inside the list's scroll box (the close key's outer ring was cut 7px at 390).
   await page.evaluate(() => document.querySelector('.mt-under')?.setAttribute('data-open', ''));
   problems.push(...(await focusRingCut(page, '.mt-list .mt-x, .mt-list .mt-row, .mt-list .mt-add')).map((m) => `list focus ${m}`));
@@ -3373,7 +3373,6 @@ async function tintMenuClearOfButtons(browser, pack) {
         const el = document.querySelector('.mini-menu[role="menu"]');
         if (!el) return null;
         const r = el.getBoundingClientRect();
-        const cs = getComputedStyle(el);
         return { left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), scrolls: el.scrollHeight > el.clientHeight, traffic: !!document.querySelector('.shell.traffic') };
       });
       await p.keyboard.press('Escape');

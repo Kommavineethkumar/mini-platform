@@ -7,6 +7,7 @@ import { h, render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { MenuItem, Popover, closeAllPopups } from "@mini/kit";
+import { must } from "../testSupport";
 
 let root: HTMLElement;
 let tick = 0;
@@ -23,8 +24,8 @@ function Page({ modal }: { modal: boolean }) {
 }
 const opened = (modal: boolean) => {
   act(() => { render(h(Page, { modal }), root); });
-  document.getElementById("opener")!.focus();
-  act(() => { document.getElementById("opener")!.click(); });
+  must(document.getElementById("opener")).focus();
+  act(() => { must(document.getElementById("opener")).click(); });
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   expect(items.length).toBe(2);
   return items;
@@ -34,8 +35,8 @@ it.each([[false, "after"], [true, "before"]])("a plain menu closes on Tab (Shift
   const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   try {
     const items = opened(false);
-    items[0]!.focus();
-    expect(press(shift, items[0]!).defaultPrevented).toBe(true);
+    must(items[0]).focus();
+    expect(press(shift, must(items[0])).defaultPrevented).toBe(true);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(isOpen).toBe(false);
     expect(document.activeElement?.id).toBe(expected);
@@ -46,14 +47,14 @@ it("a modal panel keeps Tab and Shift+Tab inside, wrapping at both ends", () => 
   const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   try {
     const items = opened(true);
-    items[1]!.focus();
-    press(false, items[1]!);
+    must(items[1]).focus();
+    press(false, must(items[1]));
     expect(document.activeElement).toBe(items[0]);
-    press(true, items[0]!);
+    press(true, must(items[0]));
     expect(document.activeElement).toBe(items[1]);
     expect(isOpen).toBe(true);
-    document.getElementById("after")!.focus();
-    press(true, document.activeElement!);
+    must(document.getElementById("after")).focus();
+    press(true, must(document.activeElement));
     expect(document.activeElement).toBe(items[1]);
   } finally { rects.mockRestore(); }
 });

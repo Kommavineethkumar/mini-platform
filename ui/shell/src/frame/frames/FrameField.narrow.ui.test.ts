@@ -8,6 +8,7 @@ import { signal } from "@preact/signals";
 import { parseToolbarState } from "@mini/types/toolbar";
 import type { ViewItem } from "../../state/layout";
 import type { BandView } from "../../state/toolbar";
+import { must } from "../../testSupport";
 
 const bands = signal<ReadonlyMap<string, BandView>>(new Map());
 vi.mock("../../state/toolbar", async (orig) => {
@@ -22,10 +23,10 @@ vi.mock("../bridge", async (orig) => {
 const { FrameField, NAV_COLLAPSE_BELOW } = await import("./FrameField");
 
 const item: ViewItem = { id: "b1", appId: "dev.mini.browser", viewId: "main", slot: "pane" };
-const state = parseToolbarState({
+const state = must(parseToolbarState({
   v: 1, url: "https://github.com/mini", text: "github.com", security: "secure", web: true, private: false, agent: false, canBack: true, canForward: true, loading: false, tabs: 1,
   items: [], menu: [],
-})!;
+}));
 
 let root: HTMLElement;
 let paneWidth = 0;
@@ -41,7 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   Element.prototype.getBoundingClientRect = realRect;
   act(() => render(null, root)); root.remove(); bands.value = new Map();
-  document.querySelectorAll("#mini-overlay-root").forEach((n) => n.remove());
+  document.querySelectorAll("#mini-overlay-root").forEach((n) => { n.remove(); });
 });
 
 async function mount(width: number, collapseBelow: number | null = NAV_COLLAPSE_BELOW) {
@@ -52,8 +53,8 @@ async function mount(width: number, collapseBelow: number | null = NAV_COLLAPSE_
   root.appendChild(pane);
   await act(() => render(h(FrameField, { item, class: "x-field", nav: "x-nav", tabChip: false, collapseBelow: collapseBelow ?? undefined }), pane));
   const nav = [...pane.querySelectorAll('[data-testid="frame-nav"] button')].map((b) => b.getAttribute("aria-label"));
-  await act(() => { pane.querySelector<HTMLElement>('[data-testid="band-more"]')!.click(); });
-  const more = [...document.querySelectorAll('[role="menu"][aria-label="More"] [role="menuitem"]')].map((e) => e.textContent!.trim().replace(/\s.*/, ""));
+  await act(() => { must(pane.querySelector<HTMLElement>('[data-testid="band-more"]')).click(); });
+  const more = [...document.querySelectorAll('[role="menu"][aria-label="More"] [role="menuitem"]')].map((e) => must(e.textContent).trim().replace(/\s.*/, ""));
   return { nav, more };
 }
 
@@ -72,9 +73,9 @@ it("a pane at the collapse width and wider keeps them in the strip and does not 
     expect(nav).toContain("Reload");
     expect(more).not.toContain("Forward");
     expect(more).not.toContain("Reload");
-    act(() => render(null, root.querySelector(".pane")!));
+    act(() => render(null, must(root.querySelector(".pane"))));
     root.innerHTML = "";
-    document.querySelectorAll("#mini-overlay-root").forEach((n) => n.remove());
+    document.querySelectorAll("#mini-overlay-root").forEach((n) => { n.remove(); });
   }
 });
 

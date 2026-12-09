@@ -1,11 +1,17 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 const css = readFileSync("src/ui/styles.css", "utf8");
 
 describe("toolbar hit targets and narrow bar", () => {
   it("the site-information button is at least 24px", () => {
-    const rule = /^\.omni-ind \{[^}]*\}/m.exec(css)![0];
+    const rule = present(/^\.omni-ind \{[^}]*\}/m.exec(css))[0];
     expect(rule).toMatch(/min-width: 24px/);
     expect(rule).toMatch(/height: 24px/);
   });

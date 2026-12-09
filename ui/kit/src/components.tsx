@@ -45,7 +45,7 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
 export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick as any} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
+    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
       aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
@@ -56,7 +56,7 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
 /** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected. */
 export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string }) {
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} title={title ?? label} onClick={onClick as any} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+    <button type="button" class="ib mini-ib" aria-label={label} title={title ?? label} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
       style={color ? { color } : undefined}>
       <Icon name={icon} size={size} />
     </button>
@@ -312,22 +312,24 @@ const AVATAR_DARK_INK = "#111216"; /* style-ok: ink on a fixed avatar fill, the 
 function avatarLuminance(hex: string): number | undefined {
   const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
   if (!m) return undefined;
+  const digits = m[1] ?? "";
   const [r, g, b] = [0, 2, 4].map((i) => {
-    const v = Number.parseInt(m[1]!.slice(i, i + 2), 16) / 255;
+    const v = Number.parseInt(digits.slice(i, i + 2), 16) / 255;
     return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   }) as [number, number, number];
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 /** The ink for initials on a fill: the one of white and near-black with the higher contrast. White when the fill isn't a #rrggbb colour. */
+const AVATAR_DARK_LUMA = avatarLuminance(AVATAR_DARK_INK) ?? 0;
 export function avatarInk(fill: string): string {
   const l = avatarLuminance(fill);
   if (l === undefined) return AVATAR_LIGHT_INK;
   const onLight = 1.05 / (l + 0.05);
-  const onDark = (l + 0.05) / (avatarLuminance(AVATAR_DARK_INK)! + 0.05);
+  const onDark = (l + 0.05) / (AVATAR_DARK_LUMA + 0.05);
   return onLight >= onDark ? AVATAR_LIGHT_INK : AVATAR_DARK_INK;
 }
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
-  const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
+  const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("") || "?";
   const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length]!;
   return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: avatarInk(c), fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
 }
@@ -531,7 +533,15 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
     (body.current?.children[next] as HTMLElement | undefined)?.focus();
   };
   return (
-    <div ref={fit} class="tbl-fit" data-wide={wide ? "" : undefined} tabIndex={wide && !keyed ? 0 : undefined} role={wide && !keyed ? "group" : undefined} aria-label={wide && !keyed ? label : undefined}>
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "group" in the same condition that sets aria-label, so the label is only ever on a group
+    <div
+      ref={fit}
+      class="tbl-fit"
+      data-wide={wide ? "" : undefined}
+      tabIndex={wide && !keyed ? 0 : undefined}
+      role={wide && !keyed ? "group" : undefined}
+      aria-label={wide && !keyed ? label : undefined}
+    >
     <table class="tbl" aria-label={label}>
       <thead><tr>{columns.map((c) => <th style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
@@ -618,13 +628,13 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         typeahead?.reset();
         const i = items.indexOf(document.activeElement as HTMLElement);
         const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : e.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
-        items[n]!.focus();
+        items[n]?.focus();
         e.preventDefault();
       } else if (typeahead && typeaheadChar(e) !== null) {
         if (isEditable(e.target)) return; // a filter field inside the menu keeps its letters
         const items = [...el.querySelectorAll<HTMLElement>(`${row}:not([aria-disabled="true"])`)];
         const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
-        if (at >= 0) { items[at]!.focus(); e.preventDefault(); }
+        if (at >= 0) { items[at]?.focus(); e.preventDefault(); }
       } else if (o.trap && e.key === "Tab") {
         const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== "hidden");
         if (!f.length) { e.preventDefault(); return; }
@@ -825,6 +835,7 @@ export function overlayHost(): HTMLElement {
 export function Portal({ children }: { children?: ComponentChildren }) {
   const [host] = useState(() => { const d = document.createElement("div"); d.className = "mini-portal"; return d; });
   useLayoutEffect(() => { overlayHost().appendChild(host); return () => { render(null, host); host.remove(); }; }, []);
+  // biome-ignore lint/complexity/noUselessFragments: render() takes a vnode; the fragment wraps children that may be a string, number or array
   useLayoutEffect(() => { render(<>{children}</>, host); });
   return null;
 }

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const paints = (css: string, sel: string) =>
   [...css.matchAll(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^{]*\\{([^}]*)\\}`, "g"))]
-    .flatMap((m) => [...m[1]!.matchAll(/(?:^|;)\s*(?:background|color):\s*([^;]+)/g)].map((d) => d[1]!.trim()));
+    .flatMap((m) => [...(m[1] ?? "").matchAll(/(?:^|;)\s*(?:background|color):\s*([^;]+)/g)].map((d) => (d[1] ?? "").trim()));
 
 describe("the Now marker", () => {
   it("is red in Day and in Thread, never the app accent", () => {

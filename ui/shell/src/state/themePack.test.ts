@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { blendOver, contrastRatio, parseColor } from "@mini/kit";
 import { BUILTIN_PACKS, PACK_LS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, allPacks, applyThemePack, dropUserPack, installedPacks, isUserPack, packById, readInstalledPacks, reloadThemePacksForTests, setInstalledPacks, packFile, parseThemePack, setThemePack, packFrame, themePackCss, packContrastMore, packTokens, KIT_CONTRAST_MORE, themePackPref, userPacks, USER_PACKS_LS, type ThemePack } from "./themePack";
 import { FRAME_OPTIONS } from "./frameOptions";
+import { must } from "../testSupport";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const nightFile = (): { kind: string; theme: Record<string, unknown> & { tokens: Record<"light" | "dark", Record<string, string>> & Record<string, Record<string, string>> } } =>
@@ -298,8 +299,8 @@ describe("Increase contrast in every built-in pack", () => {
   const tokensCss = readFileSync(join(here, "../../../kit/src/tokens.css"), "utf8");
   const SURFACES = ["ground", "raised", "raised2", "desk", "side", "wash", "field"] as const;
   /** A colour that may be see-through, as it is drawn on an opaque surface. */
-  const drawn = (c: string, bg: string) => { const p = parseColor(c)!; return blendOver(p.rgb, p.alpha, parseColor(bg)!.rgb); };
-  const worst = (c: string, p: ThemePack["light"]) => Math.min(...SURFACES.map((s) => contrastRatio(drawn(c, p[s]), parseColor(p[s])!.rgb)));
+  const drawn = (c: string, bg: string) => { const p = must(parseColor(c)); return blendOver(p.rgb, p.alpha, must(parseColor(bg)).rgb); };
+  const worst = (c: string, p: ThemePack["light"]) => Math.min(...SURFACES.map((s) => contrastRatio(drawn(c, p[s]), must(parseColor(p[s])).rgb)));
 
   it("starts from the kit's own values", () => {
     const light = tokensCss.split("\n").find((l) => l.startsWith(':root[data-contrast="more"], :root[data-contrast="more"] .mini {')) ?? "";
@@ -315,12 +316,12 @@ describe("Increase contrast in every built-in pack", () => {
     for (const pk of BUILTIN_PACKS) for (const mode of ["light", "dark"] as const) {
       const p = pk[mode], more = packContrastMore(p, mode), kit = KIT_CONTRAST_MORE[mode], at = `${pk.id} ${mode}`;
       for (const g of ["muted", "faint"] as const) {
-        expect(worst(more[g]!, p), `${at} ${g}`).toBeGreaterThanOrEqual(worst(p[g], p));
-        expect(worst(more[g]!, p), `${at} ${g}`).toBeGreaterThanOrEqual(worst(kit[g], p));
+        expect(worst(must(more[g]), p), `${at} ${g}`).toBeGreaterThanOrEqual(worst(p[g], p));
+        expect(worst(must(more[g]), p), `${at} ${g}`).toBeGreaterThanOrEqual(worst(kit[g], p));
       }
-      expect(worst(more.muted!, p), `${at} muted`).toBeGreaterThanOrEqual(7);
-      expect(worst(more.faint!, p), `${at} faint`).toBeGreaterThanOrEqual(4.5);
-      if (p.hair) expect(worst(more.hair!, p), `${at} hair`).toBeGreaterThanOrEqual(worst(p.hair, p));
+      expect(worst(must(more.muted), p), `${at} muted`).toBeGreaterThanOrEqual(7);
+      expect(worst(must(more.faint), p), `${at} faint`).toBeGreaterThanOrEqual(4.5);
+      if (p.hair) expect(worst(must(more.hair), p), `${at} hair`).toBeGreaterThanOrEqual(worst(p.hair, p));
       else expect(more, at).not.toHaveProperty("hair");
     }
   });

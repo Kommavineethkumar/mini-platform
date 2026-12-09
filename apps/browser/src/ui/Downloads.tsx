@@ -3,7 +3,6 @@ import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
 import { cancelDownload, openDownloadInReader, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
 import { copyAndToast } from "../tabActions";
-import { mini } from "../mini";
 import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 

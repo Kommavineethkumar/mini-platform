@@ -7,8 +7,9 @@ import { contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/ki
 import { ACCENTS } from "./appearance";
 import { clampLightness } from "@mini/kit";
 import { BUILTIN_PACKS, PACK_MARK_MIN, PACK_TEXT_MIN, packAccentLifts, systemAccentBound, themePackCss } from "./themePack";
+import { must } from "../testSupport";
 
-const rgb = (c: string): Rgb => parseColor(c)!.rgb;
+const rgb = (c: string): Rgb => must(parseColor(c)).rgb;
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const gam = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 /** Text on this accent as tokens.css draws it: white on --accent-fill (deepened to luminance .175), black on a light accent. */
@@ -50,20 +51,20 @@ describe("accent as a mark on every pack's surfaces (D-33)", () => {
     });
   }
   it("keeps white ink on Matte's dark accent once it is moved for its surfaces, on a deepened fill", () => {
-    const matte = BUILTIN_PACKS.find((p) => p.id === "matte")!;
-    const own = packAccentLifts(matte.dark, "dark").find((l) => l.id === "own")!;
+    const matte = must(BUILTIN_PACKS.find((p) => p.id === "matte"));
+    const own = must(packAccentLifts(matte.dark, "dark").find((l) => l.id === "own"));
     expect(own.onAccent).toBe("#ffffff");
     const css = themePackCss(matte);
     const m = new RegExp(`--sys-accent:${own.accent};--focus-ring:${own.accent};--on-accent:#ffffff;--accent-fill:(#[0-9a-f]{6})`).exec(css);
     expect(m).not.toBeNull();
-    expect(contrastRatio([1, 1, 1], rgb(m![1]!))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio([1, 1, 1], rgb(must(must(m)[1])))).toBeGreaterThanOrEqual(4.5);
   });
   it("writes each lift into the pack's stylesheet, keyed on the picked accent", () => {
-    const pencil = BUILTIN_PACKS.find((p) => p.id === "pencil")!;
+    const pencil = must(BUILTIN_PACKS.find((p) => p.id === "pencil"));
     const css = themePackCss(pencil);
     for (const l of packAccentLifts(pencil.dark, "dark")) expect(css).toContain(`:root.dark[data-theme-pack="pencil"][data-accent="${l.id}"]{--sys-accent:${l.accent};--focus-ring:${l.accent}}`);
-    expect(packAccentLifts(BUILTIN_PACKS.find((p) => p.id === "night")!.dark, "dark")).toEqual([]);
-    const matte = themePackCss(BUILTIN_PACKS.find((p) => p.id === "matte")!);
+    expect(packAccentLifts(must(BUILTIN_PACKS.find((p) => p.id === "night")).dark, "dark")).toEqual([]);
+    const matte = themePackCss(must(BUILTIN_PACKS.find((p) => p.id === "matte")));
     expect(matte).toMatch(/:root:not\(\.dark\)\[data-theme-pack="matte"\]\{--accent-mark-max:0\.\d+\}/);
   });
   it("draws the system accent through the pack's bound, and exactly as given when no pack bounds it", () => {

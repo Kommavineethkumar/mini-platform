@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { must } from "../../../testSupport";
 
 // Dial's own colours (themes/dial/theme.json): every text colour must reach 4.5:1 on every surface it sits on, in both schemes.
 // `faint` was #6c6e74 in light: 4.19:1 on the `field` fill that a hovered or selected row and the dial's wells use.
@@ -18,10 +19,10 @@ const ratio = (a: string, b: string) => { const [hi, lo] = [lum(a), lum(b)].sort
 describe("Dial text colours", () => {
   for (const scheme of ["light", "dark"] as const) {
     it(`keep 4.5:1 on ground, raised and field in ${scheme}`, () => {
-      const t = tokens[scheme]!;
+      const t = must(tokens[scheme]);
       const low: string[] = [];
       for (const fg of ["ink", "muted", "faint"]) for (const bg of ["ground", "raised", "field"]) {
-        const r = ratio(t[fg]!, t[bg]!);
+        const r = ratio(must(t[fg]), must(t[bg]));
         if (r < 4.5) low.push(`${fg} on ${bg} ${r.toFixed(2)}`);
       }
       expect(low).toEqual([]);

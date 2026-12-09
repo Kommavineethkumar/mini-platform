@@ -211,7 +211,7 @@ function Side() {
       const now = document.activeElement;
       if (now && now !== document.body && !nav.current?.contains(now)) return; // the person moved on
       const btn = sideButton();
-      if (btn && btn.isConnected && !btn.closest("[inert]") && btn.getClientRects().length) { btn.focus(); return; }
+      if (btn?.isConnected && !btn.closest("[inert]") && btn.getClientRects().length) { btn.focus(); return; }
       if (++tries < 10) { raf = requestAnimationFrame(hand); return; }
       liveChromeControl()?.focus();
     };

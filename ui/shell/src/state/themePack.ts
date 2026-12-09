@@ -103,10 +103,10 @@ const WITH_ALPHA = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14]];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const rgb = (hex: string): Rgb => { const c = parseColor(hex); if (!c) throw new Error(`${hex} is not a colour`); return c.rgb; };
+const rgbOf = (hex: string): Rgb => { const c = parseColor(hex); if (!c) throw new Error(`${hex} is not a colour`); return c.rgb; };
 const hex = (c: Rgb): string => `#${c.map((n) => Math.round(n * 255).toString(16).padStart(2, "0")).join("")}`; // the kit's channels run 0 to 1
 /** `a` moved `t` of the way towards `b`. */
-const mix = (a: string, b: string, t: number): string => hex(blendOver(rgb(b), t, rgb(a)));
+const mix = (a: string, b: string, t: number): string => hex(blendOver(rgbOf(b), t, rgbOf(a)));
 
 function readPalette(raw: unknown, mode: PackMode, errors: string[]): PackPalette | null {
   if (!isObj(raw)) { errors.push(`tokens.${mode} is missing`); return null; }
@@ -147,7 +147,7 @@ function checkContrast(p: PackPalette, mode: PackMode, errors: string[]): void {
     const r = contrastRatio(fg, bg);
     if (r < min) errors.push(`${mode}: ${fgName} ${fg} on ${bgName} ${bg} is ${r.toFixed(2)}:1, and it needs ${min}:1`);
   };
-  const dark = relativeLuminance(rgb(p.ground)) < relativeLuminance(rgb(p.ink));
+  const dark = relativeLuminance(rgbOf(p.ground)) < relativeLuminance(rgbOf(p.ink));
   if (dark !== (mode === "dark")) errors.push(`${mode}: the ground must be ${mode === "dark" ? "darker" : "lighter"} than the ink`);
   for (const s of surfaces) {
     const bg = p[s] as string;
@@ -355,7 +355,7 @@ export function packAccentLifts(p: PackPalette, mode: PackMode): { id: string; a
  */
 export function systemAccentBound(p: PackPalette, mode: PackMode): number | null {
   const surf = surfaceRgbs(p);
-  const blue = parseColor(mode === "light" ? "#007aff" : "#0a84ff")!.rgb; // style-ok: the system blues the bound is measured on
+  const blue = rgbOf(mode === "light" ? "#007aff" : "#0a84ff"); // style-ok: the system blues the bound is measured on
   if (!liftAccent(blue, surf, mode)) return null;
   let bound = mode === "light" ? 0.7 : 0.4;
   const step = mode === "light" ? -0.01 : 0.01;
@@ -393,8 +393,8 @@ export function themePackCss(pack: ThemePack): string {
       // A picked accent moved for this pack's surfaces takes the kit's ink and text fill (white on a deepened fill, tokens.css).
       if (l.id === "own") {
         // The pack's own ink stays while it still reads on the moved accent; otherwise the kit's rule (white on a deepened fill).
-        const moved = parseColor(l.accent)!.rgb, declared = p.onAccent ? parseColor(p.onAccent)?.rgb : undefined;
-        const pair = declared && contrastRatio(declared, moved) >= PACK_TEXT_MIN ? { onAccent: p.onAccent!, fill: l.accent } : accentTextPair(moved);
+        const moved = rgbOf(l.accent), ownInk = p.onAccent, declared = ownInk ? parseColor(ownInk)?.rgb : undefined;
+        const pair = ownInk && declared && contrastRatio(declared, moved) >= PACK_TEXT_MIN ? { onAccent: ownInk, fill: l.accent } : accentTextPair(moved);
         rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": l.accent, "focus-ring": l.accent, "on-accent": pair.onAccent, "accent-fill": pair.fill })}}`);
       }
       else rules.push(`${root}[data-accent="${l.id}"]{${decl({ "sys-accent": l.accent, "focus-ring": l.accent })}}`);

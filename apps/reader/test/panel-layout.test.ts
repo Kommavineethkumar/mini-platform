@@ -4,8 +4,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
-const media = (query: string) => css.slice(css.indexOf(query)).split(/\n}\n/)[0]!;
+const media = (query: string) => present(css.slice(css.indexOf(query)).split(/\n}\n/)[0]);
 
 describe("panels beside the page", () => {
   it("keeps the stage and the toolbar clear of the side each panel is on", () => {

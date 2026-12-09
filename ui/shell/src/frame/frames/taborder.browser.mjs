@@ -31,7 +31,7 @@ const install = () => {
     if (!e || e === document.body || e === document.documentElement) return { body: true };
     const r = e.getBoundingClientRect();
     const name = (e.getAttribute('aria-label') || e.getAttribute('title') || e.getAttribute('placeholder') || e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48);
-    if (!e.dataset.stop) e.dataset.stop = String((window.__stops = (window.__stops || 0) + 1));
+    if (!e.dataset.stop) { window.__stops = (window.__stops || 0) + 1; e.dataset.stop = String(window.__stops); }
     const stop = { key: e.dataset.stop, name, what: `${e.tagName.toLowerCase()}${cls(e).slice(0, 3).map((c) => `.${c}`).join('')}`, at: `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`, frame: e.tagName === 'IFRAME', problems: [] };
     if (stop.frame) return stop;
     let opacity = 1, inert = false;
@@ -96,7 +96,7 @@ async function reverseDiffers(page, forward) {
   for (let i = 0; i < keys.length + 60; i++) {
     await page.keyboard.press('Shift+Tab');
     await page.waitForTimeout(100);
-    const k = await page.evaluate(() => { const e = document.activeElement; return e && e.dataset ? e.dataset.stop || '' : ''; });
+    const k = await page.evaluate(() => { const e = document.activeElement; return e?.dataset ? e.dataset.stop || '' : ''; });
     if (k === keys[0]) { back.push(k); break; }
     back.push(k);
   }

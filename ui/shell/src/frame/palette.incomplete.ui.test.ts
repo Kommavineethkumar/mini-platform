@@ -9,6 +9,7 @@ import { apps, contexts, layout, paletteOpen, paletteSeed, toasts } from "../sta
 import { layoutMode } from "../state/layoutModeModel";
 import { usageInfo } from "../state/usage";
 import { Palette } from "./Palette";
+import { must } from "../testSupport";
 
 let answer: "fail" | "ok" = "fail";
 const actions = vi.fn(async () => {
@@ -46,7 +47,7 @@ describe("palette with the host failing", () => {
 
   it("keeps the footer's own hints in the layout, hidden, so appearing moves nothing; the hints are only hidden by the note's data flag", async () => {
     await openPalette();
-    const foot = root.querySelector<HTMLElement>(".pal-foot")!;
+    const foot = must(root.querySelector<HTMLElement>(".pal-foot"));
     expect(foot.hasAttribute("data-incomplete")).toBe(true);
     // the hints are still children of the foot (the stylesheet hides them with visibility, which keeps their boxes)
     expect([...foot.querySelectorAll(":scope > span")].map((s) => s.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("move"), expect.stringContaining("close")]));
@@ -56,7 +57,7 @@ describe("palette with the host failing", () => {
     await openPalette();
     expect(actions).toHaveBeenCalledTimes(1);
     answer = "ok";
-    await act(async () => { retry()!.click(); });
+    await act(async () => { must(retry()).click(); });
     await flush();
     expect(actions).toHaveBeenCalledTimes(2);
     expect(note()).toBeNull();
@@ -71,7 +72,7 @@ describe("palette with the host failing", () => {
 
   it("a failed Retry keeps the line without raising a toast", async () => {
     await openPalette();
-    await act(async () => { retry()!.click(); });
+    await act(async () => { must(retry()).click(); });
     await flush();
     expect(note()).not.toBeNull();
     expect(toasts.value).toHaveLength(0);

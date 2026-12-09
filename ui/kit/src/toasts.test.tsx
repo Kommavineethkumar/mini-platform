@@ -7,6 +7,12 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ToastStack, type StackToast } from "./toasts";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 let root: HTMLElement;
 let reads = 0;
 /** Natural heights by toast text; a toast whose text is not listed is 44 px tall. */
@@ -107,7 +113,7 @@ describe("ToastStack layout reads", () => {
   describe("stepping aside for an open menu or popover", () => {
     const rects = (m: Record<string, [number, number, number, number]>) => vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
       const key = Object.keys(m).find((k) => this.matches(k));
-      const [l, t, r, b] = key ? m[key]! : [0, 0, 0, 0];
+      const [l, t, r, b] = key ? present(m[key]) : [0, 0, 0, 0];
       return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t, toJSON() {} } as DOMRect;
     });
     const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r(undefined))); await new Promise((r) => setTimeout(r, 0)); });

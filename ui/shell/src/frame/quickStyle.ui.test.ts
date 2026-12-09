@@ -20,6 +20,7 @@ import { accentPref, contrastPref, densityPref, setAppearanceDepsForTests, trans
 import { sidebarLayout } from "../state/sidebar";
 import { emptyLayout } from "../state/layout";
 import { themePackPref } from "../state/themePack";
+import { must } from "../testSupport";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null } }));
@@ -34,8 +35,8 @@ const key = (k: string, o: KeyboardEventInit = {}, target: EventTarget = window)
 const modShiftL = () => key("L", { code: "KeyL", shiftKey: true, metaKey: isMac, ctrlKey: !isMac });
 const settle = async () => { await act(async () => { await vi.dynamicImportSettled(); await new Promise((r) => setTimeout(r, 0)); }); await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const panel = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Appearance and layout"]');
-const inPanel = <T extends HTMLElement = HTMLButtonElement>(s: string) => panel()!.querySelector<T>(s)!;
-const buttons = (s: string) => [...panel()!.querySelectorAll<HTMLButtonElement>(s)];
+const inPanel = <T extends HTMLElement = HTMLButtonElement>(s: string) => must(panel()).querySelector<T>(s)!;
+const buttons = (s: string) => [...must(panel()).querySelectorAll<HTMLButtonElement>(s)];
 const byText = (s: string, text: string) => buttons(s).find((b) => b.textContent?.includes(text))!;
 async function open() { modShiftL(); await settle(); expect(panel()).not.toBeNull(); }
 
@@ -65,9 +66,9 @@ describe("opening and closing", () => {
   it("opens on ⌘⇧L as a labelled dialog that takes focus and holds occlusion; Escape closes it and gives focus back", async () => {
     await open();
     expect(occlusionReasons.value).toContain("quick-style");
-    expect(panel()!.closest("#mini-overlay-root")).not.toBeNull(); // the overlay root: never inside a layout-editor region
-    expect(panel()!.closest("[data-mini-region]")).toBeNull();
-    expect(panel()!.contains(document.activeElement)).toBe(true);
+    expect(must(panel()).closest("#mini-overlay-root")).not.toBeNull(); // the overlay root: never inside a layout-editor region
+    expect(must(panel()).closest("[data-mini-region]")).toBeNull();
+    expect(must(panel()).contains(document.activeElement)).toBe(true);
     expect(document.activeElement!.getAttribute("aria-checked")).toBe("true"); // the theme in use
     key("Escape", {}, document.activeElement!);
     await settle();
@@ -127,7 +128,7 @@ describe("opening and closing", () => {
 describe("the controls", () => {
   it("has the Auto section (frame/AutoLook.ui.test.ts covers it)", async () => {
     await open();
-    expect(panel()!.querySelector('[aria-labelledby="qs-h-auto"]')?.textContent).toContain("Add rule");
+    expect(must(panel()).querySelector('[aria-labelledby="qs-h-auto"]')?.textContent).toContain("Add rule");
   });
   it("theme tiles are a radio group with a wireframe each, and arrows choose", async () => {
     setTheme("system");
@@ -181,7 +182,7 @@ describe("the controls", () => {
     expect(sidebarCollapsed.value).toBe(true);
     act(() => buttons('[aria-label="Sidebar colour"] [role="radio"]').find((b) => b.getAttribute("aria-label") === "Green")!.click());
     expect(sidebarTint.value).toBe("green");
-    expect(panel()!.querySelector('[aria-label="Sidebar transparency"]')).toBeNull(); // only where Settings shows it (macOS vibrancy)
+    expect(must(panel()).querySelector('[aria-label="Sidebar transparency"]')).toBeNull(); // only where Settings shows it (macOS vibrancy)
   });
 
   it("arrangements apply, the ones too wide are disabled, and panes swap", async () => {
@@ -198,7 +199,7 @@ describe("the controls", () => {
     await settle();
     expect(layout.value.mode).toBe(2);
     const before = layout.value.items.map((i) => i.viewId);
-    const swap = panel()!.querySelector<HTMLButtonElement>(".qs-chips button");
+    const swap = must(panel()).querySelector<HTMLButtonElement>(".qs-chips button");
     if (swap) { act(() => swap.click()); expect(layout.value.items.map((i) => i.viewId)).not.toEqual(before); }
     expect(panel()).not.toBeNull(); // live: the panel stays open
   });
@@ -233,11 +234,11 @@ describe("Looks", () => {
     act(() => byText(".qs-look-b", "Save current as Look").click());
     await settle();
     const input = inPanel<HTMLInputElement>('input[aria-label="Look name"]');
-    act(() => { panel()!.querySelector<HTMLFormElement>("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-    expect(panel()!.querySelector('[role="alert"]')!.textContent).toContain("name");
+    act(() => { must(panel()).querySelector<HTMLFormElement>("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(must(panel()).querySelector('[role="alert"]')!.textContent).toContain("name");
     input.value = "Ruby";
     act(() => { input.dispatchEvent(new Event("input", { bubbles: true })); });
-    act(() => { panel()!.querySelector<HTMLFormElement>("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    act(() => { must(panel()).querySelector<HTMLFormElement>("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await settle();
     expect(userLooks.value.map((l) => [l.name, l.accent])).toEqual([["Ruby", "red"]]);
     expect(save).toHaveBeenCalledWith("appearance.looks", userLooks.value);
@@ -259,7 +260,7 @@ describe("the footer", () => {
     expect([themePref.value, accentPref.value, densityPref.value, textSizePref.value, motionPref.value, sidebarTint.value]).toEqual(["system", "system", "comfortable", "default", "system", "clear"]);
     expect([contrastPref.value, transparencyPref.value]).toEqual(["system", "system"]);
     expect(document.documentElement.hasAttribute("data-contrast")).toBe(false);
-    expect(panel()!.textContent).not.toContain("Revert layout to original"); // only with saved edits switched on
+    expect(must(panel()).textContent).not.toContain("Revert layout to original"); // only with saved edits switched on
     act(() => byText(".qs-foot button", "All settings").click());
     await settle();
     expect(panel()).toBeNull();
@@ -276,12 +277,12 @@ describe("the footer", () => {
 describe("the sidebar section follows the theme frame (audit D-08)", () => {
   it("offers every sidebar option in Classic, and only what a pack's frame honours, with one line saying why", async () => {
     await open();
-    expect(panel()!.querySelector('[aria-label="Sidebar layout"]')).not.toBeNull();
-    expect(panel()!.querySelector('#qs-h-sidebar')!.parentElement!.querySelector(".qs-note")).toBeNull();
+    expect(must(panel()).querySelector('[aria-label="Sidebar layout"]')).not.toBeNull();
+    expect(must(panel()).querySelector('#qs-h-sidebar')!.parentElement!.querySelector(".qs-note")).toBeNull();
     act(() => { quickStyleOpen.value = false; });
     act(() => { themePackPref.value = "night"; });
     await open();
-    const sec = panel()!.querySelector('#qs-h-sidebar')!.parentElement!;
+    const sec = must(panel()).querySelector('#qs-h-sidebar')!.parentElement!;
     expect(sec.querySelector('[aria-label="Sidebar layout"]')).toBeNull();
     expect(sec.querySelector('[aria-label="Sidebar"]')).toBeNull();
     expect(sec.querySelector('[aria-label="Sidebar colour"]')).not.toBeNull();

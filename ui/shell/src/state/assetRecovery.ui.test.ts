@@ -60,13 +60,15 @@ describe("main stylesheet", () => {
   });
   // happy-dom reports a stylesheet it will not fetch as failed the moment it is inserted, so the retry is driven with a
   // minimal document where the test decides when the new link loads or fails.
+  type Fake = Record<string, unknown>;
+  type FakeLink = Fake & { href: string; onload(): void; onerror(): void };
   function fakeDoc() {
-    const created: Record<string, any>[] = [];
-    const inserted: Record<string, any>[] = [];
-    const doc = { baseURI: "http://127.0.0.1:7479/", head: {}, createElement: () => { const l: Record<string, any> = { setAttribute() {}, remove() { l.removed = true; } }; created.push(l); return l; } };
-    const parent = { insertBefore: (n: Record<string, any>) => { inserted.push(n); } };
-    const dead: Record<string, any> = { getAttribute: () => "/assets/index-gone.css", href: "http://127.0.0.1:7479/assets/index-gone.css", crossOrigin: "anonymous", parentNode: parent, nextSibling: null, remove() { dead.removed = true; } };
-    return { doc: doc as unknown as Document, dead: dead as unknown as HTMLLinkElement, deadRaw: dead, fresh: () => created[0], inserted };
+    const created: Fake[] = [];
+    const inserted: Fake[] = [];
+    const doc = { baseURI: "http://127.0.0.1:7479/", head: {}, createElement: () => { const l: Fake = { setAttribute() {}, remove() { l.removed = true; } }; created.push(l); return l; } };
+    const parent = { insertBefore: (n: Fake) => { inserted.push(n); } };
+    const dead: Fake = { getAttribute: () => "/assets/index-gone.css", href: "http://127.0.0.1:7479/assets/index-gone.css", crossOrigin: "anonymous", parentNode: parent, nextSibling: null, remove() { dead.removed = true; } };
+    return { doc: doc as unknown as Document, dead: dead as unknown as HTMLLinkElement, deadRaw: dead, fresh: () => created[0] as FakeLink, inserted };
   }
   it("retries a failed stylesheet under a fresh URL and drops the dead link when it loads", async () => {
     const f = fakeDoc();

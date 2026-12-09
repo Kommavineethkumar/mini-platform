@@ -11,7 +11,11 @@ export type AccentMode = "light" | "dark";
 export const ACCENT_TINT = 0.14;
 const TEXT_MIN = 4.5;
 
-const toRgb = (c: string): Rgb => parseColor(c)!.rgb;
+const toRgb = (c: string): Rgb => {
+  const parsed = parseColor(c);
+  if (!parsed) throw new Error(`unparseable colour: ${c}`);
+  return parsed.rgb;
+};
 /** OKLab (lightness, a, b) to sRGB, clipped per channel the way engines clip an out-of-gamut colour. */
 export function fromOklab(L: number, a: number, b: number): Rgb {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;

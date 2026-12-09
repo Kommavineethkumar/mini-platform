@@ -44,10 +44,14 @@ export function bootPacks(): Plugin {
     name: "mini-boot-packs",
     async transformIndexHtml(html, ctx) {
       if (!html.includes(TOKEN)) return html;
-      const server = ctx.server ?? (own ??= await createServer({
-        configFile: false, root: fileURLToPath(new URL(".", import.meta.url)), appType: "custom", logLevel: "silent",
-        server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
-      }));
+      let server = ctx.server;
+      if (!server) {
+        own ??= await createServer({
+          configFile: false, root: fileURLToPath(new URL(".", import.meta.url)), appType: "custom", logLevel: "silent",
+          server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
+        });
+        server = own;
+      }
       return html.replace(TOKEN, asScriptJson(await renderBootPacks(server)));
     },
     async closeBundle() { const s = own; own = undefined; await s?.close(); },

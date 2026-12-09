@@ -9,6 +9,7 @@ import { frameById } from "./bridge";
 import { api } from "../api/client";
 import * as client from "../api/client";
 import { layout, winW } from "../state/store";
+import { must } from "../testSupport";
 
 const appId = "dev.mini.notes";
 const item = { id: "f1", appId, viewId: "main", slot: "pane" as const };
@@ -29,7 +30,7 @@ afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreA
 
 const open = async () => {
   await act(async () => { render(h(AppFrame, { item, app }), root); });
-  const frame = frameById(item.id)!;
+  const frame = must(frameById(item.id));
   await act(async () => { await frame.handler({ type: "hello", doc: "d1" } as never); });
   return frame;
 };

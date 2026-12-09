@@ -7,6 +7,12 @@ import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { Checkbox } from "./index";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); });
@@ -21,14 +27,14 @@ function Box({ start }: { start: boolean }) {
 describe("checkbox tick", () => {
   it("a box that is ticked when the page opens does not animate", () => {
     act(() => { render(<Box start />, root); });
-    expect(root.querySelector(".mini-check")!.classList.contains("touched")).toBe(false);
+    expect(present(root.querySelector(".mini-check")).classList.contains("touched")).toBe(false);
     expect(root.querySelector(".mini-check .box svg")).not.toBeNull();
   });
   it("a box the person ticks is marked, so its tick pops in", () => {
     act(() => { render(<Box start={false} />, root); });
-    const input = root.querySelector<HTMLInputElement>(".mini-check input")!;
+    const input = present(root.querySelector<HTMLInputElement>(".mini-check input"));
     act(() => { input.checked = true; input.dispatchEvent(new Event("change", { bubbles: true })); });
-    expect(root.querySelector(".mini-check")!.classList.contains("touched")).toBe(true);
+    expect(present(root.querySelector(".mini-check")).classList.contains("touched")).toBe(true);
     expect(root.querySelector(".mini-check .box svg")).not.toBeNull();
   });
   it("the pop is only for a touched box, and reduced motion turns it into a fade", () => {

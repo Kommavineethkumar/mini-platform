@@ -9,7 +9,7 @@ import { DESCRIPTION_MAX, type DraftedBot } from "../../core/bot-drafting";
 import { BOT_LIMITS } from "../../core/bot-limits";
 import type { BotPersonaPreset, Mode } from "../../core/types";
 import { MODE_CHOICES, newBotSeed } from "../bot";
-import { toast, toastError } from "../common";
+import { toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { readBotPicture } from "../images";
 import { Advanced } from "./Advanced";

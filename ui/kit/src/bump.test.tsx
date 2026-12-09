@@ -6,6 +6,12 @@ import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { BUMP_SCALE, applyMotion, useBump } from "./index";
 
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
 let played: { frames: Keyframe[]; opts: KeyframeAnimationOptions }[] = [];
 let root: HTMLElement;
 const proto = HTMLElement.prototype as unknown as { animate?: unknown };
@@ -36,9 +42,9 @@ describe("useBump", () => {
     show(3);
     show(4);
     expect(played.length).toBe(1);
-    const a = played[0]!;
-    expect(String(a.frames[0]!.transform)).toContain(`scale(${BUMP_SCALE})`);
-    expect(a.frames[1]!.transform).toBe("none");
+    const a = present(played[0]);
+    expect(String(present(a.frames[0]).transform)).toContain(`scale(${BUMP_SCALE})`);
+    expect(present(a.frames[1]).transform).toBe("none");
     expect(a.opts.fill).toBeUndefined();
     show(5);
     expect(played.length).toBe(2);
@@ -48,8 +54,8 @@ describe("useBump", () => {
     show(1);
     show(2);
     expect(played.length).toBe(1);
-    expect(played[0]!.frames[0]!.transform).toBeUndefined();
-    expect(played[0]!.frames[1]!.opacity).toBe(1);
+    expect(present(present(played[0]).frames[0]).transform).toBeUndefined();
+    expect(present(present(played[0]).frames[1]).opacity).toBe(1);
   });
   it("motion off plays nothing", () => {
     applyMotion("off");

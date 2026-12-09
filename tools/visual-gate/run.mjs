@@ -125,20 +125,20 @@ async function appFrame(page, appId) {
   return frame ? { frame, offset: { x: best.info.r.x, y: best.info.r.y } } : null;
 }
 
-async function captureState(page, cell, surface, subId, shotPath, ctxInfo) {
+async function captureState(page, cell, surface, _subId, shotPath) {
   const t0 = Date.now();
   const cfg = M.configs[cell.config] || {};
   const reduced = !!cfg.reducedCheck;
   const errors = [];
-  await inject(page).catch((e) => errors.push("inject " + e.message));
+  await inject(page).catch((e) => errors.push(`inject ${e.message}`));
   const st = await page.evaluate(() => window.__gate.state()).catch((e) => ({ error: String(e) }));
-  const res = await page.evaluate((o) => window.__gate.run(o), { dsf: cell.dsf, reduced }).catch((e) => ({ violations: [], errors: ["run " + e.message] }));
+  const res = await page.evaluate((o) => window.__gate.run(o), { dsf: cell.dsf, reduced }).catch((e) => ({ violations: [], errors: [`run ${e.message}`] }));
   const violations = res.violations; errors.push(...res.errors);
   // frozen capture A (saved), text boxes, capture B (ink hidden)
   const freeze = await page.addStyleTag({ content: FREEZE_CSS }).catch(() => null);
   await page.waitForTimeout(60);
   const bufA = await page.screenshot({ path: shotPath });
-  const items = await page.evaluate(() => window.__gate.collectText()).catch((e) => { errors.push("collect " + e.message); return []; });
+  const items = await page.evaluate(() => window.__gate.collectText()).catch((e) => { errors.push(`collect ${e.message}`); return []; });
   // app frame: checks inside the frame (Playwright reaches sandboxed frames), offset to page coordinates
   let appNote = null;
   if (surface.app) {
@@ -153,7 +153,7 @@ async function captureState(page, cell, surface, subId, shotPath, ctxInfo) {
         const ai = await af.frame.evaluate(() => window.__gate.collectText({ max: 300 }));
         items.push(...ai.map((x) => ({ ...x, rect: off(x.rect), sig: `[${appId}] ${x.sig}`, inApp: appId })));
         appNote = "checked inside frame";
-      } catch (e) { appNote = "frame not reachable: " + e.message.slice(0, 120); }
+      } catch (e) { appNote = `frame not reachable: ${e.message.slice(0, 120)}`; }
     } else appNote = "app frame not found";
   }
   const hide = await page.addStyleTag({ content: HIDE_INK_CSS }).catch(() => null);
@@ -165,7 +165,7 @@ async function captureState(page, cell, surface, subId, shotPath, ctxInfo) {
   try {
     const A = decodePng(bufA), B = decodePng(bufB);
     violations.push(...contrastViolations(items, A, B, cell.dsf).map((x) => (x.sig.startsWith("[") ? { ...x, inApp: x.sig.slice(1, x.sig.indexOf("]")) } : x)));
-  } catch (e) { errors.push("contrast " + e.message); }
+  } catch (e) { errors.push(`contrast ${e.message}`); }
   let palette = null;
   if (surface.palette) palette = await page.evaluate(() => window.__gate.palette()).catch(() => null);
   // config readback: was the cell really in its configuration?
@@ -256,7 +256,7 @@ async function runCell(cell) {
   const t0 = Date.now();
   const cellRec = { cell, startedAt: new Date().toISOString(), surfaces: [] };
   try {
-    await page.goto(rt.base + "/", { waitUntil: "load", timeout: 30000 });
+    await page.goto(`${rt.base}/`, { waitUntil: "load", timeout: 30000 });
     await page.waitForSelector(".shell, [data-frame]", { timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(2200);
     if (cfg.glass) { await page.evaluate(() => window.__MINI_SHELL__?.glass?.({ supported: true, enabled: true, increaseContrast: false })); await page.waitForTimeout(600); }
@@ -298,7 +298,7 @@ async function runCell(cell) {
       const rec = { cell, surface: s.id, reached: true, synthetic: !!s.synthetic, notes, ...cap, console: cons, net: netLog.splice(0), shot: `${base}.png`, ms: Date.now() - ts };
       fs.writeFileSync(`${base}.json`, JSON.stringify(rec));
       cellRec.surfaces.push(s.id);
-      console.log(`  ${cell.id} ${s.id} ${cap.violations.filter((v) => v.sev !== "info").length} viol ${cap.mismatch.length ? "MISMATCH " + cap.mismatch.join("; ") : ""} ${Date.now() - ts}ms`);
+      console.log(`  ${cell.id} ${s.id} ${cap.violations.filter((v) => v.sev !== "info").length} viol ${cap.mismatch.length ? `MISMATCH ${cap.mismatch.join("; ")}` : ""} ${Date.now() - ts}ms`);
       // expansions: every popup trigger / expander / tab on this surface becomes its own state
       if (s.expand && (!pass.expandAt || pass.expandAt.includes(cell.size[0]))) {
         const trig = await listTriggers(page, s.expand, s.expandScope);
@@ -318,7 +318,7 @@ async function runCell(cell) {
             }
             const before = await page.evaluate((O) => document.querySelectorAll(O).length, "[role=menu],[role=dialog],[role=listbox],.mini-menu,[role=tooltip]");
             const loc = page.locator(`[data-gate-trigger="${t.i}"]`).first();
-            if (process.env.GATE_DEBUG) console.log("TRIGDBG", t.i, t.name, JSON.stringify(await page.evaluate((sc) => ({ pal: [...document.querySelectorAll(sc)].map((e) => e.tagName + "." + e.className.toString().slice(0, 30)), marked: [...document.querySelectorAll("[data-gate-trigger]")].map((e) => e.getAttribute("data-gate-trigger") + ":" + e.textContent.trim().slice(0, 10)), active: document.activeElement?.tagName + "." + (document.activeElement?.className || "").toString().slice(0, 30) }), s.expandScope || "body")));
+            if (process.env.GATE_DEBUG) console.log("TRIGDBG", t.i, t.name, JSON.stringify(await page.evaluate((sc) => ({ pal: [...document.querySelectorAll(sc)].map((e) => `${e.tagName}.${e.className.toString().slice(0, 30)}`), marked: [...document.querySelectorAll("[data-gate-trigger]")].map((e) => `${e.getAttribute("data-gate-trigger")}:${e.textContent.trim().slice(0, 10)}`), active: `${document.activeElement?.tagName}.${(document.activeElement?.className || "").toString().slice(0, 30)}` }), s.expandScope || "body")));
             if (!(await loc.count())) { // the surface re-rendered: list again
               await listTriggers(page, s.expand, s.expandScope);
             }
@@ -369,7 +369,7 @@ async function runLive(cell) {
   const page = await ctx.newPage(); page.setDefaultTimeout(8000);
   const rec = { cell, steps: [], violations: [] };
   try {
-    await page.goto(rt.base + "/", { waitUntil: "load" }); await page.waitForTimeout(2500); await settle(page);
+    await page.goto(`${rt.base}/`, { waitUntil: "load" }); await page.waitForTimeout(2500); await settle(page);
     // live: scheme through the shell's own setter path (localStorage + storage event the shell listens to is not used; Quick Style/Appearance write the same keys)
     await page.evaluate(({ scheme, pack }) => {
       localStorage.setItem("mini.theme", JSON.stringify(scheme));
@@ -382,11 +382,11 @@ async function runLive(cell) {
       const notes = [];
       for (const s of document.querySelectorAll("select")) {
         const opt = [...s.options].find((o) => o.value === pack || (pack === "classic" && /^(classic|mini|default|)$/i.test(o.value)));
-        if (opt && [...s.options].some((o) => /night|tint|poster/.test(o.value))) { s.value = opt.value; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); notes.push("pack select " + opt.value); break; }
+        if (opt && [...s.options].some((o) => /night|tint|poster/.test(o.value))) { s.value = opt.value; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); notes.push(`pack select ${opt.value}`); break; }
       }
       const label = scheme === "dark" ? "Dark" : "Light";
       const b = [...document.querySelectorAll("button,[role=radio],[role=tab]")].find((e) => (e.textContent || "").trim() === label && e.getBoundingClientRect().width > 0);
-      if (b) { b.click(); notes.push("scheme " + label); }
+      if (b) { b.click(); notes.push(`scheme ${label}`); }
       return notes;
     }, { scheme: cell.scheme, pack: cell.pack });
     rec.steps.push(...picked);
@@ -416,7 +416,7 @@ async function runLive(cell) {
 
 // ---------------------------------------------------------------- main
 const [shardK, shardN] = args.shard ? String(args.shard).split("/").map(Number) : [0, 1];
-const cells = planCells().filter((c) => (!fPack || fPack.includes(c.pack)) && (!fScheme || fScheme.includes(c.scheme)) && (!fSize || fSize.includes(sizeId(c.size))) && (!fConfig || fConfig.includes(c.config))).filter((c, i) => i % shardN === shardK);
+const cells = planCells().filter((c) => (!fPack || fPack.includes(c.pack)) && (!fScheme || fScheme.includes(c.scheme)) && (!fSize || fSize.includes(sizeId(c.size))) && (!fConfig || fConfig.includes(c.config))).filter((_c, i) => i % shardN === shardK);
 // Shards share one host: configurations that write host settings would race, so they refuse to shard.
 if (shardN > 1 && cells.some((c) => M.configs[c.config]?.host)) { console.error("this selection writes host settings; run it unsharded"); process.exit(2); }
 if (args.plan) {
