@@ -711,14 +711,16 @@ export function Main() {
           {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
-          {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. */}
+          {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
+              with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
           {rd?.state === "ready" && !internal && !settings.value.labsTypeset && <LazyReaderView article={rd.article} prefs={prefs}
             gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
             onOpenPage={(u, id) => void openGathered(u, id)}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
           {rd?.state === "ready" && !internal && settings.value.labsTypeset && <LazyTypesetView article={rd.article} prefs={prefs}
             page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
-            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} />}
+            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed}
+            zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"

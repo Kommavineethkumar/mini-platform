@@ -531,16 +531,16 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .reader.typeset mark.hl.ts-lit { outline: 3px solid var(--hl); outline-offset: 1px; }
 .reader.typeset .ts-tools { position: sticky; top: 0; height: 0; display: flex; justify-content: flex-end; overflow: visible; padding-right: var(--sp-2); }
 .reader.typeset .ts-tools .ib { margin-top: var(--sp-2); }
-/* A wide pane: the margin opens beside the text and the notes float into it, each beside the passage that references it. */
-@container (min-width: 50em) {
-  .reader.typeset .ts-in { padding-right: calc(var(--ts-margin) + var(--ts-gutter) + var(--sp-6)); }
-  .reader.typeset .ts-blk { display: block; }
-  .reader.typeset .ts-side { float: right; clear: right; width: var(--ts-margin); margin: 0 calc(-1 * (var(--ts-margin) + var(--ts-gutter))) 0 0; padding-left: 0; border-left: 0; }
-  .reader.typeset .ts-fig.wide { width: calc(100% + var(--ts-margin) + var(--ts-gutter)); }
-}
+/* A wide pane: the margin opens beside the text and the notes float into it, each beside the passage that references it.
+   `ts-wide` is set by ui/Typeset.tsx (core/typeset.ts `marginFits`) from the page's width and the zoomed body size, so a zoom
+   that leaves too little room folds the margin away instead of squeezing the text (a container query can't read --ts-base). */
+.reader.typeset .ts-page.ts-wide .ts-in { padding-right: calc(var(--ts-margin) + var(--ts-gutter) + var(--sp-6)); }
+.reader.typeset .ts-page.ts-wide .ts-blk { display: block; }
+.reader.typeset .ts-page.ts-wide .ts-side { float: right; clear: right; width: var(--ts-margin); margin: 0 calc(-1 * (var(--ts-margin) + var(--ts-gutter))) 0 0; padding-left: 0; border-left: 0; }
+.reader.typeset .ts-page.ts-wide .ts-fig.wide { width: calc(100% + var(--ts-margin) + var(--ts-gutter)); }
+.reader.typeset .ts-zoom { margin: 0 0 var(--ts-lh); font-family: var(--sans); line-height: normal; }
 /* Too narrow to justify without rivers: ragged right. */
 @container (max-width: 26em) { .reader.typeset .ts-justify p, .reader.typeset .ts-justify li { text-align: start; } }
-@supports not (container-type: inline-size) { .reader.typeset .ts-blk { display: flex; } }
 /* Look again (Labs) in place of Reload: the dot says the reload button looks again; the status stands where the chip would be. */
 .la-rl { position: relative; display: inline-flex; flex: none; }
 .la-rl-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--ground); pointer-events: none; } /* style-ok: the same ring as .tb-dot, which keeps the dot apart from the icon */

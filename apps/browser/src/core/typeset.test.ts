@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ArticleNote, Block } from "./reader";
-import { canJustify, dropCapBlock, marginNotesByBlock, notesByBlock, piecesOf, refLabel, scaleVars, typeScale, wideFigure } from "./typeset";
+import { canJustify, dropCapBlock, marginFits, marginNotesByBlock, notesByBlock, piecesOf, refLabel, scaleVars, typeScale, wideFigure, zoomedScale } from "./typeset";
 
 const multiple = (n: number, unit: number) => Math.abs(n / unit - Math.round(n / unit)) < 1e-6;
 
@@ -122,5 +122,53 @@ describe("small rules", () => {
     expect(refLabel({ id: "n1", label: "4", text: "", kind: "footnote" })).toBe("Note 4");
     expect(refLabel({ id: "n1", label: "", text: "", kind: "margin" })).toBe("Margin note");
     expect(refLabel(undefined)).toBe("Note");
+  });
+});
+
+describe("zoomedScale (the tab's zoom)", () => {
+  it("is the Reader's scale at 100 percent, or with no zoom", () => {
+    expect(zoomedScale(19)).toEqual(typeScale(19));
+    expect(zoomedScale(19, 1)).toEqual(typeScale(19));
+    expect(zoomedScale(19, Number.NaN)).toEqual(typeScale(19));
+  });
+
+  it("scales every step and the rhythm together, so the page keeps its proportions", () => {
+    const s = zoomedScale(20, 1.5);
+    expect(s.base).toBe(30);
+    expect(s.unit).toBe(45);
+    for (const step of [s.title, s.h2, s.h3, s.h4]) expect(multiple(step.lh, s.unit)).toBe(true);
+    expect(s.h2.size / s.base).toBeCloseTo(typeScale(20).h2.size / 20, 2);
+    // The measure is in characters, so it stays about 66 a line at any size.
+    expect(scaleVars(s)["--ts-measure"]).toBe("66ch");
+    expect(scaleVars(s)["--ts-base"]).toBe("30px");
+  });
+
+  it("clamps the text size first and the zoom to the Browser's 30 to 300 percent", () => {
+    expect(zoomedScale(400, 2).base).toBe(80);
+    expect(zoomedScale(19, 10).base).toBe(57);
+    expect(zoomedScale(19, 0.01).base).toBeCloseTo(5.7, 2);
+  });
+});
+
+describe("marginFits", () => {
+  it("opens the margin in a wide pane at 100 percent, about where it always opened", () => {
+    const s = typeScale(19);
+    expect(marginFits(1000, s)).toBe(true);
+    expect(marginFits(780, s)).toBe(true);
+    expect(marginFits(700, s)).toBe(false);
+  });
+
+  it("folds the margin away when a zoom would leave the text too short a line beside it", () => {
+    expect(marginFits(1000, zoomedScale(19, 1))).toBe(true);
+    expect(marginFits(1000, zoomedScale(19, 1.5))).toBe(false);
+    // A wider pane has room again, in step with the zoom.
+    expect(marginFits(1300, zoomedScale(19, 1.5))).toBe(true);
+    // Zoomed out, a narrower pane is enough.
+    expect(marginFits(600, zoomedScale(19, 0.75))).toBe(true);
+  });
+
+  it("never opens it before the page is measured", () => {
+    expect(marginFits(0, typeScale(19))).toBe(false);
+    expect(marginFits(Number.NaN, typeScale(19))).toBe(false);
   });
 });

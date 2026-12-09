@@ -40,7 +40,26 @@ const round = (n: number) => Math.round(n * 100) / 100;
  * captions) has a line height of a whole number of half units, so it comes back onto the rhythm every other line.
  */
 export function typeScale(base: number, ratio = RATIO, leading = LEADING): Scale {
-  const b = Math.max(10, Math.min(40, Number.isFinite(base) ? base : 19));
+  return scaleAt(Math.max(10, Math.min(40, Number.isFinite(base) ? base : 19)), ratio, leading);
+}
+
+/** The Browser's page zoom, as `setZoom` keeps it (pages.ts): 30 to 300 percent. */
+export const ZOOM_MIN = 0.3;
+export const ZOOM_MAX = 3;
+const zoomOf = (zoom: number | undefined) => (typeof zoom === "number" && Number.isFinite(zoom) ? Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoom)) : 1);
+
+/**
+ * The scale at the tab's zoom (Cmd + and Cmd −, the Zoom row): the Reader's text size, clamped as `typeScale` clamps it, times
+ * the zoom. Every step, the rhythm, the measure (in `ch`) and the margin (in body sizes) grow and shrink together, so zoom changes
+ * the size of the page and never its proportions.
+ */
+export function zoomedScale(size: number, zoom?: number, ratio = RATIO, leading = LEADING): Scale {
+  const s = typeScale(size, ratio, leading);
+  const z = zoomOf(zoom);
+  return z === 1 ? s : scaleAt(round(s.base * z), ratio, leading);
+}
+
+function scaleAt(b: number, ratio: number, leading: number): Scale {
   const unit = round(b * leading);
   const step = (power: number): Step => {
     const size = round(b * ratio ** power);
@@ -66,6 +85,28 @@ export function scaleVars(s: Scale): Record<string, string> {
     "--ts-small": px(s.small.size), "--ts-small-lh": px(s.small.lh),
     "--ts-measure": `${MEASURE_CH}ch`,
   };
+}
+
+/** About how wide one `ch` of body text is, in body sizes: the zero of a book serif is about half an em. */
+export const CH_EM = 0.5;
+/** The fewest characters a line keeps when the margin opens beside it; below this the notes go under their paragraph instead. */
+export const MIN_MEASURE_CH = 45;
+/** The margin's width and the gutter before it, in body sizes (`--ts-margin` and `--ts-gutter` in styles.css). */
+export const MARGIN_EM = 12;
+export const GUTTER_EM = 2;
+/** The page's side padding (`--sp-6`), on each side of the text and again after the margin. */
+export const PAGE_PAD = 24;
+
+/**
+ * Whether a page `width` px wide has room for the margin beside the text at this scale: the text keeps at least
+ * `MIN_MEASURE_CH` characters a line next to a margin of `MARGIN_EM` body sizes. At 100 percent and a 19 px body that is about
+ * 770 px, close to where the margin always opened; zoomed in, a pane needs to be wider in step, and until it is the notes sit
+ * under their paragraph, so a zoom never crushes the text into a sliver or pushes notes over it.
+ */
+export function marginFits(width: number, s: Pick<Scale, "base">): boolean {
+  if (!Number.isFinite(width) || width <= 0) return false;
+  const text = width - PAGE_PAD * 3 - (MARGIN_EM + GUTTER_EM) * s.base;
+  return text >= MIN_MEASURE_CH * CH_EM * s.base;
 }
 
 /**

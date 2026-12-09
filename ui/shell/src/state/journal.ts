@@ -7,7 +7,7 @@
 // (state/journalStore.ts owns those).
 import { columnSlots, dockOf, type Mode, type ShellLayout, type ViewItem } from "./layout";
 import { arrangementSig, cleanUrl, isPrivate, paneEntries, paneKeyOf, type PaneKey } from "./rooms";
-import { captureLayout, parseSavedLayout, type SavedLayout } from "./savedLayouts";
+import { BROWSER_APP, captureLayout, parseSavedLayout, type SavedLayout } from "./savedLayouts";
 import type { SbEntry } from "./sidebarModel";
 
 // ---------------------------------------------------------------- types
@@ -342,6 +342,143 @@ export function noteText(e: JournalEntry, clock: (t: number) => string): string 
 export function splitByDay(entries: readonly JournalEntry[], now: number): { today: JournalEntry[]; earlier: JournalEntry[] } {
   const midnight = startOfDay(now);
   return { today: entries.filter((e) => e.at >= midnight), earlier: entries.filter((e) => e.at < midnight) };
+}
+
+// ---------------------------------------------------------------- reopen as it was
+
+/**
+ * The column each of an entry's panes stood in, columns first (as recorded) and the dock last as null. The entry's layout
+ * knows the columns; an entry without one counts its panes from the left.
+ */
+export function entryColumns(e: Pick<JournalEntry, "panes" | "layout">): { pane: JournalPane; col: number | null }[] {
+  const cols = [...(e.layout?.panes ?? [])].sort((a, b) => a.col - b.col);
+  let k = 0;
+  return e.panes.map((pane) => {
+    if (pane.dock) return { pane, col: null };
+    const col = cols[k]?.col ?? k;
+    k++;
+    return { pane, col };
+  });
+}
+
+/** The same views in the same columns and dock (sizes and what the views were given aside). */
+export function sameArrangement(a: SavedLayout | undefined, b: SavedLayout | undefined): boolean {
+  if (!a || !b) return false;
+  const key = (s: SavedLayout) => [...(s.panes ?? [])].sort((x, y) => x.col - y.col).map((p) => `${p.col}:${p.appId}/${p.viewId}`).join(",")
+    + (s.dock?.appId ? `|d:${s.dock.appId}/${s.dock.viewId}` : "");
+  return key(a) === key(b);
+}
+
+/** One moment of Desk Tape, as far as Reopen as it was needs it: when it stood, where, and which columns were private. */
+export interface TapeLike {
+  at: number;
+  until: number;
+  workspace?: string;
+  room?: string;
+  panes: readonly { col: number; appId: string; blank?: boolean }[];
+  dock?: { appId: string; blank?: boolean };
+}
+
+/**
+ * The Tape moment that is this entry: the same workspace and room, standing at the same time (the longest overlap wins),
+ * with the entry's apps in the same columns (a column the tape left blank, because it was private, still matches). Null
+ * when Tape kept none.
+ */
+export function tapeMomentFor<T extends TapeLike>(e: Pick<JournalEntry, "at" | "until" | "panes" | "layout" | "roomName">, moments: readonly T[], workspace?: string): T | null {
+  const cols = entryColumns(e);
+  const entryCols = new Set(cols.flatMap((c) => (c.col === null ? [] : [c.col])));
+  let best: T | null = null;
+  let bestOverlap = -1;
+  for (const m of moments) {
+    if (workspace !== undefined && m.workspace !== undefined && m.workspace !== workspace) continue;
+    if ((m.room ?? "") !== (e.roomName ?? "")) continue;
+    const overlap = Math.min(m.until, e.until) - Math.max(m.at, e.at);
+    if (overlap < 0) continue;
+    const fits = cols.every(({ pane, col }) => {
+      const t = col === null ? m.dock : m.panes.find((p) => p.col === col);
+      return !!t && (t.blank || t.appId === pane.app);
+    }) && m.panes.every((p) => entryCols.has(p.col)) && !!m.dock === cols.some((c) => c.col === null);
+    if (fits && overlap > bestOverlap) { best = m; bestOverlap = overlap; }
+  }
+  return best;
+}
+
+/** What Reopen as it was needs to know about the screen and the rooms now. */
+export interface AsItWasEnv {
+  /** Columns the Tape's moment left blank because they were private. */
+  blankCols?: readonly number[];
+  /** The dock was private in the Tape's moment. */
+  blankDock?: boolean;
+  /** The Tape's moment is the source: it keeps what each view was given (addresses cut to scheme, host and path). */
+  fromTape: boolean;
+  installed: (app: string, view: string) => boolean;
+  onScreen: (app: string, view: string) => boolean;
+  /** The entry's room now: still arranged as then ("same"), arranged differently since ("changed"), or deleted ("gone"). */
+  room: { name: string; state: "same" | "changed" | "gone" } | null;
+  clock: (t: number) => string;
+  /** "github.com/mini/pull/12" for an address. */
+  addressLabel?: (a: string) => string;
+}
+
+/** The plain line shown before Reopen as it was, and how it will be done. */
+export interface AsItWasPlan {
+  /** Something of it can open here. */
+  ok: boolean;
+  /** Enter the room (it still keeps that arrangement), or put the arrangement back from the Tape's moment or the entry. */
+  via: "room" | "tape" | "journal";
+  /** What will open, in one sentence. */
+  opens: string;
+  /** What cannot be restored, one short sentence each. The last says pages load live; private content is always named. */
+  notRestored: string[];
+}
+
+const are = (n: number) => (n === 1 ? "is" : "are");
+const itThey = (n: number, it: string, they: string) => (n === 1 ? it : they);
+const defaultLabel = (a: string) => a.replace(/^https?:\/\//, "").replace(/^www\./, "");
+
+/**
+ * Reopen as it was: what pressing it opens and what it cannot bring back. A room that still keeps the entry's arrangement is
+ * entered; otherwise the arrangement is put back from the Tape's moment (when Tape kept one) or from the entry, outside any
+ * room, so no room is rewritten. Private panes stay empty and private tabs are never reopened; views already on screen are
+ * moved, not reloaded; uninstalled apps stay out; pages load live, at the top. Template sentences, no model.
+ */
+export function asItWasPlan(e: JournalEntry, env: AsItWasEnv): AsItWasPlan {
+  const t = env.clock(e.at);
+  const label = env.addressLabel ?? defaultLabel;
+  const blank = new Set(env.blankCols ?? []);
+  const all = entryColumns(e);
+  const isBlank = (col: number | null) => (col === null ? !!env.blankDock : blank.has(col));
+  const via: AsItWasPlan["via"] = env.room?.state === "same" ? "room" : env.fromTape ? "tape" : "journal";
+  const shown = all.filter(({ pane, col }) => !isBlank(col) && env.installed(pane.app, pane.view));
+  const missing = [...new Set(all.filter(({ pane, col }) => !isBlank(col) && !env.installed(pane.app, pane.view)).map(({ pane }) => pane.appName))];
+  const notRestored: string[] = [];
+  notRestored.push(all.some(({ col }) => isBlank(col))
+    ? "A pane that was private stays empty, and private tabs and windows are never reopened."
+    : "Private tabs and windows are never reopened.");
+  if (missing.length) notRestored.push(`${listWords(missing)} ${missing.length === 1 ? "isn't" : "aren't"} installed here, so ${itThey(missing.length, "it stays", "they stay")} out.`);
+  if (via !== "room") {
+    const reused = [...new Set(shown.filter(({ pane }) => env.onScreen(pane.app, pane.view)).map(({ pane }) => pane.appName))];
+    if (reused.length) notRestored.push(`${listWords(reused)} ${are(reused.length)} already open, so ${itThey(reused.length, "it keeps what it shows", "they keep what they show")} now.`);
+    if (!env.fromTape) {
+      const fresh = [...new Set(shown.filter(({ pane }) => pane.app !== BROWSER_APP && !env.onScreen(pane.app, pane.view)).map(({ pane }) => pane.appName))];
+      if (fresh.length) notRestored.push(`${listWords(fresh)} ${itThey(fresh.length, "opens", "open")} fresh, not on what ${itThey(fresh.length, "it", "they")} showed.`);
+    }
+    if (e.roomName && env.room?.state === "changed") notRestored.push(`${e.roomName} stays as you have arranged it since; this desk opens outside the room.`);
+    if (e.roomName && env.room?.state === "gone") notRestored.push(`The room ${e.roomName} is gone, so this desk opens on its own.`);
+  }
+  notRestored.push("Pages load live, at the top: where you were in them isn't kept.");
+
+  const one = (p: JournalPane) => (p.app === BROWSER_APP && p.address ? `${p.appName} at ${label(p.address)}` : p.appName);
+  const cols = shown.filter(({ col }) => col !== null).map(({ pane }) => one(pane));
+  const dock = shown.find(({ col }) => col === null);
+  const list = `${listWords(cols)}${cols.length > 1 ? " side by side" : ""}${dock ? `${cols.length ? ", " : ""}${one(dock.pane)} below` : ""}`;
+  const ok = via === "room" || shown.length > 0;
+  const opens = !ok
+    ? `Nothing from the ${t} desk can be opened here.`
+    : via === "room"
+      ? `Opens ${e.roomName} as it was at ${t}: ${list}.`
+      : `Opens the ${t} desk${e.roomName ? ` from ${e.roomName}` : ""}: ${list}.`;
+  return { ok, via, opens, notRestored };
 }
 
 // ---------------------------------------------------------------- parsing

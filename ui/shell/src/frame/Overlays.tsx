@@ -17,6 +17,7 @@ import { quickStyleOpen } from "../state/quickStyle";
 import { labTide, labTideLine } from "../state/labSignals";
 import { TideLine } from "./TideLine";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
+import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, placeIsSite, type DecideRefusal, type Offer } from "../state/trustModel";
@@ -71,7 +72,8 @@ function requestToasts(): StackToast[] {
   const open = reviewRequestId.value;
   const gone = dismissedRequests.value;
   // Quiet hour (labs.quiet) holds requests that can wait: still pending and unanswered, raised again when the hour ends.
-  const held = quietHeldRequests.value;
+  // Focus dims the world (labs.focusdim) keeps a block's requests to the band chip's soft dot: never a toast.
+  const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
   // The Requests page already lists them: no toasts on top of it.
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
   const now = Date.now();
@@ -138,7 +140,7 @@ export function Toasts() {
         else dismissToast(id as number);
       }} />
       {/* While a quiet hour runs the line stays down; what would have collected goes into the hour's account. */}
-      {tide && labTideLine.value && !quietActive.value && <TideLine />}
+      {tide && labTideLine.value && !quietActive.value && !focusDimActive.value && <TideLine />}
     </div>
   );
 }

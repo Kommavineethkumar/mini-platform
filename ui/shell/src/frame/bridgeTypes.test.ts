@@ -13,7 +13,7 @@ const KNOWN = {
   theme: true, accent: true, contrast: true, pack: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
   sidebar: true, motion: true, audience: true, room: true, command: true, commandResult: true, occlude: true, "seam.crossed": true, "seam.lifted": true, selection: true, "glass.panels": true, contextMenu: true,
   "intent.send": true, "intent.result": true,
-  "widgets.suggest": true, "widgets.suggest.result": true, suggestions: true, "suggestion.act": true, "suggestions.watch": true, "widgets.library": true, "widget.place": true,
+  "widgets.suggest": true, "widgets.suggest.result": true, suggestions: true, "suggestion.act": true, "suggestions.watch": true, "dashwrite": true, "dashwrite.clear": true, "widgets.library": true, "widget.place": true,
   "developerMode.ask": true, "developerMode.result": true,
   "room.ask": true, "room.ask.result": true,
   "request.review": true, "question.answer": true, "question.answer.result": true,
