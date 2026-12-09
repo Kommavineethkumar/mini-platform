@@ -203,6 +203,31 @@ describe("my listings", () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it("hides the first account's rows and publication notice while checking another account", async () => {
+    const sharedOrg = { ...org };
+    const accounts = [{ id: "acc1", portalUrl: "https://first.example", user: { id: "u1", email: "first@fixture.test" }, orgs: [sharedOrg] }, { id: "acc2", portalUrl: "https://second.example", user: { id: "u2", email: "second@fixture.test" }, orgs: [sharedOrg] }];
+    let finish!: () => void;
+    const held = new Promise((_, reject) => { finish = () => reject(new Error("Second account offline")); });
+    void held.catch(() => {});
+    const portal = vi.spyOn(api, "portal").mockResolvedValueOnce(raw).mockReturnValueOnce(held).mockResolvedValueOnce({ listings: [] });
+    await act(() => render(h(MyListings, { tree: { active: {}, local: [], accounts } as never, account: "acc1",
+      outcome: { status: "pending", text: "First account submitted." }, onClose: () => {},
+    }), root));
+    await vi.waitFor(() => expect(text()).toContain("Focus timer"));
+    expect(text()).toContain("First account submitted.");
+    const account = root.querySelector("select")!;
+    await act(() => { account.value = "acc2"; account.dispatchEvent(new Event("change", { bubbles: true })); });
+    try {
+      expect(text()).not.toContain("Focus timer");
+      expect(text()).not.toContain("First account submitted.");
+    } finally { await act(() => finish()); }
+    await vi.waitFor(() => expect(text()).toContain("Mini cannot load your listings"));
+    expect(text()).not.toContain("Focus timer");
+    await act(() => root.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+    await vi.waitFor(() => expect(text()).toContain("Nothing published yet"));
+    expect(portal.mock.calls.map(([account, method]) => [account, method])).toEqual([["acc1", "GET"], ["acc2", "GET"], ["acc2", "GET"]]);
+  });
+
   it("says so when nothing was published, and when the portal fails", async () => {
     vi.spyOn(api, "portal").mockResolvedValue({ listings: [] });
     await act(async () => { render(h(MyListings, { tree: t, onClose: () => {} }), root); });
