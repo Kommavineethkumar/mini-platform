@@ -116,7 +116,12 @@ export function App() {
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
   const [trashError, setTrashError] = useState<string | null>(null);
-  const [confirmPurge, setConfirmPurge] = useState<PurgeChoice | null>(null);
+  const [confirmPurge, paintConfirmPurge] = useState<PurgeChoice | null>(null);
+  const purgeReview = useRef<PurgeChoice | null>(null);
+  const setConfirmPurge = (choice: PurgeChoice | null) => {
+    purgeReview.current = choice;
+    paintConfirmPurge(choice);
+  };
   const [purging, setPurging] = useState(false);
   const purgeFlight = useRef(false);
   const [createLink, setCreateLink] = useState<string | null>(null);
@@ -689,7 +694,7 @@ export function App() {
     await restoreNote(last.id);
   };
   const purge = async (target: PurgeChoice) => {
-    if (purgeFlight.current) return;
+    if (purgeFlight.current || purgeReview.current !== target) return;
     const ws = workspace.current;
     setConfirmPurge(null);
     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
