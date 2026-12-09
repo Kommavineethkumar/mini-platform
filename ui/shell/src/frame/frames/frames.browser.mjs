@@ -384,6 +384,7 @@ CASES.ruler = async (page, width) => {
   problems.push(...await spinePressed(page, width));
   problems.push(...await spineAccentLabel(page, width));
   problems.push(...await spineKeyRoom(page));
+  problems.push(...await spineRunBelowButtons(page));
   const live = await page.evaluate(() => {
     const b = document.querySelector('.ruler-in .ruler-hit');
     if (!b) return null;
@@ -501,6 +502,20 @@ async function spineAccentLabel(page, width) {
   await page.evaluate(() => { document.documentElement.style.removeProperty('--accent'); document.documentElement.style.removeProperty('--sys-accent'); });
   await twoFrames(page);
   return problems;
+}
+
+/** Spine: the scrolling list is clipped below the window buttons, so a scrolled row or heading never slides under them. */
+async function spineRunBelowButtons(page) {
+  await page.evaluate(() => document.querySelector('.shell').classList.add('traffic'));
+  const r = await page.evaluate(() => {
+    const run = document.querySelector('.ruler-run');
+    const th = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--traffic-h'));
+    return run ? { top: run.getBoundingClientRect().top, th } : null;
+  });
+  await page.evaluate(() => document.querySelector('.shell').classList.remove('traffic'));
+  if (!r) return ['run: no .ruler-run'];
+  if (!(r.th > 0)) return [`run: --traffic-h is not set (${r.th})`];
+  return r.top >= r.th ? [] : [`run: the scrolling list starts at ${r.top}px, inside the window buttons (${r.th}px high)`];
 }
 
 /** Spine: the text keys (Search, Layout) keep room round the word inside their box, so the focus ring is not a box clipped to the text. */
