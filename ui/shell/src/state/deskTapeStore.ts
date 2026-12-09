@@ -65,6 +65,10 @@ export function tapeRecord(now = Date.now()): TapeRecord {
   ensureLoaded(now);
   return deskTape.peek();
 }
+/** What is kept on this device whatever the lab switch says (the data receipt counts the store, not the switch). Read only, nothing is loaded or written. */
+export function keptTape(now = Date.now()): TapeRecord {
+  return pruneTape(loaded ? deskTape.peek() : read(), now);
+}
 export const tapeMoment = (id: string | null | undefined): TapeMoment | undefined => (id ? tapeRecord().moments.find((m) => m.id === id) : undefined);
 
 // ------------------------------------------------------------------ what the shell knows of a pane
